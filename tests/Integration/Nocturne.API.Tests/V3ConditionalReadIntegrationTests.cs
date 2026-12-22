@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration;
 public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    /// <summary>Past the second of the last write, which no <c>Last-Modified</c> is sent in.</summary>
+    /// <summary>Past the second of the last write, which no <c>Last-Modified</c> is sent in; the commit margin is zero here.</summary>
     private static Task NextSecondAsync() => Task.Delay(TimeSpan.FromMilliseconds(1100));
 
     private static async Task<HttpResponseMessage> ReadAsync(HttpClient client, string path, DateTimeOffset? since = null)
@@ -60,12 +60,15 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
         created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
         await NextSecondAsync();
         var path = $"/api/v3/{collection}/{id}";
-        var lastModified = (await ReadAsync(client, path)).Content.Headers.LastModified;
+        var first = await ReadAsync(client, path);
+        var lastModified = first.Content.Headers.LastModified;
         lastModified.Should().NotBeNull();
+        ShouldAskAgain(first);
 
         var unchanged = await ReadAsync(client, path, lastModified);
         unchanged.StatusCode.Should().Be(HttpStatusCode.NotModified);
         (await unchanged.Content.ReadAsByteArrayAsync()).Should().BeEmpty();
+        ShouldAskAgain(unchanged);
 
         var put = await client.PutAsJsonAsync(path, Document(25));
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
@@ -175,6 +178,12 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
 
         change.Unreadable.Should().Be(share);
         change.At.HasValue.Should().Be(!share);
+    }
+
+    private static void ShouldAskAgain(HttpResponseMessage response)
+    {
+        response.Headers.CacheControl!.NoCache.Should().BeTrue();
+        response.Headers.CacheControl.Private.Should().BeTrue();
     }
 
     private static double DiaOfNight(JsonElement profile) =>

@@ -79,35 +79,38 @@ public class ProfileCurrentRouteTests
     [Fact]
     public async Task GetCurrentProfile_ConditionalOnTheLastModifiedItSent_AnswersNotModified()
     {
-        var controller = Changed(Now.AddSeconds(-2).AddMilliseconds(300), ifModifiedSince: Now.AddSeconds(-2).AddMilliseconds(-400));
+        var controller = Changed(Now.AddSeconds(-5).AddMilliseconds(300), ifModifiedSince: Now.AddSeconds(-5).AddMilliseconds(-400));
 
         var result = await controller.GetCurrentProfile();
 
         result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
-        controller.Response.Headers.LastModified.ToString().Should().Be("Tue, 01 Dec 2026 12:00:03 GMT");
+        controller.Response.Headers.LastModified.ToString().Should().Be("Tue, 01 Dec 2026 12:00:00 GMT");
+        controller.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
     }
 
     [Fact]
     public async Task GetProfiles_ConditionalOnTheLastModifiedItSent_AnswersNotModified() =>
-        (await Changed(Now.AddSeconds(-2), ifModifiedSince: Now.AddSeconds(-2)).GetProfiles())
+        (await Changed(Now.AddSeconds(-5), ifModifiedSince: Now.AddSeconds(-5)).GetProfiles())
             .Result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
     [Fact]
     public async Task GetProfile_ConditionalOnTheLastModifiedItSent_AnswersNotModified() =>
-        (await Changed(Now.AddSeconds(-2), ifModifiedSince: Now.AddSeconds(-2)).GetProfile(Day.Id!))
+        (await Changed(Now.AddSeconds(-5), ifModifiedSince: Now.AddSeconds(-5)).GetProfile(Day.Id!))
             .Result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
-    [Fact]
-    public async Task GetCurrentProfile_InTheSecondOfItsLastChange_SendsNoLastModified_AndAnswersInFull()
+    [Theory]
+    [InlineData(-300)]
+    [InlineData(-2400)]
+    public async Task GetCurrentProfile_WhileAWriteOfTheSameSecondMayStillCommit_SendsNoLastModified_AndAnswersInFull(int changedMs)
     {
-        // A write later in this second would carry the same whole-second Last-Modified as this read.
-        var controller = Changed(Now.AddMilliseconds(-300), ifModifiedSince: Now.AddMilliseconds(-400));
+        var controller = Changed(Now.AddMilliseconds(changedMs), ifModifiedSince: Now);
 
         var result = await controller.GetCurrentProfile();
 
         result.Should().BeOfType<OkObjectResult>();
         controller.Response.Headers.LastModified.Should().BeEmpty(
-            "a poller echoing it would be answered 304 over a write later in the same second");
+            "a poller echoing it would be answered 304 over another write of the same second");
+        controller.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
     }
 
     [Fact]
@@ -124,17 +127,26 @@ public class ProfileCurrentRouteTests
 
             (await read(controller)).Should().BeOfType<OkObjectResult>();
             controller.Response.Headers.LastModified.Should().BeEmpty();
+            controller.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
         }
     }
 
     [Theory]
-    [InlineData(-10, 200)]
-    [InlineData(-5, 304)]
-    public async Task GetCurrentProfile_InForceSinceItsLastWrite_IsModifiedAtTheTimeItCameIntoForce(int since, int status)
+    [InlineData(false, -10, 200)]
+    [InlineData(false, -5, 304)]
+    [InlineData(true, -10, 200)]
+    [InlineData(true, -5, 304)]
+    public async Task GetCurrentProfile_NewerThanTheCollection_IsModifiedWhenItCameIntoForceOrWasWritten(
+        bool written, int since, int status)
     {
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Day.Id, Mills = Now.AddSeconds(-5).ToUnixTimeMilliseconds() });
+            .ReturnsAsync(new Profile
+            {
+                Id = Day.Id,
+                Mills = Now.AddSeconds(written ? -3600 : -5).ToUnixTimeMilliseconds(),
+                SrvModified = Now.AddSeconds(written ? -5 : -3600).ToUnixTimeMilliseconds(),
+            });
         var collections = new Mock<ICollectionLastModifiedReader>();
         collections.Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProfileChange(Now.AddHours(-1).UtcDateTime));

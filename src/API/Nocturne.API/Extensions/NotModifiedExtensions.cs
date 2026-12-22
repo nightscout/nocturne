@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Extensions;
 
@@ -13,7 +14,10 @@ public static class NotModifiedExtensions
     public static StatusCodeResult NotModified(this ControllerBase controller) =>
         controller.StatusCode(StatusCodes.Status304NotModified);
 
-    /// <summary>The instant the request's <c>If-Modified-Since</c> names, in UTC, or null when it names none that parses.</summary>
+    /// <summary>
+    /// The instant the request's <c>If-Modified-Since</c> names, read as UTC when it gives no zone, or null when it
+    /// names none that parses.
+    /// </summary>
     public static DateTimeOffset? IfModifiedSince(this HttpRequest request) =>
         DateTimeOffset.TryParse(
             request.Headers.IfModifiedSince.FirstOrDefault(),
@@ -25,9 +29,12 @@ public static class NotModifiedExtensions
 
     /// <summary>
     /// Sends <paramref name="lastWrite"/>, the time of the last write to what is served, as <c>Last-Modified</c>, to
-    /// the whole second, and answers 304 when the request's <c>If-Modified-Since</c> names that second or a later one,
-    /// so the client holds what would be served.
+    /// the whole second, and answers 304 when the request's <c>If-Modified-Since</c> names that second or a later one.
+    /// Every answer tells a cache to ask again before it reuses the document.
     /// </summary>
+    /// <param name="controller">The controller answering the read.</param>
+    /// <param name="lastWrite">The time of the last write, or null when it is not known: the body is then always sent.</param>
+    /// <param name="time">The clock <paramref name="lastWrite"/> is judged against.</param>
     /// <returns>The 304, or null when the body is to be sent.</returns>
     /// <remarks>
     /// <para>
@@ -35,21 +42,31 @@ public static class NotModifiedExtensions
     /// a <c>Last-Modified</c> echoed back is earlier than the change it names, and no read would ever be answered 304.
     /// </para>
     /// <para>
-    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 sends <c>Last-Modified</c> on every read. A second that is not over can
-    /// still take a write after this read, and the truncated stamp would not tell that write from the ones this read
-    /// serves: a poller echoing a <c>Last-Modified</c> sent in that second would be answered 304 over the write, and
-    /// keep the older document (a replaced token) until something else changed. So while the second of the last change
-    /// runs, no <c>Last-Modified</c> is sent and no 304 answered: the poller reads the whole document once more, and
-    /// gets a <c>Last-Modified</c> that no later write can share on its next read. A client that sends its own fetch
-    /// time instead of the header it was sent can still miss a write later in the second it fetched in, as with any
-    /// stamp kept to the second.
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 sends <c>Last-Modified</c> on every read. Another write can be stamped in
+    /// the same second and appear after this read, since a row is stamped before its transaction commits
+    /// (<see cref="HistoryHorizon"/>), and the truncated stamp would not tell the two apart: a poller echoing it would be
+    /// answered 304 over the later write, and keep the older document (a replaced token) until something else changed.
+    /// So no <c>Last-Modified</c> is sent and no 304 answered until the second of the last write has been over for the
+    /// <see cref="HistoryCommitMargin"/>.
+    /// </para>
+    /// <para>
+    /// A write is still missed when its commit, the read that passed it over and the skew between API clocks together
+    /// take longer than the margin, as a long transaction can. A client that sends its own fetch time instead of the
+    /// header it was sent can also miss a write stamped by then that it was not sent.
+    /// </para>
+    /// <para>
+    /// With a <c>Last-Modified</c> and no <c>Cache-Control</c>, a cache may work out for itself how long to reuse the
+    /// answer, and serve the old document meanwhile.
     /// </para>
     /// </remarks>
     public static StatusCodeResult? NotModifiedSinceWrite(
-        this ControllerBase controller, DateTimeOffset lastWrite, TimeProvider time)
+        this ControllerBase controller, DateTimeOffset? lastWrite, TimeProvider time)
     {
-        var second = lastWrite.ToUnixTimeSeconds();
-        if (second >= time.GetUtcNow().ToUnixTimeSeconds())
+        controller.Response.Headers.CacheControl = "private, no-cache";
+
+        var margin = controller.HttpContext.RequestServices?.GetService<HistoryCommitMargin>()?.Value ?? HistoryCommitMargin.Default;
+        if (lastWrite?.ToUnixTimeSeconds() is not { } second
+            || second >= (time.GetUtcNow() - margin).ToUnixTimeSeconds())
             return null;
 
         controller.Response.Headers.LastModified =

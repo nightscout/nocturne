@@ -77,7 +77,7 @@ public class ProfileController : ControllerBase
     {
         var change = await _collections.ProfileChangeAsync(ct);
         if (change.Unreadable)
-            return null;
+            return this.NotModifiedSinceWrite(null, _time);
 
         var last = new[] { newest?.Mills, newest?.SrvModified, change.At?.ToMills() }.Max();
         return this.NotModifiedSinceWrite(

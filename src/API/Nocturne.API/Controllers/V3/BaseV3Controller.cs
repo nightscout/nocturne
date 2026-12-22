@@ -421,7 +421,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     /// <summary>
     /// The 304 a read of one document is answered when its <c>If-Modified-Since</c> names the second of
-    /// <paramref name="srvModified"/> or a later one, else null, with <c>Last-Modified</c> set
+    /// <paramref name="srvModified"/> or a later one, else null, with the caching headers set
     /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). A missing or deleted document is answered first.
     /// </summary>
     /// <remarks>
@@ -432,9 +432,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <c>Last-Modified</c> and always send the document.
     /// </remarks>
     protected ActionResult? DocumentNotModified(long? srvModified) =>
-        srvModified is { } mills
-            ? this.NotModifiedSinceWrite(DateTimeOffset.FromUnixTimeMilliseconds(mills), HttpContext.Clock())
-            : null;
+        this.NotModifiedSinceWrite(
+            srvModified is { } mills ? DateTimeOffset.FromUnixTimeMilliseconds(mills) : null, HttpContext.Clock());
 
     /// <summary>
     /// Parse a legacy <c>created_at</c> string into Unix milliseconds.

@@ -23,7 +23,10 @@ public interface ICollectionLastModifiedReader
 /// <see cref="ICollectionLastModifiedReader.LastModifiedAsync"/>, and the delete of a row since erased, which that
 /// stamp forgets with the row.
 /// </summary>
-/// <param name="At">The time of the change, or null when nothing was ever written.</param>
+/// <param name="At">
+/// The time of the change, or null when <paramref name="Unreadable"/> or when no record of one is left: nothing was
+/// ever written, or a re-import release removed the last trace of an erased row.
+/// </param>
 /// <param name="Unreadable">
 /// Whether the reader is a public share, which cannot read the erased rows' deletes, so no conditional read of its can
 /// be answered 304.

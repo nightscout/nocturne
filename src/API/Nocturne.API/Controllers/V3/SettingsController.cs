@@ -95,7 +95,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters, lastModified);
     }
 
     /// <summary>

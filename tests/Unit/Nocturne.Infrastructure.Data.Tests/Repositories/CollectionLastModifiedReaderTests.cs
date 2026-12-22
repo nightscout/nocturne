@@ -59,6 +59,9 @@ public class CollectionLastModifiedReaderTests : IDisposable
     [Theory]
     [InlineData("therapy_settings")]
     [InlineData("basal_schedules")]
+    [InlineData("carb_ratio_schedules")]
+    [InlineData("sensitivity_schedules")]
+    [InlineData("target_range_schedules")]
     public async Task A_delete_since_erased_counts_when_it_is_the_newest_change(string table)
     {
         await EraseAsync(table, Written.AddMinutes(-5));
