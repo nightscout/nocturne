@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Nocturne.Widget.Contracts;
 
 namespace Nocturne.Desktop.Tray.Services;
@@ -12,6 +13,10 @@ namespace Nocturne.Desktop.Tray.Services;
 /// Uses a loopback HTTP listener (RFC 8252) to receive the authorization code,
 /// then exchanges it for tokens at the OAuth token endpoint.
 /// </summary>
+/// <remarks>
+/// The credentials belong to the server that issued them. While the settings name another server the person is not
+/// signed in, but the credentials are kept, so that a return to the first URL needs no new sign-in.
+/// </remarks>
 public sealed class OidcAuthService : IDisposable
 {
     // Reverse-DNS software_id matching the bundled known-client directory entry. The
@@ -25,38 +30,61 @@ public sealed class OidcAuthService : IDisposable
     private const string Scopes = "glucose.read treatments.read devices.read therapy.read";
 
     private readonly SettingsService _settingsService;
-    private readonly ICredentialStore _credentialStore;
-    private readonly HttpClient _httpClient;
-    private Timer? _refreshTimer;
+    private readonly OAuthHttpClient _httpClient;
+    private readonly OAuthTokens _tokens;
+
+    // The server that issued the credentials, or null when there are none.
+    private volatile string? _issuer;
+    private volatile bool _signedOutByPerson;
 
     // PKCE + loopback state (live between StartLogin and callback)
     private string? _codeVerifier;
     private string? _redirectUri;
     private string? _clientId;
+    private string? _loginServerUrl;
     private HttpListener? _loopbackListener;
 
     /// <summary>
-    /// Raised when the authentication state changes (signed in/out/refreshed).
+    /// Raised after a sign-in, also one that failed, and when the session ends, on any thread.
     /// </summary>
     public event Action? AuthStateChanged;
 
-    public bool IsAuthenticated { get; private set; }
+    /// <summary>Whether there are credentials for the server in the settings.</summary>
+    public bool IsAuthenticated => ServerOrigin.Same(_issuer, _settingsService.Settings.ServerUrl);
 
-    public OidcAuthService(SettingsService settingsService, ICredentialStore credentialStore)
+    /// <summary>Whether there are credentials, but for a server other than the one in the settings.</summary>
+    public bool IsSignedInElsewhere => _issuer is not null && !IsAuthenticated;
+
+    /// <summary>Whether the last session ended because the person signed out, and not by itself.</summary>
+    public bool SignedOutByPerson => _signedOutByPerson;
+
+    public OidcAuthService(
+        SettingsService settingsService,
+        ICredentialStore credentialStore,
+        ILogger<OidcAuthService> logger)
     {
         _settingsService = settingsService;
-        _credentialStore = credentialStore;
-        _httpClient = new HttpClient();
+        _httpClient = new OAuthHttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        _tokens = new OAuthTokens(credentialStore, _httpClient, TimeProvider.System, logger);
+        _tokens.Ended += () =>
+        {
+            _issuer = null;
+            AuthStateChanged?.Invoke();
+        };
     }
 
     /// <summary>
-    /// Returns the current access token, or null if not authenticated.
+    /// The credentials for the server in the settings, with an access token that has not expired. Null when no one is
+    /// signed in to it. Throws when the token cannot be refreshed now but may be later.
     /// </summary>
-    public async Task<string?> GetAccessTokenAsync()
-    {
-        var creds = await _credentialStore.GetCredentialsAsync();
-        return creds?.AccessToken;
-    }
+    public async Task<NocturneCredentials?> GetCredentialsAsync(CancellationToken cancellationToken) =>
+        IsAuthenticated ? await _tokens.GetValidAsync(cancellationToken) : null;
+
+    /// <summary>Sends an authorized GET to the server in the settings. Throws when no one is signed in to it.</summary>
+    public Task<HttpResponseMessage> GetAsync(string path, CancellationToken cancellationToken) =>
+        IsAuthenticated
+            ? _tokens.GetAsync(path, cancellationToken)
+            : throw new InvalidOperationException("No one is signed in");
 
     /// <summary>
     /// Starts the OAuth 2.0 Authorization Code + PKCE flow.
@@ -76,6 +104,8 @@ public sealed class OidcAuthService : IDisposable
         _clientId = await RegisterClientAsync(serverUrl);
         if (_clientId is null)
             return false;
+
+        _loginServerUrl = serverUrl;
 
         // Generate PKCE pair
         _codeVerifier = GenerateCodeVerifier();
@@ -140,119 +170,25 @@ public sealed class OidcAuthService : IDisposable
     }
 
     /// <summary>
-    /// Validates stored credentials on startup by attempting a token refresh.
+    /// Reads the stored credentials at startup. It makes no request: whoever needs a token refreshes it.
     /// </summary>
-    public async Task InitializeAsync()
-    {
-        var creds = await _credentialStore.GetCredentialsAsync();
-        if (creds is null)
-        {
-            IsAuthenticated = false;
-            return;
-        }
-
-        // If the access token hasn't expired, we're good
-        if (creds.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
-        {
-            IsAuthenticated = true;
-            var remainingSeconds = (int)(creds.ExpiresAt - DateTimeOffset.UtcNow).TotalSeconds;
-            ScheduleRefresh(remainingSeconds);
-            return;
-        }
-
-        // Otherwise try to refresh
-        var refreshed = await RefreshTokensAsync();
-        IsAuthenticated = refreshed;
-    }
+    public async Task InitializeAsync() => _issuer = (await _tokens.GetAsync())?.ApiUrl;
 
     /// <summary>
-    /// Refreshes the access token using the stored refresh token via the OAuth token endpoint.
-    /// </summary>
-    public async Task<bool> RefreshTokensAsync()
-    {
-        var creds = await _credentialStore.GetCredentialsAsync();
-        if (creds is null || string.IsNullOrEmpty(creds.RefreshToken) || string.IsNullOrEmpty(creds.ClientId))
-            return false;
-
-        try
-        {
-            var serverUrl = creds.ApiUrl.TrimEnd('/');
-            var content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    ["grant_type"] = "refresh_token",
-                    ["refresh_token"] = creds.RefreshToken,
-                    ["client_id"] = creds.ClientId,
-                }
-            );
-
-            var response = await _httpClient.PostAsync($"{serverUrl}/api/oauth/token", content);
-            if (!response.IsSuccessStatusCode)
-            {
-                // If refresh token is invalid/revoked, clear credentials
-                if (response.StatusCode == HttpStatusCode.BadRequest)
-                {
-                    await _credentialStore.DeleteCredentialsAsync();
-                }
-                IsAuthenticated = false;
-                AuthStateChanged?.Invoke();
-                return false;
-            }
-
-            var tokenResponse = await response.Content.ReadFromJsonAsync<OAuthTokenResponse>();
-            if (tokenResponse is null)
-                return false;
-
-            await _credentialStore.UpdateTokensAsync(
-                tokenResponse.AccessToken,
-                tokenResponse.RefreshToken,
-                tokenResponse.ExpiresIn
-            );
-
-            IsAuthenticated = true;
-            ScheduleRefresh(tokenResponse.ExpiresIn);
-            AuthStateChanged?.Invoke();
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Signs out by revoking the refresh token at the OAuth revocation endpoint (RFC 7009)
-    /// and clearing local credentials.
+    /// Ends the session here, then revokes it at the server that issued it.
     /// </summary>
     public async Task SignOutAsync()
     {
-        var creds = await _credentialStore.GetCredentialsAsync();
-        if (creds is not null)
-        {
-            try
-            {
-                var serverUrl = creds.ApiUrl.TrimEnd('/');
-                var content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        ["token"] = creds.RefreshToken,
-                        ["token_type_hint"] = "refresh_token",
-                    }
-                );
-                await _httpClient.PostAsync($"{serverUrl}/api/oauth/revoke", content);
-            }
-            catch
-            {
-                // Best-effort server-side revocation
-            }
-        }
-
-        await _credentialStore.DeleteCredentialsAsync();
-        _refreshTimer?.Dispose();
-        _refreshTimer = null;
         StopLoopbackListener();
-        IsAuthenticated = false;
-        AuthStateChanged?.Invoke();
+        _signedOutByPerson = true;
+        try
+        {
+            await _tokens.SignOutAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            TrayLog.Write($"The credentials could not be deleted at sign-out ({ex.GetType().Name}: {ex.Message})");
+        }
     }
 
     // ── Loopback HTTP listener ──────────────────────────────────────────
@@ -326,7 +262,6 @@ public sealed class OidcAuthService : IDisposable
             var error = query["error"];
             if (!string.IsNullOrEmpty(error))
             {
-                IsAuthenticated = false;
                 AuthStateChanged?.Invoke();
                 return;
             }
@@ -335,7 +270,6 @@ public sealed class OidcAuthService : IDisposable
             var code = query["code"];
             if (string.IsNullOrEmpty(code))
             {
-                IsAuthenticated = false;
                 AuthStateChanged?.Invoke();
                 return;
             }
@@ -348,7 +282,6 @@ public sealed class OidcAuthService : IDisposable
         }
         catch
         {
-            IsAuthenticated = false;
             AuthStateChanged?.Invoke();
         }
     }
@@ -357,10 +290,9 @@ public sealed class OidcAuthService : IDisposable
 
     private async Task ExchangeCodeForTokensAsync(string code)
     {
-        var serverUrl = _settingsService.Settings.ServerUrl?.TrimEnd('/');
-        if (string.IsNullOrEmpty(serverUrl) || _codeVerifier is null || _redirectUri is null || _clientId is null)
+        var serverUrl = _loginServerUrl;
+        if (serverUrl is null || _codeVerifier is null || _redirectUri is null || _clientId is null)
         {
-            IsAuthenticated = false;
             AuthStateChanged?.Invoke();
             return;
         }
@@ -381,7 +313,6 @@ public sealed class OidcAuthService : IDisposable
             var response = await _httpClient.PostAsync($"{serverUrl}/api/oauth/token", content);
             if (!response.IsSuccessStatusCode)
             {
-                IsAuthenticated = false;
                 AuthStateChanged?.Invoke();
                 return;
             }
@@ -389,7 +320,6 @@ public sealed class OidcAuthService : IDisposable
             var tokenResponse = await response.Content.ReadFromJsonAsync<OAuthTokenResponse>();
             if (tokenResponse is null)
             {
-                IsAuthenticated = false;
                 AuthStateChanged?.Invoke();
                 return;
             }
@@ -407,14 +337,13 @@ public sealed class OidcAuthService : IDisposable
                 Scopes = scopes.ToList().AsReadOnly(),
             };
 
-            await _credentialStore.SaveCredentialsAsync(credentials);
-            IsAuthenticated = true;
-            ScheduleRefresh(tokenResponse.ExpiresIn);
+            await _tokens.SaveAsync(credentials);
+            _signedOutByPerson = false;
+            _issuer = serverUrl;
             AuthStateChanged?.Invoke();
         }
         catch
         {
-            IsAuthenticated = false;
             AuthStateChanged?.Invoke();
         }
         finally
@@ -422,6 +351,7 @@ public sealed class OidcAuthService : IDisposable
             _codeVerifier = null;
             _redirectUri = null;
             _clientId = null;
+            _loginServerUrl = null;
         }
     }
 
@@ -444,39 +374,8 @@ public sealed class OidcAuthService : IDisposable
         return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
     }
 
-    // ── Refresh scheduling ──────────────────────────────────────────────
-
-    private void ScheduleRefresh(int expiresInSeconds)
-    {
-        _refreshTimer?.Dispose();
-
-        // Refresh 2 minutes before expiry, minimum 30 seconds from now
-        var refreshInMs = Math.Max(30_000, (expiresInSeconds - 120) * 1000);
-        _refreshTimer = new Timer(
-            _ =>
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await RefreshTokensAsync();
-                    }
-                    catch
-                    {
-                        // Refresh failure is handled within RefreshTokensAsync;
-                        // this catch prevents unobserved task exceptions.
-                    }
-                });
-            },
-            null,
-            refreshInMs,
-            Timeout.Infinite
-        );
-    }
-
     public void Dispose()
     {
-        _refreshTimer?.Dispose();
         StopLoopbackListener();
         _httpClient.Dispose();
     }

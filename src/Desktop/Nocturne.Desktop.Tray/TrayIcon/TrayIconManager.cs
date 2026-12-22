@@ -54,7 +54,7 @@ public sealed class TrayIconManager : IDisposable
         _taskbarIcon.ContextFlyout = contextMenu;
     }
 
-    public async Task UpdateAsync(V4GlucoseReading? reading, TraySettings settings)
+    public async Task UpdateAsync(V4GlucoseReading? reading, TraySettings settings, bool signedIn)
     {
         var iconBytes = await _iconRenderer.RenderIconAsync(reading, settings);
 
@@ -63,7 +63,7 @@ public sealed class TrayIconManager : IDisposable
 
         _taskbarIcon.ToolTipText = reading is not null
             ? FormatTooltip(reading, settings)
-            : "Nocturne - No data";
+            : signedIn ? "Nocturne - No data" : "Nocturne - Signed out";
     }
 
     public async Task SetConnectingAsync(TraySettings settings)

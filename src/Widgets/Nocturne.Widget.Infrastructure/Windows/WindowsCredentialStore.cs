@@ -140,29 +140,6 @@ public class WindowsCredentialStore : ICredentialStore
     }
 
     /// <inheritdoc />
-    public async Task UpdateTokensAsync(string accessToken, string? refreshToken, int expiresIn)
-    {
-        var existing = await GetCredentialsAsync();
-        if (existing is null)
-        {
-            throw new InvalidOperationException("No existing credentials to update");
-        }
-
-        var updated = new NocturneCredentials
-        {
-            ApiUrl = existing.ApiUrl,
-            ClientId = existing.ClientId,
-            AccessToken = accessToken,
-            RefreshToken = refreshToken ?? existing.RefreshToken,
-            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(expiresIn),
-            Scopes = existing.Scopes,
-        };
-
-        await SaveCredentialsAsync(updated);
-        _logger.LogInformation("OAuth tokens refreshed successfully");
-    }
-
-    /// <inheritdoc />
     public Task DeleteCredentialsAsync()
     {
         try

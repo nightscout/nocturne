@@ -1,18 +1,17 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Desktop.Tray.Extensions;
+using Nocturne.Widget.Contracts.Live;
 using TimeAgoHelper = Nocturne.Widget.Contracts.Helpers.TimeAgoHelper;
 
 namespace Nocturne.Desktop.Tray.Services;
 
 /// <summary>
-/// Observable glucose state that drives the tray icon and flyout UI.
-/// Maintains the current reading and a rolling history buffer for the chart.
+/// Observable glucose state that drives the tray icon and flyout UI: the current reading and the
+/// readings of the chart, both from the last summary read.
 /// </summary>
 public sealed partial class GlucoseStateService : ObservableObject, IDisposable
 {
-    private const int MaxHistorySize = 1000;
-
     [ObservableProperty]
     public partial V4GlucoseReading? CurrentReading { get; set; }
 
@@ -22,115 +21,42 @@ public sealed partial class GlucoseStateService : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsStale { get; set; }
 
-    private readonly List<V4GlucoseReading> _history = [];
     private readonly object _lock = new();
+    private IReadOnlyList<V4GlucoseReading> _history = [];
     private Timer? _staleTimer;
 
+    /// <summary>Raised on the thread that made the change, which for staleness is a timer's.</summary>
     public event Action? StateChanged;
-
-    public IReadOnlyList<V4GlucoseReading> History
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _history.ToList();
-            }
-        }
-    }
 
     public GlucoseStateService()
     {
         _staleTimer = new Timer(CheckStaleness, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
-    public void ProcessReading(V4GlucoseReading reading)
+    /// <summary>Shows a summary that was read for <paramref name="hours"/> hours.</summary>
+    public void Apply(V4SummaryResponse summary, int hours)
     {
         lock (_lock)
         {
-            if (_history.Any(h => h.Mills == reading.Mills))
-            {
-                return;
-            }
-
-            _history.Add(reading);
-            _history.Sort((a, b) => a.Mills.CompareTo(b.Mills));
-
-            while (_history.Count > MaxHistorySize)
-            {
-                _history.RemoveAt(0);
-            }
+            _history = GlucoseHistory.Merge(_history, summary, hours);
         }
 
-        if (CurrentReading is null || reading.Mills >= CurrentReading.Mills)
-        {
-            CurrentReading = reading;
-            IsStale = false;
-        }
-
+        CurrentReading = summary.Current;
+        IsStale = summary.Current is { } current && TimeAgoHelper.IsStale(current.GetTimestamp());
         StateChanged?.Invoke();
     }
 
-    public void SetHistory(IEnumerable<V4GlucoseReading> readings)
+    /// <summary>Forgets every reading, when they are no longer those of the person signed in.</summary>
+    public void Clear()
     {
         lock (_lock)
         {
-            _history.Clear();
-            _history.AddRange(readings);
-            _history.Sort((a, b) => a.Mills.CompareTo(b.Mills));
-
-            while (_history.Count > MaxHistorySize)
-            {
-                _history.RemoveAt(0);
-            }
+            _history = [];
         }
 
-        var latest = _history.LastOrDefault();
-        if (latest is not null)
-        {
-            CurrentReading = latest;
-            IsStale = TimeAgoHelper.IsStale(latest.GetTimestamp());
-        }
-
+        CurrentReading = null;
+        IsStale = false;
         StateChanged?.Invoke();
-    }
-
-    public void MergeReadings(IEnumerable<V4GlucoseReading> readings)
-    {
-        var added = false;
-        lock (_lock)
-        {
-            foreach (var reading in readings)
-            {
-                if (_history.Any(h => h.Mills == reading.Mills))
-                    continue;
-
-                _history.Add(reading);
-                added = true;
-            }
-
-            if (added)
-            {
-                _history.Sort((a, b) => a.Mills.CompareTo(b.Mills));
-
-                while (_history.Count > MaxHistorySize)
-                {
-                    _history.RemoveAt(0);
-                }
-            }
-        }
-
-        if (added)
-        {
-            var latest = _history.LastOrDefault();
-            if (latest is not null && (CurrentReading is null || latest.Mills >= CurrentReading.Mills))
-            {
-                CurrentReading = latest;
-                IsStale = TimeAgoHelper.IsStale(latest.GetTimestamp());
-            }
-
-            StateChanged?.Invoke();
-        }
     }
 
     public IReadOnlyList<V4GlucoseReading> GetReadingsForChart(int hours)
@@ -144,10 +70,10 @@ public sealed partial class GlucoseStateService : ObservableObject, IDisposable
 
     private void CheckStaleness(object? state)
     {
-        if (CurrentReading is not null)
+        if (CurrentReading is { } current)
         {
             var wasStale = IsStale;
-            IsStale = TimeAgoHelper.IsStale(CurrentReading.GetTimestamp());
+            IsStale = TimeAgoHelper.IsStale(current.GetTimestamp());
 
             if (IsStale != wasStale)
             {
