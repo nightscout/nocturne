@@ -46807,11 +46807,9 @@ msgid "This invite gives access that lasts longer than yours."
 msgstr "Cette invitation accorde un accès plus long que le vôtre."
 
 #: src/lib/components/members/RolesSection.svelte
-#: src/lib/components/members/RolesSection.svelte
 msgid "A member whose access lasts longer than yours has this role."
 msgstr "Un membre dont l'accès dure plus longtemps que le vôtre possède ce rôle."
 
-#: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 msgid "An invite that gives access longer than yours uses this role."
 msgstr "Une invitation accordant un accès plus long que le vôtre utilise ce rôle."
@@ -47837,9 +47835,8 @@ msgstr "Retirer l'accès de {0} ? Le personnel de l'équipe perdra immédiatemen
 msgid "A team has this role, so it can hold only permissions for data and you cannot delete it."
 msgstr "Ce rôle est attribué à une équipe : il ne peut donc contenir que des autorisations d'accès aux données et vous ne pouvez pas le supprimer."
 
-#: src/lib/components/members/RolesSection.svelte
-msgid "A team has this role, so only an owner can add permissions to it."
-msgstr "Ce rôle est attribué à une équipe : seul un propriétaire peut donc y ajouter des autorisations."
+#~ msgid "A team has this role, so only an owner can add permissions to it."
+#~ msgstr "Ce rôle est attribué à une équipe : seul un propriétaire peut donc y ajouter des autorisations."
 
 #: src/lib/components/members/RolesSection.svelte
 msgid "<0/>Held by a team"
@@ -65309,4 +65306,48 @@ msgstr ""
 #. 0: name
 #: src/lib/stores/window-list.svelte.ts
 msgid "{0} backfill"
+msgstr ""
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "This member can see more history than you can give. You cannot change their access or remove them."
+msgstr ""
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "This member has a permission that you cannot give. You cannot remove them or change their end date or 24-hour limit."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team has this role, so only an owner can make this change."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A member who can see more history than you can give has this role."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "An invite that gives more history than you can give uses this role."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "Only an owner can change its permissions."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "This role has a permission that you cannot give, so you cannot delete it."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team has this role, so only an owner can change its permissions. You can change its name and description."
+msgstr ""
+
+#: src/lib/components/members/TeamAccessCard.svelte
+msgid "Only an owner of this site can stop the access of a team."
+msgstr ""
+
+#: src/lib/components/rbac/PermissionCategorySelector.svelte
+msgid "You cannot change a permission that you cannot give."
 msgstr ""
