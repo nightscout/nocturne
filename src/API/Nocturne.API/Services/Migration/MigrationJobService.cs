@@ -2068,7 +2068,7 @@ internal class MigrationJob
                 var result = await decomposer.DecomposeBatchAsync(
                     [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
                 await decomposer.RecordAppliedAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit)], ct);
+                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
                 return result;
             };
         });

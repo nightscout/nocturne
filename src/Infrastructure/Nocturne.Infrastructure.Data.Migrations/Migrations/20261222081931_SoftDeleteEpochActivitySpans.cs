@@ -6,8 +6,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
     /// Soft-deletes, as a system delete, every live activity span (<c>Exercise</c>, <c>Illness</c>, <c>Travel</c>,
-    /// <c>Motion</c>) that starts exactly at the Unix epoch: an activity an earlier build imported with no time of its
-    /// own. An import now skips such an activity. Each tenant that had any gets one <c>bulk_delete</c> summary row in
+    /// <c>Motion</c>) that starts exactly at the Unix epoch: the known ones are activities an earlier build imported
+    /// with no time of their own. An import now skips such an activity. Each tenant that had any gets one <c>bulk_delete</c> summary row in
     /// <c>mutation_audit_log</c>, with the system as its actor, naming <see cref="Scope"/> and the count.
     /// </summary>
     /// <remarks>
@@ -17,8 +17,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// rows to a millisecond, so a v3 history client is told of the delete in pages it can read.
     /// </para>
     /// <para>
-    /// Nothing is repointed. A duplicate group matches spans within minutes of each other, so the group of an epoch
-    /// span holds only epoch spans, which are all deleted here. Supersession ends a span only by one that starts
+    /// Nothing is repointed. A duplicate group holds spans within the matching window of each other, so the group of
+    /// an epoch span holds epoch spans, which are all deleted here, and at most a span dated within that window of
+    /// the epoch, which stays hidden if a deleted one led it. Supersession ends a span only by one that starts
     /// later, so an epoch span ends no span that starts after the epoch.
     /// </para>
     /// <para>
@@ -28,7 +29,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </para>
     /// </remarks>
     [NotOverlapSafe("Soft-deletes existing state_spans rows. A build still serving dates an imported activity by a created_at of 1970-01-01T00:00:00Z, so it can store an epoch span after this pass, which nothing revisits.")]
-    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the live Exercise, Illness, Travel and Motion state spans that start at the Unix epoch. It writes deleted_at, deleted_by_user and sys_updated_at only: no insulin, carbs, time, duration or rate, and no identity column. The rows come from a Nightscout import, which write-back never sends, but the migration does not filter on written_live, so a span a person edited since would keep its upstream copy.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the live Exercise, Illness, Travel and Motion state spans that start at the Unix epoch. It writes deleted_at, deleted_by_user and sys_updated_at only: no insulin, carbs, time, duration or rate, and no identity column. The known rows come from a Nightscout import, which write-back never sends, but the migration takes any source, so a live upload dated at the epoch, or a span a person edited since, keeps its upstream copy.")]
     public partial class SoftDeleteEpochActivitySpans : Migration
     {
         internal const string Scope = "epoch_activity_span_cleanup";

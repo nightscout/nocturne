@@ -60,7 +60,7 @@ public class DecompositionResult
     public int SkippedInsulinNotTaken { get; set; }
 
     /// <summary>
-    /// Legacy records an import did not write because they carry no time of their own. A live upload
+    /// Legacy records an import did not write because they carry no time of their own. An upload
     /// is dated by its receipt instead.
     /// </summary>
     public int SkippedUndated { get; set; }

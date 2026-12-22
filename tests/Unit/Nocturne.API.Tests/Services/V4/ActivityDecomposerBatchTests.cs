@@ -413,13 +413,15 @@ public class ActivityDecomposerBatchTests : IDisposable
         activity.UtcOffset.Should().BeNull();
     }
 
-    [Fact]
-    public async Task DecomposeBatchAsync_AnUploadedHeartRateWithoutAnyTime_IsStoredAtReceipt()
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task DecomposeBatchAsync_AHeartRateWithoutAnyTimeOutsideAnImport_IsStoredAtReceipt(WriteOrigin origin)
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(
             """{"_id":"hr-no-time","type":"hr-bpm","bpm":64}""")!;
 
-        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Live);
+        var result = await _decomposer.DecomposeBatchAsync([activity], origin);
 
         _context.HeartRates.Should().ContainSingle().Which.Timestamp
             .Should().Be(ReceivedAt.UtcDateTime);
@@ -437,6 +439,7 @@ public class ActivityDecomposerBatchTests : IDisposable
             .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
         Activity Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
 
+        using var import = NightscoutImport.Begin();
         var result = await _decomposer.DecomposeBatchAsync(
         [
             Read("""{"_id":"exercise-no-time","type":"Exercise"}"""),
@@ -460,10 +463,13 @@ public class ActivityDecomposerBatchTests : IDisposable
     [InlineData("""{"_id":"a","type":"Exercise","timestamp":1780000000000}""")]
     [InlineData("""{"_id":"a","type":"Exercise","timeStamp":1780000000000}""")]
     [InlineData("""{"_id":"a","type":"Exercise","created_at":"2026-05-28T20:26:40Z"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"Thu May 28 2026 22:26:40 GMT+0200 (Central European Summer Time)"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"2026-05-28T22:26:40+02:00[Europe/Berlin]"}""")]
     public async Task DecomposeBatchAsync_AnImportedActivityWithATimeOfItsOwn_IsStoredAtIt(string json)
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
 
+        using var import = NightscoutImport.Begin();
         var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
 
         result.SkippedUndated.Should().Be(0);
@@ -478,6 +484,7 @@ public class ActivityDecomposerBatchTests : IDisposable
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
 
+        using var import = NightscoutImport.Begin();
         var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
 
         result.SkippedUndated.Should().Be(1);

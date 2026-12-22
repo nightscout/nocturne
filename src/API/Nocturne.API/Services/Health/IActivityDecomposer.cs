@@ -17,14 +17,11 @@ public interface IActivityDecomposer
     /// <summary>
     /// Decomposes a batch of legacy Activities. Heart rates into heart_rates, step counts into
     /// step_counts and the rest as StateSpans are written with a fixed number of queries whatever the
-    /// batch's size. Sleep is upserted into sleep_sessions per record.
+    /// batch's size. Sleep is upserted into sleep_sessions per record. Under a <c>NightscoutImport</c> an activity
+    /// that carries no time of its own is not written and is counted in <see cref="DecompositionResult.SkippedUndated"/>.
     /// </summary>
     /// <param name="activities">The activities, in arrival order.</param>
-    /// <param name="origin">
-    /// Write classification of the written records. Under <see cref="WriteOrigin.Backfill"/> an activity that
-    /// carries no time of its own is not written and is counted in
-    /// <see cref="DecompositionResult.SkippedUndated"/>: an import has no receipt time that is the record's.
-    /// </param>
+    /// <param name="origin">Write classification of the written records.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>What each activity wrote, by batch index.</returns>
     Task<ActivityDecomposition> DecomposeBatchAsync(
