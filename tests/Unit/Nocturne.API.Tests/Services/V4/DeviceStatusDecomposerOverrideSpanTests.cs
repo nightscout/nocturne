@@ -733,7 +733,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         var keepsSpan = await _decomposer.DeleteStoredAsync("ds-1", WriteOrigin.Live);
         var deletesSpan = await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
 
-        deletesSpan.Records.Should().Be(keepsSpan.Records + 1, "the span the delete took is one more record it deleted");
+        deletesSpan.Should().Be(keepsSpan + 1, "the span the delete took is one more record it deleted");
     }
 
     [Fact]

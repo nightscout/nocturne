@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -95,22 +94,13 @@ internal interface IDeviceStatusDecomposer
     /// snapshot's uuid when it has none.</param>
     /// <param name="origin">Write classification, as for <see cref="DecomposeBatchAsync"/>.</param>
     /// <param name="ct">Cancels the operation.</param>
-    /// <returns>What was deleted; <see cref="DeviceStatusDeletion.None"/> when nothing is stored under the id.</returns>
-    Task<DeviceStatusDeletion> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default);
+    /// <returns>Total number of v4 records deleted; 0 when nothing is stored under the id.</returns>
+    Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// The deleted override spans an erasure of a device status takes with it: of <paramref name="retracted"/>, which
-    /// its delete returned, and of the spans stored under the key of its deleted <paramref name="snapshots"/>, those
-    /// that hold only what the status sent.
+    /// The deleted override spans an erasure of a device status takes with it: of the spans stored under the key of
+    /// its deleted <paramref name="snapshots"/>, those that hold only what the status sent.
     /// </summary>
     Task<IReadOnlyList<StoredTombstone>> GetErasableOverridesAsync(
-        IReadOnlyList<RetractedOverride> retracted, IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default);
-}
-
-/// <summary>What the delete of one stored device status deleted.</summary>
-/// <param name="Records">The number of v4 records, the override spans included.</param>
-/// <param name="Overrides">The override spans.</param>
-internal sealed record DeviceStatusDeletion(int Records, IReadOnlyList<RetractedOverride> Overrides)
-{
-    public static readonly DeviceStatusDeletion None = new(0, []);
+        IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default);
 }

@@ -5,7 +5,6 @@ using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -410,8 +409,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// next status instead, or is deleted when there is none. A span whose end the fold set stays ended; one
     /// the store ended at the opened span follows its start (<see cref="IStateSpanService.UpdateStateSpanAsync"/>).
     /// </summary>
-    /// <returns>The spans deleted.</returns>
-    private async Task<IReadOnlyList<RetractedOverride>> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
+    private async Task<int> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
         var device = group.Aps?.Device ?? group.Pump?.Device ?? group.Uploader?.Device;
         var opened = (await _stateSpanService.GetStateSpansAsync(
@@ -423,7 +421,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             .Where(s => IsUploaderSpan(s, device) && s.StartTimestamp == group.Timestamp && s.Id is not null)
             .ToList();
 
-        var deleted = new List<RetractedOverride>();
+        var deleted = 0;
         foreach (var span in opened)
         {
             if (await FirstApsBetweenAsync(device, group.Timestamp, span.EndTimestamp, group.LegacyId, ct) is { } next)
@@ -433,7 +431,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             }
             else if ((await _stateSpanService.DeleteStateSpanAsync(span.Id!, origin, ct)).Count > 0)
             {
-                deleted.Add(new RetractedOverride(span, group.Aps?.OverrideJson));
+                deleted++;
             }
         }
 
@@ -445,23 +443,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// A copy from another source that the delete took with the span is not among them, since the status did not send it.
     /// </remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetErasableOverridesAsync(
-        IReadOnlyList<RetractedOverride> retracted, IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default)
+        IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default)
     {
-        var candidates = (await _stateSpanService.GetDeletedStatusOverridesAsync(snapshots, ct)).ToList();
-        if (retracted.Count > 0)
-        {
-            const string table = "state_spans";
-            var rows = await _stateSpanService.ResolveDeletedAsync([.. retracted.Select(r => r.Span.Id!)], ct);
-            candidates.AddRange(
-                from row in rows
-                let taken = retracted.First(r => r.Span.Id == row.Value.SentId)
-                select new DeletedStatusOverride(
-                    new StoredTombstone(table, row.Key, CorrelationId: null, !_auditContext.IsSystemMutation()),
-                    taken.Span, taken.SentOverrideJson));
-        }
-
         var erasable = new List<StoredTombstone>();
-        foreach (var candidate in candidates.DistinctBy(c => c.Tombstone.Id))
+        foreach (var candidate in await _stateSpanService.GetDeletedStatusOverridesAsync(snapshots, ct))
         {
             if (IsAsSent(candidate) && !await AnotherStatusAtAsync(candidate.Span, ct))
                 erasable.Add(candidate.Tombstone);
@@ -471,15 +456,28 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Whether the span still holds the override the status sent. A person's edit leaves no mark on the row, so one
-    /// that changed the name, scale factor or state is read from the difference; one that changed only the end reads
-    /// as an end a later status gave. An override that is not stored has nothing to differ from.
+    /// Whether the span is known to still hold the override the status sent. A person's edit leaves no mark on the
+    /// row, so one of the name, scale factor, target range or state is read from the difference. Any other edit is
+    /// not seen: a changed end reads as an end a later status gave. With no readable override there is nothing to
+    /// compare, and an erasure cannot be undone, so the answer is no.
     /// </summary>
-    private static bool IsAsSent(DeletedStatusOverride candidate) =>
-        candidate.Span.State == nameof(OverrideState.Custom)
-        && (candidate.SentOverrideJson is not { } json
-            || JsonSerializer.Deserialize<OverrideStatus>(json, JsonOptions) is not { } sent
-            || NamesOverride(candidate.Span.Metadata, BuildOverrideMetadata(sent)));
+    private bool IsAsSent(DeletedStatusOverride candidate)
+    {
+        if (candidate.Span.State != nameof(OverrideState.Custom)
+            || DeviceStatusProjectionService.DeserializeOrNull<OverrideStatus>(candidate.SentOverrideJson, Logger) is not { } sent)
+            return false;
+
+        var observed = BuildOverrideMetadata(sent);
+        return NamesOverride(candidate.Span.Metadata, observed)
+            && SameBound("currentCorrectionRange.minValue")
+            && SameBound("currentCorrectionRange.maxValue");
+
+        // A bound converted from mmol/L has more digits as stored JSON than TryReadDecimal keeps of a double.
+        bool SameBound(string key) => Bound(candidate.Span.Metadata, key) == Bound(observed, key);
+
+        static decimal? Bound(Dictionary<string, object>? metadata, string key) =>
+            ((double?)metadata.TryReadDecimal(key))?.ToDecimal();
+    }
 
     /// <summary>Whether a stored status of the span's device has the time the span starts at.</summary>
     private async Task<bool> AnotherStatusAtAsync(StateSpan span, CancellationToken ct)
@@ -634,7 +632,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             List<(BatchStatus Status, int Index)> invalidating = RemovesNothing ? [] : sorted.Invalidating;
             foreach (var (status, _) in invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
             {
-                if (await DeleteStoredAsync(status.LegacyId!, origin, ct) is { Records: > 0 })
+                if (await DeleteStoredAsync(status.LegacyId!, origin, ct) > 0)
                     result.AddInvalidated(status.Status);
             }
 
@@ -1743,10 +1741,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// group; the rest (a status stored without one) by id. Deletes take the caller's attribution, so a
     /// user's delete leaves tombstones that refuse a re-upload.
     /// </remarks>
-    public async Task<DeviceStatusDeletion> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default)
+    public async Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default)
     {
         if (await LoadStoredGroupAsync(storedId, ct) is not { } group)
-            return DeviceStatusDeletion.None;
+            return 0;
 
         var deleted = 0;
         if (group.Aps?.LegacyId == group.LegacyId || group.Pump?.LegacyId == group.LegacyId
@@ -1762,13 +1760,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         deleted += await DeleteUnkeyedAsync(_uploaderRepo, group.Uploader, group.LegacyId, origin, ct);
         deleted += await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         deleted += await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
-        var overrides = await RetractOverrideAsync(group, origin, ct);
-        deleted += overrides.Count;
+        deleted += await RetractOverrideAsync(group, origin, ct);
 
         if (deleted > 0)
             Logger.LogDebug("Deleted {Count} v4 records for device status {StoredId}", deleted, storedId);
 
-        return new DeviceStatusDeletion(deleted, overrides);
+        return deleted;
     }
 
     private static async Task<int> DeleteUnkeyedAsync<TRecord>(

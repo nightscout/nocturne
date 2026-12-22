@@ -39,7 +39,7 @@ public class DeviceStatusServiceWriteTests
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer
             .Setup(d => d.DeleteStoredAsync(uuid.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DeviceStatusDeletion(2, []));
+            .ReturnsAsync(2);
 
         var deleted = await Service(decomposer.Object).DeleteDeviceStatusAsync(MongoObjectId.FromGuid(uuid));
 
@@ -66,7 +66,7 @@ public class DeviceStatusServiceWriteTests
             .ReturnsAsync(new ApsSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DeviceStatusDeletion(3, []));
+            .ReturnsAsync(3);
 
         var deleted = await Service(decomposer.Object)
             .DeleteDeviceStatusesAsync(FindQuery.ParseDeviceStatus($"find[_id]={StoredId}"));
@@ -111,7 +111,7 @@ public class DeviceStatusServiceWriteTests
             ]);
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer.Setup(d => d.DeleteStoredAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DeviceStatusDeletion(1, []));
+            .ReturnsAsync(1);
 
         var count = await Service(decomposer.Object)
             .DeleteDeviceStatusesAsync(FindQuery.ParseDeviceStatus("find[isValid][$ne]=true"));

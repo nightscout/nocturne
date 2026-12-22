@@ -143,30 +143,22 @@ internal sealed class DeviceStatusService(
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    public async Task<IReadOnlyList<RetractedOverride>?> DeleteDeviceStatusForErasureAsync(
-        string id, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default)
     {
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted)
-            return null;
-
-        var deletion = await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken);
-        if (deletion.Records == 0)
-            return null;
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
+            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken) == 0)
+            return false;
 
         await PublishAsync(deleted: [deleted]);
         await events.OnDeletedAsync(deleted, cancellationToken);
 
-        return deletion.Overrides;
+        return true;
     }
 
-    public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
-        await DeleteDeviceStatusForErasureAsync(id, cancellationToken) is not null;
-
-    public async Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(
-        string id, IReadOnlyList<RetractedOverride> retracted, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default)
     {
         var status = await store.GetTombstonesAsync(id, cancellationToken);
-        return [.. status, .. await decomposer.GetErasableOverridesAsync(retracted, status, cancellationToken)];
+        return [.. status, .. await decomposer.GetErasableOverridesAsync(status, cancellationToken)];
     }
 
     public async Task<long> DeleteDeviceStatusesAsync(FindQuery find, CancellationToken cancellationToken = default)
@@ -180,7 +172,7 @@ internal sealed class DeviceStatusService(
         foreach (var status in matching.Where(s => s.IsValid != false))
         {
             if (!string.IsNullOrEmpty(status.Id)
-                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken) is { Records: > 0 })
+                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken) > 0)
                 deleted.Add(status);
         }
 
