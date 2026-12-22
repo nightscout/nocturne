@@ -133,16 +133,18 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>Publishes <paramref name="served"/> as the Nightscout connector's pull does, writing back to <paramref name="upstream"/>.</summary>
-    private async Task<Raised> PullAsync(HttpMessageHandler upstream, IEnumerable<JsonObject> served)
+    /// <param name="recent">Whether the pull reads again what a crawl before it stored.</param>
+    private async Task<Raised> PullAsync(HttpMessageHandler upstream, IEnumerable<JsonObject> served, bool recent = false)
     {
         await using var scope = OpenTenantScope();
         var raised = new Raised(WriteBack(upstream, scope.ServiceProvider));
         await PublishPulledAsync(
-            served, ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised), scope);
+            served, ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised), scope, recent);
         return raised;
     }
 
-    private static async Task PublishPulledAsync(IEnumerable<JsonObject> served, TreatmentService service, AsyncServiceScope scope)
+    private static async Task PublishPulledAsync(
+        IEnumerable<JsonObject> served, TreatmentService service, AsyncServiceScope scope, bool recent = false)
     {
         var pulled = served.Select(document =>
         {
@@ -154,7 +156,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
         var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
             ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
-        (await publisher.PublishTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
+        if (recent)
+            (await publisher.PublishRecentTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().NotBeNull();
+        else
+            (await publisher.PublishTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
     }
 
     /// <summary>Imports <paramref name="served"/> from a Nightscout that serves them, and answers how the run went.</summary>
@@ -1035,6 +1040,138 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
         again.Created.Should().BeEmpty();
         again.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A meal a connector stored with its carbs under a legacy id of their own, both halves sent upstream.
+    /// </summary>
+    /// <returns>
+    /// The copies upstream holds, each under the ObjectId its half was sent as: the carbs as sent, the meal
+    /// edited there since.
+    /// </returns>
+    private async Task<(JsonObject EditedMeal, JsonObject Carbs)> SentApartMealAsync(string mealId, string carbsId)
+    {
+        var slot = UniqueSlot();
+        JsonObject Document(string id, string eventType, string dose, double amount) => new()
+        {
+            ["_id"] = MongoObjectId.Coerce(id),
+            ["eventType"] = eventType,
+            [dose] = amount,
+            ["created_at"] = At(slot),
+        };
+        var meal = Document(mealId, "Meal Bolus", "insulin", 2);
+        var carbs = Document(carbsId, "Carb Correction", "carbs", 30);
+
+        await using var scope = OpenTenantScope();
+        var correlation = Guid.CreateVersion7();
+        await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
+        {
+            Timestamp = slot.UtcDateTime,
+            Insulin = 2,
+            LegacyId = mealId,
+            CorrelationId = correlation,
+            DataSource = Uploader,
+        }, WriteOrigin.Live);
+        await scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().CreateAsync(new CarbIntake
+        {
+            Timestamp = slot.UtcDateTime,
+            Carbs = 30,
+            LegacyId = carbsId,
+            CorrelationId = correlation,
+            DataSource = Uploader,
+        }, WriteOrigin.Live);
+        await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().RecordSentAsync(
+        [
+            new WriteBackSentRecord(mealId, null, [FingerprintOf(meal)]),
+            new WriteBackSentRecord(carbsId, null, [FingerprintOf(carbs)]),
+        ]);
+
+        meal["insulin"] = 3.5;
+        return (meal, carbs);
+    }
+
+    [Theory]
+    [InlineData("objectid", false)]
+    [InlineData("uuid", false)]
+    [InlineData("uuid upper-case identifier", false)]
+    [InlineData("other", false)]
+    [InlineData("objectid", true)]
+    [InlineData("uuid", true)]
+    public async Task AMealPulledWithoutCarbs_KeepsThoseStoredApart_WhenTheyComeBackAsAnEcho(string shape, bool recent)
+    {
+        var mealId = MongoObjectId.NewObjectId();
+        var carbsId = shape switch
+        {
+            "objectid" => MongoObjectId.NewObjectId(),
+            "other" => $"integration-carbs-{Guid.NewGuid():N}",
+            _ => Guid.NewGuid().ToString(),
+        };
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var (meal, carbs) = await SentApartMealAsync(mealId, carbsId);
+        if (shape == "uuid upper-case identifier")
+        {
+            carbs["_id"] = MongoObjectId.NewObjectId();
+            carbs["identifier"] = carbsId.ToUpperInvariant();
+        }
+        var before = await CarbIntakesAsync(carbsId);
+
+        var raised = await PullAsync(upstream, [meal, carbs], recent);
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        before.Should().ContainSingle().Which.Amount.Should().Be(30);
+        (await CarbIntakesAsync(carbsId)).Should().Equal(before);
+        (await CarbIntakesAsync((string)carbs["_id"]!)).Should().HaveCount(shape == "objectid" ? 1 : 0);
+        raised.Created.Should().BeEmpty();
+        raised.Updated.Should().ContainSingle("only the meal is announced").Which.Insulin.Should().Be(3.5);
+        upstream.Writes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMealPulledWithoutCarbs_LosesThoseStoredApart_WhenTheyDoNotComeBack(bool recent)
+    {
+        var mealId = MongoObjectId.NewObjectId();
+        var carbsId = MongoObjectId.NewObjectId();
+        var (meal, _) = await SentApartMealAsync(mealId, carbsId);
+
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [meal], recent);
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        (await CarbIntakesAsync(carbsId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MealsPulledWithoutCarbs_OnlyKeepTheCarbsThatComeBack()
+    {
+        string[] carbsIds = [MongoObjectId.NewObjectId(), Guid.NewGuid().ToString(), MongoObjectId.NewObjectId()];
+        var served = new List<JsonObject>();
+        for (var i = 0; i < carbsIds.Length; i++)
+        {
+            var (meal, carbs) = await SentApartMealAsync(MongoObjectId.NewObjectId(), carbsIds[i]);
+            served.Add(meal);
+            if (i == 1)
+                served.Add(carbs);
+        }
+
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), served);
+
+        (await CarbIntakesAsync(carbsIds[0])).Should().BeEmpty();
+        (await CarbIntakesAsync(carbsIds[1])).Should().ContainSingle().Which.Amount.Should().Be(30);
+        (await CarbIntakesAsync(carbsIds[2])).Should().BeEmpty();
+    }
+
+    /// <summary>Carbs changed upstream since they were sent are an edit, not an echo.</summary>
+    [Fact]
+    public async Task AMealPulledWithoutCarbs_TakesTheUpstreamEditOfThoseStoredApart()
+    {
+        var carbsId = MongoObjectId.NewObjectId();
+        var (meal, carbs) = await SentApartMealAsync(MongoObjectId.NewObjectId(), carbsId);
+        carbs["carbs"] = 55;
+
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [meal, carbs]);
+
+        (await CarbIntakesAsync(carbsId)).Should().ContainSingle().Which.Amount.Should().Be(55);
     }
 
     /// <summary>

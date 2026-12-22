@@ -1907,14 +1907,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : null;
 
         // Carbs whose id the batch writes under are not dropped with their meal: the treatment sent under it decides
-        // what becomes of them, even when it is refused. An echo keeps them too, since the source still serves
-        // them. An upload that writes nothing, such as an unsupported type or an invalid one, keeps nothing.
+        // what becomes of them, even when it is refused. An echo keeps them too, in the batch or left out of it
+        // (EchoedTreatments), since the source still serves them. An upload that writes nothing, such as an
+        // unsupported type or an invalid one, keeps nothing.
         var sentCarbs = models.CarbIntakes.Select(c => c.LegacyId).ToHashSet();
         var echoed = echoes.Select(e => LegacyIdCase.Stored(e.Id)).ToHashSet();
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())
         {
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
-            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey) || echoed.Contains(carbsKey))
+            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
+                || echoed.Contains(carbsKey) || EchoedTreatments.Names(carbsKey))
                 models.AbsentMealCarbs.Remove(meal);
         }
 
@@ -3871,7 +3873,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
         string source, IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
     {
-        var identified = (await PlanForRepublishAsync(treatments, ct)).Where(t => t.Id is { Length: > 0 }).ToList();
+        var (pulled, echoes) = await PlanForRepublishAsync(treatments, ct);
+        var identified = pulled.Where(t => t.Id is { Length: > 0 }).ToList();
         if (identified.Count == 0)
             return new TreatmentRepublish([], []);
 
@@ -3912,7 +3915,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
-        return new TreatmentRepublish(republish, spans);
+        return new TreatmentRepublish(republish, spans) { Echoes = echoes };
     }
 
     /// <summary>
@@ -3977,8 +3980,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// treatment is published (<see cref="ResolveStoredIdentitiesAsync"/>), which carries the plan
     /// out rather than making it again.
     /// </summary>
-    /// <returns>The treatments that are not write-back echoes.</returns>
-    private async Task<IReadOnlyList<Treatment>> PlanForRepublishAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
+    /// <returns>The treatments that are not write-back echoes, and those that are.</returns>
+    private async Task<(IReadOnlyList<Treatment> Pulled, IReadOnlyList<Treatment> Echoes)> PlanForRepublishAsync(
+        IReadOnlyList<Treatment> treatments, CancellationToken ct)
     {
         await SettleIdentitiesAsync(treatments, ct);
 
@@ -3989,7 +3993,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             _identities.AddOrUpdate(treatment, new StoredIdentity(planned));
         }
 
-        return [.. treatments.Where(t => !(_identities.TryGetValue(t, out var identity) && identity.Planned.Echo))];
+        var byEcho = treatments.ToLookup(t => _identities.TryGetValue(t, out var identity) && identity.Planned.Echo);
+        return ([.. byEcho[false]], [.. byEcho[true]]);
     }
 
     /// <summary>
