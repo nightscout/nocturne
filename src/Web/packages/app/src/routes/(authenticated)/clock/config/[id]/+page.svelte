@@ -18,7 +18,7 @@
     getRealtimeStore,
     setClockGlucoseSource,
   } from "#lib/stores/realtime-store.svelte.js";
-  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
@@ -113,7 +113,7 @@
 
   // The editor draws the face with the reading it would show now, from the realtime store.
   const realtimeStore = getRealtimeStore();
-  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
+  const glucose = clockGlucoseSourceOf(realtimeStore, summaryReads);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions

@@ -4,10 +4,12 @@
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
@@ -31,7 +33,7 @@
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
   const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
-  const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const readingText = $derived(

@@ -11,7 +11,6 @@ const { now, store, settings } = vi.hoisted(() => {
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      bgDelta: 4,
       lastUpdated: now,
       now,
       isConnected: true,
