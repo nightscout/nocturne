@@ -278,6 +278,29 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// A person sets the end of the first suspension to 70, past the start of a moved span. A late suspend dated in both
+    /// opens nothing, so the moved span keeps its time. One dated past 70 opens its own, and a resume that cuts with no
+    /// such suspend says the pump was delivering at the moved start, so the moved span gives its time up.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90", "S65", "0-70 60-90")]
+    [InlineData("S0 R60 | S50 R90", "S65 S80", "0-70 60-90")]
+    [InlineData("S0 R60 | S50 R90", "S80", "0-70 60-60 80-90")]
+    [InlineData("S0 | S20 R60 | S50 R90", "R40 S65", "0-70 20-40 60-90")]
+    [InlineData("S0 | S20 R60 | S50 R90", "R40", "0-70 20-40 60-60")]
+    public async Task ASpanMovedPastASuspension_BesideOneEndedByHand_KeepsTheTimeALateSuspendCannotOpen(
+        string uploads, string late, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S0"), at: 70);
+
+        await pump.ArriveAsync(150, late);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A span that starts later than its suspend because a person set its start (<c>SET</c>), or edited the time of the
     /// suspend (<c>EDIT</c>), was not moved by the fold, and keeps its time as one nobody edited does. When a resume is
     /// dated at the start a person set, the records say the pump was delivering from there, so it gives the time up.

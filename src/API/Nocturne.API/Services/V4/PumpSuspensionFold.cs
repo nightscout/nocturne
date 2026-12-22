@@ -420,7 +420,8 @@ internal sealed class PumpSuspensionFold
     private List<StateSpan> Vacate(Func<StateSpan, bool> contradicted)
     {
         var vacated = _moved
-            .Where(s => contradicted(s) && s.EndTimestamp > s.StartTimestamp && _ends.EndedByARecord(s, _openerOf(s)))
+            .Where(s => contradicted(s) && s.EndTimestamp > s.StartTimestamp && _ends.EndedByARecord(s, _openerOf(s))
+                && !CoversASuspendThatOpensNothing(s))
             .ToList();
         foreach (var span in vacated)
         {
@@ -432,6 +433,16 @@ internal sealed class PumpSuspensionFold
 
         return vacated;
     }
+
+    /// <summary>
+    /// Whether a suspend dated in <paramref name="moved"/> is also dated inside a suspension that no record ended, such
+    /// as one a person set the end of. That suspend opens nothing (<see cref="PumpSuspensionEnds.StartPastEnded"/>), so
+    /// once <paramref name="moved"/> gave its time up, nothing would hold what is suspended past the other's end.
+    /// </summary>
+    private bool CoversASuspendThatOpensNothing(StateSpan moved) =>
+        _transitions.OfType<PumpTransition.Suspend>().Any(t => !_spanDeleted.Contains(t) && IsInside(t, moved)
+            && _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
+                && PumpModeSpanClock.Inside(s, t.At, t.Clock, _openerOf(s)) && !_ends.EndedByARecord(s, _openerOf(s))));
 
     private void End(StateSpan span, DateTime end)
     {
