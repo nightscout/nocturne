@@ -786,6 +786,23 @@ describe("members page listing the teams with access", () => {
     expect(mocks.refreshTeamAccess).toHaveBeenCalled();
   });
 
+  it("says the team changed at the same time when the stop ran out of attempts", async () => {
+    mocks.stopTeamAccess.mockRejectedValue({
+      status: 409,
+      body: { message: "English detail", code: "team_changed_meanwhile" },
+    });
+    page.data.effectivePermissions = ["members.manage"];
+    render(MembersPage);
+
+    await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
+    await browserPage.getByRole("alertdialog").getByRole("button", { name: "Stop access" }).click();
+
+    await expect
+      .element(browserPage.getByText("The team changed at the same time. Try again."))
+      .toBeVisible();
+    expect(browserPage.getByText("English detail").elements()).toHaveLength(0);
+  });
+
   it("says the person may not do this, and does not read the list again, when the stop is refused", async () => {
     mocks.stopTeamAccess.mockRejectedValue({
       status: 403,

@@ -275,6 +275,7 @@ describe("TeamAccessCard refusals of a staff decision", () => {
       "caller_access_from_team",
       "You have access to this site only through a team, so you cannot change the access of a team or its staff.",
     ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("words a %i %s on the card", async (status, code, sentence) => {
     mocks.approveTeamStaff.mockRejectedValue(refusal(status, code));
     show();
@@ -347,6 +348,7 @@ describe("TeamAccessCard refusals of an edit", () => {
       "The access cannot last longer than your own access. Choose an earlier end date.",
     ],
     [400, "team_access_end_invalid", "The end date must be in the future. Choose a later date."],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("words a %i %s on the card and keeps the form open", async (status, code, sentence) => {
     mocks.editTeamAccess.mockRejectedValue(refusal(status, code));
     show();
@@ -417,6 +419,7 @@ describe("TeamAccessCard stopping a staff member", () => {
       "caller_access_from_team",
       "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in.",
     ],
+    [409, "team_changed_meanwhile", "A team of this person changed at the same time. Try again."],
   ])("words a %i %s of a stop on the card", async (status, code, sentence) => {
     mocks.blockTeamStaff.mockRejectedValue(refusal(status, code));
     show();

@@ -1,8 +1,14 @@
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 
+/** The sentence for a change that was not stored because the team's staff kept changing meanwhile. */
+export function teamChangedProblemMessages(): ProblemCodeMessages {
+  return { team_changed_meanwhile: "The team changed at the same time. Try again." };
+}
+
 /** The sentence for each problem code the team routes answer with, mirroring TeamProblemCodes. */
 export function teamProblemMessages(): ProblemCodeMessages {
   return {
+    ...teamChangedProblemMessages(),
     team_name_invalid: "The team name is empty or too long. Change the name and try again.",
     team_invite_label_invalid: "The label is too long. Use a shorter label.",
     team_invite_expiry_invalid: "Nocturne does not allow this expiry. Select another expiry.",
@@ -68,6 +74,7 @@ export function teamAccessProblemMessages(): ProblemCodeMessages {
  */
 export function teamStaffDecisionProblemMessages(): ProblemCodeMessages {
   return {
+    ...teamChangedProblemMessages(),
     team_staff_decision_not_owner:
       "Only an owner of this site can decide which staff of a team can see this site.",
     team_staff_team_trusted:
@@ -87,6 +94,7 @@ export function teamStaffBlockProblemMessages(): ProblemCodeMessages {
       "Only an owner of this site can stop a person's access through teams or let them back in.",
     caller_access_from_team:
       "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in.",
+    team_changed_meanwhile: "A team of this person changed at the same time. Try again.",
   };
 }
 

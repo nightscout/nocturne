@@ -57,7 +57,10 @@
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
+  import {
+    giveAccessProblemMessages,
+    teamChangedProblemMessages,
+  } from "#lib/teams/problem-messages.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
 
@@ -209,11 +212,16 @@
       message.success("Access of the team stopped.", { wash: false });
     } catch (err) {
       message.error(
-        describeRemoteError(err, "Failed to stop the access of the team. Try again.", {
-          missing: () => "This team no longer has access.",
-          forbiddenReason: true,
-          serverError: false,
-        })
+        describeRemoteError(
+          err,
+          "Failed to stop the access of the team. Try again.",
+          {
+            missing: () => "This team no longer has access.",
+            forbiddenReason: true,
+            serverError: false,
+          },
+          teamChangedProblemMessages()
+        )
       );
       if (errorStatus(err) === 404) void teamAccessQuery?.refresh();
     } finally {
