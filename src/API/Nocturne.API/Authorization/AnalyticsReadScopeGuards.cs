@@ -293,6 +293,10 @@ internal static class WidgetSummaryReadScopeGuard
     public static bool Admits(IReadOnlySet<string> grantedScopes, bool isShare) =>
         !isShare || ShareAdmissionScopes.Any(scope => AnalyticsReadScopes.Allows(grantedScopes, scope));
 
+    /// <summary>Whether the alarm is read for the caller. It is never read for a share.</summary>
+    public static bool ReadsAlarm(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        !isShare && AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead);
+
     /// <summary>
     /// What a public share is served: a new response that holds only the properties named here, so that one added to
     /// the summary is hidden from shares until it is added here too. Never served are the trackers, the alarm and the
@@ -310,6 +314,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             StaleAfterMills = data.StaleAfterMills,
             ServerMills = data.ServerMills,
+            AlarmKnown = false,
         };
 
         if (glucose)
@@ -472,7 +477,10 @@ internal static class WidgetSummaryReadScopeGuard
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead))
+        {
             data.Alarm = null;
+            data.AlarmKnown = false;
+        }
 
         return data;
     }

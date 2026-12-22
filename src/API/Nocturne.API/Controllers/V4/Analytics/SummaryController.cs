@@ -25,6 +25,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// most recent reading. Setting <c>includePredictions</c> to <c>true</c> appends the
 /// configured prediction curve (see <see cref="IPredictionService"/>).
 ///
+/// The alarm is the open alert of a warning or critical rule that sounds now, else one that is acknowledged or
+/// silenced. It needs <c>alerts.read</c>. When <c>alarmKnown</c> is false, no alarm does not mean that none is active.
+///
 /// A public share link that shares glucose, treatments or device data reads it too, with fewer values: no
 /// trackers, alarm or predictions, no names of devices, profiles or insulins, a basal only from a pump record,
 /// and IOB and COB only as a device reported them. Any other caller without a credential receives
@@ -92,6 +95,9 @@ public class SummaryController : ControllerBase
         var summary = await _widgetSummaryService.GetSummaryAsync(
             hours,
             includePredictions,
+            WidgetSummaryReadScopeGuard.ReadsAlarm(scopes, isShare)
+                ? new SummaryAlarmViewer(HttpContext.GetSubjectId())
+                : null,
             HttpContext.RequestAborted
         );
 
