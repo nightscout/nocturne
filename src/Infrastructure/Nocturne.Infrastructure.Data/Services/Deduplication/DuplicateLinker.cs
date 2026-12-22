@@ -38,6 +38,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var groupsCreated = 0;
         var recordsLinked = 0;
         var duplicateGroups = 0;
+        var hidden = new HashSet<Guid>();
+        var promoted = new HashSet<Guid>();
 
         foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
         {
@@ -46,9 +48,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             groupsCreated += result.GroupsCreated;
             recordsLinked += result.RecordsLinked;
             duplicateGroups += result.DuplicateGroups;
+            // A later chunk can move a primary an earlier one set.
+            hidden.ExceptWith(result.Promoted);
+            promoted.ExceptWith(result.Hidden);
+            hidden.UnionWith(result.Hidden);
+            promoted.UnionWith(result.Promoted);
         }
 
-        return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups);
+        return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups)
+        {
+            Hidden = [.. hidden],
+            Promoted = [.. promoted.Except(records.Select(r => r.RecordId))],
+        };
     }
 
     /// <summary>
@@ -427,13 +438,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         //    displays would depend on which connector synced first. A state span joined on the tight
         //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor), and so
         //    is a record that outranks the primary. Other tight joins keep their first primary.
-        if (repickCanonicals.Count > 0)
-            await DuplicateGroupPrimaries.RepickAsync(db, recordType, repickCanonicals.ToArray(), ct);
+        var repicked = repickCanonicals.Count > 0
+            ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
+            : Repicked.None;
 
         return new DeduplicationBatchResult(
             Processed: records.Count,
             GroupsCreated: groupsCreated,
             RecordsLinked: newLinks.Count - restoredLinks,
-            DuplicateGroups: duplicateGroups);
+            DuplicateGroups: duplicateGroups)
+        {
+            Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
+            Promoted = [.. repicked.Live.Except(inputIds)],
+        };
     }
 }

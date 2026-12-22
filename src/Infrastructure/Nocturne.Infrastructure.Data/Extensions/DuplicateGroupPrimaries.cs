@@ -74,8 +74,8 @@ internal static class DuplicateGroupPrimaries
         // Stryker disable once Conditional : the false variant repicks no groups, which returns none and differs only in the locks taken on PostgreSQL, which no SQLite test sees; the true variant returns none for every delete and is killed by the repoint announce tests
         var repicked = canonicals.Length == 0 ? Repicked.None : await RepickWithStreamsAsync(ctx, recordType, canonicals, ct);
         return await StampAsync(
-            ctx, recordType, repicked.Live,
-            await ReidentifiedAsync(ctx, recordType, ids, deleted: true, repicked.Live, ct), repicked.StreamPromoted, touchAt, ct);
+            ctx, recordType, repicked,
+            await ReidentifiedAsync(ctx, recordType, ids, deleted: true, repicked.Live, ct), touchAt, ct);
     }
 
     /// <summary>
@@ -124,16 +124,16 @@ internal static class DuplicateGroupPrimaries
         // Stryker disable once Conditional : the false variant repicks no groups, which chunks nothing and returns none; the true variant returns none for every restore and is killed by the restore repoint announce test
         var repicked = repick.Length == 0 ? Repicked.None : await RepickLockedAsync(ctx, recordType, repick, ct);
         return await StampAsync(
-            ctx, recordType, repicked.Live,
-            await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), repicked.StreamPromoted, touchAt, ct);
+            ctx, recordType, repicked,
+            await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), touchAt, ct);
     }
 
     private static async Task<GroupRepoint> StampAsync(
-        NocturneDbContext ctx, RecordType recordType, IReadOnlyList<Guid> promoted, IReadOnlyList<Guid> reidentified,
-        IReadOnlyList<Guid> streamPromoted, DateTime touchAt, CancellationToken ct)
+        NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
+        DateTime touchAt, CancellationToken ct)
     {
-        await TouchAsync(ctx, recordType, [.. promoted, .. reidentified], touchAt, ct);
-        return new GroupRepoint(promoted, reidentified, streamPromoted);
+        await TouchAsync(ctx, recordType, [.. repicked.Live, .. reidentified], touchAt, ct);
+        return new GroupRepoint(repicked.Live, reidentified, repicked.StreamPromoted, repicked.Demoted);
     }
 
     /// <summary>
@@ -529,10 +529,10 @@ internal static class DuplicateGroupPrimaries
     }
 
     /// <summary>
-    /// <see cref="RepickAsync"/>, and the glucose readings its flag moves made canonical, for a caller a person
-    /// started that announces them once it has committed.
+    /// <see cref="RepickAsync"/>, with everything else its flag moves changed, for a caller that announces
+    /// them once it has committed.
     /// </summary>
-    private static async Task<Repicked> RepickWithStreamsAsync(
+    internal static async Task<Repicked> RepickWithStreamsAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicalIds, CancellationToken ct)
     {
         // Before the read, so a copy deleted meanwhile is not promoted (<see cref="LockGroupsAsync"/>).
@@ -546,14 +546,16 @@ internal static class DuplicateGroupPrimaries
     {
         var promotedLive = new List<Guid>();
         var streamPromoted = new List<Guid>();
+        var demoted = new List<Guid>();
         foreach (var chunk in canonicalIds.Chunk(RepickChunkSize))
         {
             var repicked = await RepickChunkAsync(ctx, recordType, chunk, ct);
             promotedLive.AddRange(repicked.Live);
             streamPromoted.AddRange(repicked.StreamPromoted);
+            demoted.AddRange(repicked.Demoted);
         }
 
-        return new Repicked(promotedLive, streamPromoted);
+        return new Repicked(promotedLive, streamPromoted, demoted);
     }
 
     private static async Task<Repicked> RepickChunkAsync(
@@ -584,7 +586,10 @@ internal static class DuplicateGroupPrimaries
                 promotedLive.Add(survivor.RecordId);
         }
 
-        return new Repicked(promotedLive, await SetPrimariesAsync(ctx, recordType, changes, ct));
+        var streamPromoted = await SetPrimariesAsync(ctx, recordType, changes, ct);
+        return new Repicked(
+            promotedLive, streamPromoted,
+            [.. changes.Where(c => !c.IsPrimary && live.Contains(c.RecordId)).Select(c => c.RecordId)]);
     }
 
     /// <summary>
@@ -1036,17 +1041,23 @@ internal static class DuplicateGroupPrimaries
 /// The glucose readings the repoint's flag moves made canonical in a bucket, and stamped
 /// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
 /// </param>
+/// <param name="Demoted">The live records that were their group's primary and are now a hidden copy.</param>
 internal readonly record struct GroupRepoint(
-    IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified, IReadOnlyList<Guid> StreamPromoted)
+    IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified, IReadOnlyList<Guid> StreamPromoted,
+    IReadOnlyList<Guid> Demoted)
 {
     /// <summary>No group changed.</summary>
-    public static GroupRepoint None { get; } = new([], [], []);
+    public static GroupRepoint None { get; } = new([], [], [], []);
 }
 
-/// <summary>The live records a repick made primary and the glucose readings its flag moves made canonical.</summary>
-internal readonly record struct Repicked(IReadOnlyList<Guid> Live, IReadOnlyList<Guid> StreamPromoted)
+/// <summary>
+/// The live records a repick made primary, the glucose readings its flag moves made canonical and the live
+/// records that were primary before it.
+/// </summary>
+internal readonly record struct Repicked(
+    IReadOnlyList<Guid> Live, IReadOnlyList<Guid> StreamPromoted, IReadOnlyList<Guid> Demoted)
 {
-    public static Repicked None { get; } = new([], []);
+    public static Repicked None { get; } = new([], [], []);
 }
 
 /// <summary>Whether a record's link is to be its duplicate group's primary.</summary>

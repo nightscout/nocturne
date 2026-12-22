@@ -1,6 +1,7 @@
 import type { Entry, StorageEvent } from "#lib/websocket/types.js";
+import { deepEqual } from "#lib/forms/deep-equal.js";
 import { isRecordDocument } from "#lib/websocket/payloads.js";
-import { namedEntry, unseenEntries } from "./entry-identity";
+import { entryReadingIdentity, namedEntry, unseenEntries } from "./entry-identity";
 import { DAY_MS, initialReadWindows } from "./initial-reads";
 import { answerOf } from "./read-answer";
 
@@ -36,6 +37,10 @@ export function newestCapped<T extends { mills?: number }>(records: T[], cap: nu
  * Only a read that answered extends the period: a live row proves nothing about the rows before it.
  * The rows held have no unread stretch between them unless {@link failed} says so. A counter orders
  * the reads, since the clock that stamps them can be set back.
+ *
+ * For the period it covers, an answer replaces the rows held, so an edit or a delete no event
+ * brought shows. What arrived live after the read was asked for is applied again on top, since the
+ * answer may have been taken before it.
  */
 export abstract class WindowList<T extends { mills?: number }> {
   rows = $state.raw<T[]>([]);
@@ -56,35 +61,77 @@ export abstract class WindowList<T extends { mills?: number }> {
   private newestRead = 0;
   /** The earliest start among the first reads, which later ones keep until one answers. */
   private firstFrom = Infinity;
+  /** The start of the period the reads cover without a break. */
+  private coveredFrom = Infinity;
 
   private reads = 0;
   private lastAnswered = 0;
   private lastMissed = 0;
+  /** The latest read asked for the whole period that has not answered; 0 when none is owed. */
+  private wholeOwed = 0;
+
+  /**
+   * Whether the latest answer lacked a row the list held in a part of the period it covers. The row
+   * may be deleted, or moved to before the read's start, which only a whole read tells: a caller
+   * asks for one at once.
+   */
+  wholeDue = false;
+
+  private inFlight = 0;
+  /** The live changes while a read is in flight, each with the latest read asked before it. */
+  private arrived: { after: number; change: (rows: T[]) => T[] }[] = [];
 
   constructor(protected readonly options: WindowListOptions<T>) {}
 
-  /** The pending rows the known ones lack, by the list's own identity. */
+  /** The pending rows neither known nor pending already, by the list's own identity. */
   protected abstract unseen(known: readonly T[], pending: readonly T[]): T[];
+
+  /** Finds the row of `rows` that is the one given, by the list's own identity. */
+  protected abstract finder(rows: readonly T[]): (row: T) => T | undefined;
+
+  /** Whether the list's read serves rows of this kind, so that its answer can show one is gone. */
+  protected serves: (row: T) => boolean = () => true;
+
+  /** Applies a live change, and keeps it for the reads in flight to apply again. */
+  protected change(change: (rows: T[]) => T[]): void {
+    if (this.inFlight > 0) this.arrived.push({ after: this.reads, change });
+    this.rows = change(this.rows);
+  }
 
   /**
    * Reads what the list may lack up to `nowMs`: the first read, a backfill or the retry of either.
    * The result lands the answer and returns how many missed rows it brought, which is none for a
    * list's first answer, so a caller picks when it lands. A failed read marks the list rather than
-   * rejecting.
+   * rejecting, and so does an answer that cannot be merged. `whole` reads the whole period the list
+   * covers, for a caller that may have missed the edit or the delete of any row; until such a read
+   * answers, every later one is whole.
    */
-  read(nowMs: number = Date.now()): Promise<() => number> {
+  read(nowMs: number = Date.now(), whole = false): Promise<() => number> {
     const nth = ++this.reads;
+    if (whole) this.wholeOwed = nth;
+    this.wholeDue = false;
     const { fromMs, rows } = this.request(nowMs);
-    return rows.then((answer) => () => this.land(answer, { nth, fromMs, toMs: nowMs }));
+    const startsWhole = fromMs <= Math.max(this.coveredFrom, nowMs - DAY_MS);
+    this.inFlight++;
+    return rows.then((answer) => () => {
+      try {
+        if (answer === null || answer === "refused") return this.miss(nth, answer === "refused");
+        return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole });
+      } catch (error) {
+        console.error(`Failed to merge ${this.options.name}:`, error);
+        return this.miss(nth, false);
+      } finally {
+        if (--this.inFlight === 0) this.arrived = [];
+      }
+    });
   }
 
-  /** Merges rows that say nothing about the period around them; returns how many were new. */
-  add(rows: T[]): number {
-    const unseen = this.unseen(this.rows, rows);
-    if (unseen.length > 0) {
-      this.rows = newestCapped([...this.rows, ...unseen], this.options.cap);
-    }
-    return unseen.length;
+  /** Merges rows that say nothing about the period around them. */
+  add(added: T[]): void {
+    this.change((rows) => {
+      const unseen = this.unseen(rows, added);
+      return unseen.length === 0 ? rows : newestCapped([...rows, ...unseen], this.options.cap);
+    });
   }
 
   /** Marks a list no read has answered as failed. */
@@ -98,8 +145,9 @@ export abstract class WindowList<T extends { mills?: number }> {
   }
 
   /**
-   * Asks from the point the last answer reached, whatever live rows came since, and at most a day
-   * back. A list never read, or whose period ended over a day ago, starts with its first read.
+   * Asks from the point the last answer reached, whatever live rows came since, or from the start
+   * of the covered period while a whole read is owed, and at most a day back. A list never read, or
+   * whose period ended over a day ago, starts with its first read.
    */
   private request(nowMs: number): { fromMs: number; rows: Promise<T[] | "refused" | null> } {
     const { name, cap, firstRead } = this.options;
@@ -120,24 +168,29 @@ export abstract class WindowList<T extends { mills?: number }> {
     }
 
     // A period that ends ahead of now was stamped before the clock was set back, so it says nothing.
-    const startMs = this.coveredTo > nowMs ? dayAgoMs : this.readUpTo - READ_MARGIN_MS;
+    let startMs = this.coveredTo > nowMs ? dayAgoMs : this.readUpTo - READ_MARGIN_MS;
+    if (this.wholeOwed > 0) startMs = Math.min(startMs, this.coveredFrom);
     const fromMs = Math.max(startMs, dayAgoMs);
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- formatted at once, never state
     const read = this.options.read(new Date(fromMs).toISOString(), to, cap);
     return { fromMs, rows: answerOf<T[] | "refused">(`${name} backfill`, read, "refused") };
   }
 
+  /** Marks the list for a read that brought no answer. It added no rows. */
+  private miss(nth: number, refused: boolean): number {
+    if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
+    this.lastMissed = nth;
+    this.refused = refused;
+    this.failed = !refused || this.coveredTo !== null;
+    return 0;
+  }
+
   private land(
-    answer: T[] | "refused" | null,
-    { nth, fromMs, toMs }: { nth: number; fromMs: number; toMs: number }
+    answer: T[],
+    { nth, fromMs, toMs, whole }: { nth: number; fromMs: number; toMs: number; whole: boolean }
   ): number {
-    if (answer === null || answer === "refused") {
-      if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
-      this.lastMissed = nth;
-      this.refused = answer === "refused";
-      this.failed = !this.refused || this.coveredTo !== null;
-      return 0;
-    }
+    // A later read has answered since, for a period that ends later.
+    if (nth < this.lastAnswered) return 0;
 
     // The server answers newest first, so a full page reaches back only to its oldest row.
     const times = answer.map((row) => row.mills ?? 0);
@@ -145,19 +198,61 @@ export abstract class WindowList<T extends { mills?: number }> {
     const reachMs = full ? Math.min(...times) : fromMs;
     const first = this.coveredTo === null;
     const joinMs = full ? this.readUpTo : (this.coveredTo ?? 0);
-    if (first || reachMs > joinMs) this.dropBefore(reachMs);
+    const before = this.rows;
+    const apart = first || reachMs > joinMs;
+    if (apart) this.dropBefore(reachMs);
 
-    const added = this.add(answer);
+    // Rows a full page's oldest one shares its time with may not have fitted on the page.
+    const covers = (row: T) => {
+      const mills = row.mills ?? 0;
+      return mills <= toMs && (full ? mills > reachMs : mills >= reachMs);
+    };
+    this.replaceCovered(answer, covers);
+    for (const { after, change } of this.arrived) if (after >= nth) this.rows = change(this.rows);
+    const wasHeld = this.finder(before);
+    const added = this.rows.filter((row) => !wasHeld(row)).length;
+    const answered = this.finder(answer);
+    const holds = this.finder(this.rows);
+    const lost = before.some(
+      (row) => this.serves(row) && covers(row) && !answered(row) && !holds(row)
+    );
+
     this.newestRead = Math.max(this.newestRead, ...times);
-    if (nth > this.lastAnswered) {
-      this.lastAnswered = nth;
-      this.coveredTo = toMs;
+    this.lastAnswered = nth;
+    this.coveredFrom = apart ? reachMs : Math.min(this.coveredFrom, reachMs);
+    this.coveredTo = toMs;
+    if (whole) {
+      if (nth >= this.wholeOwed) this.wholeOwed = 0;
+    } else if (lost) {
+      this.wholeOwed = Math.max(this.wholeOwed, nth);
+      this.wholeDue = true;
     }
     if (nth > this.lastMissed) {
       this.failed = false;
       this.refused = false;
     }
     return first ? 0 : added;
+  }
+
+  /**
+   * Puts `answer` in place of the rows it holds a version of and of those in the period it covers.
+   * A row it holds unchanged stays the same object, and so does the array when every row does.
+   */
+  private replaceCovered(answer: T[], covers: (row: T) => boolean): void {
+    const held = this.finder(this.rows);
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const matched = new Set<T>();
+    const answered = this.unseen([], answer).map((row) => {
+      const known = held(row);
+      if (!known) return row;
+      matched.add(known);
+      return deepEqual(known, row) ? known : row;
+    });
+    const kept = this.rows.filter((row) => !matched.has(row) && !(this.serves(row) && covers(row)));
+    const rows = newestCapped([...answered, ...kept], this.options.cap);
+    if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
+      this.rows = rows;
+    }
   }
 
   /** Drops the rows on the far side of a stretch no read reached. */
@@ -172,7 +267,17 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
   protected unseen(known: readonly T[], pending: readonly T[]): T[] {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
     const ids = new Set(known.map((record) => record.id));
-    return pending.filter((record) => !ids.has(record.id));
+    return pending.filter((record) => {
+      if (ids.has(record.id)) return false;
+      ids.add(record.id);
+      return true;
+    });
+  }
+
+  protected finder(rows: readonly T[]): (row: T) => T | undefined {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const byId = new Map(rows.map((record) => [record.id, record]));
+    return (row) => byId.get(row.id);
   }
 
   /**
@@ -185,14 +290,15 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
     const id = action === "delete" ? event.id : doc?.id;
     if (!id) return false;
 
-    const others = this.rows.filter((record) => record.id !== id);
-    if (!doc || (doc.mills ?? 0) < Date.now() - DAY_MS) {
-      if (others.length === this.rows.length) return false;
-      this.rows = others;
-      return true;
-    }
-    this.rows = newestCapped([doc, ...others], this.options.cap);
-    return true;
+    const added = doc && (doc.mills ?? 0) >= Date.now() - DAY_MS ? [doc] : [];
+    const before = this.rows;
+    this.change((rows) => {
+      const others = rows.filter((record) => record.id !== id);
+      return added.length === 0 && others.length === rows.length
+        ? rows
+        : newestCapped([...added, ...others], this.options.cap);
+    });
+    return this.rows !== before;
   }
 }
 
@@ -202,23 +308,42 @@ export class GlucoseList extends WindowList<Entry> {
     return unseenEntries(known, pending);
   }
 
+  protected finder(rows: readonly Entry[]): (row: Entry) => Entry | undefined {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const byId = new Map(rows.map((entry) => [entry._id, entry]));
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const byReading = new Map(rows.map((entry) => [entryReadingIdentity(entry), entry]));
+    return (row) =>
+      (row._id ? byId.get(row._id) : undefined) ?? byReading.get(entryReadingIdentity(row));
+  }
+
+  /** The read answers sensor readings only; meter and calibration entries arrive live. */
+  protected override serves = (row: Entry): boolean => row.type === "sgv";
+
   /** Adds live creates, given oldest first; the latest leads among readings of one time. */
   addCreated(created: Entry[]): void {
-    const additions = this.unseen(this.rows, created);
-    if (additions.length === 0) return;
-    this.rows = newestCapped([...additions.reverse(), ...this.rows], this.options.cap);
+    this.change((rows) => {
+      const additions = this.unseen(rows, created);
+      return additions.length === 0
+        ? rows
+        : newestCapped([...additions.reverse(), ...rows], this.options.cap);
+    });
   }
 
   /** Replaces the entry `doc` names; false when the list holds none. */
   replace(doc: Entry): boolean {
-    const index = this.rows.findIndex(namedEntry(doc));
-    if (index === -1) return false;
-    this.rows = this.rows.with(index, doc);
-    return true;
+    const named = namedEntry(doc);
+    const held = this.rows.some(named);
+    this.change((rows) => {
+      const index = rows.findIndex(named);
+      if (index !== -1) return rows.with(index, doc);
+      return held ? newestCapped([doc, ...rows], this.options.cap) : rows;
+    });
+    return held;
   }
 
   remove(doc: Entry): void {
     const named = namedEntry(doc);
-    this.rows = this.rows.filter((entry) => !named(entry));
+    this.change((rows) => rows.filter((entry) => !named(entry)));
   }
 }
