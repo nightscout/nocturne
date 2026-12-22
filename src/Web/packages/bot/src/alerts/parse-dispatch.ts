@@ -36,6 +36,7 @@ function asRecipient(value: unknown): AlertRecipient {
   const source = typeof value === "object" && value !== null ? value : {};
   return {
     canSetTherapy: field(source, "canSetTherapy") === true,
+    canChangeRule: field(source, "canChangeRule") === true,
     hasFullAccess: field(source, "hasFullAccess") === true,
   };
 }

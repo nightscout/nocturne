@@ -10,14 +10,18 @@ const shown = new Map<string, Notification>();
 /**
  * Raises a newly created notification the server marks `raisedOnDevice` as a system notification:
  * the "this device" delivery of an alert. Called for a create only, so an alert marked read or
- * updated elsewhere is not raised again.
+ * updated elsewhere is not raised again. `granted` is the reader's scopes, as
+ * `resolveNotificationLabel` takes them.
  */
-export function raiseAlertNotification(notification: InAppNotificationDto): void {
+export function raiseAlertNotification(
+  notification: InAppNotificationDto,
+  granted?: readonly string[]
+): void {
   const id = notification.id;
   if (!notification.raisedOnDevice || !id || shown.has(id)) return;
   const raised = createSystemNotification(
     notification.title ?? "",
-    resolveNotificationLabel(notification.subtitle),
+    resolveNotificationLabel(notification.subtitle, granted),
     `alert-${id}`,
     false
   );
@@ -36,12 +40,14 @@ export function closeAlertNotification(notification: InAppNotificationDto): void
  * realtime store does this everywhere else, so a test alert reaches the page the way a real one
  * reaches the app. Returns the function that stops listening.
  */
-export function listenForAlertNotifications(): () => void {
+export function listenForAlertNotifications(
+  granted: () => readonly string[] | undefined
+): () => void {
   const client = new WebSocketClient({
     url: window.location.origin,
     ...BROWSER_SOCKET_TIMING,
   });
-  client.on("notificationCreated", raiseAlertNotification);
+  client.on("notificationCreated", (created) => raiseAlertNotification(created, granted()));
   client.on("notificationArchived", closeAlertNotification);
   client.connect();
   return () => client.destroy();

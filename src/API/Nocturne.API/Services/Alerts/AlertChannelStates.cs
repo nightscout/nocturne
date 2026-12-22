@@ -177,6 +177,7 @@ public sealed class AlertChannelStates
             ? new ChatAlertRecipient
             {
                 CanSetTherapy = member.Holds(Scope.TherapyReadWrite),
+                CanChangeRule = member.Holds(Scope.AlertsReadWrite),
                 HasFullAccess = member.Holds(Scope.FullAccess),
             }
             : ChatAlertRecipient.Unknown;
