@@ -85,7 +85,10 @@
 
   const realtimeStore = createRealtimeStore(config);
   // svelte-ignore state_referenced_locally
-  if (data.canViewRealtimeData) realtimeStore.firstReading ??= page.data.firstReading ?? null;
+  if (data.canViewRealtimeData) {
+    realtimeStore.firstReading ??= page.data.firstReading ?? null;
+    realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+  }
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally

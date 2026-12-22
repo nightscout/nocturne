@@ -39,6 +39,8 @@ export interface ChartDataEngineOptions {
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
   initialChartData?: TransformedChartData | null;
+  /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
+  initialDataPending?: boolean;
   /** Where `initialChartData`'s window starts, in ms; adopting a reload replaces from here. */
   initialWindowStart?: number;
   externalPredictionData?: PredictionData | null;
@@ -74,7 +76,6 @@ export interface ChartDataEngineOptions {
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
-// Equals INITIAL_HOURS in routes/(authenticated)/+page.server.ts.
 const RECENT_REFRESH_HOURS = 6;
 const RECENT_REFRESH_DEBOUNCE_MS = 2000;
 const RECENT_REFRESH_FALLBACK_MS = FIVE_MINUTES_MS;
@@ -276,7 +277,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // Skip if we already have initial data from SSR
   $effect(() => {
     if (realtimeOnly) return;
-    if (options.initialChartData && untrack(() => serverChartData)) return;
+    if (options.initialChartData || options.initialDataPending) return;
 
     const range = stableFetchRange;
     if (!range) return;

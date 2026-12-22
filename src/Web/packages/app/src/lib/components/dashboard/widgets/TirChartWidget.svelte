@@ -1,10 +1,9 @@
 <script lang="ts">
   import { formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
-  import { onMount } from "svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
-  import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import { ReadFailed } from "#lib/components/shared/index.js";
@@ -12,12 +11,7 @@
   // Toggle between today and 90-day average
   let showAverage = $state(false);
 
-  // Fetch on the client after hydration — the underlying API can be slow and
-  // would otherwise block SSR (timing out and breaking hydration).
-  let statsPromise = $state<ReturnType<typeof getMultiPeriodStatistics> | null>(null);
-  onMount(() => {
-    statsPromise = getMultiPeriodStatistics();
-  });
+  const statistics = tileStatistics();
 
   function toggleView() {
     showAverage = !showAverage;
@@ -31,10 +25,10 @@
     </Button>
   {/snippet}
 
-  {#if !statsPromise}
+  {#if !statistics.current}
     <WidgetStatSkeleton shape="tir" />
   {:else}
-    {#await statsPromise}
+    {#await statistics.current}
       <WidgetStatSkeleton shape="tir" />
     {:then stats}
       {@const tirToday = stats?.lastDay?.analytics?.timeInRange}

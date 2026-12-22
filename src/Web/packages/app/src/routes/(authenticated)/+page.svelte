@@ -35,12 +35,32 @@
   const featureSettings = $derived(uiSettings?.features);
   const realtimeStore = tryGetRealtimeStore();
 
+  // Chart data the document did not wait for arrives behind it.
+  let arrived = $state.raw<{
+    pending: PageData["streamedChartData"];
+    chartData: PageData["initialChartData"];
+  }>();
+  $effect(() => {
+    const pending = data.streamedChartData;
+    pending
+      ?.catch(() => null)
+      .then((chartData) => {
+        if (pending === data.streamedChartData) arrived = { pending, chartData };
+      });
+  });
+  const chartPending = $derived(
+    !!data.streamedChartData && arrived?.pending !== data.streamedChartData
+  );
+  const initialChartData = $derived(
+    data.initialChartData ?? (chartPending ? null : (arrived?.chartData ?? null))
+  );
+
   // Whether we already know this instance has data: server-loaded recent glucose,
   // or anything the realtime feed has surfaced (a live value, or its initial
   // undated most-recent fetch). When it does, the chart renders directly and the
   // first-reading check never runs; only an instance with nothing on hand pays
   // for it.
-  const hasInitialGlucose = $derived((data.initialChartData?.glucoseData?.length ?? 0) > 0);
+  const hasInitialGlucose = $derived((initialChartData?.glucoseData?.length ?? 0) > 0);
   const hasRecentHistory = $derived(realtimeStore?.entries.length ? true : false);
   const currentReadingLoaded = $derived(realtimeStore?.currentReadingLoaded ?? true);
   // A failed glucose read leaves `entries` empty without saying the instance has no readings, so
@@ -128,7 +148,8 @@
               {showPredictions}
               initialPredictionsAvailable={data.initialPredictionsAvailable}
               defaultFocusHours={focusHours}
-              initialChartData={data.initialChartData}
+              {initialChartData}
+              initialDataPending={chartPending}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               initialWindowStart={data.initialWindowStart}
               plotSnapshot={data.plotSnapshot}

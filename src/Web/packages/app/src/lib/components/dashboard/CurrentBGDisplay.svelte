@@ -190,9 +190,9 @@
 
 {#if layout === "nightscout"}
   <h1 class="sr-only">Nocturne</h1>
-  <div class="ns-header @container" data-testid="nightscout-status">
+  <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
-      <div class="first-reading ns-bg-status">
+      <div class="ns-bg-status">
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>

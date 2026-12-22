@@ -50,6 +50,8 @@
   interface Props {
     dateRange?: { from: Date | string; to: Date | string };
     initialChartData?: TransformedChartData | null;
+    /** Whether `initialChartData` is still on its way behind the page. */
+    initialDataPending?: boolean;
     initialWindowStart?: number;
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
@@ -78,6 +80,7 @@
   let {
     dateRange,
     initialChartData,
+    initialDataPending = false,
     initialWindowStart,
     externalPredictionData,
     showPredictions = true,
@@ -159,6 +162,9 @@
     },
     get initialChartData() {
       return initialChartData;
+    },
+    get initialDataPending() {
+      return initialDataPending;
     },
     get initialWindowStart() {
       return initialWindowStart;

@@ -3,9 +3,14 @@ import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
-const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {}, failing: false }));
+const statistics = vi.hoisted(() => ({
+  resolve: (_stats: unknown) => {},
+  failing: false,
+  reads: 0,
+}));
 const store = reactiveFields({});
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
@@ -18,6 +23,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getMultiPeriodStatistics: () => {
+    statistics.reads++;
     if (statistics.failing) return remoteQueryError(new Error("down"));
     const held = deferredQuery<unknown>();
     statistics.resolve = held.settle;
@@ -93,6 +99,54 @@ const cellHeight = (container: HTMLElement) =>
 describe("stat widgets", () => {
   afterEach(() => {
     statistics.failing = false;
+    statistics.reads = 0;
+    pageState.data = {};
+    vi.restoreAllMocks();
+  });
+
+  describe("in a document that came with statistics", () => {
+    const show = (served: unknown) => {
+      pageState.data = { statistics: served };
+      render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
+    };
+    const total = () => page.getByText("40.0", { exact: true });
+
+    it("shows them and reads none", async () => {
+      show(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it("waits for the ones still on their way", async () => {
+      let arrive: (stats: unknown) => void = () => {};
+      show(new Promise((resolve) => (arrive = resolve)));
+      expect(total().elements()).toHaveLength(0);
+
+      arrive(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it.each([
+      ["the server could not read them", () => Promise.resolve(null)],
+      ["the document broke off", () => Promise.reject(new Error("cut"))],
+    ])("reads them when %s", async (_name, served) => {
+      show(served());
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+
+      statistics.resolve(stats);
+
+      await expect.element(total()).toBeVisible();
+    });
+
+    it("reads them again in a tile added long after", async () => {
+      vi.spyOn(performance, "now").mockReturnValue(6 * 60_000);
+      show(stats);
+
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+    });
   });
 
   it.each([

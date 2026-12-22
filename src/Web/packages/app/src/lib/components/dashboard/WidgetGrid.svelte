@@ -7,6 +7,8 @@
     topWidgetPlaceholder,
   } from "./widget-registry";
   import CurrentGlucoseWidget from "./widgets/CurrentGlucoseWidget.svelte";
+  import TddWidget from "./widgets/TddWidget.svelte";
+  import TirChartWidget from "./widgets/TirChartWidget.svelte";
   import WidgetCard from "./widgets/WidgetCard.svelte";
   import WidgetPlaceholder from "./widgets/WidgetPlaceholder.svelte";
   import { Card } from "#lib/components/ui/card/index.js";
@@ -29,8 +31,12 @@
   >
     {#each displayWidgets as widgetId (widgetId)}
       {#if widgetId === WidgetId.BgDelta}
-        <!-- Imported with the grid, so the server renders the reading. -->
+        <!-- The default widgets are imported with the grid, so the server renders their values. -->
         <CurrentGlucoseWidget />
+      {:else if widgetId === WidgetId.TirChart}
+        <TirChartWidget />
+      {:else if widgetId === WidgetId.Tdd}
+        <TddWidget />
       {:else}
         {#await loadTopWidget(widgetId)}
           <WidgetPlaceholder shape={topWidgetPlaceholder(widgetId)} />

@@ -23,13 +23,20 @@ type LoadEvent = Parameters<typeof load>[0];
 const cookies = { get: () => undefined };
 const getUISettings = vi.fn(async () => ({ features: { display: { focusHours: 6 } } }));
 const getStatus = vi.fn(async () => ({ available: true }));
-const settingsClients = { uiSettings: { getUISettings }, predictions: { getStatus } };
+const periods = { today: {}, lastDay: { entryCount: 288 }, last90Days: { entryCount: 9 } };
+const getMultiPeriodStatistics = vi.fn(async (): Promise<typeof periods> => periods);
+const settingsClients = {
+  uiSettings: { getUISettings },
+  predictions: { getStatus },
+  statistics: { getMultiPeriodStatistics },
+};
 
 function runLoad(
   getDashboardChartData: ReturnType<typeof vi.fn>,
   isAuthenticated = true,
   isDataRequest = false,
-  viewer: { isShareHost?: boolean; isGuestSession?: boolean } = {}
+  viewer: { isShareHost?: boolean; isGuestSession?: boolean } = {},
+  preferences?: string
 ) {
   vi.stubEnv("BASE_DOMAIN", "nocturne.run");
   return load({
@@ -43,7 +50,9 @@ function runLoad(
       headers: { host: "sleepy.nocturne.run" },
     }),
     parent: async () => ({ tenantless: false, baseDomain: "nocturne.run", dashboardSlugs: [] }),
-    cookies,
+    cookies: preferences
+      ? { get: (name: string) => (name === "nocturne-prefs" ? preferences : undefined) }
+      : cookies,
     isDataRequest,
   } as unknown as LoadEvent) as Promise<{
     plotSnapshot: string | null;
@@ -51,6 +60,10 @@ function runLoad(
     initialPredictionsAvailable: boolean | null;
     initialWindowStart: number;
     firstReading: { sgv: number } | null;
+    firstSummary: { current: unknown } | null;
+    initialChartData: unknown;
+    streamedChartData: Promise<unknown> | null;
+    statistics: unknown;
   }>;
 }
 
@@ -107,6 +120,7 @@ describe("dashboard page load", () => {
     renderPlotSnapshot.mockClear();
     getUISettings.mockClear();
     getStatus.mockClear();
+    getMultiPeriodStatistics.mockClear();
     summary.reads = 0;
     summary.error = null;
   });
@@ -115,6 +129,68 @@ describe("dashboard page load", () => {
     const data = await runLoad(vi.fn().mockResolvedValue({}));
 
     expect(data.firstReading).toMatchObject({ sgv: 104 });
+  });
+
+  it("hands a document the summary the reading came with, for the pills", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstSummary).toMatchObject({ current: { sgv: 104 } });
+  });
+
+  it("does not hold the page back for a chart slower than the reading", async () => {
+    let answer: (data: object) => void = () => {};
+    const data = await runLoad(vi.fn(() => new Promise((resolve) => (answer = resolve))));
+    expect(data.initialChartData).toBeNull();
+    expect(data.plotSnapshot).toBeNull();
+
+    answer({});
+
+    expect(await data.streamedChartData).toMatchObject({ glucoseData: [] });
+  });
+
+  it("waits for the chart where there is no reading to show", async () => {
+    let answer: (data: object) => void = () => {};
+    const loading = runLoad(
+      vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      true,
+      false,
+      { isShareHost: true }
+    );
+    setTimeout(() => answer({}), 20);
+    const data = await loading;
+
+    expect(data.initialChartData).not.toBeNull();
+    expect(data.streamedChartData).toBeNull();
+  });
+
+  it("hands the statistics tiles the periods they show", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.statistics).toEqual({
+      lastDay: { entryCount: 288 },
+      last90Days: { entryCount: 9 },
+    });
+  });
+
+  it("sends statistics slower than the reading behind the page", async () => {
+    let answer: (value: typeof periods) => void = () => {};
+    getMultiPeriodStatistics.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+    expect(data.statistics).toBeInstanceOf(Promise);
+
+    answer(periods);
+
+    expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
+  });
+
+  it("reads no statistics for a grid without a tile that shows them", async () => {
+    const prefs = encodeURIComponent(JSON.stringify({ dashboardTopWidgets: ["clock"] }));
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, false, {}, prefs);
+
+    expect(data.statistics).toBeNull();
+    expect(getMultiPeriodStatistics).not.toHaveBeenCalled();
   });
 
   it("still loads the page when the current reading cannot be read", async () => {

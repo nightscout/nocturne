@@ -183,7 +183,7 @@
 {#if !hideWhenEmpty || renderable.length > 0}
   <div
     class={cn(
-      "min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
+      "first-reading min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
       className
     )}
     style:--pill-rows={reservedPillRows}

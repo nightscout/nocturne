@@ -69,7 +69,7 @@ import {
 } from "#lib/api/browser-clients.js";
 import { isEntryDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type GlucoseStatus } from "@nocturne/api-client";
+import { SyncPhase, type GlucoseStatus, type V4SummaryResponse } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -516,6 +516,9 @@ export class RealtimeStore {
    * {@link entries}, which only the store's reads and the socket fill.
    */
   firstReading = $state.raw<FirstReading | null>(null);
+
+  /** The summary the server rendered the document with; its values carry the time they hold until. */
+  firstSummary = $state.raw<V4SummaryResponse | null>(null);
 
   currentEntry = $derived<(Entry & Partial<Pick<FirstReading, "served">>) | null>(
     this.sensorReadingsNewestFirst[0] ?? (this.currentReadingLoaded ? null : this.firstReading)

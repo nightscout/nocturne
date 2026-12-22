@@ -99,6 +99,9 @@ const pageData: HarnessProps["data"] = {
   initialUiSettings: null,
   initialPredictionsAvailable: null,
   firstReading: null,
+  firstSummary: null,
+  statistics: null,
+  streamedChartData: null,
   PeoplePage: null,
   initialWindowStart: Date.now() - 6 * 60 * 60 * 1000,
 };
