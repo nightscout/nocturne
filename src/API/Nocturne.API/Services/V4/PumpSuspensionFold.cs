@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 
@@ -110,8 +111,9 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// Folds every transition, with the stored suspends that open again. Of those at one instant inside a suspension a
-    /// record already ended, or a cut of one, the resumes fold first. For events, whose order at one instant is only the
-    /// upload's.
+    /// record already ended, or a cut of one, the resumes fold first, unless that end is dated ahead of the latest of
+    /// their arrivals (<see cref="AlertReadings.AheadOfArrival"/>): it has not happened, so the suspension is still open.
+    /// For events, whose order at one instant is only the upload's.
     /// </summary>
     public IReadOnlyList<Folded> FoldAll()
     {
@@ -121,8 +123,11 @@ internal sealed class PumpSuspensionFold
             var at = _transitions[i].At;
             var together = _transitions.Skip(i).TakeWhile(t => t.At == at).ToList();
             i += together.Count;
-            var resumesFirst = together.Count > 1 && (_ends.CarriedEnd(at) is not null
-                || _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
+            var arrived = together.Max(t => t.Clock.ArrivedAt);
+            bool HasHappened(DateTime? end) =>
+                end is { } known && !(arrived is { } latest && AlertReadings.AheadOfArrival(known, latest));
+            var resumesFirst = together.Count > 1 && (HasHappened(_ends.CarriedEnd(at))
+                || _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s) && HasHappened(s.EndTimestamp)
                     && s.StartTimestamp < at && s.EndTimestamp > at && _ends.EndedByARecord(s, _openerOf(s))));
             folded.AddRange((resumesFirst ? together.OrderBy(t => t is PumpTransition.Suspend) : together.AsEnumerable()).Select(Fold));
         }

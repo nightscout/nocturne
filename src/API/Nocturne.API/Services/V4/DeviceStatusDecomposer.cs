@@ -1256,8 +1256,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// starts no earlier than the first of those ends, and in turn those the store ended where a span read
     /// starts: a span a transition ends at its own start starts no earlier, and the store releases the chain of
     /// spans it ended back to the real one (<see cref="PumpModeSpanClock.OpenAfterRelease"/>). Also the first
-    /// suspension after each suspend, and after the prior of each resume when no span is held under that prior's
-    /// key, however far past the window, where the store ends the suspension opened there
+    /// suspension after each suspend, and after the prior of each resume when no open span is held under that
+    /// prior's key, however far past the window, where the store ends the suspension opened there
     /// (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
@@ -1277,10 +1277,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var ends = folds.SelectMany(f => TransitionOf(f.Pump).Ends).ToHashSet();
         var from = ends.Min();
         ends.UnionWith(pumpModes.Select(s => s.StartTimestamp).Where(start => start >= from));
+        var openKeys = pumpModes.Where(s => s.EndTimestamp is null).Select(s => s.OriginalId).ToHashSet(StringComparer.Ordinal);
         var suspends = folds.Select(f => (f.Pump.Suspended == true, f.Prior?.Suspended == true) switch
             {
                 (true, false) => f.Pump,
-                (false, true) when !heldKeys.Contains($"{SuspendedSpanKey}{f.Prior!.Id}") => f.Prior,
+                (false, true) when !openKeys.Contains($"{SuspendedSpanKey}{f.Prior!.Id}") => f.Prior,
                 _ => null,
             })
             .OfType<V4Models.PumpSnapshot>()

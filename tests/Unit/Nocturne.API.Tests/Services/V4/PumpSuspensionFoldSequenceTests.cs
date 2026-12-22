@@ -163,6 +163,31 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// A suspend and a resume at one instant, inside a suspension that one dated a day ahead ended. That end has not
+    /// happened, so they fold in the order of the upload, inside a cut too, and no suspension runs to it. An end two
+    /// minutes ahead of the arrival, as a pump clock that runs fast gives, has happened, so the resume folds first.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 1 S1440 | 30 S20 R20", "0-20 20-20 1440-1440")]
+    [InlineData("0 S0 | 100 S1540 | 120 S20 R20", "0-20 1540-open")]
+    [InlineData("0 S0 | 100 S1540 | 120 S20 R20 | 130 R125", "0-20 1540-1540")]
+    [InlineData("0 S0 | 100 S1540 | 120 R10 S20 R20", "0-10 20-20 1540-open")]
+    [InlineData("58 S0 R60 | 59 S30 R30", "0-30 30-60")]
+    public async Task ASuspendAndResumeAtOneInstant_ResumeFirstOnlyWhenTheEndAroundThemHasHappened(
+        string arrivals, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var arrival in arrivals.Split(" | "))
+        {
+            var events = arrival.IndexOf(' ');
+            await pump.ArriveAsync(int.Parse(arrival[..events]), arrival[(events + 1)..]);
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>

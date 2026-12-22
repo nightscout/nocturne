@@ -354,6 +354,27 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>
+    /// A suspension that ends exactly where another starts was ended by a record when a status opened it, unless that
+    /// other one ends nothing. A treatment's was not: its end may be one a person set.
+    /// </summary>
+    [Theory]
+    [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 60, true)]
+    [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 40, false)]
+    [InlineData(PumpSuspensionSpanKeys.TreatmentPrefix, 60, false)]
+    public void ASuspensionEndedWhereAnotherStarts_IsARecordsEnd_WhenAStatusOpenedIt(
+        string prefix, int nextEndMinute, bool expected)
+    {
+        var span = Ended(Suspended);
+        span.OriginalId = prefix + "suspend";
+        span.EndTimestamp = Arrived.AddMinutes(40);
+        var next = Ended(Suspended);
+        next.StartTimestamp = Arrived.AddMinutes(40);
+        next.EndTimestamp = Arrived.AddMinutes(nextEndMinute);
+
+        new PumpSuspensionEnds([span, next], [], []).EndedByARecord(span).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A suspension the fold opens ends where the store ends it, at the first suspension after it that ends
     /// something, ended by hand or by anyone: a resume after that reaches it no more. It takes a carried end only
     /// when no such suspension starts first, and the store ends the open suspensions before it at its start.

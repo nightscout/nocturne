@@ -6,7 +6,7 @@ namespace Nocturne.API.Services.V4;
 /// Which record ends each <see cref="StateSpanCategory.PumpMode"/> suspension <see cref="PumpSuspensionFold"/>
 /// holds. A stored record ends a suspension: the store, at the start of the first suspension that follows
 /// it (<see cref="StateSpanSuccessionRule.Follows"/>), or a resume (<see cref="PumpModeSpanClock.Transition.Ended"/>).
-/// Any other end, as one a person set, is no record's, and no fold moves it. A late resume dated inside a suspension a
+/// Any other end (<see cref="EndedByARecord"/>), as one a person set, is no record's, and no fold moves it. A late resume dated inside a suspension a
 /// record ended cuts it at its own time (<see cref="PumpModeSpanClock.CutEnd"/>), and a suspension opened inside that
 /// cut takes the end the record gave, unless the store ends it sooner, and is then ended by that record too. A resume
 /// reaches only a suspension that is open at its time (<see cref="OpenAt"/>). A suspension a transition opens inside
@@ -39,8 +39,15 @@ internal sealed class PumpSuspensionEnds(
         EndOf(span) is not { } end || (_storeEnds.ContainsKey(span) && end > at);
 
     /// <summary>Whether a stored record gave <paramref name="span"/>, opened by <paramref name="opener"/>, its end.</summary>
+    /// <remarks>
+    /// A status's suspension that ends exactly where another starts counts: a backfill ends there with no pointer to
+    /// the other. An end a person set at exactly that time reads the same, as one at a resume's time does.
+    /// </remarks>
     public bool EndedByARecord(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
-        span.SupersededById is not null || _closedAtARecord.Contains(span) || resumes.Any(resume => resume.Ended(span, opener));
+        span.SupersededById is not null || _closedAtARecord.Contains(span) || resumes.Any(resume => resume.Ended(span, opener))
+        || (span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true
+            && pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp == span.EndTimestamp
+                && EndOf(s) != s.StartTimestamp));
 
     /// <summary>Whether <paramref name="at"/> falls inside a suspension that has an end.</summary>
     public bool Holds(DateTime at) => pumpModes.Any(s =>
@@ -179,7 +186,8 @@ internal sealed class PumpSuspensionEnds(
 
     /// <summary>
     /// The start of the first suspension the store already holds that follows <paramref name="span"/>, if any. One the
-    /// fold opened does not count: the store refuses it when a person deleted its span.
+    /// fold opened does not count: the store refuses it when a person deleted its span. Nor does a stored one the fold
+    /// wrote again, which has no id; only treatments do that, and only statuses backfill.
     /// </summary>
     public DateTime? FirstStoredAfter(StateSpan span) =>
         FirstFollowing(span.State, span.StartTimestamp, pumpModes.Where(s => s.Id is not null));

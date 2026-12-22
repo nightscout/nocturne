@@ -1767,6 +1767,61 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A backfill that ended where a stored suspension starts. A later late resume cuts it, as it cuts one a resume
+    /// ended, but an end a person set a minute before that suspension stays.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 60)]
+    [InlineData(79, 79)]
+    public async Task ALateResume_CutsABackfillThatEndedAtAStoredSuspension(int? endedByHandAt, int expectedEnd)
+    {
+        await FoldAsync(T.AddMinutes(120), Suspension("next", DayAhead.AddMinutes(80), suspended: true, clock: T.AddMinutes(80)));
+        await FoldAsync(T.AddMinutes(121), Suspension("resume", T.AddMinutes(101), suspended: false, clock: DayAhead.AddMinutes(100)));
+        await FoldAsync(
+            T.AddMinutes(122),
+            Suspension("suspend", T.AddMinutes(40), suspended: true),
+            Suspension("resume-before", T.AddMinutes(30), suspended: false, clock: DayAhead.AddMinutes(30)));
+        await FoldAsync(T.AddMinutes(123), Suspension("resume-ahead", T.AddMinutes(80), suspended: false, clock: DayAhead.AddMinutes(80)));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(40), (DateTime?)T.AddMinutes(80)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(121))]);
+        if (endedByHandAt is { } byHand)
+            await EndByHandAsync(T.AddMinutes(40), T.AddMinutes(byHand));
+
+        await FoldAsync(T.AddMinutes(130), Suspension("late-resume", T.AddMinutes(60), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(40), (DateTime?)T.AddMinutes(expectedEnd)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(121))]);
+    }
+
+    /// <summary>
+    /// A late resume inside a backfill that ended at a stored suspension the read of the spans around it leaves out:
+    /// one of another source, or one after more spans of the pump's modes than that read takes. It cuts the backfill.
+    /// </summary>
+    [Theory]
+    [InlineData("other", 0)]
+    [InlineData("openaps://test", PumpModeSpanClock.FollowingRead + 1)]
+    public async Task ALateResume_CutsABackfillThatEndedAtASuspensionPastItsRead(string source, int modesBetween)
+    {
+        await StoreSnapshotAsync(T.AddMinutes(40), "suspended", T.AddMinutes(40), clock: null);
+        for (var i = 0; i < modesBetween; i++)
+        {
+            await StoreSpanAsync(
+                T.AddMinutes(61 + i), $"mode-{i}", i % 2 == 0 ? PumpModeState.Automatic : PumpModeState.Manual,
+                T.AddMinutes(61 + i), source);
+        }
+
+        await StoreEndedSpanAsync(T.AddMinutes(90), "between", T.AddMinutes(80), T.AddMinutes(90), source);
+        await FoldAsync(T.AddMinutes(100), Suspension("resume", T.AddMinutes(100), suspended: false));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(40), (DateTime?)T.AddMinutes(80)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(90))]);
+
+        await FoldAsync(T.AddMinutes(130), Suspension("late-resume", T.AddMinutes(60), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(40), (DateTime?)T.AddMinutes(60)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(90))]);
+    }
+
+    /// <summary>
     /// A suspended status inside a suspension that a resume with a fast pump clock ended when it arrived. After a late
     /// resume cuts that suspension, the backfill from the status runs to its own resume, not to the end of the cut one.
     /// </summary>
