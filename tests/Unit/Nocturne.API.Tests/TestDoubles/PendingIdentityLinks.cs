@@ -28,7 +28,6 @@ internal static class PendingIdentityLinks
         ISubjectRepository subjects,
         ISubjectService subjectService,
         IOidcProviderService providers,
-        IAuthAuditService? audit = null,
         SignInMethodAddedNotifier? notifier = null,
         IDataProtectionProvider? dataProtection = null,
         TimeProvider? time = null) =>
@@ -37,7 +36,6 @@ internal static class PendingIdentityLinks
             subjects,
             subjectService,
             providers,
-            audit ?? new Mock<IAuthAuditService>().Object,
             notifier ?? new SignInMethodAddedNotifier(
                 new Mock<IAccountLinkDelivery>().Object,
                 Options.Create(new BaseDomainOptions()),

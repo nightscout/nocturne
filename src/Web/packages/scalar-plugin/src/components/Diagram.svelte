@@ -11,7 +11,7 @@
   };
 
   let pele: Promise<Pele> | undefined;
-  const loadPele = () => (pele ??= import(/* @vite-ignore */ PELE) as Promise<Pele>);
+  const loadPele = (): Promise<Pele> => (pele ??= import(/* @vite-ignore */ PELE));
 
   // The full entity diagram is about 60,000 characters, past the 50,000 that pele allows by default.
   const SOURCE_LIMIT = 250_000;

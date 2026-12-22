@@ -150,7 +150,8 @@ interface SummaryTriggers {
  * Keeps the shared summary, which the current reading's status and the status pills show, in step
  * with the realtime store. Call exactly once, from the layout that creates the store.
  *
- * A new or corrected reading reads it at once, and changes of other records are gathered for
+ * A new or corrected reading reads it at once, and so does an answer for another reading that
+ * replaces the one for the current reading. Changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
  * while the page is visible, when the latest read failed or the summary is older than
  * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited for
@@ -169,6 +170,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
+  let servedKey: string | undefined;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -255,6 +257,21 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       if (firstLoadInFlight || servedReading(source.currentEntry)) return;
       readNow();
     });
+  });
+
+  // The answer to a read for another reading can replace the one that describes this reading, after
+  // a return to it that needed no read. The key is dropped with the read it starts, so an answer
+  // that describes another reading again starts no more.
+  $effect(() => {
+    const reading = on ? source.currentEntry : undefined;
+    const key = readingKey(reading);
+    if (servedReading(reading)) {
+      servedKey = key;
+      return;
+    }
+    const lost = key !== undefined && key === servedKey;
+    servedKey = undefined;
+    if (lost) readNow();
   });
 
   $effect(() => {

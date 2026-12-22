@@ -538,9 +538,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         string message,
         string description,
         CancellationToken ct) =>
-        await store.DeleteAsync(collection, string.Equals(permanent, "true", StringComparison.Ordinal), deleteLive, tombstones, ct)
+        await store.DeleteAsync(collection, IsPermanent(permanent), deleteLive, tombstones, ct)
             ? CreateV3DeleteResponse()
             : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>Whether a V3 DELETE's <c>permanent</c> query value erases: only the exact string <c>true</c>.</summary>
+    protected static bool IsPermanent(string? permanent) => string.Equals(permanent, "true", StringComparison.Ordinal);
 
     /// <summary>
     /// The V3 answer to a create that stored a new document: 201 with the document's wire

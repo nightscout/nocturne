@@ -43,6 +43,13 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// suspension: a stored suspend whose span is not stored, since that suspension covered it when it was folded.
         /// </summary>
         public bool OnlyInsideACut { get; init; }
+
+        /// <summary>
+        /// Whether it is a stored record folded again because one of the upload is now its prior
+        /// (<see cref="PumpFoldSuccessors"/>). When a suspension this fold cut covered it
+        /// (<see cref="PumpSuspensionEnds.CoveredByACut"/>), its span starts inside the cut too.
+        /// </summary>
+        public bool FoldedAgain { get; init; }
     }
 
     /// <summary>A record that says the pump delivers.</summary>
@@ -54,6 +61,15 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// </summary>
         public Suspend? Prior { get; init; }
     }
+}
+
+/// <summary>What <see cref="IPumpTransitionRecords.SuspendsInsideAsync"/> reads.</summary>
+/// <param name="Reopened">The stored suspends that open again.</param>
+/// <param name="SpanDeleted">The suspends of the batch it was asked about whose span a person deleted.</param>
+internal sealed record SuspendsInsideCuts(
+    IReadOnlyCollection<PumpTransition.Suspend> Reopened, IReadOnlySet<PumpTransition.Suspend> SpanDeleted)
+{
+    public static SuspendsInsideCuts None { get; } = new([], new HashSet<PumpTransition.Suspend>());
 }
 
 /// <summary>
@@ -77,8 +93,15 @@ internal interface IPumpTransitionRecords
     /// <summary>
     /// The stored suspends outside the batch dated from each resume of <paramref name="cuts"/> to before the end of the
     /// suspension it cuts, each <see cref="PumpTransition.Suspend.OnlyInsideACut"/>, less those whose span is stored or
-    /// a person deleted. None when the decomposer folds the stored record after a resume again anyway.
+    /// a person deleted. None when the decomposer folds the stored record after a resume again anyway. The same lookup
+    /// says which of <paramref name="unheld"/>, suspends of the batch, have a deleted span, so it costs no read of its
+    /// own; it names none when no stored suspend is inside, since none is then hidden.
     /// </summary>
-    Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
-        IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct);
+    Task<SuspendsInsideCuts> SuspendsInsideAsync(
+        IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+        IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct);
+
+    /// <summary>Those of <paramref name="suspends"/>, of the batch, whose span a person deleted, so the store refuses it.</summary>
+    Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
+        IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct);
 }

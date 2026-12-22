@@ -64,9 +64,11 @@ public interface ISubjectService
     /// </param>
     /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
     /// <param name="upstreamProvider">For Nocturne Relay, the account provider it signed the person in with.</param>
+    /// <param name="audit">What the link's audit row records beyond the identity. An identity already linked writes no row.</param>
     Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null);
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null,
+        OidcLinkAudit? audit = null);
 
     /// <summary>
     /// For a setup caller who has just proved the identity: links it to <paramref name="subjectId"/>,
@@ -99,7 +101,8 @@ public interface ISubjectService
     /// </summary>
     /// <remarks>The address is handled as <see cref="AttachOidcIdentityAsync"/> handles it.</remarks>
     Task<Guid?> TakeUnclaimedOidcIdentityAsync(
-        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified);
+        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified,
+        OidcLinkAudit? audit = null);
 
     /// <summary>
     /// For a provider sign-in that has completed: confirms the address the provider asserted as
@@ -134,7 +137,12 @@ public interface ISubjectService
     /// (at least one factor counted by <see cref="CountPrimaryAuthFactorsAsync"/> must remain).
     /// The check and the delete run inside a serializable transaction to prevent TOCTOU races.
     /// </summary>
-    Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId);
+    /// <param name="subjectId">The subject who holds the identity.</param>
+    /// <param name="identityId">The identity to remove.</param>
+    /// <param name="auditTenantId">
+    /// The tenant the removal is recorded on. Defaults to the request's; pass one for a removal made for another tenant.
+    /// </param>
+    Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId, Guid? auditTenantId = null);
 
     /// <summary>
     /// Atomically remove a passkey credential from a subject, enforcing the primary-factor rule

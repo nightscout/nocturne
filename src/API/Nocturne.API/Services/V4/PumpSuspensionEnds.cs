@@ -75,6 +75,14 @@ internal sealed class PumpSuspensionEnds(
         _cuts.Where(c => c.From <= opensAt && opensAt < c.Until).Min(c => (DateTime?)c.Until);
 
     /// <summary>
+    /// Whether <paramref name="suspend"/> is held to what this fold cut from a suspension: it is dated inside the cut,
+    /// and its source sent a resume after it. One with no resume after it may still be running.
+    /// </summary>
+    public bool CoveredByACut(PumpModeSpanClock.Transition suspend) =>
+        CarriedEnd(suspend.At) is not null
+        && resumes.Any(resume => PumpModeSpanClock.SentBefore(suspend, resume));
+
+    /// <summary>
     /// Where the suspension <paramref name="transition"/> opens at <paramref name="opensAt"/> starts, and the resume
     /// that ends it. Opening inside an ended suspension (<see cref="PumpModeSpanClock.Inside"/>), or dated inside one
     /// that ends after it took effect (<see cref="PumpModeSpanClock.TookEffect"/>), it starts at that one's end, and

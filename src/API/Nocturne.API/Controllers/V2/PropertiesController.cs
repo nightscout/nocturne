@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Configuration;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Nocturne.API.Controllers.V2;
 
@@ -37,6 +39,15 @@ namespace Nocturne.API.Controllers.V2;
 [ErrorEnvelope]
 public class PropertiesController : ControllerBase
 {
+    private static readonly JsonSerializerOptions PrettyOptions = new()
+    {
+        WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers = { NightscoutJsonOptions.ExcludeNocturneOnlyProperties },
+        },
+    };
+
     private readonly IPropertiesService _propertiesService;
 
     /// <summary>
@@ -70,11 +81,7 @@ public class PropertiesController : ControllerBase
 
         if (pretty)
         {
-            var prettyJson = JsonSerializer.Serialize(
-                properties,
-                new JsonSerializerOptions { WriteIndented = true }
-            );
-            return Content(prettyJson, "application/json");
+            return Content(JsonSerializer.Serialize(properties, PrettyOptions), "application/json");
         }
 
         return Ok(properties);
@@ -131,11 +138,7 @@ public class PropertiesController : ControllerBase
 
         if (pretty)
         {
-            var prettyJson = JsonSerializer.Serialize(
-                properties,
-                new JsonSerializerOptions { WriteIndented = true }
-            );
-            return Content(prettyJson, "application/json");
+            return Content(JsonSerializer.Serialize(properties, PrettyOptions), "application/json");
         }
 
         return Ok(properties);

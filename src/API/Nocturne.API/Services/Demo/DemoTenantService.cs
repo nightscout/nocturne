@@ -848,7 +848,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         }
 
         var now = _time.GetUtcNow().UtcDateTime;
-        await members.SetLimitTo24HoursAsync(tenantId, publicMember.Id, false, now, allows: null, ct);
+        await members.SetLimitTo24HoursAsync(tenantId, publicMember.Id, false, now, ct);
         await members.SetDirectPermissionsAsync(tenantId, publicMember.Id, [.. Scope.PublicShareScopes], now, ct);
 
         if (publicMember.Roles.Count > 0)
@@ -888,7 +888,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         }
 
         var now = _time.GetUtcNow().UtcDateTime;
-        await members.SetLimitTo24HoursAsync(tenantId, member.Id, false, now, allows: null, ct);
+        await members.SetLimitTo24HoursAsync(tenantId, member.Id, false, now, ct);
         if (member.Roles.All(r => r.RoleId != demoRoleId))
             await members.ReplaceRolesAsync(tenantId, member.Id, [], [demoRoleId], now, ct);
     }

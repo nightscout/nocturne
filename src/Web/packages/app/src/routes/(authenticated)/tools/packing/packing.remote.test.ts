@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { LegacyConsumableKind, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getDailyBasalBolusRatios = vi.fn();
-const getAll = vi.fn();
+const getRenewalIntervals = vi.fn();
 let isAuthenticated: boolean;
 
 vi.mock("$app/server", () => ({
@@ -14,7 +14,7 @@ vi.mock("$app/server", () => ({
       apiClient: {
         patientTimezone: { getPatientTimezone: async () => ({ timezone: "Pacific/Auckland" }) },
         statistics: { getDailyBasalBolusRatios },
-        deviceEvent: { getAll },
+        deviceEvent: { getRenewalIntervals },
       },
     },
   }),
@@ -27,7 +27,7 @@ describe("getPackingHints", () => {
   beforeEach(() => {
     isAuthenticated = true;
     getDailyBasalBolusRatios.mockReset().mockResolvedValue({ completeDays: 0 });
-    getAll.mockReset().mockResolvedValue({ data: [] });
+    getRenewalIntervals.mockReset().mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -79,7 +79,7 @@ describe("getPackingHints", () => {
       completeDays: 0,
       doseHistoryFailed: false,
       timeZoneUnavailableReason: null,
-      eventIntervals: {},
+      renewalIntervals: [],
     });
   });
 
@@ -104,5 +104,27 @@ describe("getPackingHints", () => {
       avgTdd: null,
       doseHistoryFailed: true,
     });
+  });
+
+  it("passes on the server's change intervals of the last 90 days as they are", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-05T12:00:00.000Z") });
+    const intervals = [
+      { renewal: LegacyConsumableKind.Site, averageDays: 2.8437, intervalCount: 31 },
+      { renewal: LegacyConsumableKind.Sensor, averageDays: undefined, intervalCount: 0 },
+    ];
+    getRenewalIntervals.mockResolvedValue(intervals);
+
+    await expect(getPackingHints()).resolves.toMatchObject({ renewalIntervals: intervals });
+    const [from, to] = getRenewalIntervals.mock.calls[0];
+    expect(to).toBe("2026-07-05T12:00:00.000Z");
+    expect(Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)).toBe(90);
+  });
+
+  it("gives no change intervals when they cannot be read, and still the dose average", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getDailyBasalBolusRatios.mockResolvedValue({ completeDayAverageTdd: 40, completeDays: 1 });
+    getRenewalIntervals.mockRejectedValue(new Error("down"));
+
+    await expect(getPackingHints()).resolves.toMatchObject({ avgTdd: 40, renewalIntervals: [] });
   });
 });

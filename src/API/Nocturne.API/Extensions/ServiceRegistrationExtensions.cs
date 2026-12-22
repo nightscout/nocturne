@@ -1127,6 +1127,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<AidSystemMetricsReader>();
         services.AddScoped<TreatmentRecordsReader>();
         services.AddScoped<InsulinDeliveryReader>();
+        services.AddScoped<CurrentBasalReader>();
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<ReviewFiguresReader>();
         services.AddScoped<PunchCardReader>();
@@ -1138,6 +1139,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ILoopClosedLoopStamper, LoopClosedLoopStamper>();
         services.AddScheduledJob<ProfileVersionsMovedJob>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
+        // Stryker disable once Statement : registration is read by the integration ServiceProviderValidationTests, which Stryker.NET does not run
+        services.AddSingleton<SkippedTreatmentMemo>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();

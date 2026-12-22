@@ -16,8 +16,8 @@ public sealed record LiveSummaryOptions(string ClientName)
 
 /// <summary>
 /// Keeps a client's summary current. It holds the data hub and the alarm hub, which fail and retry apart, and
-/// reads the summary at the start, each time the data hub is joined, on each hub event and at each poll
-/// interval. A hub event is only a cue to read: no value is taken from it.
+/// reads the summary at the start, each time the data hub is joined, on each hub event, when the basal of the
+/// last summary stops holding and at each poll interval. A hub event is only a cue to read: no value is taken from it.
 /// </summary>
 /// <remarks>
 /// <para>Events are raised on a thread-pool thread, so a client with a UI must marshal them. The one exception is
@@ -37,6 +37,13 @@ public sealed class LiveSummary : IAsyncDisposable
 
     /// <summary>When a read that has not answered counts as failed.</summary>
     public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long after the end of a basal the summary is read for the next one. The end is timed by
+    /// <see cref="SummarySnapshot.Age"/>, which counts from the request and so runs ahead of the server's clock by
+    /// the time the request took to arrive: a read at the end itself can reach the server before it.
+    /// </summary>
+    public static readonly TimeSpan BasalEndMargin = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a stop waits for connections to close before it leaves them behind.</summary>
     public static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
@@ -247,9 +254,10 @@ public sealed class LiveSummary : IAsyncDisposable
         {
             long? lastStart = null;
             var failures = 0;
+            SummarySnapshot? latest = null;
             while (true)
             {
-                using (CueAfterFailure(session, failures))
+                using (CueBeforePoll(session, failures, latest))
                     await session.Cues.WaitToReadAsync(cancellationToken);
 
                 if (lastStart is { } started)
@@ -263,6 +271,7 @@ public sealed class LiveSummary : IAsyncDisposable
                 lastStart = _time.GetTimestamp();
                 var fresh = await ReadAsync(failures > 0, cancellationToken);
                 failures = fresh is null ? failures + 1 : 0;
+                latest = fresh ?? latest;
                 Publish(session, fresh);
             }
         }
@@ -272,13 +281,24 @@ public sealed class LiveSummary : IAsyncDisposable
         }
     }
 
-    /// <summary>Asks for the next read once the wait after <paramref name="failures"/> is over, unless disposed first.</summary>
-    private ITimer? CueAfterFailure(Session session, int failures)
+    /// <summary>
+    /// Asks for the next read once the wait after <paramref name="failures"/> is over or the basal of
+    /// <paramref name="latest"/> has ended, whichever is first, unless disposed first. Null when the poll comes before.
+    /// After a failure a basal that has already ended does not count, so that it does not shorten the waits.
+    /// </summary>
+    private ITimer? CueBeforePoll(Session session, int failures, SummarySnapshot? latest)
     {
-        if (failures == 0)
+        var wait = failures == 0 ? PollInterval : LiveRetry.Wait(failures, Random.Shared.NextDouble());
+        if (latest is { AnsweredBeforeBasalEnd: true, BasalHoldsForMills: { } left } && (failures == 0 || left > 0))
+        {
+            var end = Math.Max(left, 0) + BasalEndMargin.TotalMilliseconds;
+            if (end < wait.TotalMilliseconds)
+                wait = TimeSpan.FromMilliseconds(end);
+        }
+
+        if (failures == 0 && wait >= PollInterval)
             return null;
 
-        var wait = LiveRetry.Wait(failures, Random.Shared.NextDouble());
         return _time.CreateTimer(
             _ => session.Cue(), null, wait < PollInterval ? wait : PollInterval, Timeout.InfiniteTimeSpan);
     }

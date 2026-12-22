@@ -201,6 +201,15 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The soft-deleted <see cref="StateSpanCategory.Override"/> spans the device status whose deleted snapshots are
+    /// <paramref name="snapshots"/> opened: those keyed to it, from its device and starting at its time, and not
+    /// from a treatment.
+    /// </summary>
+    Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Restores the end of each live <see cref="StateSpanCategory.Override"/> span from a "Temporary Override"
     /// treatment, of up to <paramref name="pageSize"/> such spans after <paramref name="after"/> by row id, that a
     /// device status ended early. Such a span has no superseder, a declared duration, and an end before it that

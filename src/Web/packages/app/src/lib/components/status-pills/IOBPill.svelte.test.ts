@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import { timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { IOBPillData } from "#lib/types/status-pills.js";
 import IOBPill from "./IOBPill.svelte";
@@ -49,6 +50,22 @@ describe("IOBPill last bolus time", () => {
 });
 
 describe("IOBPill with no insulin action time", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it("gives a reader who cannot set it the reason and no instruction", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
+    render(IOBPill, { data: null, noInsulinActionTime: true });
+
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("No insulin action time")).toBeVisible();
+    expect(page.getByText(/Set a rapid-acting insulin/).elements()).toHaveLength(0);
+  });
+
   it("shows no number and gives the reason", async () => {
     const { container } = render(IOBPill, {
       data: null,

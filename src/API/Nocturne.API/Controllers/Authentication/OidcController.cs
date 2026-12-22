@@ -530,10 +530,6 @@ public class OidcController : ControllerBase
             return RedirectToError(result.Error ?? "link_failed");
         }
 
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = result.IdentityId }));
-
         _logger.LogInformation(
             "OIDC identity {IdentityId} linked to subject {SubjectId}",
             result.IdentityId, auth.SubjectId);
@@ -564,7 +560,7 @@ public class OidcController : ControllerBase
             result => result.Success,
             HttpContext.RequestAborted);
 
-        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked, SubjectId: { } subjectId })
+        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked })
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
                 ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
@@ -575,10 +571,6 @@ public class OidcController : ControllerBase
                 ? RedirectToError(refused.Error ?? "link_failed", fromRecovery: true)
                 : RedirectToError("recovery_session_required", fromRecovery: true);
         }
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, subjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = linked.IdentityId, method = "recovery" }));
 
         var returnUrl = linked.ReturnUrl ?? "/";
         var separator = returnUrl.Contains('?') ? '&' : '?';
@@ -676,10 +668,6 @@ public class OidcController : ControllerBase
         var result = await _subjectService.TryRemoveOidcIdentityAsync(auth.SubjectId.Value, identityId);
         if (result != FactorRemovalResult.Removed)
             return this.FactorRemovalRefusal(result, "OIDC identity");
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityUnlinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId }));
 
         _logger.LogInformation(
             "OIDC identity {IdentityId} unlinked from subject {SubjectId}",

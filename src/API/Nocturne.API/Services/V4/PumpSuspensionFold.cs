@@ -18,6 +18,9 @@ namespace Nocturne.API.Services.V4;
 /// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
 /// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
 /// dated inside the cut then open. An end a person set stays.</para>
+/// <para>A suspend event sent again whose span a person deleted ends no suspension that started before it, and covers no
+/// stored suspend that opens again. It still ends one dated ahead of it, at that one's own start, as any suspend that
+/// arrives does. Its span still goes to the store, which refuses and counts it.</para>
 /// <para>Events of one instant fold in the order they were uploaded, but inside a suspension a record already ended, or
 /// what this fold cut from one, the resumes fold first, so the order of the upload does not decide what the pump did
 /// after it (<see cref="FoldAll"/>).</para>
@@ -34,24 +37,27 @@ namespace Nocturne.API.Services.V4;
 internal sealed class PumpSuspensionFold
 {
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
+    private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();
 
     private readonly SpanState _spans;
     private readonly List<StateSpan> _pumpModes;
     private readonly PumpSuspensionEnds _ends;
     private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
     private readonly IReadOnlyList<PumpTransition> _transitions;
+    private readonly IReadOnlySet<PumpTransition.Suspend> _spanDeleted;
     private readonly HashSet<StateSpan> _reopened = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<StateSpan> _endedInThisFold = new(ReferenceEqualityComparer.Instance);
 
     private PumpSuspensionFold(
         SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
-        IReadOnlyList<PumpTransition> transitions)
+        IReadOnlyList<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> spanDeleted)
     {
         _spans = spans;
         _pumpModes = spans[StateSpanCategory.PumpMode];
         _ends = ends;
         _openerOf = openerOf;
         _transitions = transitions;
+        _spanDeleted = spanDeleted;
     }
 
     /// <summary>What a transition did to the spans.</summary>
@@ -79,7 +85,9 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// The fold of <paramref name="transitions"/> over <paramref name="spans"/>. It reads the stored records late
-    /// transitions need (<see cref="IPumpTransitionRecords"/>), and nothing when none is dated inside an ended suspension.
+    /// transitions need (<see cref="IPumpTransitionRecords"/>) when one is dated inside an ended suspension, and which
+    /// suspends have a deleted span when one could end another suspension (<see cref="MayEndAnother"/>) or cover a
+    /// stored suspend inside a cut.
     /// </summary>
     /// <param name="spans">The spans read around the transitions.</param>
     /// <param name="transitions">The transitions, in the order they fold.</param>
@@ -91,12 +99,14 @@ internal sealed class PumpSuspensionFold
         Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, CancellationToken ct)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
+        var unheld = transitions.OfType<PumpTransition.Suspend>().Where(s => KeyedTo(pumpModes, s) is null).ToList();
+        var spanDeleted = MayEndAnother(pumpModes, unheld) ? await records.WithDeletedSpanAsync(unheld, ct) : null;
         var ended = pumpModes.Where(PumpModeSpanClock.EndedSuspension).ToList();
         var inside = transitions
             .Where(t => ended.Any(s => s.StartTimestamp < t.At && s.EndTimestamp > t.At))
             .ToList();
         if (inside.Count == 0)
-            return new(spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions);
+            return new(spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions, spanDeleted ?? NoSuspends);
 
         var ends = new PumpSuspensionEnds(
             pumpModes, [.. records.Resumes, .. await records.ResumesAfterAsync(inside, ct)], records.Suspends);
@@ -105,8 +115,29 @@ internal sealed class PumpSuspensionFold
                 .Where(s => ends.EndedByARecord(s, openerOf(s)) && PumpModeSpanClock.CutEnd(s, r.Clock, openerOf(s)) is not null)
                 .Select(s => (By: r, Until: s.EndTimestamp!.Value)))
             .ToList();
-        var reopened = cuts.Count == 0 ? [] : await records.SuspendsInsideAsync(cuts, ct);
-        return new(spans, ends, openerOf, reopened.Count == 0 ? transitions : [.. transitions.Concat(reopened).OrderBy(t => t.At)]);
+        var inCuts = cuts.Count == 0
+            ? SuspendsInsideCuts.None
+            : await records.SuspendsInsideAsync(cuts, spanDeleted is null ? unheld : [], ct);
+        return new(
+            spans, ends, openerOf,
+            inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],
+            spanDeleted ?? inCuts.SpanDeleted);
+    }
+
+    /// <summary>
+    /// Whether one of <paramref name="unheld"/>, the suspends with no span among <paramref name="pumpModes"/>, can end
+    /// another suspension: one that is open, or one of another such suspend. A suspend that arrives while the pump
+    /// delivers cannot, so it costs no read.
+    /// </summary>
+    private static bool MayEndAnother(List<StateSpan> pumpModes, List<PumpTransition.Suspend> unheld) =>
+        unheld.Count > 0
+        && (unheld.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() > 1
+            || pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndTimestamp is null));
+
+    private static StateSpan? KeyedTo(List<StateSpan> pumpModes, PumpTransition.Suspend suspend)
+    {
+        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
+        return pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
     }
 
     /// <summary>
@@ -150,8 +181,7 @@ internal sealed class PumpSuspensionFold
             return new(suspend, []);
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.
-        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
-        var keyed = _pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
+        var keyed = KeyedTo(_pumpModes, suspend);
         if (keyed is not null && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
             return new(suspend, []);
 
@@ -166,12 +196,15 @@ internal sealed class PumpSuspensionFold
         if (_reopened.Any(s => PumpModeSpanClock.Inside(s, transition.At, transition, _openerOf(s))))
             return new(suspend, overtaken);
 
-        if (_ends.StartPastEnded(PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf), transition, _openerOf)
-            is not var (opensAt, resume))
+        var insideACut = suspend.OnlyInsideACut || (suspend.FoldedAgain && _ends.CoveredByACut(transition));
+        var start = PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf);
+        if (insideACut && _ends.CarriedEnd(start) is null)
+            start = transition.At;
+        if (_ends.StartPastEnded(start, transition, _openerOf) is not var (opensAt, resume))
             return new(suspend, overtaken);
 
-        // Moved past the cut, it would read a later resume as its own.
-        if (suspend.OnlyInsideACut && _ends.CarriedEnd(opensAt) is null)
+        // Moved past the cut, it would read a later resume as its own, or stay open with none after it.
+        if (insideACut && _ends.CarriedEnd(opensAt) is null)
             return new(suspend, overtaken);
 
         // An open suspension this one was sent before is a newer one: when this one is dated before it, it opens its own
@@ -190,8 +223,14 @@ internal sealed class PumpSuspensionFold
             return new(suspend, overtaken);
 
         var span = SpanOf(
-            suspend, opensAt, keyed?.OriginalId ?? forms[0],
+            suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
+        if (_spanDeleted.Contains(suspend))
+        {
+            _spans.OpenUnseen(span);
+            return new(suspend, overtaken, span);
+        }
+
         if (keyed is null)
             _ends.Open(span, transition, resume);
         _spans.Open(span);
@@ -205,10 +244,9 @@ internal sealed class PumpSuspensionFold
         var transition = resume.Clock;
         var at = transition.At;
 
-        // Resumes of one upload dated ahead share the arrival they end a suspension at, so with no sent time an end this
-        // fold gave there does not say that this resume was folded before.
-        bool MayHaveEnded(StateSpan s) =>
-            transition.SentAt is not null || s.EndTimestamp == at || !_endedInThisFold.Contains(s);
+        // Resumes of one upload dated ahead share the arrival they end a suspension at, so an end this fold gave there
+        // does not say that this resume was folded before.
+        bool MayHaveEnded(StateSpan s) => s.EndTimestamp == at || !_endedInThisFold.Contains(s);
         var endedHere = PumpModeSpanClock.LatestEnded(
             _pumpModes.Where(MayHaveEnded), PumpModeLines.IsSuspension, transition, _openerOf);
 

@@ -70,12 +70,13 @@ public class WidgetSummaryServiceBasalInjectionTests
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
+        var delivery = InsulinDeliveryReaders.Over(_tempBasals.Object, _injections.Object, time);
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
             TestIobCobReader.Empty(),
-            InsulinDeliveryReaders.Over(_tempBasals.Object, _injections.Object, time),
-            Mock.Of<IApsSnapshotRepository>(),
+            delivery,
+            CurrentBasalReaders.Over(delivery),
             trackers.Object,
             Mock.Of<INotificationV1Service>(),
             Mock.Of<IGlucoseStatusClassifier>(),

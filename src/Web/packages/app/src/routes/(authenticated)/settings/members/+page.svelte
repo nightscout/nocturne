@@ -29,10 +29,7 @@
     listInvites,
     revokeInvite,
     removeMember,
-    setMemberRoles,
-    setMemberPermissions,
-    setMemberLimitTo24Hours,
-    setMemberAccessEnd,
+    updateMember,
     getTeamAccess,
     getTeamStaffBlocks,
     stopTeamAccess,
@@ -166,28 +163,18 @@
   async function saveMemberChanges(memberId: string, changes: MemberChanges) {
     isSavingMember = true;
     memberSaveError = null;
-    const { access, limitTo24Hours, accessEndsAt } = changes;
+    const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
     try {
-      if (accessEndsAt === null) {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
-      await Promise.all([
-        ...(access
-          ? [
-              setMemberRoles({ id: memberId, request: { roleIds: access.roleIds } }),
-              setMemberPermissions({
-                id: memberId,
-                request: { directPermissions: access.permissions },
-              }),
-            ]
-          : []),
-        ...(limitTo24Hours !== undefined
-          ? [setMemberLimitTo24Hours({ id: memberId, request: { limitTo24Hours } })]
-          : []),
-      ]);
-      if (typeof accessEndsAt === "string") {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
+      await updateMember({
+        id: memberId,
+        request: {
+          roleIds,
+          directPermissions: permissions,
+          limitTo24Hours,
+          accessEndsAt: accessEndsAt ?? undefined,
+          clearAccessEnd: accessEndsAt === null,
+        },
+      });
       message.success("Member updated successfully.", { wash: true });
       expandedMember = null;
     } catch (e) {

@@ -7,10 +7,14 @@
   "scripts": {
     "build": "vite build",
     "check": "node ../../utils/svelteCheck/index.ts",
+    "lint": "eslint .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error",
     "test": "vitest run"
   },
   "devDependencies": {
+    "@nocturne/eslint-config": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "eslint": "^10.3.0",
     "svelte": "^5.61.1",
     "svelte-check-native": "2.0.0",
     "typescript": "^6.0.3",

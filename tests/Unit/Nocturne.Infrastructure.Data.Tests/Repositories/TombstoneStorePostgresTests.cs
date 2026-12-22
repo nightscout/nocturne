@@ -2,6 +2,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -331,10 +332,82 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         DeletedAt = LongAgo,
     };
 
-    private static Task<bool> EraseStatusAsync(TombstoneStore store, StoredTombstone aps) =>
+    private static Task<bool> EraseStatusAsync(TombstoneStore store, params StoredTombstone[] rows) =>
         store.DeleteAsync(
             V3Collection.DeviceStatus, permanent: true, _ => Task.FromResult(false),
-            _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([aps]), CancellationToken.None);
+            _ => Task.FromResult<IReadOnlyList<StoredTombstone>>(rows), CancellationToken.None);
+
+    /// <summary>A deleted override span and a deleted copy of it from another source, in one duplicate group.</summary>
+    private async Task<(StoredTombstone Span, Guid Copy)> SeedDeletedOverrideAsync(Guid tenant, string legacyId)
+    {
+        StateSpanEntity Span(string source, string key) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Category = "Override",
+            State = "Custom",
+            Source = source,
+            StartTimestamp = LongAgo,
+            LegacyId = key,
+            DeletedAt = LongAgo,
+        };
+        var span = Span("loop://phone", legacyId);
+        var copy = Span("other-source", legacyId + "-copy");
+        var canonical = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.StateSpans.AddRange(span, copy);
+        foreach (var row in new[] { span, copy })
+        {
+            db.LinkedRecords.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CanonicalId = canonical,
+                RecordType = LinkedRecordTypes.LinkedRecordTypeKeyOf(typeof(StateSpanEntity))!,
+                RecordId = row.Id,
+                SourceTimestamp = 0,
+                DataSource = row.Source!,
+                IsPrimary = row == span,
+                SysCreatedAt = LongAgo,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return (new StoredTombstone("state_spans", span.Id, null, DeletedByUser: true), copy.Id);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusWithItsOverride_ErasesTheSpanAndLeavesTheOtherSourcesCopy()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, _, _) = await SeedDeletedStatusAsync(tenant, "erased-with-override", LongAgo);
+        var (span, copy) = await SeedDeletedOverrideAsync(tenant, "erased-with-override");
+
+        (await EraseStatusAsync(Store(tenant), aps, span)).Should().BeTrue();
+
+        await using var db = Context(tenant);
+        (await db.StateSpans.IncludingDeleted().Select(s => s.Id).ToListAsync()).Should().Equal(copy);
+        (await db.LinkedRecords.Select(l => l.RecordId).ToListAsync()).Should().Equal(copy);
+        (await db.MutationAuditLog.CountAsync(a => a.EntityId == span.Id && a.Action == TombstoneStore.PermanentDeleteAction))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusThatFailsOnItsOverride_ErasesNeither()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "kept-with-override", LongAgo);
+        var (span, _) = await SeedDeletedOverrideAsync(tenant, "kept-with-override");
+        await RefuseErasuresForAsync(tenant, "state_spans");
+
+        var erase = () => EraseStatusAsync(Store(tenant), aps, span);
+
+        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*erasure refused for the test*");
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+        await using var db = Context(tenant);
+        (await db.StateSpans.IncludingDeleted().AnyAsync(s => s.Id == span.Id)).Should().BeTrue();
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse();
+    }
 
     /// <summary>Which of the status's rows are stored, deleted or not.</summary>
     private async Task<(bool Aps, bool Extras, bool Report)> StoredAsync(Guid tenant, Guid aps, Guid extras, Guid report)
@@ -370,11 +443,11 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     {
         var tenant = await SeedTenantAsync();
         var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "kept-status", LongAgo);
-        await RefuseReportErasuresForAsync(tenant);
+        await RefuseErasuresForAsync(tenant, "sensor_state_reports");
 
         var erase = () => EraseStatusAsync(Store(tenant), aps);
 
-        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*report erasure refused for the test*");
+        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*erasure refused for the test*");
         (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
         await using var db = Context(tenant);
         (await db.RecreationBlocks.AnyAsync()).Should().BeFalse("the blocks roll back with the erasure");
@@ -421,18 +494,18 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         (await StoredAsync(tenant, aps.Id, extras, hidden.Id)).Report.Should().BeTrue();
     }
 
-    /// <summary>Makes every erasure of a sensor state report of <paramref name="tenant"/> fail in the database.</summary>
-    private Task RefuseReportErasuresForAsync(Guid tenant) =>
+    /// <summary>Makes every erasure of a row of <paramref name="table"/> of <paramref name="tenant"/> fail in the database.</summary>
+    private Task RefuseErasuresForAsync(Guid tenant, string table) =>
         NpgsqlTestCommands.ExecuteAsync(database.SuperuserConnectionString, $"""
-            CREATE FUNCTION refuse_report_erasure_{tenant:N}() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE FUNCTION refuse_erasure_{tenant:N}() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF OLD.tenant_id = '{tenant}'::uuid THEN
-                    RAISE EXCEPTION 'report erasure refused for the test';
+                    RAISE EXCEPTION 'erasure refused for the test';
                 END IF;
                 RETURN OLD;
             END $$;
-            CREATE TRIGGER refuse_report_erasure_{tenant:N} BEFORE DELETE ON sensor_state_reports
-                FOR EACH ROW EXECUTE FUNCTION refuse_report_erasure_{tenant:N}();
+            CREATE TRIGGER refuse_erasure_{tenant:N} BEFORE DELETE ON {table}
+                FOR EACH ROW EXECUTE FUNCTION refuse_erasure_{tenant:N}();
             """);
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };

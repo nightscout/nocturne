@@ -46,6 +46,7 @@ const lasting: SetupHubItem = {
 const children = createRawSnippet(() => ({ render: () => "<p>step</p>" }));
 
 beforeEach(() => {
+  pageState.data.effectivePermissions = ["*"];
   state.items = [lasting, { key: "Sharing", state: "Open", canSetAside: true }];
 });
 
