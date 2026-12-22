@@ -139,6 +139,45 @@ public static class AuditedBulkDeleteExtensions
     }
 
     /// <summary>
+    /// The deletes that together soft-delete <paramref name="query"/> with <paramref name="duplicates"/> and take
+    /// none of the rows <paramref name="kept"/>, neither as a row the query matches nor as a copy of one. A
+    /// matched row in a duplicate group with a kept row goes alone, and a live copy leads the group.
+    /// </summary>
+    /// <remarks>
+    /// Every delete that makes room for, or follows, what an upload batch stored goes through here. Call it in the
+    /// transaction the deletes run in.
+    /// </remarks>
+    public static async Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>> SparingAsync<T>(
+        this NocturneDbContext context, IQueryable<T> query, IReadOnlyCollection<Guid> kept, DuplicateDelete duplicates,
+        CancellationToken ct) where T : class, ISoftDeletable
+    {
+        if (kept.Count == 0)
+            return [(query, duplicates)];
+
+        var keptIds = kept.ToHashSet();
+        var ids = await query.Where(e => e.DeletedAt == null)
+            .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
+        Guid[] beside = [];
+        if (duplicates == DuplicateDelete.EveryCopy && DuplicateGroupPrimaries.RecordTypeOf<T>() is { } recordType)
+        {
+            await context.PlanForEachArrayAsync(ids.Length, ct);
+            var links = await DuplicateGroupPrimaries.GroupLinksAsync(context, recordType, ids, ct);
+            var shared = links.Where(l => keptIds.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+            beside = [.. links.Where(l => shared.Contains(l.CanonicalId)).Select(l => l.RecordId)
+                .Intersect(ids).Where(id => !keptIds.Contains(id))];
+        }
+
+        Guid[] apart = [.. ids.Where(keptIds.Contains), .. beside];
+        if (apart.Length == 0)
+            return [(query, duplicates)];
+
+        var rest = (query.Where(e => !apart.Contains(EF.Property<Guid>(e, "Id"))), duplicates);
+        return beside.Length == 0
+            ? [rest]
+            : [(query.Where(e => beside.Contains(EF.Property<Guid>(e, "Id"))), DuplicateDelete.PromoteSurvivor), rest];
+    }
+
+    /// <summary>
     /// Executes a bulk soft delete, recording it as one <c>bulk_delete</c> summary row for
     /// <paramref name="scope"/>. No rows are materialized.
     /// </summary>

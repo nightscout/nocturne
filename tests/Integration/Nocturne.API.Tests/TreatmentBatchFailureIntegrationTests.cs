@@ -181,29 +181,103 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
-    /// A dose the same batch stores for another source is linked to the row a re-type drops, and stays.
+    /// A dose the same batch stores for another source, new or sent again, is linked to the row a re-type drops,
+    /// and stays.
     /// </summary>
-    [Fact]
-    public async Task A_retype_does_not_take_a_matching_dose_the_same_batch_stored()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_retype_does_not_take_a_matching_dose_the_same_batch_stored(bool storedBefore)
     {
         const long at = 1_790_100_000_000;
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
         var store = scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>();
+        static Treatment Other() =>
+            new() { Id = "other-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "loop" };
         await store.DecomposeBatchAsync(
             [new Treatment { Id = "retyped-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "aaps" }],
             WriteOrigin.Live);
+        if (storedBefore)
+            await store.DecomposeBatchAsync([Other()], WriteOrigin.Live);
 
         await store.DecomposeBatchAsync(
         [
             new Treatment { Id = "retyped-dose", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "aaps" },
-            new Treatment { Id = "other-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "loop" },
+            Other(),
         ], WriteOrigin.Live);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var kept = await db.Set<BolusEntity>().SingleAsync();
         kept.LegacyId.Should().Be("other-dose");
         (await db.LinkedRecords.Where(l => l.RecordId == kept.Id).Select(l => l.IsPrimary).ToListAsync()).Should().Equal(true);
+    }
+
+    /// <summary>The refused carbs roll back the delete of the carbs they were to take over.</summary>
+    [Fact]
+    public async Task A_split_whose_carbs_the_store_refuses_keeps_the_carbs_of_the_meal()
+    {
+        const long at = 1_790_200_000_000;
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var store = scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>();
+        await store.DecomposeBatchAsync(
+            [new Treatment { Id = "split-meal", EventType = "Meal Bolus", Insulin = 2, Carbs = 30, Mills = at }], WriteOrigin.Live);
+
+        var result = await store.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "split-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
+            new Treatment
+            {
+                Id = "split-meal-carbs", PreBolusMealId = "split-meal", EventType = "Meal Bolus", Carbs = 30,
+                Mills = at + 900_000, SyncIdentifier = new string('s', 300),
+            },
+        ], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(1);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().SingleAsync()).Insulin.Should().Be(3);
+        var carbs = await db.Set<CarbIntakeEntity>().SingleAsync();
+        (carbs.LegacyId, carbs.Carbs).Should().Be(("split-meal", 30.0));
+    }
+
+    /// <summary>Another treatment's carbs keyed apart from its bolus stay when the re-type sent under their id is refused.</summary>
+    [Fact]
+    public async Task A_refused_retype_of_meal_carbs_keyed_apart_keeps_them_when_the_meal_is_sent_without_carbs()
+    {
+        const long at = 1_790_300_000_000;
+        await using (var seed = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var (group, time) = (Guid.CreateVersion7(), DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime);
+            seed.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-meal", DataSource = "loop",
+                Timestamp = time, Insulin = 3, CorrelationId = group,
+            });
+            seed.Add(new CarbIntakeEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-carbs", DataSource = "loop",
+                Timestamp = time, Carbs = 40, CorrelationId = group,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>().DecomposeBatchAsync(
+        [
+            new Treatment { Id = "apart-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at, DataSource = "loop" },
+            new Treatment
+            {
+                Id = "apart-carbs", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "loop",
+                SyncIdentifier = new string('s', 300),
+            },
+        ], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(1);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<CarbIntakeEntity>().SingleAsync()).LegacyId.Should().Be("apart-carbs");
+        (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);
     }
 
     private async Task<List<JsonElement>> RejectedUploadsAsync() =>

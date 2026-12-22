@@ -63,7 +63,8 @@ public interface IBulkUpsertRepository<TRecord>
 /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>), deleted for <paramref name="Reason"/>.
 /// </summary>
 /// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
-public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies);
+/// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
+public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, IReadOnlyCollection<Guid> Kept);
 
 /// <summary>
 /// One record's outcome from <see cref="ILegacyKeyedRepository{TRecord}.BulkUpsertByLegacyIdAsync"/>:

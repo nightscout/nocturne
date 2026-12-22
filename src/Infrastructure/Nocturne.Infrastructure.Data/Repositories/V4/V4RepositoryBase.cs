@@ -1636,12 +1636,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 foreach (var rows in replaced)
                 {
                     var forms = LegacyKeyCase.LookupForms<TEntity>(rows.LegacyIds);
-                    deleted += await ctx.AuditedSoftDeleteAsync(
+                    var deletes = await ctx.SparingAsync(
                         ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId)),
-                        auditContext: null,
-                        rows.Reason,
+                        rows.Kept,
                         rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
                         token);
+                    foreach (var (query, copies) in deletes)
+                        deleted += await ctx.AuditedSoftDeleteAsync(query, auditContext: null, rows.Reason, copies, token);
                 }
 
                 return deleted;

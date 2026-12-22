@@ -745,6 +745,33 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "the half of a meal the clamp shows takes the meal's key");
     }
 
+    [Fact]
+    public async Task A_put_that_splits_a_meal_stored_whole_before_the_window_leaves_one_carb_intake()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, 'loop', @sync, @group, @insulin, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, 'loop', @sync, @group, @carbs, @at);
+            """,
+            id,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("insulin", insulin), ("carbs", carbs), ("sync", $"sync-{NewLegacyId()}"), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", meal);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await CarbKeysOfAmountAsync(carbs)).Should().ContainSingle("the split moves the carbs and adds none");
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty("the carbs left the meal's own record");
+    }
+
     private static object PreBolusMeal(DateTime at, double insulin, double carbs) => new
     {
         eventType = "Meal Bolus",
