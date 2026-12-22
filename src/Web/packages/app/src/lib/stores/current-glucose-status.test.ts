@@ -132,6 +132,10 @@ describe("isCurrentReadingStale", () => {
     expect(isCurrentReadingStale({ currentEntry: null, lastUpdated: null, now: NOW })).toBe(false);
   });
 
+  it("is stale with a reading that carries no time", () => {
+    expect(isCurrentReadingStale({ currentEntry: {}, lastUpdated: null, now: NOW })).toBe(true);
+  });
+
   it("is stale with no store", () => {
     expect(isCurrentReadingStale(null)).toBe(true);
   });
