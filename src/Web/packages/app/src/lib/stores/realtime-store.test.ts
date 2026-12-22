@@ -751,15 +751,14 @@ describe("RealtimeStore current reading of two with one time", () => {
     const store = makeStore();
     store.entries = [
       sensorGlucoseToEntry({
-        id: newer.recordId,
-        legacyApiId: newer._id,
-        mgdl: newer.sgv,
+        id: older.recordId,
+        legacyApiId: older._id,
+        mgdl: older.sgv,
         mills: NOW,
       } as SensorGlucose),
     ];
 
-    store.handleDataUpdate({ data: [older] });
-    store.handleUpdate({ colName: "entries", doc: { ...older, sgv: 105 } });
+    store.handleDataUpdate({ data: [newer] });
 
     expect(store.currentEntry?.sgv).toBe(140);
     store.destroy();

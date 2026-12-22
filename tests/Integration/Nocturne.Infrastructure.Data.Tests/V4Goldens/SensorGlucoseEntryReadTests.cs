@@ -23,32 +23,22 @@ public class SensorGlucoseEntryReadTests(V4GoldenFixture fixture)
         var devices = scope.ServiceProvider.GetRequiredService<IPatientDeviceRepository>();
         var primary = await devices.CreateAsync(new PatientDevice
         {
-            DeviceCategory = DeviceCategory.CGM,
-            Manufacturer = "Dexcom",
-            Model = "G7",
-            Rank = 1,
+            DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7", Rank = 1,
         }, WriteOrigin.Backfill);
         var start = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
         await repo.BulkCreateAsync(Enumerable.Range(0, 12).Select(i => new SensorGlucose
         {
-            Timestamp = start.AddMinutes(i / 2 * 5),
-            Mgdl = 100 + i * 10,
+            Timestamp = start.AddMinutes(i / 2 * 5), Mgdl = 100 + i * 10,
             PatientDeviceId = i % 2 == 0 ? primary.Id : null,
-            Device = i % 2 == 0 ? "a" : "b",
-            DataSource = "entry-projection-test",
+            Device = i % 2 == 0 ? "a" : "b", DataSource = "entry-projection-test",
             LegacyId = i % 3 == 0 ? $"legacy-{i}" : null,
-            App = i % 2 == 0 ? "test-app" : null,
-            UtcOffset = i % 2 == 0 ? 600 : null,
+            App = i % 2 == 0 ? "test-app" : null, UtcOffset = i % 2 == 0 ? 600 : null,
             Direction = i % 2 == 0 ? GlucoseDirection.SingleUp : null,
-            TrendRate = i % 2 == 0 ? 1.5 : null,
-            Noise = i % 2 == 0 ? 2 : null,
-            Filtered = i % 2 == 0 ? 12345 : null,
-            Unfiltered = i % 2 == 0 ? 23456 : null,
-            Delta = i % 2 == 0 ? -1.5 : null,
-            Rssi = i % 2 == 0 ? 100 : null,
+            TrendRate = i % 2 == 0 ? 1.5 : null, Noise = i % 2 == 0 ? 2 : null,
+            Filtered = i % 2 == 0 ? 12345 : null, Unfiltered = i % 2 == 0 ? 23456 : null,
+            Delta = i % 2 == 0 ? -1.5 : null, Rssi = i % 2 == 0 ? 100 : null,
             AdditionalProperties = new() { ["units"] = "mg/dl" },
-            SmoothedMgdl = 101,
-            UnsmoothedMgdl = 99,
+            SmoothedMgdl = 101, UnsmoothedMgdl = 99,
         }), WriteOrigin.Backfill);
 
         var full = (await repo.GetAsync(start, start.AddMinutes(25), null, null, 100, descending: descending)).ToList();
@@ -94,10 +84,7 @@ public class SensorGlucoseEntryReadTests(V4GoldenFixture fixture)
         double[] values = [200, 90, 60, 150, 60];
         await repo.BulkCreateAsync(values.Select((mgdl, i) => new SensorGlucose
         {
-            Timestamp = start.AddMinutes(i),
-            Mgdl = mgdl,
-            Device = "a",
-            DataSource = "value-order-test",
+            Timestamp = start.AddMinutes(i), Mgdl = mgdl, Device = "a", DataSource = "value-order-test",
         }), WriteOrigin.Backfill);
 
         var page = (await repo.GetForEntriesByValueAsync(null, null, null, 3, 0, descending)).ToList();

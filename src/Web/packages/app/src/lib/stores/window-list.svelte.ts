@@ -31,8 +31,8 @@ type RecordId<T> = (row: T) => string | undefined;
 
 /**
  * Sorts `rows` in place as the server does: by time, then by the uuid of the stored record, latest
- * first. The text of a lowercase uuid sorts as PostgreSQL sorts the uuid. When a row has no record id,
- * nothing says where it goes among the rows of its time, so those keep the order given.
+ * first. The text of a lowercase uuid sorts as PostgreSQL sorts the uuid. When a row has no record
+ * id, nothing says where it goes among the rows of its time, so those keep the order given.
  */
 export function newestFirst<T extends { mills?: number }>(rows: T[], recordId: RecordId<T>): T[] {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this sort; nothing renders from it
