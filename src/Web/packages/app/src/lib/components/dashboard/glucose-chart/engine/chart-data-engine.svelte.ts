@@ -274,15 +274,29 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     };
   });
 
-  // Skip if we already have initial data from SSR
+  // A live window ends at now and moves with it; a named range stands still.
+  const liveWindow = $derived(!options.dateRange && !realtimeOnly);
+  // How many hours back the engine's own read of the live window reaches, once it has landed.
+  let ownReadHours = $state<number | null>(null);
+  const ownReadCoversWindow = $derived(
+    liveWindow && ownReadHours !== null && ownReadHours >= lookbackHours
+  );
+
+  // Skip if we already have initial data from SSR, or our own read, which the refresh below
+  // keeps current. Until a read lands, the moving range retries it every five minutes.
   $effect(() => {
     if (realtimeOnly) return;
-    if (options.initialChartData || options.initialDataPending) return;
+    if (options.initialChartData || options.initialDataPending || ownReadCoversWindow) return;
 
+    const hours = liveWindow ? lookbackHours : null;
     const range = stableFetchRange;
     if (!range) return;
 
     let cancelled = false;
+    // This read brings every change up to now, so only a later one asks for a refresh.
+    untrack(() => {
+      if (realtimeStore.isReady) seenFingerprint = dataFingerprint;
+    });
 
     getChartData({
       startTime: range.startTime,
@@ -293,12 +307,15 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         if (cancelled) return;
         serverChartData = data;
         chartDataError = null;
+        ownReadHours = hours;
+        refreshedAt = Date.now();
       })
       .catch((err) => {
         if (!cancelled) {
           console.error("Failed to fetch chart data:", err);
           serverChartData = null;
           chartDataError = chartReadError(err);
+          ownReadHours = null;
         }
       });
 
@@ -307,14 +324,17 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     };
   });
 
-  // The effect above never refetches SSR data, so IOB, COB, basal and treatment
+  // The effect above never refetches a live window it holds, so IOB, COB, basal and treatment
   // markers are refreshed here. Triggers: realtime devicestatus creates (the AID
   // cadence), the store's backfill through the record arrays, and v4 record
   // broadcasts, legacy `treatments` socket events and app writes via
   // `treatmentRevision`; the timer covers IOB decaying with no new data.
-  const hasInitialData = $derived(!!options.initialChartData && !realtimeOnly);
+  const holdsLiveWindow = $derived(
+    liveWindow && (!!options.initialChartData || ownReadCoversWindow)
+  );
+  // Tracked while the engine's own read is out too: its answer may predate a change made then.
   const dataFingerprint = $derived(
-    hasInitialData
+    liveWindow && (options.initialChartData || !options.initialDataPending)
       ? [
           realtimeStore.treatmentRevision,
           fingerprint(realtimeStore.boluses),
@@ -359,8 +379,14 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     }
     skippedWhileHidden = false;
 
-    const seq = ++refreshSeq;
     const { startTime, endTime } = recentWindow();
+    // After a longer sleep than the recent window reaches back, only the whole window closes the gap.
+    if (!options.initialChartData && startTime > refreshedAt) {
+      ownReadHours = null;
+      return;
+    }
+
+    const seq = ++refreshSeq;
     fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
       .then((recent) => {
         if (seq !== refreshSeq) return;
@@ -394,13 +420,13 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       seenFingerprint = dataFingerprint;
       return;
     }
-    if (dataFingerprint === seenFingerprint) return;
+    if (!holdsLiveWindow || dataFingerprint === seenFingerprint) return;
     seenFingerprint = dataFingerprint;
     scheduleRefresh();
   });
 
   $effect(() => {
-    if (!isBrowser || !hasInitialData) return;
+    if (!isBrowser || !holdsLiveWindow) return;
 
     fallbackTimer = setTimeout(refreshRecent, RECENT_REFRESH_FALLBACK_MS);
     const onVisible = () => {
