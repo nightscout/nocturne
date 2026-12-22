@@ -140,6 +140,7 @@
     role_held_by_team:
       "A team has this role, so it can hold only permissions for data and you cannot delete it.",
     role_held_by_team_owner_only: "A team has this role, so only an owner can make this change.",
+    team_changed_meanwhile: "A team that has this role changed at the same time. Try again.",
   };
 
   async function handleCreate() {

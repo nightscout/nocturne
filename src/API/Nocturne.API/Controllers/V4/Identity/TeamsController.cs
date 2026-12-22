@@ -367,6 +367,7 @@ public class TeamsController(
     [ProducesResponseType(typeof(TeamInviteAccepted), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AcceptStaffInvite(
         [CredentialRouteValue] string token, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -385,6 +386,7 @@ public class TeamsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateStaff(
         Guid teamId, Guid subjectId, [FromBody] UpdateTeamStaffRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
@@ -411,6 +413,7 @@ public class TeamsController(
     [RemoteCommand(Invalidates = ["GetMyTeams", "GetTeam"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RemoveStaff(
         Guid teamId, Guid subjectId, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -470,6 +473,7 @@ public class TeamsController(
     [RemoteCommand(Invalidates = ["GetTeam"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteGroup(
         Guid teamId, Guid groupId, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -489,6 +493,7 @@ public class TeamsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AddGroupMembers(
         Guid teamId, Guid groupId, [FromBody] TeamGroupMembersRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
@@ -505,6 +510,7 @@ public class TeamsController(
     [RemoteCommand(Invalidates = ["GetTeam"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RemoveGroupPerson(
         Guid teamId, Guid groupId, Guid tenantId, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -519,6 +525,7 @@ public class TeamsController(
     [RemoteCommand(Invalidates = ["GetTeam"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RemoveGroupStaff(
         Guid teamId, Guid groupId, Guid subjectId, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -538,6 +545,7 @@ public class TeamsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetStaffReach(
         Guid teamId, [FromBody] SetTeamStaffReachRequest request, [FromServices] TeamAccessService access, CancellationToken ct)
     {
@@ -640,6 +648,7 @@ public class TeamsController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ApproveAccessLink(
         [CredentialRouteValue] string token,
         [FromBody] ApproveTeamAccessRequest request,
@@ -676,6 +685,7 @@ public class TeamsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteTeam(Guid teamId, [FromServices] TeamAccessService access, CancellationToken ct)
     {
         if (HttpContext.GetSubjectId() is not { } subjectId)
@@ -988,6 +998,11 @@ public static class TeamProblemCodes
     public const string GroupNameInvalid = "team_group_name_invalid";
     public const string GroupNameTaken = "team_group_name_taken";
     public const string StaffReachInvalid = "team_staff_reach_invalid";
+
+    /// <summary>The team's staff kept changing while the write ran, so it wrote nothing (<see cref="TeamWriteContendedException"/>).</summary>
+    public const string ChangedMeanwhile = "team_changed_meanwhile";
+
+    internal const string ChangedMeanwhileDetail = "The team changed at the same time. Try again.";
 }
 
 public sealed record TeamInviteAccepted(Guid TeamId);

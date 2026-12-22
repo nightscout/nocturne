@@ -269,7 +269,7 @@ internal static class TeamReasonWrites
     /// <see cref="Attempts"/> times. Returns with the outcome the notices the committed write owes the owners
     /// of the sites (<see cref="TeamReasonChanges.WithStaffNotices"/>), which the caller files.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="TeamWriteContendedException">
     /// <paramref name="write"/> wrote nothing on every attempt: a staff member joined between each read and
     /// its locks, which only a flood of joins sustains.
     /// </exception>
@@ -297,7 +297,7 @@ internal static class TeamReasonWrites
             }
         }
 
-        throw new InvalidOperationException($"The {name} found a new staff member under its locks on each of {Attempts} attempts.");
+        throw new TeamWriteContendedException(name, Attempts);
     }
 
     /// <summary><see cref="RunWithNoticesAsync{T}"/> for a write that owes no notice.</summary>
