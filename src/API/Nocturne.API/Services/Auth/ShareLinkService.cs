@@ -238,7 +238,8 @@ public sealed class ShareLinkService : IShareLinkService
     /// Runs <paramref name="change"/> on the share as read under its locks, in the order <c>MembershipLock</c>
     /// states, once <paramref name="caller"/> still holds what the change was judged on and
     /// <paramref name="allows"/> accepts the link. Commits it, evicts what it replaced from the caches, and answers
-    /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses.
+    /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses. The caches are
+    /// cleared however the commit ends, since one that landed can still be refused on its second run, or be cancelled.
     /// </summary>
     /// <param name="change">
     /// Stages the change and returns the token it minted, or null when it minted none. It runs again when the
@@ -258,7 +259,18 @@ public sealed class ShareLinkService : IShareLinkService
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
 
-        var link = await unit.CommitAsync<ShareLinkDto?>(async token =>
+        try
+        {
+            return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
+        }
+        finally
+        {
+            foreach (var hash in replacedHashes)
+                _shareTokenCache.EvictByHash(hash);
+            _publicAccessCache.Evict(tenantId);
+        }
+
+        async Task<ShareLinkDto?> AttemptAsync(CancellationToken token)
         {
             await TenantMembershipRepository.LockSiteAccessAsync(unit, tenantId, token);
             if (await members.FindPublicMemberAsync(tenantId, token) is { } publicMember)
@@ -276,14 +288,7 @@ public sealed class ShareLinkService : IShareLinkService
             if (tenant.ShareTokenHash is { } hash && hash != writtenTenant.ShareTokenHash)
                 replacedHashes.Add(hash);
             return ToDto(writtenTenant, writtenMember, minted);
-        }, ct: ct);
-        if (link is null)
-            return null;
-
-        foreach (var hash in replacedHashes)
-            _shareTokenCache.EvictByHash(hash);
-        _publicAccessCache.Evict(tenantId);
-        return link;
+        }
     }
 
     /// <summary>The share as a change read it under its locks, and the writers on the change's unit.</summary>

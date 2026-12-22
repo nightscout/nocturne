@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -68,14 +69,16 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     private ShareTokenCacheService Tokens(Site s) =>
         new(_cache, new TenantRepository(Contexts(s.Tenant)), NullLogger<ShareTokenCacheService>.Instance);
 
+    private PublicAccessCacheService PublicAccess(Site s) =>
+        new(_cache, Members(s.Tenant), NullLogger<PublicAccessCacheService>.Instance);
+
     private ShareLinkService Shares(Site s, string? mints = null, FirstTransactionFault? fault = null)
     {
         var contexts = Contexts(s.Tenant, fault);
         return new ShareLinkService(
             contexts, new TenantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             mints is null ? new ShareTokenGenerator() : Mock.Of<IShareTokenGenerator>(g => g.Generate() == mints),
-            Tokens(s),
-            new PublicAccessCacheService(_cache, Members(s.Tenant), NullLogger<PublicAccessCacheService>.Instance),
+            Tokens(s), PublicAccess(s),
             Mock.Of<ISecretEncryptionService>(), NullLogger<ShareLinkService>.Instance,
             Options.Create(new BaseDomainOptions { BaseDomain = "example.test" }), AccountLinkRoutes.Off);
     }
@@ -110,11 +113,12 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     }
 
     /// <summary>The caller's request, authenticated on what they hold as it starts.</summary>
-    private async Task<ShareLinkController> StartAsync(Site s)
+    private async Task<ShareLinkController> StartAsync(Site s, FirstTransactionFault? fault = null)
     {
         var (read, _) = await RequestMembership.ReadAsync(
             Members(s.Tenant), s.Caller, s.Tenant, _clock.GetUtcNow().UtcDateTime, Ct);
-        return new ShareLinkController(Shares(s), SettableTenantAccessor.Resolved(s.Tenant), Mock.Of<IAuthAuditService>())
+        return new ShareLinkController(
+            Shares(s, fault: fault), SettableTenantAccessor.Resolved(s.Tenant), Mock.Of<IAuthAuditService>())
         {
             ControllerContext = new ControllerContext
             {
@@ -153,11 +157,14 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     /// <paramref name="change"/> behind that, then lets them run in that order and answers with the result of
     /// <paramref name="change"/>.
     /// </summary>
-    private async Task<T> QueueAsync<T>(Site s, Guid subject, Func<Task> ahead, Func<Task<T>> change)
+    private Task<T> QueueAsync<T>(Site s, Guid subject, Func<Task> ahead, Func<Task<T>> change) =>
+        QueueAsync(s, holder => holder.LockMembershipAsync(s.Tenant, subject, Ct), ahead, change);
+
+    private async Task<T> QueueAsync<T>(Site s, Func<NocturneDbContext, Task> hold, Func<Task> ahead, Func<Task<T>> change)
     {
         await using var holder = TestContexts.Context(database.AppConnectionString, s.Tenant);
         await using var held = await holder.Database.BeginTransactionAsync(Ct);
-        await holder.LockMembershipAsync(s.Tenant, subject, Ct);
+        await hold(holder);
 
         var first = ahead();
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, first);
@@ -272,6 +279,74 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
         fault.Fired.Should().BeTrue();
         (await Tokens(s).ResolveByTokenAsync(TokenOf(link))).Should().NotBeNull();
+        (await Tokens(s).ResolveByTokenAsync(old)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// The commit lands and reports failure, and by the second run the caller, or the share, has changed so that the
+    /// new link is refused.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_old_link_stops_when_a_new_link_was_stored_and_its_second_run_is_refused(bool callerLowered)
+    {
+        var s = callerLowered ? await SeedAsync("stored-lowered") : await SeedAsync("stored-widened", SharingOnly, callerLimited: true);
+        var old = TokenOf(await Shares(s).RotateAsync(s.Tenant));
+        (await Tokens(s).ResolveByTokenAsync(old)).Should().NotBeNull();
+        var before = await StateAsync(s);
+        var fault = new FirstTransactionFault(
+            TransactionFault.AfterCommit,
+            callerLowered
+                ? ChangeCaller(s, new MemberChange { RemovedRoleIds = [s.Admin], AddedRoleIds = [s.Caretaker] })
+                : () => Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true));
+
+        var result = await RunAsync(Act.Rotate, await StartAsync(s, fault));
+
+        fault.Fired.Should().BeTrue();
+        if (callerLowered)
+            result.Should().BeOfType<ScopeForbiddenResult>();
+        else
+            ShouldRefuseMoreHistory(result);
+        (await StateAsync(s)).Should().NotBe(before);
+        (await Tokens(s).ResolveByTokenAsync(old)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_turn_off_cancelled_once_its_commit_landed_still_clears_both_caches()
+    {
+        var s = await SeedAsync("cancelled");
+        var old = TokenOf(await Shares(s).RotateAsync(s.Tenant));
+        (await Tokens(s).ResolveByTokenAsync(old)).Should().NotBeNull();
+        (await PublicAccess(s).GetPublicAccessAsync(s.Tenant)).Should().NotBeNull();
+        using var request = new CancellationTokenSource();
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, () =>
+        {
+            request.Cancel();
+            return Task.FromCanceled(request.Token);
+        });
+
+        var turnOff = () => Shares(s, fault: fault).DisableAsync(s.Tenant, caller: null, request.Token);
+
+        await turnOff.Should().ThrowAsync<OperationCanceledException>();
+        fault.Fired.Should().BeTrue();
+        (await Tokens(s).ResolveByTokenAsync(old)).Should().BeNull();
+        (await PublicAccess(s).GetPublicAccessAsync(s.Tenant)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_view_of_the_old_link_that_meets_a_new_link_does_not_bring_the_old_one_back()
+    {
+        var s = await SeedAsync("viewed");
+        var old = TokenOf(await Shares(s).RotateAsync(s.Tenant));
+
+        var viewed = await QueueAsync(
+            s,
+            holder => holder.Database.ExecuteSqlAsync($"SELECT 1 FROM tenants WHERE id = {s.Tenant} FOR UPDATE", Ct),
+            () => Shares(s).RotateAsync(s.Tenant),
+            () => Tokens(s).ResolveByTokenAsync(old));
+
+        viewed.Should().BeNull();
         (await Tokens(s).ResolveByTokenAsync(old)).Should().BeNull();
     }
 
