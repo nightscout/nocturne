@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -170,7 +171,8 @@ public class ActivityController : ControllerBase
     }
 
     /// <summary>
-    /// Update an existing activity record. An update with no time keeps the stored time.
+    /// Update an existing activity record. An update with no time keeps the stored time. From a caller
+    /// limited to the last 24 hours, a sleep update with no time is refused when no record it can read has the ID.
     /// </summary>
     [HttpPut("{id}")]
     [RequireScope(Scope.TreatmentsReadWrite, Scope.SleepReadWrite)]
@@ -194,7 +196,15 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        KeepStoredTime(activity, stored);
+        // The upsert of a sleep session also replaces one the clamp hides, whose time is not known here. An id
+        // that names nothing gets the same answer, so it does not tell the caller that a hidden session exists.
+        if (stored.Count == 0
+            && ActivityTime.IsUndated(activity)
+            && ActivityRouting.Classify(activity) == ActivityDestination.SleepSession
+            && HttpContext.IsCallerHistoryClamped())
+            return this.TimestampRequiredProblem();
+
+        KeepStoredTime(id, activity, stored);
 
         var updated = await _activityService.UpdateActivityAsync(id, activity, WriteOrigin.Live, cancellationToken);
         if (updated == null)
@@ -234,19 +244,29 @@ public class ActivityController : ControllerBase
     /// <see cref="IActivityService.UpdateActivityAsync"/> dates it by receipt, as the v1 save wants.
     /// </summary>
     /// <remarks>
-    /// One id can name a state span and a sleep session, and the update goes to the one its own type is stored as.
+    /// One id can name a state span and a sleep session. The update goes to the session when the id is the
+    /// session's own Guid, whatever type it carries, and otherwise to the one its type is stored as.
     /// </remarks>
-    private static void KeepStoredTime(Activity activity, IReadOnlyList<Activity> stored)
+    private static void KeepStoredTime(string id, Activity activity, IReadOnlyList<Activity> stored)
     {
         if (!ActivityTime.IsUndated(activity))
             return;
 
         var destination = ActivityRouting.Classify(activity);
-        if ((stored.FirstOrDefault(s => ActivityRouting.Classify(s) == destination) ?? stored.FirstOrDefault()) is not { } kept)
+        var kept = stored.FirstOrDefault(IsSessionNamedByItsKey)
+            ?? stored.FirstOrDefault(s => ActivityRouting.Classify(s) == destination)
+            ?? stored.FirstOrDefault();
+        if (kept is null)
             return;
 
         activity.Mills = kept.Mills;
         activity.UtcOffset ??= kept.UtcOffset;
+
+        bool IsSessionNamedByItsKey(Activity record) =>
+            ActivityRouting.Classify(record) == ActivityDestination.SleepSession
+            && Guid.TryParse(id, out var named)
+            && Guid.TryParse(record.Id, out var key)
+            && key == named;
     }
 
     private static Activity MapToActivity(UpsertActivityRequest request) => new()

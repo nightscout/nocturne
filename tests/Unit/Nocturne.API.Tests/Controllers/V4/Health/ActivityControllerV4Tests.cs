@@ -4,11 +4,14 @@ using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -227,9 +230,11 @@ public class ActivityControllerV4Tests
         _service.Verify(x => x.UpdateActivityAsync(id, It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private async Task<Activity> UpdatedWith(UpsertActivityRequest request, params Activity[] stored)
+    private Task<Activity> UpdatedWith(UpsertActivityRequest request, params Activity[] stored) =>
+        UpdatedWith("record-1", request, stored);
+
+    private async Task<Activity> UpdatedWith(string id, UpsertActivityRequest request, params Activity[] stored)
     {
-        const string id = "record-1";
         GrantScopes(Scope.TreatmentsReadWrite);
         _service.Setup(x => x.GetStoredActivitiesAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync([.. stored]);
         Activity? sent = null;
@@ -273,6 +278,50 @@ public class ActivityControllerV4Tests
             new Activity { Type = "sleep", Mills = 1700050000000 });
 
         sent.Mills.Should().Be(kept);
+    }
+
+    [Theory]
+    [InlineData("exercise")]
+    [InlineData("sleep")]
+    public async Task UpdateActivity_WithNoTime_ByASessionsOwnGuid_TakesTheTimeOfTheSession(string type)
+    {
+        const string key = "0198c1de-7a10-7c3e-9b5f-3d2a6c4e8f01";
+
+        var sent = await UpdatedWith(
+            key.ToUpperInvariant(),
+            new UpsertActivityRequest { Type = type },
+            new Activity { Id = key, Type = "exercise", Mills = 1700000000000 },
+            new Activity { Id = key, Type = "sleep", Mills = 1700050000000 });
+
+        sent.Mills.Should().Be(1700050000000);
+    }
+
+    [Theory]
+    [InlineData("sleep", 0, true, true)]
+    [InlineData("sleep", 0, false, false)]
+    [InlineData("sleep", 1700000000000, true, false)]
+    [InlineData("exercise", 0, true, false)]
+    public async Task UpdateActivity_OfNothingTheCallerCanRead_IsRefusedOnlyForAClampedSleepUpdateWithNoTime(
+        string type, long mills, bool clamped, bool refused)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMvcCore();
+        services.AddSingleton(Mock.Of<ICategoryReadContext>(c => c.IsHistoryClamped == clamped));
+        _controller.HttpContext.RequestServices = services.BuildServiceProvider();
+        GrantScopes(Scope.TreatmentsReadWrite);
+
+        var result = await _controller.UpdateActivity(
+            "record-1", new UpsertActivityRequest { Type = type, Mills = mills }, CancellationToken.None);
+
+        if (refused)
+            result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>()
+                .Which.Should().Match<ProblemDetails>(p => p.Status == 400 && p.Detail == TimestampRule.Message);
+        else
+            result.Result.Should().BeOfType<NotFoundResult>("the service double holds nothing");
+        _service.Verify(
+            x => x.UpdateActivityAsync("record-1", It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()),
+            refused ? Times.Never() : Times.Once());
     }
 
     [Fact]

@@ -301,6 +301,7 @@ public class PatientRecordController : ControllerBase
     [RequireScope(Scope.DevicesReadWrite)]
     [RemoteCommand(Invalidates = ["GetDevices"])]
     [ProducesResponseType(typeof(IEnumerable<PatientDevice>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PatientDevice>>> ReorderDevices(
         [FromBody] IReadOnlyList<DeviceRankAssignment> ranks,
         CancellationToken cancellationToken = default)
