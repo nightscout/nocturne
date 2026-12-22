@@ -22,14 +22,10 @@ public class OAuthService : IOAuthService
     private const string DefaultScopes =
         "glucose.read treatments.read devices.read therapy.read";
 
-    private readonly HttpClient _httpClient;
+    private readonly OAuthHttpClient _httpClient;
     private readonly ICredentialStore _credentialStore;
     private readonly ILogger<OAuthService> _logger;
-
-    // Widget ticks and 401 retries refresh in parallel; each refresh token is single-use, so only
-    // one rotation may be in flight and the callers queued behind it reuse its result. Sign-out
-    // takes it too, so a refresh cannot store new tokens after the credentials are deleted.
-    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private readonly OAuthTokens _tokens;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -41,7 +37,7 @@ public class OAuthService : IOAuthService
     /// Initializes with the HTTP client for token endpoint calls, credential persistence, and logging.
     /// </summary>
     public OAuthService(
-        HttpClient httpClient,
+        OAuthHttpClient httpClient,
         ICredentialStore credentialStore,
         ILogger<OAuthService> logger
     )
@@ -50,6 +46,7 @@ public class OAuthService : IOAuthService
         _credentialStore =
             credentialStore ?? throw new ArgumentNullException(nameof(credentialStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _tokens = new OAuthTokens(credentialStore, httpClient, TimeProvider.System, logger);
     }
 
     /// <inheritdoc />
@@ -241,7 +238,7 @@ public class OAuthService : IOAuthService
                     Scopes = scopes.ToList().AsReadOnly(),
                 };
 
-                await _credentialStore.SaveCredentialsAsync(credentials);
+                await _tokens.SaveAsync(credentials);
                 await _credentialStore.ClearDeviceAuthStateAsync();
 
                 _logger.LogInformation("Device authorization completed successfully");
@@ -288,171 +285,18 @@ public class OAuthService : IOAuthService
     }
 
     /// <inheritdoc />
-    public async Task<TokenRefreshResult> RefreshTokenAsync()
-    {
-        var seen = (await _credentialStore.GetCredentialsAsync())?.RefreshToken;
-        await _refreshLock.WaitAsync();
-        try
-        {
-            var current = await _credentialStore.GetCredentialsAsync();
-            if (current is not null && !string.IsNullOrEmpty(seen) && current.RefreshToken != seen)
-            {
-                return new TokenRefreshResult { Success = true };
-            }
-
-            return await RefreshCoreAsync();
-        }
-        finally
-        {
-            _refreshLock.Release();
-        }
-    }
-
-    private async Task<TokenRefreshResult> RefreshCoreAsync()
-    {
-        try
-        {
-            var credentials = await _credentialStore.GetCredentialsAsync();
-            if (credentials is null)
-            {
-                return new TokenRefreshResult
-                {
-                    Success = false,
-                    Error = "No credentials to refresh",
-                };
-            }
-
-            if (string.IsNullOrEmpty(credentials.RefreshToken))
-            {
-                return new TokenRefreshResult
-                {
-                    Success = false,
-                    Error = "No refresh token available",
-                };
-            }
-
-            var requestUri = $"{credentials.ApiUrl.TrimEnd('/')}/api/oauth/token";
-            var content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    ["grant_type"] = "refresh_token",
-                    ["refresh_token"] = credentials.RefreshToken,
-                    ["client_id"] = credentials.ClientId,
-                }
-            );
-
-            var response = await _httpClient.PostAsync(requestUri, content);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var error = await response.Content.ReadFromJsonAsync<OAuthErrorResponse>(
-                    JsonOptions
-                );
-                _logger.LogWarning("Token refresh failed: {Error}", error?.Error);
-
-                // If refresh token is invalid, clear credentials
-                if (error?.Error == "invalid_grant")
-                {
-                    await _credentialStore.DeleteCredentialsAsync();
-                }
-
-                return new TokenRefreshResult
-                {
-                    Success = false,
-                    Error = error?.ErrorDescription ?? error?.Error ?? "Token refresh failed",
-                };
-            }
-
-            var tokenResponse = await response.Content.ReadFromJsonAsync<TokenResponse>(
-                JsonOptions
-            );
-            if (tokenResponse is null)
-            {
-                return new TokenRefreshResult { Success = false, Error = "Invalid token response" };
-            }
-
-            await _credentialStore.UpdateTokensAsync(
-                tokenResponse.AccessToken,
-                tokenResponse.RefreshToken,
-                tokenResponse.ExpiresIn
-            );
-
-            _logger.LogInformation("Token refreshed successfully");
-
-            return new TokenRefreshResult { Success = true };
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error refreshing token");
-            return new TokenRefreshResult { Success = false, Error = ex.Message };
-        }
-    }
+    public Task<NocturneCredentials?> GetValidCredentialsAsync(CancellationToken cancellationToken) =>
+        _tokens.GetValidAsync(cancellationToken);
 
     /// <inheritdoc />
-    public async Task<bool> EnsureValidTokenAsync()
-    {
-        var credentials = await _credentialStore.GetCredentialsAsync();
-        if (credentials is null)
-        {
-            return false;
-        }
-
-        // If token is expired or will expire soon, refresh it
-        if (credentials.IsExpired(bufferSeconds: 60))
-        {
-            _logger.LogDebug("Access token expired or expiring soon, refreshing...");
-            var result = await RefreshTokenAsync();
-            return result.Success;
-        }
-
-        return true;
-    }
+    public Task<HttpResponseMessage> GetAsync(string path, CancellationToken cancellationToken) =>
+        _tokens.GetAsync(path, cancellationToken);
 
     /// <inheritdoc />
     public async Task SignOutAsync()
     {
-        await _refreshLock.WaitAsync();
-        try
-        {
-            var credentials = await _credentialStore.GetCredentialsAsync();
-            if (credentials != null)
-            {
-                // Revoke the refresh token
-                try
-                {
-                    var requestUri = $"{credentials.ApiUrl.TrimEnd('/')}/api/oauth/revoke";
-                    var content = new FormUrlEncodedContent(
-                        new Dictionary<string, string>
-                        {
-                            ["token"] = credentials.RefreshToken,
-                            ["token_type_hint"] = "refresh_token",
-                            ["client_id"] = credentials.ClientId,
-                        }
-                    );
-
-                    await _httpClient.PostAsync(requestUri, content);
-                    _logger.LogDebug("Token revoked successfully");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to revoke token (continuing with sign out)");
-                }
-            }
-
-            await _credentialStore.DeleteCredentialsAsync();
-            await _credentialStore.ClearDeviceAuthStateAsync();
-
-            _logger.LogInformation("Signed out successfully");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error during sign out");
-            throw;
-        }
-        finally
-        {
-            _refreshLock.Release();
-        }
+        await _tokens.SignOutAsync();
+        await _credentialStore.ClearDeviceAuthStateAsync();
     }
 
     #region Response Models
