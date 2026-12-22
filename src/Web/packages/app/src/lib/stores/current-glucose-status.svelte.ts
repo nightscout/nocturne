@@ -39,15 +39,18 @@ function readingKey(reading: Reading): string | undefined {
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
- * query shows whichever answer arrived last, which can be an older one than is held. A server's
- * query holds no `current`, so there the reading speaks for itself.
+ * query shows whichever answer arrived last, which can be an older one than is held.
  */
-function servedReading(reading: Reading) {
+function answeredReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
   const answers = [getSummary().current, held];
-  const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
-  return answered ?? reading?.served;
+  return answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+}
+
+/** A server's query holds no `current`, so there the reading speaks for itself. */
+function servedReading(reading: Reading) {
+  return answeredReading(reading) ?? (readingKey(reading) ? reading?.served : undefined);
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -170,7 +173,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
-  let servedKey: string | undefined;
+  let answeredKey: string | undefined;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -265,12 +268,12 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     const reading = on ? source.currentEntry : undefined;
     const key = readingKey(reading);
-    if (servedReading(reading)) {
-      servedKey = key;
+    if (answeredReading(reading)) {
+      answeredKey = key;
       return;
     }
-    const lost = key !== undefined && key === servedKey;
-    servedKey = undefined;
+    const lost = key !== undefined && key === answeredKey;
+    answeredKey = undefined;
     if (lost) readNow();
   });
 

@@ -42,7 +42,11 @@ const summary = $state({
 });
 
 const source = $state({
-  currentEntry: { mills: undefined as number | undefined, sgv: 120 },
+  currentEntry: { sgv: 120 } as {
+    mills?: number;
+    sgv: number;
+    served?: { status?: GlucoseStatus; delta?: number };
+  },
   statusRevision: 0,
 });
 
@@ -172,6 +176,16 @@ describe("keepSummaryFresh on a reading", () => {
     summary.loading = true;
 
     startWithReading(1000);
+
+    expect(summary.refresh).not.toHaveBeenCalled();
+  });
+
+  it("leaves the first load as the only request when the store's copy replaces the document's reading", () => {
+    startLoading();
+    source.currentEntry = { mills: 1000, sgv: 120, served: { status: GlucoseStatus.InRange } };
+    flushSync();
+    source.currentEntry = { mills: 1000, sgv: 120 };
+    flushSync();
 
     expect(summary.refresh).not.toHaveBeenCalled();
   });
