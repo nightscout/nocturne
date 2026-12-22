@@ -122,6 +122,12 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WithdrawStateSpanAsync"/>
+    Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedStatusOverridesAsync"/>
     Task<IReadOnlyList<Nocturne.Core.Contracts.Repositories.DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
         IReadOnlyCollection<StoredTombstone> snapshots,

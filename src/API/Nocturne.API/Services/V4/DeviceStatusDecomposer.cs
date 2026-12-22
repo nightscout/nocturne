@@ -405,31 +405,44 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Withdraws the group's override observation. A span the status opened starts at its device's
-    /// next status instead, or is deleted when there is none. A span whose end the fold set stays ended; one
+    /// Withdraws the group's override observation. A span the status opened is keyed to another status of the
+    /// same time that still reports the override (<see cref="HolderAtAsync"/>), else starts at its device's
+    /// next status instead, or is withdrawn when there is none. A span whose end the fold set stays ended; one
     /// the store ended at the opened span follows its start (<see cref="IStateSpanService.UpdateStateSpanAsync"/>).
     /// </summary>
+    /// <remarks>
+    /// The spans are read with the copies reads hide, since the status's own span can be a copy of another
+    /// source's. Two of them can start together, so a key goes to one span only, the status's own first.
+    /// </remarks>
     private async Task<int> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
         var device = group.Aps?.Device ?? group.Pump?.Device ?? group.Uploader?.Device;
-        var opened = (await _stateSpanService.GetStateSpansAsync(
-                category: StateSpanCategory.Override,
-                from: group.Timestamp,
-                to: group.Timestamp,
-                count: int.MaxValue,
-                cancellationToken: ct))
+        var opened = (await _stateSpanService.GetAllCopiesAsync(
+                StateSpanCategory.Override, group.Timestamp, group.Timestamp, ct))
             .Where(s => IsUploaderSpan(s, device) && s.StartTimestamp == group.Timestamp && s.Id is not null)
+            .OrderByDescending(s => s.OriginalId == group.LegacyId)
             .ToList();
+        var keys = opened.Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         var deleted = 0;
         foreach (var span in opened)
         {
-            if (await FirstApsBetweenAsync(device, group.Timestamp, span.EndTimestamp, group.LegacyId, ct) is { } next)
+            var holder = await HolderAtAsync(span, group.Aps?.OverrideJson, group.LegacyId, ct);
+            if (holder is not null && holder == span.OriginalId)
+                continue;
+
+            if (holder is not null && keys.Add(holder))
             {
-                StartAt(span, next.Timestamp, StoredKey(next));
+                StartAt(span, span.StartTimestamp, holder);
                 await _stateSpanService.UpdateStateSpanAsync(span.Id!, span, origin, ct);
             }
-            else if ((await _stateSpanService.DeleteStateSpanAsync(span.Id!, origin, ct)).Count > 0)
+            else if (await FirstApsBetweenAsync(device, group.Timestamp, span.EndTimestamp, group.LegacyId, ct) is { } next)
+            {
+                var nextKey = StoredKey(next);
+                StartAt(span, next.Timestamp, keys.Add(nextKey) ? nextKey : null);
+                await _stateSpanService.UpdateStateSpanAsync(span.Id!, span, origin, ct);
+            }
+            else if ((await _stateSpanService.WithdrawStateSpanAsync(span.Id!, origin, ct)).Count > 0)
             {
                 deleted++;
             }
@@ -448,7 +461,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var erasable = new List<StoredTombstone>();
         foreach (var candidate in await _stateSpanService.GetDeletedStatusOverridesAsync(snapshots, ct))
         {
-            if (IsAsSent(candidate) && !await AnotherStatusAtAsync(candidate.Span, ct))
+            if (IsAsSent(candidate)
+                && await HolderAtAsync(candidate.Span, candidate.SentOverrideJson, retractedKey: null, ct) is null)
                 erasable.Add(candidate.Tombstone);
         }
 
@@ -471,8 +485,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         try
         {
             return candidate.Span.Metadata is { } stored
-                && stored.TryReadString("name") == observed.TryReadString("name")
-                && Rounded(stored.OverrideScaleFactor()) == Rounded(observed.OverrideScaleFactor())
+                && IsSameSentOverride(stored, observed)
                 && SameBound(stored, "currentCorrectionRange.minValue")
                 && SameBound(stored, "currentCorrectionRange.maxValue");
         }
@@ -484,22 +497,68 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         bool SameBound(Dictionary<string, object> stored, string key) =>
             Rounded(stored.TryReadDecimal(key)) == Rounded(observed.TryReadDecimal(key));
-
-        // A computed number has more digits as stored JSON than TryReadDecimal keeps of a double.
-        static decimal? Rounded(decimal? value) => ((double?)value)?.ToDecimal();
     }
 
-    /// <summary>Whether a stored status of the span's device has the time the span starts at.</summary>
-    private async Task<bool> AnotherStatusAtAsync(StateSpan span, CancellationToken ct)
-    {
-        return await AnyAsync(_apsRepo) || await AnyAsync(_pumpRepo) || await AnyAsync(_uploaderRepo);
+    /// <summary>A computed number has more digits as stored JSON than <c>TryReadDecimal</c> keeps of a double.</summary>
+    private static decimal? Rounded(decimal? value) => ((double?)value)?.ToDecimal();
 
-        async Task<bool> AnyAsync<TRecord>(IV4Repository<TRecord> repository) where TRecord : class, V4Models.IV4Record =>
+    /// <summary>
+    /// <see cref="NamesOverride"/> for an override read back from its stored JSON, whose numbers are compared
+    /// <see cref="Rounded"/>. A number that no decimal holds is equal to none.
+    /// </summary>
+    private static bool IsSameSentOverride(Dictionary<string, object>? held, Dictionary<string, object> observed)
+    {
+        try
+        {
+            return held is not null
+                && held.TryReadString("name") == observed.TryReadString("name")
+                && Rounded(held.OverrideScaleFactor()) == Rounded(observed.OverrideScaleFactor());
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The key of a stored status, other than the one under <paramref name="retractedKey"/>, that holds
+    /// <paramref name="span"/> at the time it starts, or <see langword="null"/>: the status the span is keyed to, else
+    /// the first stored one of its device that reports the override. A status that stored no readable override, an
+    /// inactive one or another one does not report it. An override is the span's own or the one the retracted
+    /// status sent, <paramref name="sentJson"/>, which differ once a person has edited the span.
+    /// </summary>
+    private async Task<string?> HolderAtAsync(
+        StateSpan span, string? sentJson, string? retractedKey, CancellationToken ct)
+    {
+        var aps = await AtStartAsync(_apsRepo);
+        if (aps.Any(IsOpener)
+            || (await AtStartAsync(_pumpRepo)).Any(IsOpener)
+            || (await AtStartAsync(_uploaderRepo)).Any(IsOpener))
+            return span.OriginalId;
+
+        var sent = ReportedOverride(sentJson);
+        return aps
+            .Where(a => ReportedOverride(a.OverrideJson) is { } reported
+                && (IsSameSentOverride(span.Metadata, reported) || IsSameSentOverride(sent, reported)))
+            .OrderBy(a => a.Id)
+            .Select(a => StoredKey(a))
+            .FirstOrDefault();
+
+        bool IsOpener(V4Models.IV4Record record) => StoredKey(record) == span.OriginalId;
+
+        async Task<List<TRecord>> AtStartAsync<TRecord>(IV4Repository<TRecord> repository)
+            where TRecord : class, V4Models.IV4Record =>
             (await repository.GetAsync(
                 span.StartTimestamp, span.StartTimestamp, span.Source, source: null,
                 limit: int.MaxValue, offset: 0, descending: false, ct))
-            .Any(r => r.Device == span.Source && r.Timestamp == span.StartTimestamp);
+            .Where(r => r.Device == span.Source && r.Timestamp == span.StartTimestamp && StoredKey(r) != retractedKey)
+            .ToList();
     }
+
+    private Dictionary<string, object>? ReportedOverride(string? overrideJson) =>
+        DeviceStatusProjectionService.DeserializeOrNull<OverrideStatus>(overrideJson, Logger) is { Active: true } reported
+            ? BuildOverrideMetadata(reported)
+            : null;
 
     #endregion
 

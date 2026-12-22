@@ -3257,6 +3257,29 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted()
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown"), WriteOrigin.Live);
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden"), WriteOrigin.Live);
+        var hidden = await RowIdAsync("ov-hidden");
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, await RowIdAsync("ov-shown"), hidden);
+        _context.ChangeTracker.Clear();
+        changes.Announced.Clear();
+
+        var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), WriteOrigin.Live);
+
+        withdrawn.Should().ContainSingle().Which.OriginalId.Should().Be("ov-hidden");
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Live);
+        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-hidden");
+        change.Created.Should().BeEmpty();
+        change.Updated.Should().BeEmpty();
+        (await RowsForAsync("ov-shown")).Single().DeletedAt.Should().BeNull();
+        (await RowsForAsync("ov-hidden")).Single().DeletedAt.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task RestoreAsync_AnnouncesTheRestoredSpanAsCreated()
     {
         var (repository, changes) = AnnouncingRepository();

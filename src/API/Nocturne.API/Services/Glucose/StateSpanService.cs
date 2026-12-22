@@ -186,6 +186,13 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => _repository.WithdrawStateSpanAsync(id, origin, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(
         IReadOnlyCollection<string> ids,
         CancellationToken cancellationToken = default)

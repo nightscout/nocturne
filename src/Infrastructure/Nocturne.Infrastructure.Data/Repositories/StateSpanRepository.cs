@@ -1009,6 +1009,45 @@ public class StateSpanRepository : IStateSpanRepository
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The copy is saved as a tracked row, so it is audited, attributed and announced as an unlinked span's delete is.
+    /// Its group is locked first: when the primary it was hidden behind was deleted since the read, it can lead the
+    /// group by now, and the group is given a live primary (<see cref="DuplicateGroupPrimaries.RepointAwayFromAsync"/>).
+    /// </remarks>
+    public async Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
+        if (entity == null)
+            return [];
+        if (!entity.IsDuplicate)
+            return await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
+
+        var shown = await db.ExecuteInTransactionAsync(async token =>
+        {
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
+            var deletedAt = db.NowAtStoredPrecision();
+            entity.DeletedAt = deletedAt;
+            await db.SaveChangesAsync(token);
+            await db.ReopenSupersededAsync([entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
+            var repoint = await DuplicateGroupPrimaries.RepointAwayFromAsync(
+                db, RecordType.StateSpan, [entity.Id], deletedAt.AddMilliseconds(1), token);
+            Guid[] promoted = [.. repoint.Promoted];
+            return promoted.Length == 0
+                ? []
+                : await db.StateSpans.AsNoTracking().Where(s => promoted.Contains(s.Id)).ToListAsync(token);
+        }, ct: cancellationToken);
+
+        IReadOnlyList<StateSpan> withdrawn = [StateSpanMapper.ToDomainModel(entity)];
+        await PublishAsync(origin, updated: [.. shown.Select(StateSpanMapper.ToDomainModel)], deleted: withdrawn);
+        return withdrawn;
+    }
+
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
