@@ -333,6 +333,25 @@ public class LiveSummaryConnectionTests
         (await h.Hubs.Data[^1].AccessToken()).Should().Be("token-2");
     }
 
+    [Fact]
+    public async Task A_handler_that_starts_during_a_restart_leaves_one_session()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var made = h.Hubs.Data.Count;
+        h.Live.ConnectionChanged += connected =>
+        {
+            if (!connected)
+                h.Live.Start();
+        };
+
+        await h.Live.RestartAsync();
+        await h.AdvanceUntilAsync("the new session to be joined", () => h.Live.IsConnected);
+        await h.SettleAsync();
+
+        h.Hubs.Data.Should().HaveCount(made + 1);
+    }
+
     [Theory]
     [InlineData(1, 1, 2)]
     [InlineData(2, 2.5, 5)]

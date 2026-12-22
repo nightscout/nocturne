@@ -136,8 +136,7 @@ internal static class Program
             builder.SetMinimumLevel(LogLevel.Debug);
         });
 
-        // HTTP client
-        services.AddHttpClient();
+        services.AddSingleton(_ => new OAuthHttpClient());
 
         // Credential store
         services.AddSingleton<ICredentialStore, WindowsCredentialStore>();

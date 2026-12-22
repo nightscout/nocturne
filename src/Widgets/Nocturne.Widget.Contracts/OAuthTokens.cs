@@ -8,13 +8,13 @@ namespace Nocturne.Widget.Contracts;
 
 /// <summary>
 /// Holds the credentials of the person signed in: reads and saves them, refreshes the access token, and ends the
-/// session. A token goes only to the server that issued it. No token is written to the log.
+/// session. A token goes only to the server that issued it, redirects included. No token is written to the log.
 /// </summary>
 /// <remarks>
 /// A refresh token can be used once, so there is one refresh at a time and every caller that needs it waits for
 /// that one, each with its own cancellation. A sign-out or a new sign-in cancels it.
 /// </remarks>
-public sealed class OAuthTokens(ICredentialStore store, HttpClient http, TimeProvider time, ILogger logger)
+public sealed class OAuthTokens(ICredentialStore store, OAuthHttpClient http, TimeProvider time, ILogger logger)
 {
     /// <summary>When a refresh that has not been answered counts as failed.</summary>
     public static readonly TimeSpan RefreshLimit = TimeSpan.FromSeconds(30);

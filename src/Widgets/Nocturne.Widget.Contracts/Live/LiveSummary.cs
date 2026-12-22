@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Widget;
 
 namespace Nocturne.Widget.Contracts.Live;
@@ -151,7 +152,9 @@ public sealed class LiveSummary : IAsyncDisposable
             _session = null;
             _lastRead = null;
             SetConnected(false);
-            if (start && !_disposed)
+
+            // A handler of the event above runs on this thread, so its own start gets through the lock.
+            if (start && !_disposed && _session is null)
                 Begin();
         }
 
@@ -296,9 +299,10 @@ public sealed class LiveSummary : IAsyncDisposable
                 ? new SummarySnapshot(summary, raw, _time, askedAt)
                 : throw new JsonException("The answer is not a summary");
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _logger.Log(failing ? LogLevel.Debug : LogLevel.Warning, ex, "The summary could not be read");
+            var expected = failing || cancellationToken.IsCancellationRequested;
+            _logger.Log(expected ? LogLevel.Debug : LogLevel.Warning, ex, "The summary could not be read");
             return null;
         }
     }

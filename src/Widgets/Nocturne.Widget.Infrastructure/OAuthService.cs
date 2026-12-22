@@ -22,7 +22,7 @@ public class OAuthService : IOAuthService
     private const string DefaultScopes =
         "glucose.read treatments.read devices.read therapy.read";
 
-    private readonly HttpClient _httpClient;
+    private readonly OAuthHttpClient _httpClient;
     private readonly ICredentialStore _credentialStore;
     private readonly ILogger<OAuthService> _logger;
     private readonly OAuthTokens _tokens;
@@ -37,7 +37,7 @@ public class OAuthService : IOAuthService
     /// Initializes with the HTTP client for token endpoint calls, credential persistence, and logging.
     /// </summary>
     public OAuthService(
-        HttpClient httpClient,
+        OAuthHttpClient httpClient,
         ICredentialStore credentialStore,
         ILogger<OAuthService> logger
     )

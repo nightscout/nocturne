@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Widget.Contracts.Live;
 
@@ -71,9 +72,12 @@ internal sealed class LiveHubLoop(
 
             return await HoldAsync(connection, cancellationToken);
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            WentDown("the connection failed", ex);
+            if (cancellationToken.IsCancellationRequested)
+                logger.LogDebug(ex, "The {Hub} hub failed while it was stopped", name);
+            else
+                WentDown("the connection failed", ex);
             return TimeSpan.Zero;
         }
         finally

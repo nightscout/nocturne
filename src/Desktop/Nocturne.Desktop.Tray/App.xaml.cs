@@ -28,6 +28,7 @@ public partial class App : Application
     private NocturneClient _nocturneClient = null!;
     private LiveSummary _live = null!;
     private string? _liveServerUrl;
+    private SettingsWindow? _settingsWindow;
     private GlucoseStateService _glucoseState = null!;
     private AlarmService _alarmService = null!;
     private TrayIconManager _trayIcon = null!;
@@ -113,7 +114,7 @@ public partial class App : Application
             _trayIcon.SettingsRequested += OnSettingsRequested;
             _trayIcon.ExitRequested += OnExitRequested;
             _trayIcon.ForceCreate();
-            await _trayIcon.SetConnectingAsync(_settingsService.Settings);
+            await DrawIconAsync(() => _trayIcon.SetConnectingAsync(_settingsService.Settings));
             Log("Tray icon ForceCreate done");
 
             // Create flyout window
@@ -134,20 +135,12 @@ public partial class App : Application
             {
                 Log("Has credentials, initializing auth");
                 await _authService.InitializeAsync();
-                if (_authService.IsAuthenticated)
-                {
-                    Log("Authenticated, connecting");
-                    await FollowSessionAsync();
-                }
-                else
-                {
-                    Log("Not authenticated, showing settings");
-                    ShowSettings();
-                }
             }
-            else
+
+            await FollowSessionAsync();
+            if (!_authService.IsAuthenticated)
             {
-                Log("No server URL or credentials, showing settings");
+                Log("Not signed in to a server, showing settings");
                 ShowSettings();
             }
             Log("OnLaunched completed");
@@ -160,7 +153,8 @@ public partial class App : Application
 
     /// <summary>
     /// Makes the live summary run for the server the person is signed in to, or not at all. Runs on the UI thread, and
-    /// forgets the readings of the last server before it waits for anything.
+    /// forgets the readings of the last server before it waits for anything. Glucose alarms stop with the session, so
+    /// unless the person signed out, an end while it was running opens Settings.
     /// </summary>
     private async Task FollowSessionAsync()
     {
@@ -172,16 +166,23 @@ public partial class App : Application
         {
             var stopped = _live.StopAsync();
             _glucoseState.Clear();
+            if (running is not null && !_authService.SignedOutByPerson)
+            {
+                // Queued, because the settings window that saved another server is still open during this call.
+                _hiddenWindow.DispatcherQueue.TryEnqueue(ShowSettings);
+            }
+
             await stopped;
         }
         else if (running is null)
         {
-            await _trayIcon.SetConnectingAsync(_settingsService.Settings);
+            _live.Start();
+            await DrawIconAsync(() => _trayIcon.SetConnectingAsync(_settingsService.Settings));
 
-            // A sign-out or another server may have come while the icon was drawn.
-            if (_liveServerUrl == serverUrl)
+            // The first reading, or a sign-out, may have come while the icon was drawn.
+            if (_glucoseState.CurrentReading is not null || _liveServerUrl is null)
             {
-                _live.Start();
+                OnStateChanged();
             }
         }
         else if (running != serverUrl)
@@ -253,8 +254,22 @@ public partial class App : Application
 
     private async void OnStateChanged()
     {
-        await _trayIcon.UpdateAsync(_glucoseState.CurrentReading, _settingsService.Settings);
+        await DrawIconAsync(() => _trayIcon.UpdateAsync(
+            _glucoseState.CurrentReading, _settingsService.Settings, _authService.IsAuthenticated));
         _flyoutWindow.RefreshContent();
+    }
+
+    /// <summary>A draw that fails leaves the icon as it was, and does not stop what the caller does next.</summary>
+    private static async Task DrawIconAsync(Func<Task> draw)
+    {
+        try
+        {
+            await draw();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log($"The tray icon could not be drawn ({ex.GetType().Name}: {ex.Message})");
+        }
     }
 
     private void OnFlyoutRequested(object? sender, EventArgs e)
@@ -269,20 +284,23 @@ public partial class App : Application
 
     private void ShowSettings()
     {
+        if (_settingsWindow is { } open)
+        {
+            open.BringToFront();
+            return;
+        }
+
         var settingsWindow = new SettingsWindow(_settingsService, _authService);
+        _settingsWindow = settingsWindow;
+        settingsWindow.Closed += (_, _) => _settingsWindow = null;
         settingsWindow.SettingsSaved += async (_, _) =>
         {
-            var wasRunning = _liveServerUrl is not null;
             await FollowSessionAsync();
             if (_authService.IsAuthenticated)
             {
                 // The chart hours may have changed, and the thresholds and unit are applied by a redraw.
                 _live.RequestRead();
                 OnStateChanged();
-            }
-            else if (wasRunning)
-            {
-                ShowSettings();
             }
         };
         settingsWindow.BringToFront();

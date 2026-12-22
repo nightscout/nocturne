@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -23,7 +25,7 @@ public class OAuthTokensTests
 
     public OAuthTokensTests()
     {
-        _tokens = new OAuthTokens(_store, new HttpClient(_server), _clock, _log);
+        _tokens = new OAuthTokens(_store, new OAuthHttpClient(_server), _clock, _log);
         _tokens.Ended += () => Interlocked.Increment(ref _ended);
         _store.Stored = Credentials("1", TimeSpan.FromMinutes(-1));
     }
@@ -268,6 +270,165 @@ public class OAuthTokensTests
         _ended.Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_late_401_for_an_old_token_uses_the_tokens_of_the_refresh_that_already_ended()
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromHours(1));
+        _server.Answer = request => request.Url.EndsWith("/token", StringComparison.Ordinal)
+            ? Tokens("2")
+            : Response(HttpStatusCode.OK, "body");
+        var firstAnswer = _server.HoldNext();
+        var first = _tokens.GetAsync("/first", default);
+        await _server.UntilAskedAsync(1);
+        var secondAnswer = _server.HoldNext();
+        var second = _tokens.GetAsync("/second", default);
+        await _server.UntilAskedAsync(2);
+
+        firstAnswer.SetResult(Response(HttpStatusCode.Unauthorized, ""));
+        (await first).Dispose();
+        secondAnswer.SetResult(Response(HttpStatusCode.Unauthorized, ""));
+        (await second).Dispose();
+
+        _server.Requests.Where(r => r.Url.EndsWith("/token", StringComparison.Ordinal)).Should().ContainSingle();
+        _server.Requests.Last().Should().Be(new Request($"{Issuer}/second", "", "access-2"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refresh_whose_answer_waits_behind_a_new_sign_in_changes_nothing(bool refused)
+    {
+        var answer = _server.HoldNext();
+        var refreshing = _tokens.GetValidAsync(default);
+        await _server.UntilAskedAsync(1);
+
+        // The store is busy, the sign-in waits for it, and the answer comes in behind the sign-in.
+        var busy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.Reading = busy.Task;
+        var reading = _tokens.GetAsync();
+        _store.Reading = Task.CompletedTask;
+        var signingIn = _tokens.SaveAsync(Credentials("9", TimeSpan.FromHours(1)));
+        answer.SetResult(refused ? Response(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""") : Tokens("2"));
+        await Task.Delay(200);
+        busy.SetResult();
+        await reading;
+        await signingIn;
+
+        await refreshing.Invoking(t => t).Should().ThrowAsync<InvalidOperationException>();
+        _store.Stored!.AccessToken.Should().Be("access-9");
+        (await _tokens.GetValidAsync(default))!.AccessToken.Should().Be("access-9");
+        _ended.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task A_refresh_redirected_by_307_or_308_from_http_to_https_on_the_same_host_is_sent_there(
+        HttpStatusCode status)
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromMinutes(-1)) with { ApiUrl = "http://one.example" };
+        _server.Answer = request => request.Url.StartsWith("http://", StringComparison.Ordinal)
+            ? Redirect(status, "https://one.example/api/oauth/token")
+            : Tokens("2");
+
+        (await _tokens.GetValidAsync(default))!.AccessToken.Should().Be("access-2");
+
+        _server.Requests.Select(r => r.Url).Should().Equal(
+            "http://one.example/api/oauth/token", "https://one.example/api/oauth/token");
+        _server.Requests.Should().OnlyContain(r => r.Body.Contains("refresh_token=refresh-1"));
+    }
+
+    [Fact]
+    public async Task A_revoke_redirected_by_308_from_http_to_https_on_the_same_host_is_sent_there()
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromHours(1)) with { ApiUrl = "http://one.example" };
+        _server.Answer = request => request.Url.StartsWith("http://", StringComparison.Ordinal)
+            ? Redirect(HttpStatusCode.PermanentRedirect, "https://one.example/api/oauth/revoke")
+            : Response(HttpStatusCode.OK, "");
+
+        await _tokens.SignOutAsync();
+
+        _server.Requests.Last().Url.Should().Be("https://one.example/api/oauth/revoke");
+        _server.Requests.Last().Body.Should().Contain("token=refresh-1");
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_read_redirected_by_308_from_http_to_https_on_the_same_host_keeps_its_access_token()
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromHours(1)) with { ApiUrl = "http://one.example" };
+        _server.Answer = request => request.Url.StartsWith("http://", StringComparison.Ordinal)
+            ? Redirect(HttpStatusCode.PermanentRedirect, "https://one.example/api/v4/summary")
+            : Response(HttpStatusCode.OK, "body");
+
+        using var response = await _tokens.GetAsync("/api/v4/summary", default);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        _server.Requests.Last().Should().Be(new Request("https://one.example/api/v4/summary", "", "access-1"));
+    }
+
+    [Fact]
+    public async Task A_second_redirect_after_the_one_to_https_is_a_failed_refresh_that_keeps_the_session()
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromMinutes(-1)) with { ApiUrl = "http://one.example" };
+        _server.Answer = _ => Redirect(HttpStatusCode.PermanentRedirect, "https://one.example/api/oauth/token");
+
+        await _tokens.Invoking(t => t.GetValidAsync(default)).Should().ThrowAsync<InvalidOperationException>();
+
+        _server.Requests.Should().HaveCount(2);
+        _store.Stored!.RefreshToken.Should().Be("refresh-1");
+        _ended.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("http://one.example", HttpStatusCode.PermanentRedirect, "https://two.example/api/oauth/token")]
+    [InlineData("http://one.example", HttpStatusCode.PermanentRedirect, "http://one.example:8080/api/oauth/token")]
+    [InlineData("http://one.example", HttpStatusCode.PermanentRedirect, "/login")]
+    [InlineData("http://one.example", HttpStatusCode.PermanentRedirect, null)]
+    [InlineData("http://one.example", HttpStatusCode.MovedPermanently, "https://one.example/api/oauth/token")]
+    [InlineData("http://one.example", HttpStatusCode.Found, "https://one.example/api/oauth/token")]
+    [InlineData("http://one.example", HttpStatusCode.SeeOther, "https://one.example/api/oauth/token")]
+    [InlineData(Issuer, HttpStatusCode.TemporaryRedirect, "https://two.example/api/oauth/token")]
+    [InlineData(Issuer, HttpStatusCode.TemporaryRedirect, "https://one.example:8443/api/oauth/token")]
+    [InlineData(Issuer, HttpStatusCode.TemporaryRedirect, "http://one.example/api/oauth/token")]
+    public async Task Any_other_redirect_is_not_followed_and_is_a_failed_refresh_that_keeps_the_session(
+        string issuer, HttpStatusCode status, string? location)
+    {
+        _store.Stored = Credentials("1", TimeSpan.FromMinutes(-1)) with { ApiUrl = issuer };
+        _server.Answer = _ => Redirect(status, location);
+
+        await _tokens.Invoking(t => t.GetValidAsync(default)).Should().ThrowAsync<InvalidOperationException>();
+
+        _server.Requests.Should().ContainSingle();
+        _store.Stored!.RefreshToken.Should().Be("refresh-1");
+        _ended.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_client_the_apps_use_does_not_follow_a_redirect_to_another_origin()
+    {
+        using var issuer = new TcpListener(IPAddress.Loopback, 0);
+        using var other = new TcpListener(IPAddress.Loopback, 0);
+        issuer.Start();
+        other.Start();
+        using var limit = new CancellationTokenSource(Eventually.DefaultPatience);
+        using var client = new OAuthHttpClient();
+
+        var asking = client.PostAsync(
+            $"http://127.0.0.1:{((IPEndPoint)issuer.LocalEndpoint).Port}/", new StringContent("secret"), limit.Token);
+        using var connection = await issuer.AcceptTcpClientAsync(limit.Token);
+        await connection.GetStream().WriteAsync(
+            Encoding.ASCII.GetBytes(
+                "HTTP/1.1 307 Temporary Redirect\r\n"
+                + $"Location: http://127.0.0.1:{((IPEndPoint)other.LocalEndpoint).Port}/\r\n"
+                + "Content-Length: 0\r\n\r\n"),
+            limit.Token);
+
+        using var response = await asking;
+        response.StatusCode.Should().Be(HttpStatusCode.TemporaryRedirect);
+        other.Pending().Should().BeFalse();
+    }
+
     private NocturneCredentials Credentials(string version, TimeSpan validFor) => new()
     {
         ApiUrl = Issuer,
@@ -286,6 +447,13 @@ public class OAuthTokensTests
             refresh_token = $"refresh-{version}",
             expires_in = 3600,
         }));
+
+    private static HttpResponseMessage Redirect(HttpStatusCode status, string? location)
+    {
+        var response = Response(status, "");
+        response.Headers.Location = location is null ? null : new Uri(location, UriKind.RelativeOrAbsolute);
+        return response;
+    }
 
     private static HttpResponseMessage Response(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body) };
@@ -324,7 +492,14 @@ public class OAuthTokensTests
 
         public bool SaveFails { get; set; }
 
-        public Task<NocturneCredentials?> GetCredentialsAsync() => Task.FromResult(Stored);
+        /// <summary>Awaited before the credentials are read.</summary>
+        public Task Reading { get; set; } = Task.CompletedTask;
+
+        public async Task<NocturneCredentials?> GetCredentialsAsync()
+        {
+            await Reading;
+            return Stored;
+        }
 
         public Task SaveCredentialsAsync(NocturneCredentials credentials)
         {

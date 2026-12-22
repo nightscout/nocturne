@@ -30,11 +30,12 @@ public sealed class OidcAuthService : IDisposable
     private const string Scopes = "glucose.read treatments.read devices.read therapy.read";
 
     private readonly SettingsService _settingsService;
-    private readonly HttpClient _httpClient;
+    private readonly OAuthHttpClient _httpClient;
     private readonly OAuthTokens _tokens;
 
     // The server that issued the credentials, or null when there are none.
     private volatile string? _issuer;
+    private volatile bool _signedOutByPerson;
 
     // PKCE + loopback state (live between StartLogin and callback)
     private string? _codeVerifier;
@@ -54,13 +55,16 @@ public sealed class OidcAuthService : IDisposable
     /// <summary>Whether there are credentials, but for a server other than the one in the settings.</summary>
     public bool IsSignedInElsewhere => _issuer is not null && !IsAuthenticated;
 
+    /// <summary>Whether the last session ended because the person signed out, and not by itself.</summary>
+    public bool SignedOutByPerson => _signedOutByPerson;
+
     public OidcAuthService(
         SettingsService settingsService,
         ICredentialStore credentialStore,
         ILogger<OidcAuthService> logger)
     {
         _settingsService = settingsService;
-        _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        _httpClient = new OAuthHttpClient { Timeout = TimeSpan.FromSeconds(30) };
         _tokens = new OAuthTokens(credentialStore, _httpClient, TimeProvider.System, logger);
         _tokens.Ended += () =>
         {
@@ -176,6 +180,7 @@ public sealed class OidcAuthService : IDisposable
     public async Task SignOutAsync()
     {
         StopLoopbackListener();
+        _signedOutByPerson = true;
         try
         {
             await _tokens.SignOutAsync();
@@ -333,6 +338,7 @@ public sealed class OidcAuthService : IDisposable
             };
 
             await _tokens.SaveAsync(credentials);
+            _signedOutByPerson = false;
             _issuer = serverUrl;
             AuthStateChanged?.Invoke();
         }
