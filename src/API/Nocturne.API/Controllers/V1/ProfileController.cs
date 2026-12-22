@@ -125,7 +125,7 @@ public class ProfileController : ControllerBase
     [HttpGet]
     [NightscoutEndpoint("/api/v1/profile")]
     [ProducesResponseType(typeof(Profile[]), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult<Profile[]>> GetProfiles(
         [FromQuery] int? count = null,
@@ -165,7 +165,7 @@ public class ProfileController : ControllerBase
             if (IsNotModified(lastModified))
             {
                 _logger.LogDebug("Returning 304 Not Modified for profiles request");
-                return StatusCode(304, Array.Empty<Profile>());
+                return this.NotModified();
             }
 
             _logger.LogDebug("Returning {Count} profiles", profilesArray.Length);
@@ -406,7 +406,7 @@ public class ProfileController : ControllerBase
     [HttpGet("current")]
     [NightscoutEndpoint("/api/v1/profile/current")]
     [ProducesResponseType(typeof(Profile), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult> GetCurrentProfile(
         CancellationToken cancellationToken = default
@@ -424,7 +424,7 @@ public class ProfileController : ControllerBase
         if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
         {
             _logger.LogDebug("Returning 304 Not Modified for current profile request");
-            return StatusCode(304, Array.Empty<Profile>());
+            return this.NotModified();
         }
 
         _logger.LogDebug("Returning current profile with ID: {ProfileId}", profile.Id);
@@ -441,7 +441,7 @@ public class ProfileController : ControllerBase
     [HttpGet("{spec}")]
     [NightscoutEndpoint("/api/v1/profile/{spec}")]
     [ProducesResponseType(typeof(Profile[]), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult<Profile[]>> GetProfile(
         string spec,
@@ -478,7 +478,7 @@ public class ProfileController : ControllerBase
             if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
             {
                 _logger.LogDebug("Returning 304 Not Modified for profile ID {ProfileId}", spec);
-                return StatusCode(304, Array.Empty<Profile>());
+                return this.NotModified();
             }
 
             _logger.LogDebug("Returning profile with ID: {ProfileId}", spec);

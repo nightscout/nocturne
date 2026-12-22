@@ -321,6 +321,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(entryMills));
     }
@@ -350,6 +351,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }
@@ -439,6 +441,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }
