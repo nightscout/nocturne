@@ -198,7 +198,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
-        (await service.ApproveAsync(pending, s.Tenant, [s.CaretakerRole], null, false, [Scope.FullAccess], s.Manager))
+        (await service.ApproveAsync(pending, s.Tenant, [s.CaretakerRole], null, false, null, [Scope.FullAccess], s.Manager))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         var rows = await RowsAsync(s.Tenant, pending);

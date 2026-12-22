@@ -198,7 +198,7 @@ public partial class TeamAccessEndPostgresTests
                 await Service(Guid.Empty, staff).RemoveStaffAsync(team.Id, staff, staff, Ct);
                 break;
             case Ending.Stop:
-                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct);
+                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct);
                 break;
             case Ending.DeleteTeam:
                 (await Service(Guid.Empty, team.Manager).DeleteTeamAsync(team.Id, team.Manager, Ct)).Should().Be(TeamDeletion.Deleted);

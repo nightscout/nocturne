@@ -227,6 +227,28 @@ describe("RolesSection", () => {
     await expect.element(page.getByRole("button", { name: "View" })).toBeVisible();
   });
 
+  it.each([
+    [
+      { heldWithFullHistory: true },
+      "A member who can see more history than you can give has this role.",
+    ],
+    [
+      { invitedWithFullHistory: true },
+      "An invite that gives more history than you can give uses this role.",
+    ],
+  ])("offers only View and says why when the role gives more history (%o)", async (flags, why) => {
+    roles = [{ ...caretaker, ...flags }];
+    render(RolesSection);
+
+    await expect.element(page.getByText(why)).toBeVisible();
+    expect(page.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete role" }).elements()).toHaveLength(0);
+
+    await page.getByRole("button", { name: "View" }).click();
+    await expect.element(page.getByRole("dialog")).toHaveTextContent(why);
+    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+  });
+
   it("offers edit and delete and no reason for a role within reach", async () => {
     roles = [{ ...caretaker, outlastsCaller: false }];
 
@@ -237,6 +259,28 @@ describe("RolesSection", () => {
     expect(
       page.getByText("A member whose access lasts longer than yours has this role.").elements()
     ).toHaveLength(0);
+  });
+});
+
+describe("RolesSection a role that holds more than the caller could give", () => {
+  it("disables delete with the reason and keeps edit", async () => {
+    roles = [{ ...caretaker, aboveCaller: true, lockedPermissions: ["glucose.read"] }];
+    render(RolesSection);
+
+    const remove = page.getByRole("button", { name: "Delete role" });
+    await expect.element(remove).toBeDisabled();
+    await expect
+      .element(remove)
+      .toHaveAccessibleDescription(
+        "This role has a permission that you cannot give, so you cannot delete it."
+      );
+
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect
+      .element(
+        page.getByRole("dialog").getByText("You cannot change a permission that you cannot give.")
+      )
+      .toBeVisible();
   });
 });
 
@@ -276,8 +320,31 @@ describe("RolesSection roles a team holds", () => {
     expect(page.getByText("A team has this role", { exact: false }).elements()).toHaveLength(0);
   });
 
-  it("tells a caller who is not an owner that only an owner can add permissions", async () => {
-    roles = [{ ...held, onlyOwnersMayWiden: true }];
+  it("lets a caller who is not an owner change only the name and description, and says why", async () => {
+    roles = [{ ...held, onlyOwnersMayChangePermissions: true }];
+    render(RolesSection);
+
+    await expect.element(page.getByText("Only an owner can change its permissions.")).toBeVisible();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect
+      .element(page.getByRole("dialog"))
+      .toHaveTextContent(
+        "A team has this role, so only an owner can change its permissions. You can change its name and description."
+      );
+    await expect.element(page.getByRole("dialog").getByLabelText("Name")).toBeEnabled();
+    const levels = page.getByRole("dialog").getByRole("button", { name: /^(No access|Read)/ });
+    await expect.element(levels.first()).toBeDisabled();
+    expect(levels.elements().filter((e) => !e.hasAttribute("disabled"))).toHaveLength(0);
+  });
+
+  it("lets the platform remove a permission but not add one, and says why before the save", async () => {
+    roles = [
+      {
+        ...held,
+        onlyOwnersMayAddPermissions: true,
+        teamRefusedPermissions: ["glucose.readwrite"],
+      },
+    ];
     render(RolesSection);
 
     await expect.element(page.getByText("Only an owner can add permissions to it.")).toBeVisible();
@@ -287,16 +354,18 @@ describe("RolesSection roles a team holds", () => {
       .toHaveTextContent(
         "You can remove permissions from it, and only an owner can add permissions."
       );
+    await page.getByRole("dialog").getByText("Read", { exact: true }).first().click();
+    const option = (name: string) => page.getByRole("option", { name, exact: true });
+    await expect.element(option("Read & write")).toHaveAttribute("data-disabled");
+    await expect.element(option("No access")).not.toHaveAttribute("data-disabled");
   });
 
-  it("does not say only an owner can add permissions to an owner", async () => {
+  it("does not say only an owner can change the permissions to an owner", async () => {
     roles = [held];
     render(RolesSection);
 
     await expect.element(page.getByText("Held by a team")).toBeVisible();
-    expect(
-      page.getByText("Only an owner can add permissions", { exact: false }).elements()
-    ).toHaveLength(0);
+    expect(page.getByText("Only an owner can change", { exact: false }).elements()).toHaveLength(0);
   });
 
   it.each([
@@ -306,7 +375,7 @@ describe("RolesSection roles a team holds", () => {
     ],
     [
       "role_held_by_team_owner_only",
-      "A team has this role, so only an owner can add permissions to it.",
+      "A team has this role, so only an owner can make this change.",
     ],
   ])("words a refused save with the code %s", async (code, sentence) => {
     roles = [held];
@@ -323,45 +392,6 @@ describe("RolesSection roles a team holds", () => {
 
 describe("RolesSection what a caller may choose for a role a team holds", () => {
   const option = (name: string) => page.getByRole("option", { name, exact: true });
-
-  it("lets a caller who is not an owner choose Read for a role that holds read and write", async () => {
-    roles = [
-      {
-        ...caretaker,
-        permissions: ["treatments.read", "treatments.readwrite"],
-        heldByTeam: true,
-        onlyOwnersMayWiden: true,
-        coveredPermissions: ["treatments.read", "treatments.readwrite"],
-      },
-    ];
-    render(RolesSection);
-    await page.getByRole("button", { name: "Edit" }).click();
-
-    await page.getByRole("dialog").getByText("Read & write", { exact: true }).first().click();
-
-    await expect.element(option("Read")).not.toHaveAttribute("data-disabled");
-    await expect.element(option("No access")).not.toHaveAttribute("data-disabled");
-    await expect.element(option("Read & write")).not.toHaveAttribute("data-disabled");
-  });
-
-  it("does not let a caller who is not an owner add a permission the role lacks", async () => {
-    roles = [
-      {
-        ...caretaker,
-        permissions: ["glucose.read"],
-        heldByTeam: true,
-        onlyOwnersMayWiden: true,
-        coveredPermissions: ["glucose.read"],
-      },
-    ];
-    render(RolesSection);
-    await page.getByRole("button", { name: "Edit" }).click();
-
-    await page.getByRole("dialog").getByText("Read", { exact: true }).first().click();
-
-    await expect.element(option("Read & write")).toHaveAttribute("data-disabled");
-    await expect.element(option("No access")).not.toHaveAttribute("data-disabled");
-  });
 
   it("does not let an owner choose a level the API refuses for a role a team holds, before any save", async () => {
     roles = [

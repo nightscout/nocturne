@@ -481,6 +481,21 @@ public static class HttpContextExtensions
     /// <summary>The refusal a caller whose access ends reads on a member whose access outlasts the caller's.</summary>
     public const string MemberOutlastsCallerDetail = "This member's access lasts longer than yours.";
 
+    /// <summary>The refusal of a change to the whole access of a member who holds a permission the caller could not grant.</summary>
+    public const string MemberHoldsMoreDetail =
+        "This member has a permission that you cannot give, so you cannot remove them or change their end date or 24-hour limit.";
+
+    /// <summary>The refusal of any change to the access of a member with full history by a caller who can give only the last 24 hours.</summary>
+    public const string MemberReadsMoreHistoryDetail =
+        "This member can see more history than you can give, so you cannot change their access or remove them.";
+
+    /// <summary>The refusal of taking a permission the caller could not grant from a member or a role.</summary>
+    public const string UngrantablePermissionRemovalDetail = "Cannot remove a permission you cannot grant.";
+
+    /// <summary>The refusal of deleting a role that holds a permission the caller could not grant.</summary>
+    public const string RoleHoldsMoreDetail =
+        "This role has a permission that you cannot give, so you cannot delete it.";
+
     /// <summary>The refusal a caller whose access ends reads on an invite that would give access that outlasts the caller's.</summary>
     public const string InviteOutlastsCallerDetail = "This invite gives access that lasts longer than yours.";
 
@@ -489,6 +504,12 @@ public static class HttpContextExtensions
 
     /// <summary>The refusal a caller whose access ends reads on a role a live invite gives, where the invite's access outlasts the caller's.</summary>
     public const string RoleInvitedPastCallerDetail = "An invite that gives access longer than yours uses this role.";
+
+    /// <summary>The refusal a caller who can give only the last 24 hours reads on a role a member with full history holds.</summary>
+    public const string RoleHeldWithFullHistoryDetail = "A member who can see more history than you can give has this role.";
+
+    /// <summary>The refusal a caller who can give only the last 24 hours reads on a role a live invite gives with full history.</summary>
+    public const string RoleInvitedWithFullHistoryDetail = "An invite that gives more history than you can give uses this role.";
 
     /// <summary>
     /// The 403 for a change to a member whose access ends at <paramref name="memberEnd"/>, or null

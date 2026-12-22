@@ -331,7 +331,7 @@
                 {member}
                 roles={allRoles}
                 canEditRoles={canEditMemberRoles}
-                canManage={true}
+                canManage={canEditMemberRoles}
                 canViewHistory={canViewMemberHistory}
                 canSeeRecoveryEmail={canEditMemberRoles}
                 currentSubjectId={page.data.user?.subjectId}

@@ -43,7 +43,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// lock. A group change and a staff member joining the team, and a group change and the switch, are ordered
 /// by the manager lock; a group change and a site's stop of one person by the site's team access lock. A
 /// site's stop of a team's access, the team's deletion and a staff member's removal take the team's
-/// manager lock and the team access lock of each site they touch; they only remove reasons and insert no
+/// manager lock and the team access lock of each site they touch, the stop after the site's owners lock, so
+/// the owner role of whoever stops it holds still; they only remove reasons and insert no
 /// row naming a subject. The demo clinic's provision (<see cref="Repositories.TeamRepository.LockProvisionAsync"/>)
 /// takes its staff member's row, the team's manager lock and the team access lock of every site in ascending
 /// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one

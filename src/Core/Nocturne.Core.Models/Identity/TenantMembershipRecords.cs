@@ -62,12 +62,33 @@ public sealed record TenantMemberRecord(
             DirectPermissions,
             SubjectKind);
 
+    /// <summary>
+    /// What a caller who changes the membership is judged against: the row together with every held
+    /// reason, one that has ended too, since a later end date brings back what it gives.
+    /// </summary>
+    public MemberHeldAccess HeldAccess =>
+        new(
+            EffectivePermissions().Concat(HeldReasons.SelectMany(r => r.EffectivePermissions(SubjectKind))).ToHashSet(),
+            LimitTo24Hours && HeldReasons.All(r => r.LimitTo24Hours));
+
     /// <summary>Whether the membership's effective permissions satisfy <paramref name="required"/>.</summary>
     public bool Holds(string required) =>
         Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
 
     /// <summary>Whether the member owns the tenant (<see cref="TenantOwnership"/>).</summary>
     public bool IsOwner => TenantOwnership.Holds(SubjectKind, Roles.Select(r => r.Slug));
+}
+
+/// <summary>All a membership holds, in force or not (<see cref="TenantMemberRecord.HeldAccess"/>).</summary>
+/// <param name="Permissions">Every permission the row or a reason gives.</param>
+/// <param name="LimitTo24Hours">Whether the row and every reason have the 24-hour limit.</param>
+public sealed record MemberHeldAccess(IReadOnlySet<string> Permissions, bool LimitTo24Hours)
+{
+    /// <summary>
+    /// Whether the member can read more than the last 24 hours: no limit, or permissions the limit does
+    /// not apply to (<see cref="MemberScopeResolver.IsExemptFromHistoryClamp"/>).
+    /// </summary>
+    public bool ReadsFullHistory => !LimitTo24Hours || MemberScopeResolver.IsExemptFromHistoryClamp(Permissions);
 }
 
 /// <summary>One stored reason a membership holds its access, with the roles it gives.</summary>
@@ -213,7 +234,27 @@ public sealed record NewTenantRole(
     IReadOnlyList<string> Permissions,
     bool IsSystem);
 
-public sealed record TenantRoleEdit(string Name, string Slug, string? Description, IReadOnlyList<string> Permissions);
+/// <param name="Permissions">The role's whole permission set after the edit.</param>
+public sealed record TenantRoleEdit(string Name, string Slug, string? Description, IReadOnlyList<string> Permissions)
+{
+    /// <summary>
+    /// The role's permissions when the edit was judged, so the write applies only the change from them
+    /// (<see cref="PermissionEdit.Onto"/>). Null to write <see cref="Permissions"/> as they are.
+    /// </summary>
+    public IReadOnlyList<string>? ReadPermissions { get; init; }
+}
+
+/// <summary>What an edit of a member's direct permissions found.</summary>
+public enum DirectPermissionEditOutcome
+{
+    Changed,
+
+    /// <summary>There is no such membership, or it holds no direct reason.</summary>
+    NotFound,
+
+    /// <summary>The direct reason has no role, and the edit would leave it with no permission either.</summary>
+    LeavesNoAccess,
+}
 
 /// <summary>What a role edit or deletion found.</summary>
 public enum RoleChangeOutcome
@@ -224,7 +265,7 @@ public enum RoleChangeOutcome
     /// <summary>A team's access gives the role, which may then be neither deleted nor given a permission that runs the site.</summary>
     HeldByTeam,
 
-    /// <summary>A team's access gives the role, and only an owner of the site may widen it.</summary>
+    /// <summary>A team's access gives the role, and only an owner of the site may make this change to its permissions.</summary>
     HeldByTeamOwnerOnly,
 }
 

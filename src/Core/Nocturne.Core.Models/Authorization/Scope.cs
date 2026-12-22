@@ -764,6 +764,21 @@ public static class Scope
     }
 
     /// <summary>
+    /// The permissions of <paramref name="held"/> that a holder of <paramref name="granterScopes"/> could
+    /// not grant (<see cref="ValidateGrant"/>), so may not take away either. Each is judged by what it
+    /// gives a member (<see cref="NormalizeMemberPermissions"/>): a stored string that gives nothing is
+    /// never above the ceiling.
+    /// </summary>
+    public static List<string> HeldAbove(IEnumerable<string>? held, IReadOnlyCollection<string> granterScopes) =>
+        (held ?? [])
+            .Where(permission => NormalizeMemberPermissions([permission]).Any(scope => !Satisfies(granterScopes, scope)))
+            .ToList();
+
+    /// <summary>Every permission atom a holder of <paramref name="granterScopes"/> could not grant.</summary>
+    public static List<string> AtomsAbove(IReadOnlyCollection<string> granterScopes) =>
+        PermissionAtoms.Where(atom => !Satisfies(granterScopes, atom)).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>
     /// Validates scopes a caller is delegating against the scopes the caller itself holds. Unlike
     /// <see cref="ValidateGrant"/> this speaks the scope vocabulary rather than permission atoms:
     /// aliases such as <see cref="HealthRead"/> are expanded through <see cref="Normalize(IEnumerable{string})"/> first,

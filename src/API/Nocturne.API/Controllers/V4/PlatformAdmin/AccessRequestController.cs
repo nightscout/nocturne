@@ -58,6 +58,8 @@ public class AccessRequestController(
     [HttpPost("{subjectId:guid}/approve")]
     [RemoteCommand(Invalidates = ["GetPendingRequests"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> Approve(
@@ -68,13 +70,17 @@ public class AccessRequestController(
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
+            return this.CallerAccessFromTeamProblem();
+
         var result = await accessRequests.ApproveAsync(
             subjectId,
             tenantAccessor.Context?.TenantId,
             request.RoleIds,
             request.DirectPermissions,
-            request.LimitTo24Hours,
-            HttpContext.GetGrantedScopes(),
+            HttpContext.InheritGivenHistoryClamp(request.LimitTo24Hours),
+            HttpContext.InheritAccessEnd(null),
+            ceiling.Scopes,
             HttpContext.GetSubjectId(),
             ct);
 
@@ -84,12 +90,16 @@ public class AccessRequestController(
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
                 return this.BadRequestProblem("At least one role or direct permission is required");
-            case ApproveAccessRequestOutcome.RoleGrantRefused when result.Refusal is { } refusal:
-                var foreignRole = refusal.Code == RoleGrantValidation.ForeignRole;
+            case ApproveAccessRequestOutcome.GrantRefused when result.Refusal is { } refusal:
+                var exceedsCaller = refusal.Code == GrantCeilingViolation.ExceedsGranter;
                 return Problem(
                     detail: refusal.Description,
-                    statusCode: foreignRole ? 400 : 403,
-                    title: foreignRole ? "Bad Request" : "Forbidden");
+                    statusCode: exceedsCaller ? 403 : 400,
+                    title: exceedsCaller ? "Forbidden" : "Bad Request");
+            case ApproveAccessRequestOutcome.ExemptFromHistoryClamp:
+                return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
+            case ApproveAccessRequestOutcome.OwnerAccessEnds:
+                return this.BadRequestProblem(AccessEndRequest.OwnerDetail);
             case ApproveAccessRequestOutcome.AlreadyMember:
                 return Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
             case ApproveAccessRequestOutcome.NotFound:

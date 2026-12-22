@@ -18,7 +18,8 @@ internal static class TeamWrites
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenantId);
         return await unit.CommitAsync(async ct =>
-            await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, ct) is { } changes && await ApplyAsync(unit, changes, ct, DateTime.UtcNow));
+            (await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy: null, DateTime.UtcNow, ct)).Changes is { } changes
+            && await ApplyAsync(unit, changes, ct, DateTime.UtcNow));
     }
 
     public static async Task<TeamDeletion> DeleteAsync(INocturneDbContextFactory contexts, Guid teamId, Guid callerSubjectId)

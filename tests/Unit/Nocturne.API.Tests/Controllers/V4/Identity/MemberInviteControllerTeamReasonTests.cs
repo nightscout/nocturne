@@ -129,8 +129,8 @@ public sealed class MemberInviteControllerTeamReasonTests
         _members.Verify(m => m.ReplaceRolesAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
-        _members.Verify(m => m.SetDirectPermissionsAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _members.Verify(m => m.EditDirectPermissionsAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _members.Verify(m => m.SetLimitTo24HoursAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _tenantService.Verify(t => t.SetMemberAccessEndAsync(
@@ -231,7 +231,8 @@ public sealed class MemberInviteControllerTeamReasonTests
             member.Id, new SetMemberPermissionsRequest(null), TestPublicAccessCache.Create(), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        _members.Verify(m => m.SetDirectPermissionsAsync(TenantId, member.Id, null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _members.Verify(m => m.EditDirectPermissionsAsync(
+            TenantId, member.Id, It.IsAny<IReadOnlyList<string>?>(), null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

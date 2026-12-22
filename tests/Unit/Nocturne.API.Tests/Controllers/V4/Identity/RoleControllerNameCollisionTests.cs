@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Middleware;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -20,15 +22,23 @@ public sealed class RoleControllerNameCollisionTests
     public RoleControllerNameCollisionTests()
     {
         _roles
-            .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid>()));
+        _roles
+            .Setup(s => s.GetRoleByIdAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Guid id, IReadOnlyCollection<string> _, CancellationToken _) =>
+                new TenantRoleDto(id, "Night Shift", "night-shift", null, ["glucose.read"], false, 0, DateTime.UtcNow, true));
     }
 
     private RoleController BuildController()
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLiveSession().BuildServiceProvider(),
+        };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>([Scope.RolesManage, "glucose.read"]);
 
         return new RoleController(_roles.Object, tenantAccessor)
@@ -69,7 +79,7 @@ public sealed class RoleControllerNameCollisionTests
         var roleId = Guid.CreateVersion7();
         _roles
             .Setup(s => s.UpdateRoleAsync(
-                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(),
+                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
@@ -90,18 +100,45 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(),
+                It.Is<IReadOnlyList<string>>(read => read.SequenceEqual(new[] { "glucose.read" })),
                 It.IsAny<IReadOnlyCollection<string>>(), editor, It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = editor,
+            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = editor, TenantId = _tenantId,
+            SessionId = LiveSession.Id,
         };
+        var access = new TenantMemberAccess(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, false, null);
+        new RequestMembership(editor, _tenantId, new MembershipFacts(Guid.CreateVersion7(), access, access, null))
+            .StoreOn(controller.HttpContext);
 
         var result = await controller
             .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
+    }
+
+    [Fact]
+    public async Task UpdateRole_byAPlatformCredentialOfAPerson_isMadeAsNoMember()
+    {
+        var roleId = Guid.CreateVersion7();
+        var person = Guid.CreateVersion7();
+        var controller = BuildController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true, AuthType = AuthType.PlatformAccess, SubjectId = person, TenantId = _tenantId,
+        };
+        new RequestMembership(person, _tenantId, null).StoreOn(controller.HttpContext);
+
+        await controller.UpdateRole(
+            roleId, new UpdateRoleRequest("Nights", null, []), TestPublicAccessCache.Create(), CancellationToken.None);
+
+        _roles.Verify(
+            s => s.UpdateRoleAsync(
+                _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -128,7 +165,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()

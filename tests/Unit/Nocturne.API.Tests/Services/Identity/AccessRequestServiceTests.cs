@@ -8,6 +8,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -43,6 +44,10 @@ public sealed class AccessRequestServiceTests : IDisposable
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(RoleGrantValidation.Valid);
+        _roles
+            .Setup(s => s.GetRolePermissionsAsync(
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         _service = new AccessRequestService(
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
@@ -67,14 +72,14 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync();
 
-        var result = await Approve(requestorId, directPermissions: ["api:*:read"]);
+        var result = await Approve(requestorId, directPermissions: ["glucose.read"]);
 
         result.Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
         var subject = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId);
         subject.IsActive.Should().BeTrue();
         subject.ApprovalStatus.Should().Be("Approved");
         (await _dbContext.TenantMembers.AsNoTracking().SingleAsync(m => m.SubjectId == requestorId))
-            .DirectPermissions.Should().Equal("api:*:read");
+            .DirectPermissions.Should().Equal("glucose.read");
     }
 
     [Theory]
@@ -84,10 +89,43 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync();
 
-        await Approve(requestorId, directPermissions: ["api:*:read"], limitTo24Hours: limitTo24Hours);
+        await Approve(requestorId, directPermissions: ["glucose.read"], limitTo24Hours: limitTo24Hours);
 
         (await _dbContext.TenantMembers.AsNoTracking().SingleAsync(m => m.SubjectId == requestorId))
             .LimitTo24Hours.Should().Be(limitTo24Hours);
+    }
+
+    [Fact]
+    public async Task Approve_carriesTheEndOntoTheMembership()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+        var end = new DateTime(2099, 1, 10, 9, 0, 0, DateTimeKind.Utc);
+
+        await Approve(requestorId, directPermissions: ["glucose.read"], accessEndsAt: end);
+
+        (await _dbContext.TenantMembers.AsNoTracking().SingleAsync(m => m.SubjectId == requestorId)).AccessEndsAt.Should().Be(end);
+    }
+
+    [Fact]
+    public async Task Approve_ofAnOwnerWhoseAccessWouldEnd_writesNothing()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+        var ownerRole = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            Name = "Owner",
+            Slug = RoleSeeds.Owner,
+            Permissions = ["*"],
+            IsSystem = true,
+        };
+        _dbContext.TenantRoles.Add(ownerRole);
+        await _dbContext.SaveChangesAsync();
+
+        var result = await Approve(requestorId, roleIds: [ownerRole.Id], accessEndsAt: new DateTime(2099, 1, 10, 9, 0, 0, DateTimeKind.Utc));
+
+        result.Outcome.Should().Be(ApproveAccessRequestOutcome.OwnerAccessEnds);
+        await ShouldBeLeftPendingAsync(requestorId);
     }
 
     [Fact]
@@ -114,7 +152,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        var result = await Approve(requestorId, directPermissions: ["api:*:read"]);
+        var result = await Approve(requestorId, directPermissions: ["glucose.read"]);
 
         result.Outcome.Should().Be(ApproveAccessRequestOutcome.AlreadyMember);
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
@@ -127,10 +165,10 @@ public sealed class AccessRequestServiceTests : IDisposable
         var already = await SeedPendingRequestAsync();
         _dbContext.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = already });
         await _dbContext.SaveChangesAsync();
-        (await Approve(already, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.AlreadyMember);
+        (await Approve(already, directPermissions: ["glucose.read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.AlreadyMember);
         RecountedSite(Times.Never());
 
-        (await Approve(await SeedPendingRequestAsync(), directPermissions: ["api:*:read"])).Outcome
+        (await Approve(await SeedPendingRequestAsync(), directPermissions: ["glucose.read"])).Outcome
             .Should().Be(ApproveAccessRequestOutcome.Approved);
 
         RecountedSite(Times.Once());
@@ -152,7 +190,55 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         var result = await Approve(requestorId, roleIds: [Guid.CreateVersion7()]);
 
-        result.Should().Be(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, refusal.Refusal));
+        result.Should().Be(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.GrantRefused, refusal.Refusal));
+        (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
+            .ApprovalStatus.Should().Be("Pending");
+        (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("glucose.destroy", GrantCeilingViolation.UnknownPermission)]
+    [InlineData("api:*:read", GrantCeilingViolation.UnknownPermission)]
+    [InlineData(Scope.AuditManage, GrantCeilingViolation.ExceedsGranter)]
+    [InlineData(Scope.FullAccess, GrantCeilingViolation.ExceedsGranter)]
+    public async Task Approve_withADirectPermissionTheApproverMayNotGive_writesNothing(string permission, string code)
+    {
+        var requestorId = await SeedPendingRequestAsync();
+
+        var result = await _service.ApproveAsync(
+            requestorId, _tenantId, [], [Scope.GlucoseRead, permission], limitTo24Hours: false, accessEndsAt: null,
+            [Scope.MembersManage, Scope.GlucoseRead], Approver);
+
+        result.Outcome.Should().Be(ApproveAccessRequestOutcome.GrantRefused);
+        result.Refusal!.Code.Should().Be(code);
+        result.Refusal.Description.Should().Contain(permission);
+        await ShouldBeLeftPendingAsync(requestorId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Approve_withTheLimitAndAccessItDoesNotApplyTo_writesNothing(bool throughARole)
+    {
+        var requestorId = await SeedPendingRequestAsync();
+        var roleId = Guid.CreateVersion7();
+        _roles
+            .Setup(s => s.GetRolePermissionsAsync(
+                _tenantId, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(roleId)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Scope.TenantSettings]);
+
+        var result = await Approve(
+            requestorId,
+            roleIds: throughARole ? [roleId] : [],
+            directPermissions: throughARole ? null : [Scope.TenantSettings],
+            limitTo24Hours: true);
+
+        result.Outcome.Should().Be(ApproveAccessRequestOutcome.ExemptFromHistoryClamp);
+        await ShouldBeLeftPendingAsync(requestorId);
+    }
+
+    private async Task ShouldBeLeftPendingAsync(Guid requestorId)
+    {
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
             .ApprovalStatus.Should().Be("Pending");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();
@@ -175,9 +261,9 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync(approvalStatus: "Approved");
 
-        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome
             .Should().Be(ApproveAccessRequestOutcome.NotFound);
-        (await Approve(Guid.CreateVersion7(), directPermissions: ["api:*:read"])).Outcome
+        (await Approve(Guid.CreateVersion7(), directPermissions: ["glucose.read"])).Outcome
             .Should().Be(ApproveAccessRequestOutcome.NotFound);
     }
 
@@ -187,7 +273,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
 
         var result = await _service.ApproveAsync(
-            requestorId, tenantId: null, [], ["api:*:read"], limitTo24Hours: false, Granter, Approver);
+            requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver);
 
         result.Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
@@ -201,7 +287,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
         var requestId = await FileRequestAsync(requestorId);
 
-        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
         request.Status.Should().Be(MembershipRequestRecord.Approved, "the owner must not be left a request for a member");
@@ -214,7 +300,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
         var requestId = await FileRequestAsync(requestorId);
 
-        (await _service.ApproveAsync(requestorId, _tenantId, [], ["api:*:read"], limitTo24Hours: false, Granter, decidedBySubjectId: null))
+        (await _service.ApproveAsync(requestorId, _tenantId, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, decidedBySubjectId: null))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
@@ -228,7 +314,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
         var requestId = await FileRequestAsync(requestorId);
 
-        (await _service.ApproveAsync(requestorId, tenantId: null, [], ["api:*:read"], limitTo24Hours: false, Granter, Approver))
+        (await _service.ApproveAsync(requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         (await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId)).Status
@@ -254,8 +340,9 @@ public sealed class AccessRequestServiceTests : IDisposable
         Guid subjectId,
         List<Guid>? roleIds = null,
         List<string>? directPermissions = null,
-        bool limitTo24Hours = false) =>
-        _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, Granter, Approver);
+        bool limitTo24Hours = false,
+        DateTime? accessEndsAt = null) =>
+        _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, accessEndsAt, Granter, Approver);
 
     private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending", string? username = null)
     {
@@ -295,7 +382,7 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync(username: "sam");
 
-        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         (await UsernamesAsync(requestorId)).Should().Be(("sam", "sam"));
     }
@@ -309,7 +396,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync(username: "sam");
         await SeedMemberAsync(membershipUsername, subjectUsername);
 
-        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         (await UsernamesAsync(requestorId)).Should().Be(("sam-2", "sam-2"));
     }
@@ -319,7 +406,7 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync(username: "josé-smith");
 
-        await Approve(requestorId, directPermissions: ["api:*:read"]);
+        await Approve(requestorId, directPermissions: ["glucose.read"]);
 
         (await UsernamesAsync(requestorId)).Should().Be(("josé-smith", "josé-smith"));
     }
@@ -330,7 +417,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync(username: "josé-smith");
         await SeedMemberAsync("josé-smith");
 
-        await Approve(requestorId, directPermissions: ["api:*:read"]);
+        await Approve(requestorId, directPermissions: ["glucose.read"]);
 
         (await UsernamesAsync(requestorId)).Should().Be(("jose-smith", "jose-smith"));
     }
@@ -340,7 +427,7 @@ public sealed class AccessRequestServiceTests : IDisposable
     {
         var requestorId = await SeedPendingRequestAsync();
 
-        await Approve(requestorId, directPermissions: ["api:*:read"]);
+        await Approve(requestorId, directPermissions: ["glucose.read"]);
 
         (await UsernamesAsync(requestorId)).Should().Be(("requestor", "requestor"));
     }
