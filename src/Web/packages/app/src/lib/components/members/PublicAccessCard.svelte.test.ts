@@ -197,6 +197,29 @@ describe("PublicAccessCard", () => {
     }
   );
 
+  it("describes a new link with 24 hours while a change to the time window still runs", async () => {
+    turnedOffElsewhere = true;
+    let refuseCategory!: () => void;
+    setShareLinkScopes.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseCategory = resolve)).then(refuseWhenOff)
+    );
+    let refuseWindow!: () => void;
+    setShareLinkFullHistory.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseWindow = resolve)).then(refuseWhenOff)
+    );
+    render(PublicAccessCard);
+
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.poll(() => setShareLinkFullHistory.mock.calls.length).toBe(1);
+    refuseCategory();
+
+    await expect
+      .element(browser.getByTestId("public-access-new-link"))
+      .toHaveTextContent("A new link shares data from the last 24 hours");
+    refuseWindow();
+  });
+
   it("does not describe a new link while one is on", async () => {
     render(PublicAccessCard);
 

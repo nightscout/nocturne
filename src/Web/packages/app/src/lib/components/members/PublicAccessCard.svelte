@@ -238,6 +238,7 @@
     plainVisible = false;
     revealSucceeded = null;
     confirmingRotate = false;
+    pendingFullHistory = null;
     await shareQuery?.refresh().catch(() => {});
   }
 
