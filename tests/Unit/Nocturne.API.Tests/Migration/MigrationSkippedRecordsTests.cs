@@ -5,6 +5,7 @@ using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Migration;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Logging;
 using static Nocturne.API.Tests.Migration.MigrationJobHarness;
 
 namespace Nocturne.API.Tests.Migration;
@@ -117,6 +118,7 @@ public class MigrationSkippedRecordsTests
         var treatments = status.CollectionProgress["treatments"];
         treatments.DosesNotTaken.Should().Be(6);
         treatments.DocumentsSkippedInsulinNotTaken.Should().Be(3);
+        treatments.DocumentsMigrated.Should().Be(4, "one of the eight is a repeat and three were skipped");
         treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
     }
 
@@ -133,8 +135,10 @@ public class MigrationSkippedRecordsTests
                 return result;
             });
 
-        var status = await MigrationJobHarness.RunAsync(provider, "activity");
+        var log = new ListLogger();
+        var status = await MigrationJobHarness.RunAsync(provider, onCreated: null, ["activity"], log);
 
+        log.Messages.Should().ContainSingle(m => m.Contains("1 with no time"));
         var activity = status.CollectionProgress["activity"];
         activity.DocumentsSkippedUndated.Should().Be(1);
         activity.DocumentsMigrated.Should().Be(2);

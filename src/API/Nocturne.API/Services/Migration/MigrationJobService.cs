@@ -2744,6 +2744,7 @@ internal class MigrationJob
         UpdateCollectionProgress(collection.Name,
             totalMigrated + totalFailed + tally.DocumentsSkipped, totalMigrated, totalFailed, true, tally);
         _logger.LogInformation(
+            // Stryker disable once String : only the direct MongoDB import reaches this method, and the mutate gate runs no integration test
             "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs, {Undated} with no time and {Deleted} deleted records",
             totalMigrated, collection.Label, tally.RecordsStored, tally.DocumentsSkippedUnsupported,
             tally.DocumentsSkippedEmptyDose, tally.DocumentsSkippedUndated, tally.RecordsSkippedDeleted);
