@@ -1298,11 +1298,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <paramref name="deleting"/>. Such a row may be of a treatment that is refused, now or in a later table.
     /// </summary>
     private static Guid[] KeptRows(
-        Type model, IReadOnlySet<string> deleting, StoredRows stored, BatchModels models, TreatmentDecomposition result)
+        Type model, IReadOnlySet<string> deleting, StoredRows stored, TreatmentDecomposition result)
     {
         var before = stored.Records.GetValueOrDefault(model) ?? [];
         if (model == typeof(V4Models.CarbIntake))
-            before = [.. before, .. models.AbsentMealCarbs.Values];
+            before = [.. before, .. stored.MealCarbs];
         return
         [
             .. result.StoredRecords.OfType<V4Models.IV4Record>().Where(r => r.GetType() == model)
@@ -1326,7 +1326,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>).
     /// </summary>
     private sealed class TakenOverRows(
-        Drop drop, StoredRows stored, BatchModels models, TreatmentDecomposition result,
+        Drop drop, StoredRows stored, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, IReadOnlyDictionary<int, Treatment> treatments)
     {
         public IReadOnlyList<ReplacedRecords> By<TRecord>(IReadOnlyList<TRecord> records) where TRecord : V4Models.IV4Record
@@ -1371,7 +1371,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (taken.Count == 0)
                 return [];
 
-            var kept = KeptRows(typeof(TRecord), taken, stored, models, result);
+            var kept = KeptRows(typeof(TRecord), taken, stored, result);
             return [.. taken.GroupBy(id => (Cause: drop.CauseOf(id), AsWriter: asWriter.Contains(id))).Select(rows => new ReplacedRecords(
                 [.. rows], AuditReason(rows.Key.Cause), WithCopies: DuplicatesOf(rows.Key.Cause) == DuplicateDelete.EveryCopy,
                 rows.Key.AsWriter, kept))];
@@ -1866,6 +1866,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var devices = await ResolvePumpsAsync(writing, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Values, ct);
         var mealCarbs = await LoadMealCarbsAsync(writing.Select(w => w.Treatment.Id), stored, storedCorrelations, ct);
+        stored = stored with { MealCarbs = [.. mealCarbs.Values.Select(c => c.Record)] };
         using var restated = OpenRestatedScope(
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
@@ -1925,7 +1926,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         var takenOver = new TakenOverRows(
-            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, models, result, TreatmentOf,
+            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, result, TreatmentOf,
             writing.ToDictionary(w => w.Index, w => w.Treatment));
 
         // Device events, temp basals and spans are written after the first drop, so a tracker, a temp basal's
@@ -1946,7 +1947,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             drop = drop with
             {
                 KeptRows = drop.Tables.Keys.Append(typeof(V4Models.CarbIntake)).Distinct()
-                    .ToDictionary(model => model, model => KeptRows(model, drop.Deleting(model), stored, models, result)),
+                    .ToDictionary(model => model, model => KeptRows(model, drop.Deleting(model), stored, result)),
                 KeptSpans = KeptSpans(drop, stored, result),
             };
             // The records that replace these rows are committed, so a cancelled request still drops them.
@@ -1956,9 +1957,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         HashSet<string> appliedInPart;
         using (origin == WriteOrigin.Live ? null : SystemAttributedBatchWrites(_auditContext))
         {
-            foreach (var meal in models.UnkeyedMealCarbs)
-                await _repositories.CarbIntakes.UpdateAsync(meal.Id, meal, origin, ct);
-            await WriteHiddenMealCarbsAsync(models.HiddenMealCarbs, result, origin, ct);
+            await UpdateMealCarbsAsync(models, result, TreatmentOf, origin, ct);
             await LinkInsulinsAsync(models.Boluses, models.Activations, ct);
             await WriteActivationsAsync(models.Activations, stored, result, takenOver, TreatmentOf, origin, ct);
 
@@ -2552,6 +2551,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         bool Clamped,
         IReadOnlyDictionary<string, List<(string Category, string? Source)>> SpanRows)
     {
+        /// <summary>
+        /// The carbs stored for the meals the batch writes, under whatever legacy id they hold
+        /// (<see cref="LoadMealCarbsAsync"/>).
+        /// </summary>
+        public IReadOnlyList<V4Models.CarbIntake> MealCarbs { get; init; } = [];
+
         /// <summary>The categories of the live treatment spans stored under each legacy id.</summary>
         public IReadOnlyDictionary<string, HashSet<string>> SpanKeys { get; } =
             SpanRows.ToDictionary(s => s.Key, s => s.Value.Select(r => r.Category).ToHashSet(), StringComparer.Ordinal);
@@ -2754,18 +2759,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Writes <paramref name="halves"/> onto the stored carbs the caller's history clamp hides, and adds them
-    /// to <paramref name="result"/> as written, as the carbs upsert adds the rest.
+    /// Writes the meal carbs the batch updates by row id: keys those stored with no legacy id, which the carbs
+    /// upsert then matches, and writes those the caller's history clamp hides, adding them to
+    /// <paramref name="result"/> as written. A row the store refuses rejects its treatment, as
+    /// <see cref="UpsertTableAsync{TRecord}"/> does a record.
     /// </summary>
-    private async Task WriteHiddenMealCarbsAsync(
-        List<(Guid Id, V4Models.CarbIntake Sent)> halves, TreatmentDecomposition result, WriteOrigin origin,
+    private async Task UpdateMealCarbsAsync(
+        BatchModels models, TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin,
         CancellationToken ct)
     {
-        if (halves.Count == 0)
+        foreach (var meal in models.UnkeyedMealCarbs)
+            await StoreRefusal.WriteEachRefusedAloneAsync<V4Models.CarbIntake>(
+                [meal], _ => _repositories.CarbIntakes.UpdateAsync(meal.Id, meal, origin, ct), Reject);
+
+        if (models.HiddenMealCarbs.Count == 0)
             return;
 
-        var written = await _repositories.CarbIntakes.UpdateHiddenMealHalvesAsync(halves, origin, ct);
-        result.UpdatedRecords.AddRange(written.Updated);
+        await StoreRefusal.WriteEachRefusedAloneAsync<(Guid Id, V4Models.CarbIntake Sent)>(
+            models.HiddenMealCarbs,
+            async halves =>
+            {
+                var written = await _repositories.CarbIntakes.UpdateHiddenMealHalvesAsync(halves, origin, ct);
+                result.UpdatedRecords.AddRange(written.Updated);
+            },
+            (half, refusal) => Reject(half.Sent, refusal));
+
+        void Reject(V4Models.CarbIntake meal, Exception refusal)
+        {
+            if (treatmentOf(meal) is { } index)
+                result.Reject(index, refusal);
+        }
     }
 
     /// <summary>
@@ -3809,7 +3832,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
             {
-                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
+                Id = s.LegacyId!,
+                At = s.StartTimestamp,
+                s.EndTimestamp,
                 Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
                     && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
             })
