@@ -11,9 +11,9 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// <remarks>
 /// The tables are those of <see cref="V4RecordTables"/> and <see cref="OtherUploadTables"/>. A new upload table
 /// outside both is not seen, and neither is whether a reason is true. Three tables are left out because no legacy
-/// upload writes them: <c>patient_devices</c> and <c>device_clock_observations</c>, whose texts a connector takes from
-/// its service unchecked, so a longer one fails that publish, and <c>timezone_timeline</c>, which holds zone ids. The V4 bodies are guarded by
-/// <c>ValidatorColumnCapTests</c>.
+/// upload writes them: <c>patient_devices</c>, <c>device_clock_observations</c> and <c>timezone_timeline</c>. A
+/// connector can store a text of its service there unchecked, so a longer one fails that write. The V4 bodies are
+/// guarded by <c>ValidatorColumnCapTests</c>.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
