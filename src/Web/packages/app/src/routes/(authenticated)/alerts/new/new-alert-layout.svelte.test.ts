@@ -25,5 +25,6 @@ describe("new alert access", () => {
     await expect.element(page.getByText(/You cannot add an alert\./)).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Back to alerts" })).toBeVisible();
     expect(page.getByText("The wizard").elements()).toHaveLength(0);
+    expect(document.title).toBe("New alert · Nocturne");
   });
 });

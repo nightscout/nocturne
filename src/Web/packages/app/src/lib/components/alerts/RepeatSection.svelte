@@ -23,7 +23,7 @@
     /** Why a save was refused over the interval, until the interval changes. */
     intervalRefusal?: string;
     /** Whether the reader can change the rule. */
-    canEdit?: boolean;
+    canEdit: boolean;
   }
 
   let {
@@ -31,7 +31,7 @@
     channels = $bindable(),
     options,
     intervalRefusal,
-    canEdit = true,
+    canEdit,
   }: Props = $props();
 
   const DEFAULT_INTERVAL_MINUTES = 15;

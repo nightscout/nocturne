@@ -614,16 +614,20 @@ describe("parseRule", () => {
     expect(state.channels[1].destinationLabel).toBe("Family channel");
   });
 
-  it("falls back to a default channel list when the API returns none", () => {
+  it("shows and saves no channel for a stored rule that has none", () => {
     const state = parseRule({
       name: "Test",
       conditionType: AlertConditionType.Threshold,
       conditionParams: { operator: "<", value: 70 },
     });
 
-    expect(state.channels).toHaveLength(1);
-    expect(state.channels[0].channelType).toBe("in_app");
+    expect(state.channels).toEqual([]);
+    expect(buildBody(state).channels).toEqual([]);
     expect(state.allowThroughDnd).toBe(false);
+  });
+
+  it("starts a new rule with one in-app channel", () => {
+    expect(parseRule(null).channels.map((c) => c.channelType)).toEqual(["in_app"]);
   });
 
   it("uses defaults for missing client configuration", () => {

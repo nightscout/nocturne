@@ -257,7 +257,7 @@
 
     <!-- The alert under edit is set apart from the saved ones: named, ringed and listed first. -->
     {#if isEditing}
-      <p class="text-sm font-medium" id="rule-sidebar-editing">The alert you are editing</p>
+      <p class="text-sm font-medium" id="rule-sidebar-editing">This alert</p>
     {:else if hasEditing && position === 1}
       <p class="mt-3 text-sm font-medium text-muted-foreground">Your other alerts</p>
     {/if}

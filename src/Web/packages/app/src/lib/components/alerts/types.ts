@@ -1444,7 +1444,7 @@ export function defaultClientConfig(): ClientConfiguration {
   };
 }
 
-export function defaultChannels(): ChannelDef[] {
+function defaultChannels(): ChannelDef[] {
   return [
     {
       _uid: newUid(),
@@ -1586,7 +1586,7 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
     autoResolveEnabled: r.autoResolveEnabled ?? false,
     autoResolveCondition,
     clientConfig,
-    channels: channels.length > 0 ? channels : defaultChannels(),
+    channels,
     allowThroughDnd: r.allowThroughDnd ?? false,
     onUnknown: r.onUnknown,
     glucoseFreshnessMinutes: r.glucoseFreshnessMinutes ?? undefined,

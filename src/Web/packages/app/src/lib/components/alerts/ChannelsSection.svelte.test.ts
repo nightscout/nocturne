@@ -237,6 +237,97 @@ describe("ChannelsSection", () => {
     expect(add().elements()).toHaveLength(0);
   });
 
+  describe("for a reader who cannot change the rule", () => {
+    const stored = (over: Partial<ChannelDef>): ChannelDef => ({
+      _uid: "stored",
+      id: "channel-1",
+      channelType: ChannelType.ResendEmail,
+      destination: "",
+      destinationLabel: "",
+      ...over,
+    });
+
+    function show(channel: ChannelDef) {
+      const channels = $state<ChannelDef[]>([channel]);
+      render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning, ruleId: "rule-1" });
+    }
+
+    beforeEach(() => {
+      pageState.data = {
+        effectivePermissions: ["alerts.read"],
+        user: { subjectId: ME },
+      } as unknown as typeof pageState.data;
+    });
+
+    it("does not call a stored email channel not linked, with or without a state", async () => {
+      for (const state of [undefined, AlertChannelState.Active]) {
+        const channels = $state<ChannelDef[]>([stored({ destination: "a@example.test", state })]);
+        const { unmount } = render(ChannelsSection, { channels, ruleId: "rule-1" });
+        await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+        expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+        unmount();
+      }
+    });
+
+    it("does not say that a direct message goes to an account the reader linked", async () => {
+      show(stored({ channelType: ChannelType.DiscordDm }));
+
+      await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+      expect(page.getByText(/you linked/i).elements()).toHaveLength(0);
+      expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+    });
+
+    it("says that an in-app channel has no recipient, and not that saving changes it", async () => {
+      show(
+        stored({
+          channelType: ChannelType.InApp,
+          destination: SAM,
+          recipient: null,
+          state: AlertChannelState.NoRecipient,
+        })
+      );
+
+      await expect
+        .element(page.getByTestId("channel-state"))
+        .toHaveTextContent("This channel has no recipient.");
+      await expect
+        .element(page.getByTestId("in-app-recipient-trigger"))
+        .toHaveTextContent("Unavailable member");
+      expect(page.getByText(/Shown in this person's/).elements()).toHaveLength(0);
+      expect(page.getByText(/Saving the rule sends/).elements()).toHaveLength(0);
+    });
+
+    it("does not show an in-app channel that names no one as the reader's", async () => {
+      show(
+        stored({
+          channelType: ChannelType.InApp,
+          recipient: null,
+          state: AlertChannelState.NoRecipient,
+        })
+      );
+
+      await expect
+        .element(page.getByTestId("in-app-recipient-trigger"))
+        .toHaveTextContent("No recipient");
+    });
+
+    it("shows a working in-app channel to another person without a warning", async () => {
+      show(
+        stored({
+          channelType: ChannelType.InApp,
+          destination: SAM,
+          recipient: null,
+          state: AlertChannelState.Active,
+        })
+      );
+
+      await expect
+        .element(page.getByTestId("in-app-recipient-trigger"))
+        .toHaveTextContent("Member");
+      expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+    });
+  });
+
   it("disables every option until the channel-status query resolves", async () => {
     statusCurrent = undefined;
     const channels = $state<ChannelDef[]>([]);
@@ -751,6 +842,28 @@ describe("ChannelsSection", () => {
       await new Promise((r) => setTimeout(r, 600));
       expect(classifyRelayChannelRequirement).not.toHaveBeenCalled();
       expect(page.getByTestId("relay-non-relay-first").elements()).toHaveLength(0);
+    });
+
+    it("says to add a channel off the relay only to a reader who can change the rule", async () => {
+      const line = () => page.getByTestId("relay-non-relay-first");
+      const props = {
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+      };
+      const { unmount } = render(ChannelsSection, { channels: [discord()], ...props });
+      await expect
+        .element(line())
+        .toHaveTextContent("Add a channel that does not use Nocturne Relay first.");
+      unmount();
+
+      pageState.data = {
+        effectivePermissions: ["alerts.read"],
+      } as unknown as typeof pageState.data;
+      render(ChannelsSection, { channels: [discord()], ...props });
+      await expect
+        .element(line())
+        .toHaveTextContent("An urgent low alert needs a channel that does not use Nocturne Relay.");
+      await expect.element(line()).not.toHaveTextContent("Add a channel");
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

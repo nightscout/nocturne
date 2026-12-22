@@ -674,10 +674,11 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
-    /// Maps rules to responses and, for a caller who may edit the rules, describes each in-app
-    /// channel's recipient and each channel's state with the members it names. Only the rule editor
-    /// reads it, so other callers are spared the lookup. This is not a privacy boundary: member
-    /// names are readable more widely (issue #2359).
+    /// Maps rules to responses. Every caller is told each channel's state, since a rule whose channel
+    /// does not send is wrong for whoever reads it. Who is behind a channel (its in-app recipient, the
+    /// member it goes to, who added it and when their access stops it) is described only to a caller
+    /// who may edit the rules. A share or a guest link reaches neither
+    /// (<see cref="DenyNoAccountViewerAttribute"/>).
     /// </summary>
     private async Task<List<AlertRuleResponse>> ToResponsesAsync(
         IReadOnlyList<AlertRuleRecord> rules, CancellationToken ct,
@@ -700,12 +701,20 @@ public class AlertRulesController : ControllerBase
             response.Hold = holds.GetValueOrDefault(response.Id);
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
             response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels, states);
+
+        var judged = rules.SelectMany(r => r.Channels)
+            .Join(responses.SelectMany(r => r.Channels), c => c.Id, r => r.Id, (channel, response) =>
+                new JudgedChannel(channel, response, states.Of(channel)))
+            .ToList();
+        foreach (var channel in judged)
+            channel.Response.State = channel.Verdict.State;
+
         if (HttpContext?.HasScope(Scope.AlertsReadWrite) != true)
         {
             return responses;
         }
 
-        await DescribeChannelStatesAsync(rules, responses, states, tenantId, ct);
+        await DescribeChannelPeopleAsync(judged, tenantId, ct);
 
         var inApp = responses
             .SelectMany(r => r.Channels)
@@ -733,23 +742,20 @@ public class AlertRulesController : ControllerBase
         return responses;
     }
 
+    /// <summary>A stored channel, its response, and whether it delivers.</summary>
+    private sealed record JudgedChannel(
+        AlertRuleChannelSnapshot Channel, AlertRuleChannelResponse Response, AlertChannelVerdict Verdict);
+
     /// <summary>
-    /// Sets each channel's state, the member a channel without a recipient goes to, and who added a
-    /// stamped channel and when it stops, each named as <see cref="PeopleNames.OfAsync"/> names them.
+    /// Sets the member a channel without a recipient goes to, and who added a stamped channel and
+    /// when it stops, each named as <see cref="PeopleNames.OfAsync"/> names them.
     /// </summary>
-    private async Task DescribeChannelStatesAsync(
-        IReadOnlyList<AlertRuleRecord> rules,
-        List<AlertRuleResponse> responses,
-        AlertChannelStates states,
+    private async Task DescribeChannelPeopleAsync(
+        IReadOnlyList<JudgedChannel> judged,
         Guid tenantId,
         CancellationToken ct)
     {
-        var described = rules.SelectMany(r => r.Channels)
-            .Join(responses.SelectMany(r => r.Channels), c => c.Id, r => r.Id, (channel, response) =>
-                (Channel: channel, Response: response, Verdict: states.Of(channel)))
-            .ToList();
-
-        var named = described
+        var named = judged
             .SelectMany(d => new[]
             {
                 d.Verdict.State == AlertChannelState.NoRecipient ? d.Verdict.MemberSubjectId : null,
@@ -759,9 +765,8 @@ public class AlertRulesController : ControllerBase
             .ToHashSet();
         var names = await PeopleNames.OfAsync(_members, _subjects, tenantId, named, ct);
 
-        foreach (var (channel, response, verdict) in described)
+        foreach (var (channel, response, verdict) in judged)
         {
-            response.State = verdict.State;
             response.MemberName = verdict is { State: AlertChannelState.NoRecipient, MemberSubjectId: { } member }
                 ? names.GetValueOrDefault(member)
                 : null;

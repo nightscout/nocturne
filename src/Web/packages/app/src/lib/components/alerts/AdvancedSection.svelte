@@ -15,10 +15,10 @@
     /** Edited in place. */
     editor: RuleEditorState;
     /** Whether the reader can change the rule. Without it the section starts open, to be read. */
-    canEdit?: boolean;
+    canEdit: boolean;
   }
 
-  let { editor = $bindable(), canEdit = true }: Props = $props();
+  let { editor = $bindable(), canEdit }: Props = $props();
 
   const optionsQuery = getSettingOptions();
   const options = $derived(optionsQuery.current);

@@ -25,7 +25,7 @@
     firingCondition: ConditionNode | null;
     availableRules?: AvailableRule[];
     /** Whether the reader can change the rule. */
-    canEdit?: boolean;
+    canEdit: boolean;
   }
 
   let {
@@ -33,7 +33,7 @@
     condition = $bindable(),
     firingCondition,
     availableRules = [],
-    canEdit = true,
+    canEdit,
   }: Props = $props();
 
   function onToggle(next: boolean): void {
@@ -98,7 +98,7 @@
       {#if canEdit}
         Add a condition that signals when the alert resolves.
       {:else}
-        There is no condition that closes the alert.
+        Auto-resolve is on, but it has no condition.
       {/if}
     </p>
   {/if}

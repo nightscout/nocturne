@@ -44,7 +44,7 @@ const refusal = vi.hoisted(() => ({
   /** The channels the answer says the test alert did not go to. */
   notSent: [] as unknown[],
   search: null as unknown,
-  update: (): Promise<unknown> => Promise.reject(refusal.error),
+  update: (_input: unknown): Promise<unknown> => Promise.reject(refusal.error),
   remove: (): Promise<unknown> => Promise.reject(refusal.error),
 }));
 
@@ -52,7 +52,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
   getRule: (id: string) => remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
   getSettingOptions: () => remoteQuery(() => settingOptions),
-  updateRule: remoteCommand(() => refusal.update()),
+  updateRule: remoteCommand((input) => refusal.update(input)),
   deleteRule: remoteCommand(() => refusal.remove()),
   testFire: remoteCommand(() =>
     refusal.testSends
@@ -363,6 +363,9 @@ describe("alert rule editor", () => {
       await expect
         .element(page.getByTestId("rule-read-only"))
         .toHaveTextContent("You can see this alert but you cannot change it.");
+      await expect
+        .element(page.getByTestId("alert-rule-fields"))
+        .toHaveAccessibleDescription(/^You can see this alert but you cannot change it\./);
       for (const name of ["Save", "Delete", "Send a test alert"])
         expect(page.getByRole("button", { name, exact: true }).elements()).toHaveLength(0);
     });
@@ -379,6 +382,15 @@ describe("alert rule editor", () => {
       expect(page.getByText(/Leave the field empty/).elements()).toHaveLength(0);
     });
 
+    it("shows no channel for a rule that has none", async () => {
+      openRule(RULE_ID, ["alerts.read"]);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(page.getByText("No channels configured")).toBeVisible();
+      expect(page.getByTestId("in-app-recipient-trigger").elements()).toHaveLength(0);
+    });
+
     it("does not restrict a reader who can change it", async () => {
       openRule(RULE_ID);
 
@@ -388,6 +400,22 @@ describe("alert rule editor", () => {
       await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
       expect(page.getByTestId("rule-read-only").elements()).toHaveLength(0);
     });
+  });
+
+  it("adds no channel to a rule that has none when another field is saved", async () => {
+    const update = vi.fn((_input: unknown) => Promise.resolve());
+    refusal.update = update;
+    openRule(RULE_ID);
+
+    render(RuleEditorPage, {});
+
+    await expect.element(page.getByText("Add at least one to receive this alert.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+    await page.getByLabelText("Name").fill("Night low");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(update.mock.calls[0][0]).toMatchObject({ request: { channels: [] } });
   });
 
   describe("the last rule that covers low glucose", () => {

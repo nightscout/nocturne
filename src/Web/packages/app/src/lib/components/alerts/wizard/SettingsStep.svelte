@@ -329,5 +329,5 @@
     </div>
   {/if}
 
-  <AdvancedSection bind:editor />
+  <AdvancedSection bind:editor canEdit />
 </div>

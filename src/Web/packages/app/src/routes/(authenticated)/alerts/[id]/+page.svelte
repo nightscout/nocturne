@@ -390,6 +390,7 @@
       {@render heading()}
     </div>
     <p
+      id="rule-read-only"
       class="mb-4 rounded-md border p-3 text-sm text-muted-foreground"
       data-testid="rule-read-only"
     >
@@ -432,6 +433,7 @@
          Links stay usable. -->
     <fieldset
       disabled={!canChange}
+      aria-describedby={canChange ? undefined : "rule-read-only"}
       class="min-w-0 space-y-6 disabled:pointer-events-none disabled:[&_a]:pointer-events-auto"
       data-testid="alert-rule-fields"
     >

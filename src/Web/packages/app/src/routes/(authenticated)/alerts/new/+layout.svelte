@@ -8,9 +8,17 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
 
   const { children }: { children: Snippet } = $props();
+
+  const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 </script>
 
-{#if canChangeAlertRules(page.data.effectivePermissions)}
+<svelte:head>
+  {#if !canChange}
+    <title>New alert · Nocturne</title>
+  {/if}
+</svelte:head>
+
+{#if canChange}
   {@render children()}
 {:else}
   <DeadEndCard icon={ShieldAlert} title="Access denied">

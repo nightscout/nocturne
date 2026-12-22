@@ -7,10 +7,10 @@
   interface Props {
     channels: ChannelDef[];
     /** Whether the reader can change the rule, and so gets told what to add. */
-    canEdit?: boolean;
+    canEdit: boolean;
   }
 
-  let { channels, canEdit = true }: Props = $props();
+  let { channels, canEdit }: Props = $props();
 
   // The API says which kinds reach someone while no Nocturne page is open.
   const statusQuery = getChannelStatuses();

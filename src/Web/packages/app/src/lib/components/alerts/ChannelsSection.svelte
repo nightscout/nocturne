@@ -209,16 +209,21 @@
     (recipientsQuery?.current ?? []).filter((r) => r.subjectId !== mySubjectId)
   );
 
-  /** The stored recipient the API says cannot receive, while the channel still names it. */
+  /**
+   * The stored recipient the API says cannot receive, while the channel still names it. The API
+   * describes no recipient to a reader who cannot change the rule, only the channel's state.
+   */
   function cannotReceive(ch: ChannelDef): boolean {
-    return ch.recipient?.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
+    if (!ch.recipient) return ch.state === AlertChannelState.NoRecipient;
+    return ch.recipient.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
   }
 
   /** A stored in-app channel states its recipient's state only while it still names that recipient. */
   function stateLine(ch: ChannelDef) {
     if (
       ch.channelType === ChannelType.InApp &&
-      (ch.recipient?.subjectId ?? "") !== ch.destination
+      ch.recipient &&
+      (ch.recipient.subjectId ?? "") !== ch.destination
     ) {
       return null;
     }
@@ -334,7 +339,7 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if !linked && opt?.platform && ch.state === undefined}
+            {#if !linked && opt?.platform && ch.id === undefined && ch.state === undefined}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
@@ -450,7 +455,7 @@
                 </p>
               {/if}
             </div>
-          {:else if opt && channelDestinationHelper(opt.type) && ch.state === undefined}
+          {:else if canEdit && opt && channelDestinationHelper(opt.type) && ch.state === undefined}
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
