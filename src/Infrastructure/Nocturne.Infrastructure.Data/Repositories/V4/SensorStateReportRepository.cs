@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -81,10 +82,11 @@ public class SensorStateReportRepository
     public async Task<ArrivedSensorStateReport?> GetNewestAsync(
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default)
     {
+        var storedDevice = ColumnText.DeviceOrApp(device);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var newest = await ctx.SensorStateReports
             .AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.Device == device
+            .Where(e => e.DataSource == dataSource && e.Device == storedDevice
                         && e.Timestamp >= since
                         && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
             .Select(e => new { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -177,7 +176,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var results = new List<ConnectorFoodEntry>(imports.Count);
+        var results = new List<(ConnectorFoodEntryEntity Entry, FoodEntity? Food)>(imports.Count);
 
         // Matching sees an entry only when there is something new to match on: created, restored
         // from a withdrawal, or its consumed time moved. Connectors re-read their whole lookback
@@ -373,7 +372,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 entryEntity.ServingDescription = import.ServingDescription;
             }
 
-            results.Add(MapToDomain(entryEntity, foodEntity));
+            results.Add((entryEntity, foodEntity));
         }
 
         if (results.Count == 0)
@@ -381,14 +380,17 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             return new ConnectorFoodEntryUpsert([], idsForMatching);
         }
 
-        var foodsChanged = db.ChangeTracker.Entries<FoodEntity>().Any(e => e.State == EntityState.Modified);
+        var foods = db.ChangeTracker.Entries<FoodEntity>().ToList();
+        foreach (var food in foods)
+            db.CutToStored(food);
+        var foodsChanged = foods.Any(e => e.State == EntityState.Modified);
 
         await db.SaveChangesAsync(ct);
 
         if (foodsChanged)
             await _changes.PublishWrittenAsync([typeof(Food)]);
 
-        return new ConnectorFoodEntryUpsert(results, idsForMatching);
+        return new ConnectorFoodEntryUpsert([.. results.Select(r => MapToDomain(r.Entry, r.Food))], idsForMatching);
     }
 
     /// <inheritdoc />
@@ -461,7 +463,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Category = food.BrandName ?? string.Empty,
             Subcategory = string.Empty,
             Portion = (double)food.Portion,
-            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit),
+            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : food.Unit,
             Carbs = (double)food.Carbs,
             Protein = (double)food.Protein,
             Fat = (double)food.Fat,
@@ -477,7 +479,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         entity.Name = food.Name;
         entity.Category = food.BrandName ?? string.Empty;
         entity.Portion = (double)food.Portion;
-        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit);
+        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : food.Unit;
         entity.Carbs = (double)food.Carbs;
         entity.Protein = (double)food.Protein;
         entity.Fat = (double)food.Fat;

@@ -52,6 +52,19 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetMarksAsync_ReadsTheMarksOfADeviceNameLongerThanItsColumn()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(300, 'x');
+        await SeedApsAsync(store.Aps, device, [1, 2]);
+
+        var marks = await store.Aps.GetMarksAsync([device], after: At(0), through: At(3), following: 1, excluded: []);
+
+        marks.Select(m => (m.Device, m.Timestamp)).Should().BeEquivalentTo(
+            [(device[..256], At(1)), (device[..256], At(2))]);
+    }
+
+    [Fact]
     public async Task GetNextMarkAsync_ReadsTheDevicesFirstMarkBetweenTheTimesInOneStatement()
     {
         await using var store = await OpenAsync();

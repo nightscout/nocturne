@@ -71,6 +71,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// </summary>
     [Column("app")]
     [MaxLength(200)]
+    [FitToColumn]
     public string? App { get; set; }
 
     /// <summary>
@@ -78,6 +79,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// </summary>
     [Column("device")]
     [MaxLength(200)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <summary>
@@ -85,6 +87,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// </summary>
     [Column("entered_by")]
     [MaxLength(200)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>
@@ -104,6 +107,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// </summary>
     [Column("notes")]
     [MaxLength(1000)]
+    [FitToColumn]
     public string? Notes { get; set; }
 
     /// <summary>

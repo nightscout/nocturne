@@ -2979,7 +2979,8 @@ internal class MigrationJob
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
-    /// or under its name and type.
+    /// or under its name and type. A name or type as long as its column may be the cut of another, so such a food is
+    /// held under its id alone.
     /// </summary>
     internal static async Task<bool> FoodImportBlockedAsync(
         NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
@@ -2990,7 +2991,8 @@ internal class MigrationJob
                 && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
                     || (await dbContext.HeldKeysAsync<FoodEntity>(
                         RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
-            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+            || (name.Length < ColumnLengths.Food.Name - 1 && type.Length < ColumnLengths.Food.Type - 1
+                && await held.AnyAsync(f => f.Name == name && f.Type == type, ct));
     }
 
     /// <summary>

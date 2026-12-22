@@ -105,7 +105,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
-            V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+            ctx.CutToStored(ctx.Entry(entity));
             var answer = AsSent(ToEntity(sent), entity);
             answered.Add(answer);
             if (!HasMaterialChange(ctx, entity))

@@ -974,7 +974,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (stored is not null
             && treatment.EnteredBy is { Length: > 0 } enteredBy
             && enteredBy == TempBasalUploadedFields.ServedEnteredBy(stored)
-            && stored.Device != enteredBy)
+            && stored.Device != ColumnText.DeviceOrApp(enteredBy))
             model.Device = UploadedAppFields.DeviceOf(treatment) ?? stored.Device;
     }
 

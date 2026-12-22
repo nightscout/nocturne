@@ -720,10 +720,10 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
     public async Task CreateActivities_HeartRateThatFailsToStore_Returns500AndStoresNothing()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeMilliseconds();
-        var tooLongDevice = new string('d', 300);
+        var tooLongSource = new string('d', 300);
 
         var response = await PostJsonAsync(
-            $$"""[{"type":"hr-bpm","timeStamp":{{at}},"bpm":70,"device":"{{tooLongDevice}}"}]""");
+            $$"""[{"type":"hr-bpm","timeStamp":{{at}},"bpm":70,"data_source":"{{tooLongSource}}"}]""");
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         (await GetHeartRateActivitiesAsync([at])).Should().BeEmpty();

@@ -25,6 +25,13 @@ public static class ColumnLengths
         public const int EventType = 256;
     }
 
+    /// <summary>The columns of a physical device that identify it.</summary>
+    public static class Device
+    {
+        public const int Type = 128;
+        public const int Serial = 128;
+    }
+
     /// <summary>The string columns of an APS snapshot that a client sets.</summary>
     public static class ApsSnapshot
     {

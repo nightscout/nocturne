@@ -262,7 +262,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         }
 
         IQueryable<MarkColumns>? query = null;
-        foreach (var device in devices.Distinct())
+        foreach (var device in devices.Select(ColumnText.DeviceOrApp).Distinct())
         {
             var marks = Of(device).Where(e => e.Timestamp > after && e.Timestamp <= through).Select(Mark)
                 .Concat(Of(device).Where(e => e.Timestamp > through)
