@@ -86,17 +86,24 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates or updates a state span, matched by its identifier or original ID.
+    /// Creates or updates a state span by its original id, as a v4 client or a connector writes one: over a
+    /// row of its own source in another category it writes only its start, end and state, and it writes
+    /// nothing over a row of another source it may not claim. A Nightscout pull writes as a v1 or v3 fold does
+    /// (<see cref="BulkUpsertAsync"/>).
     /// </summary>
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
+    /// <exception cref="V4.Repositories.RecreationBlockedException">A row of another source holds the span's original id.</exception>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows
-    /// <see cref="UpsertStateSpanAsync"/> per span in input order would.
+    /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows a save per span in
+    /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
+    /// source or category, as Nightscout does, and so does a Nightscout pull. Any other connector's publish is weighed as
+    /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
+    /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
@@ -105,7 +112,8 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Writes each of <paramref name="stateSpans"/> onto the live row carrying its id, with one save.
+    /// Writes each of <paramref name="stateSpans"/> onto the live row carrying its id, with one save, and settles
+    /// the spans around them by the succession rule.
     /// </summary>
     /// <remarks>A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it.</remarks>
     /// <returns>Per input span, the row it updated, or <c>null</c> where no live row carries its id.</returns>
@@ -159,7 +167,13 @@ public interface IStateSpanRepository
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Writes an edit of the span <paramref name="id"/> names, as a person's, and settles its neighbours. An end the store
+    /// gave the span, where a later span started, does not bind the edit in a category where a later span ends an
+    /// open one: when the new start is past it, the span opens and ends again at its first successor.
+    /// </summary>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
+    /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
@@ -176,6 +190,25 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Deletes a state span by ID because the record that reported it is gone. A copy that reads hide behind
+    /// another record's span goes alone, since that record still reports the span shown; any other span goes
+    /// as <see cref="DeleteStateSpanAsync"/> deletes it.
+    /// </summary>
+    /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
+    Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
+    /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Resolves each of <paramref name="ids"/>, as <see cref="StateSpan.Id"/> reads return it (the
     /// original id or the row id), to the soft-deleted span it names, and returns each by row identifier
     /// with the id sent and its category, which is what <see cref="RestoreAsync"/> takes. Of several deleted spans
@@ -184,6 +217,15 @@ public interface IStateSpanRepository
     /// </summary>
     Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(
         IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The soft-deleted <see cref="StateSpanCategory.Override"/> spans the device status whose deleted snapshots are
+    /// <paramref name="snapshots"/> opened: those keyed to it, from its device and starting at its time, and not
+    /// from a treatment.
+    /// </summary>
+    Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -453,8 +495,10 @@ public interface IStateSpanRepository
 }
 
 /// <summary>What an upsert did with one state span.</summary>
-/// <param name="Span">The row the span wrote, or the soft-deleted row that blocked it.</param>
+/// <param name="Span">The row the span wrote, or the row that blocked it.</param>
 /// <param name="Outcome">
-/// <see langword="null"/> when a row the user deleted holds the span's original id, so nothing was written.
+/// <see langword="null"/> when a row the user deleted, or one of another source, holds the span's original
+/// id, so nothing was written.
 /// </param>
-public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome);
+/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source.</param>
+public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome, bool HeldByAnotherSource = false);

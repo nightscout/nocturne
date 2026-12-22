@@ -100,7 +100,6 @@ public class MetadataController : ControllerBase
     /// through a controller signature.
     /// </summary>
     [HttpGet("alert-condition-types")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(AlertConditionTypesMetadata), 200)]
     public ActionResult<AlertConditionTypesMetadata> GetAlertConditionTypes()
@@ -121,7 +120,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Auth error codes metadata</returns>
     [HttpGet("auth-error-codes")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(AuthErrorCodesMetadata), 200)]
     public ActionResult<AuthErrorCodesMetadata> GetAuthErrorCodes()
@@ -142,7 +140,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Tracker realtime actions metadata</returns>
     [HttpGet("tracker-realtime-actions")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(TrackerRealtimeActionsMetadata), 200)]
     public ActionResult<TrackerRealtimeActionsMetadata> GetTrackerRealtimeActions()
@@ -175,7 +172,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Sync phase metadata</returns>
     [HttpGet("sync-phases")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(SyncPhasesMetadata), 200)]
     public ActionResult<SyncPhasesMetadata> GetSyncPhases()
@@ -223,7 +219,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>TOTP setup failure codes metadata</returns>
     [HttpGet("totp-setup-failures")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(TotpSetupFailuresMetadata), 200)]
     public ActionResult<TotpSetupFailuresMetadata> GetTotpSetupFailures()
@@ -261,7 +256,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Permission atoms metadata</returns>
     [HttpGet("permission-atoms")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(PermissionAtomsMetadata), 200)]
     public ActionResult<PermissionAtomsMetadata> GetPermissionAtoms()
@@ -283,7 +277,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Notification labels metadata</returns>
     [HttpGet("notification-labels")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(NotificationLabelsMetadata), 200)]
     public ActionResult<NotificationLabelsMetadata> GetNotificationLabels()

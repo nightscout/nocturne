@@ -1,26 +1,31 @@
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  deferredQuery,
+  remoteQuery,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
 
-const predictionStatus = vi.hoisted(() => ({
-  next: Promise.resolve({ available: false }),
-}));
-const unavailable = predictionStatus.next;
+type Status = { available: boolean };
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+const predictionStatus = vi.hoisted(() => ({ held: null as RemoteQueryStub<Status> | null }));
+
+function holdStatus() {
+  const { query, settle } = deferredQuery<Status>();
+  predictionStatus.held = query;
+  return settle;
+}
+
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(() => predictionStatus.next),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(
+    () => predictionStatus.held ?? remoteQuery(() => ({ available: false }))
+  ),
 }));
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
@@ -28,6 +33,7 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
   return { getChartOptions: () => remoteQuery(() => servedChartOptions) };
 });
 
+import { colorTheme } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 const plotArea = () => page.getByTestId("glucose-plot").element();
@@ -47,6 +53,76 @@ describe("GlucoseChartCard deferred drawing", () => {
     await vi.waitFor(() => expect(plotArea().childElementCount).toBeGreaterThan(0));
   });
 
+  // Marks of the glucose line and of the bolus, which are drawn in different steps.
+  const glucoseMarks = () => plotArea().querySelectorAll("svg circle").length;
+  const layers = () => ({
+    snapshot: plotArea().querySelector("[data-testid=plot-snapshot]") !== null,
+    shown: [...plotArea().querySelectorAll(".lc-root-container")].some((chart) =>
+      chart.checkVisibility({ visibilityProperty: true })
+    ),
+    marks: plotArea().querySelectorAll("svg *").length,
+  });
+
+  it("draws the plot in several tasks, under the server's picture until the last", async () => {
+    let setDeferred!: (deferred: boolean) => void;
+    render(Harness, {
+      props: {
+        initiallyDeferred: true,
+        plotSnapshot: "<p>picture</p>",
+        bolusMarkers: [{ time: Date.now() - 8 * 60 * 1000, insulin: 2 }],
+        onready: (set) => (setDeferred = set),
+      },
+    });
+    await expect.element(page.getByText("picture")).toBeVisible();
+
+    const seen: ReturnType<typeof layers>[] = [];
+    const observer = new MutationObserver(() => seen.push(layers()));
+    observer.observe(plotArea(), { childList: true, subtree: true });
+    setDeferred(false);
+    await vi.waitFor(() => expect(layers()).toMatchObject({ snapshot: false, shown: true }));
+    observer.disconnect();
+
+    const covered = seen.filter((state) => state.snapshot);
+    expect(covered.every((state) => !state.shown)).toBe(true);
+    expect(new Set(covered.map((state) => state.marks)).size).toBeGreaterThan(2);
+    expect(seen.every((state) => state.snapshot || state.shown)).toBe(true);
+    expect(glucoseMarks()).toBeGreaterThan(0);
+  });
+
+  it("does not show the server's picture again over a plot mounted later", async () => {
+    let setDeferred!: (deferred: boolean) => void;
+    render(Harness, {
+      props: {
+        initiallyDeferred: true,
+        plotSnapshot: "<p>picture</p>",
+        onready: (set) => (setDeferred = set),
+      },
+    });
+    await expect.element(page.getByText("picture")).toBeVisible();
+    setDeferred(false);
+    await vi.waitFor(() => expect(layers()).toMatchObject({ snapshot: false, shown: true }));
+
+    let pictures = 0;
+    const observer = new MutationObserver(
+      () => (pictures += document.querySelectorAll("[data-testid=plot-snapshot]").length)
+    );
+    observer.observe(document.body, { childList: true, subtree: true });
+    const theme = colorTheme.current;
+    try {
+      const first = plotArea();
+      colorTheme.current = "nightscout";
+      await expect.element(page.getByTestId("nightscout-chart")).toBeInTheDocument();
+      colorTheme.current = theme;
+      await vi.waitFor(() => expect(layers().shown).toBe(true));
+      expect(plotArea()).not.toBe(first);
+      expect(page.getByTestId("nightscout-chart").query()).toBeNull();
+    } finally {
+      colorTheme.current = theme;
+      observer.disconnect();
+    }
+    expect(pictures).toBe(0);
+  });
+
   it("draws the plot straight away when nothing defers it", async () => {
     render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
 
@@ -55,7 +131,7 @@ describe("GlucoseChartCard deferred drawing", () => {
   });
 
   afterEach(() => {
-    predictionStatus.next = unavailable;
+    predictionStatus.held = null;
   });
 
   it.each([
@@ -65,8 +141,7 @@ describe("GlucoseChartCard deferred drawing", () => {
     "keeps the plot where it was reserved on %s when the plot and the prediction controls arrive",
     async (_name, width, narrow) => {
       await page.viewport(width, 900);
-      let reportStatus!: (status: { available: boolean }) => void;
-      predictionStatus.next = new Promise((resolve) => (reportStatus = resolve));
+      const reportStatus = holdStatus();
       let setDeferred!: (deferred: boolean) => void;
       render(Harness, {
         props: {
@@ -95,8 +170,7 @@ describe("GlucoseChartCard deferred drawing", () => {
     const controlsSlot = () => page.getByTestId("prediction-controls").element();
 
     function renderNarrow() {
-      let reportStatus!: (status: { available: boolean }) => void;
-      predictionStatus.next = new Promise((resolve) => (reportStatus = resolve));
+      const reportStatus = holdStatus();
       render(Harness, {
         props: { initiallyDeferred: false, showPredictions: true, narrow: true, onready: () => {} },
       });

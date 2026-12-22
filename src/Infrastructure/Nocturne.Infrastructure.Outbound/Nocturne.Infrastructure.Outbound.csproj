@@ -8,6 +8,9 @@
         <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="Nocturne.Infrastructure.Outbound.Tests"/>
+    </ItemGroup>
+    <ItemGroup>
         <AdditionalFiles Include="BannedSymbols.txt"/>
     </ItemGroup>
 </Project>

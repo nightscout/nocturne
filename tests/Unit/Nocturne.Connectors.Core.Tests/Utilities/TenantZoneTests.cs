@@ -4,6 +4,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Xunit;
 
@@ -74,6 +75,29 @@ public class TenantZoneTests
     {
         new TenantZone(new TimezoneTimeline([]), zoneId).Resolve(JulyWall).Should().BeNull();
         new TenantZone(null, zoneId).Resolve(JulyWall).Should().BeNull();
+    }
+
+    [Fact]
+    public void InUseAt_NamesTheZoneAndWhetherTheTimelineTheProfileOrNeitherGaveIt()
+    {
+        new TenantZone(Timeline("Australia/Sydney"), "Asia/Kolkata").InUseAt(JulyWall).Should().BeEquivalentTo(
+            new ConnectorTimeZone { Id = "Australia/Sydney", Source = ConnectorTimeZoneSource.TenantTimeline });
+        new TenantZone(new TimezoneTimeline([]), "Asia/Kolkata").InUseAt(JulyWall).Should().BeEquivalentTo(
+            new ConnectorTimeZone { Id = "Asia/Kolkata", Source = ConnectorTimeZoneSource.TenantZone });
+        new TenantZone(null, null).InUseAt(JulyWall).Should().BeEquivalentTo(
+            new ConnectorTimeZone { Id = "UTC", Source = ConnectorTimeZoneSource.Utc });
+    }
+
+    [Fact]
+    public void LeavesTimesUncovered_UnlessTheProfileNamesAZoneOrTheTimelineCoversAllHistory()
+    {
+        var fromAugust = new TimezoneTimeline(
+            [new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2026, 8, 1), Timezone = "Australia/Sydney" }]);
+
+        new TenantZone(null, null).LeavesTimesUncovered.Should().BeTrue();
+        new TenantZone(fromAugust, "Not/AZone").LeavesTimesUncovered.Should().BeTrue();
+        new TenantZone(fromAugust, "Asia/Kolkata").LeavesTimesUncovered.Should().BeFalse();
+        new TenantZone(Timeline("Australia/Sydney"), null).LeavesTimesUncovered.Should().BeFalse();
     }
 
     [Fact]

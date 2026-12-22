@@ -99,7 +99,7 @@ public partial class StatisticsControllerTests
         var delivery = await InsulinDeliveryOverAsync(TotalsDay, 1);
 
         delivery.TotalBasal.Should().Be(22);
-        delivery.IsBasalEstimated.Should().BeFalse();
+        delivery.IsBasalEstimated.Should().BeTrue("no record tells what the basal of the first hour was");
     }
 
     [Fact]

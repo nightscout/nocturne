@@ -73,6 +73,13 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     }
 
     /// <summary>
+    ///     Whether the crawls of <paramref name="collection"/> have recorded how far they reached, which
+    ///     <see cref="ResumePointAsync"/> reads. A family has none until a crawl of it publishes a page.
+    /// </summary>
+    protected async Task<bool> HasReachMarkAsync(string collection, CancellationToken cancellationToken) =>
+        ReachedThrough(await ResumeStateAsync(cancellationToken), collection) is not null;
+
+    /// <summary>
     ///     The glucose family's lower bound: <see cref="ResumePointAsync"/> over its resume point on a
     ///     scheduled run, else the caller's <see cref="SyncRequest.From"/> as given.
     /// </summary>

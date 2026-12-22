@@ -29,9 +29,12 @@ public class ProfileWriteServiceWriteBackEchoTests
 
     private ProfileWriteService Service()
     {
+        var storedIds = new HashSet<string>(StringComparer.Ordinal);
         var decomposer = new Mock<IProfileDecomposer>();
         decomposer
             .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Profile> batch, WriteOrigin _, RemoteControlStamp _, CancellationToken _) =>
+                storedIds.UnionWith(batch.Select(p => p.Id!)))
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader
@@ -50,13 +53,25 @@ public class ProfileWriteServiceWriteBackEchoTests
             Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
+        var projection = new Mock<IProfileProjectionService>();
+        projection
+            .Setup(p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => new Profile { Id = id }, StringComparer.Ordinal));
+        projection
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Where(storedIds.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => new Profile { Id = id }, StringComparer.Ordinal));
+        projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+
         return new ProfileWriteService(
             decomposer.Object,
-            Mock.Of<IProfileProjectionService>(p => p.GetProfilesByIdAsync(
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<IReadOnlyDictionary<string, Profile>>(new Dictionary<string, Profile>())
-                && p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())),
+            projection.Object,
             Mock.Of<ITherapySettingsRepository>(),
             new RecordingDocumentChanges<Profile>(),
             sink,

@@ -78,6 +78,32 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<TempBasal>> GetDeliveriesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await PagedRead(
+                ctx.TempBasals.AsNoTracking(), from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false,
+                query => OfSources(query, dataSources))
+            .Select(e => new TempBasal
+            {
+                Id = e.Id,
+                StartTimestamp = e.Timestamp,
+                EndTimestamp = e.EndTimestamp,
+                Rate = e.Rate,
+                ScheduledRate = e.ScheduledRate,
+                Origin = TempBasalOriginColumns.OriginOf(e.Origin),
+                OriginEvidence = TempBasalOriginColumns.EvidenceOf(e.OriginEvidence),
+                DeviceId = e.DeviceId,
+                Device = e.Device,
+                App = e.App,
+                LegacyId = e.LegacyId,
+                ApsSnapshotId = e.ApsSnapshotId,
+            })
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,
         DateTime from,
@@ -92,7 +118,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var deleted = await ctx.AuditedSoftDeleteAsync(
             AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
-            AuditContext, $"data_source={source}", ct: ct);
+            AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;

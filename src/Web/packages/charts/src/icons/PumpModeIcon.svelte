@@ -18,13 +18,7 @@
     color?: string;
   }
 
-  let {
-    state,
-    class: className = "",
-    size = 16,
-    strokeWidth = 2,
-    color,
-  }: Props = $props();
+  let { state, class: className = "", size = 16, strokeWidth = 2, color }: Props = $props();
 </script>
 
 {#if state === PumpModeState.Automatic}

@@ -1,25 +1,29 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { page as pageState } from "$app/state";
 
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
-  getAll: vi.fn(async () => ({
-    data: [
-      {
-        mills: Date.parse("2026-01-01T12:00:00Z"),
-        enacted: true,
-        currentBg: 185,
-        eventualBg: 150,
-        targetBg: 99,
-      },
-    ],
-  })),
+  getAll: vi.fn(() =>
+    remoteQuery(() => ({
+      data: [
+        {
+          mills: Date.parse("2026-01-01T12:00:00Z"),
+          enacted: true,
+          currentBg: 185,
+          eventualBg: 150,
+          targetBg: 99,
+        },
+      ],
+    }))
+  ),
 }));
 vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
-  getAll: vi.fn(async () => ({ data: [{ bloodGlucoseInput: 220 }] })),
+  getAll: vi.fn(() => remoteQuery(() => ({ data: [{ bloodGlucoseInput: 220 }] }))),
 }));
 
-import { MealPeriod } from "#lib/api/index.js";
+import { Direction, MealPeriod } from "#lib/api/index.js";
 import { MissingTherapySetting } from "@nocturne/charts/core";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -33,8 +37,7 @@ const shared = {
   open: true,
   timestamp,
   glucoseData: [],
-  highThreshold: 180,
-  lowThreshold: 70,
+  thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
   onClose: () => {},
 };
 
@@ -188,7 +191,7 @@ describe("inspection dialogs' reason for an unknown COB", () => {
   ] as const;
 
   beforeEach(() => {
-    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+    vi.mocked(getApsSnapshots).mockReturnValueOnce(remoteQuery(() => ({ data: [] })) as never);
   });
 
   describe.each(dialogs)("the %s dialog", (_name, show) => {
@@ -263,15 +266,27 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   ] as const;
 
   beforeEach(() => {
-    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+    vi.mocked(getApsSnapshots).mockReturnValueOnce(remoteQuery(() => ({ data: [] })) as never);
   });
 
-  it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
-    show({ noInsulinActionTime: true });
+  afterEach(() => {
+    pageState.data = {};
+  });
 
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("No insulin action time")).toBeVisible();
+  describe.each([
+    ["an owner", ["*"]],
+    ["a reader who cannot set it", ["glucose.read", "therapy.read"]],
+  ])("for %s", (_reader, effectivePermissions) => {
+    it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
+      pageState.data = { effectivePermissions };
+      show({ noInsulinActionTime: true });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText("No insulin action time")).toBeVisible();
+      expect(dialog.getByText(/Set a rapid-acting insulin/).elements()).toHaveLength(0);
+      expect(dialog.getByRole("link").elements()).toHaveLength(0);
+    });
   });
 
   it.each(dialogs)(
@@ -292,5 +307,81 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText(/1\.5/)).toBeVisible();
     await expect.element(dialog.getByText("No insulin action time")).not.toBeInTheDocument();
+  });
+});
+
+describe("glucose inspection dialog range", () => {
+  it.each([
+    [200, "High"],
+    [60, "Low"],
+    [120, "In range"],
+  ])("names the range of %s only once the thresholds are known", async (glucoseValue, range) => {
+    const { rerender } = render(GlucoseInspectionDialog, {
+      ...shared,
+      thresholds: null,
+      glucoseValue,
+      glucoseColor: "var(--muted-foreground)",
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText(String(glucoseValue), { exact: true })).toBeVisible();
+    for (const name of ["High", "Low", "In range"])
+      expect(dialog.getByText(name, { exact: true }).elements()).toHaveLength(0);
+
+    await rerender({ thresholds: shared.thresholds });
+    await expect.element(dialog.getByText(range, { exact: true })).toBeVisible();
+  });
+});
+
+describe("inspection dialogs' names for enum values", () => {
+  const showGlucose = (extra: object) =>
+    render(GlucoseInspectionDialog, {
+      ...shared,
+      glucoseValue: 120,
+      glucoseColor: "green",
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+      ...extra,
+    });
+  const showDelivery = (extra: object) =>
+    render(DeliveryInspectionDialog, {
+      ...shared,
+      basalRate: 0.8,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+      ...extra,
+    });
+
+  it.each([
+    ["glucose", "pump mode", showGlucose, { pumpMode: "EaseOff" }, "Ease off", "EaseOff"],
+    ["glucose", "override", showGlucose, { overrideState: "EaseOff" }, "Ease off", "EaseOff"],
+    ["glucose", "activity", showGlucose, { activityStates: ["EaseOff"] }, "Ease off", "EaseOff"],
+    [
+      "glucose",
+      "direction",
+      showGlucose,
+      { direction: Direction.FortyFiveUp },
+      "rising slowly",
+      Direction.FortyFiveUp,
+    ],
+    ["delivery", "pump mode", showDelivery, { pumpMode: "EaseOff" }, "Ease off", "EaseOff"],
+    ["delivery", "override", showDelivery, { overrideState: "EaseOff" }, "Ease off", "EaseOff"],
+    ["delivery", "activity", showDelivery, { activityStates: ["EaseOff"] }, "Ease off", "EaseOff"],
+  ] as const)("the %s dialog words its %s", async (_dialog, _row, show, extra, label, raw) => {
+    show(extra);
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText(label, { exact: true })).toBeVisible();
+    expect(dialog.element().textContent).not.toContain(raw);
+  });
+
+  it("the delivery dialog names an unknown delivery where it has no pump mode", async () => {
+    showDelivery({});
+
+    await expect
+      .element(page.getByRole("dialog").getByText("Unknown", { exact: true }))
+      .toBeVisible();
   });
 });

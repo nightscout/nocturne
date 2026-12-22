@@ -52,7 +52,9 @@ public class ShareLinkController : ControllerBase
     public async Task<ActionResult<ShareLinkDto>> GetShareLink(CancellationToken ct)
     {
         var link = await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct);
-        link.CallerAccessEndsAt = HttpContext.CallerGrantCeiling()?.AccessEndsAt;
+        var ceiling = HttpContext.CallerGrantCeiling();
+        link.CallerAccessEndsAt = ceiling?.AccessEndsAt;
+        link.CallerMayNotAddScopes = link.FullHistory && ceiling is { HistoryClamped: true };
         return Ok(link);
     }
 
@@ -76,7 +78,7 @@ public class ShareLinkController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is null)
             return this.CallerAccessFromTeamProblem();
 
-        if (await WouldHandOutFullHistoryAsync(ct))
+        if (await WouldHandOutFullHistoryAsync(scopes: null, ct))
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
         var link = await _shareLinkService.RevealAsync(_tenantAccessor.TenantId, ct);
@@ -114,7 +116,7 @@ public class ShareLinkController : ControllerBase
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
-        if (await WouldHandOutFullHistoryAsync(ct))
+        if (await WouldHandOutFullHistoryAsync(scopes: null, ct))
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
         return Ok(await _shareLinkService.RotateAsync(_tenantAccessor.TenantId, ct));
@@ -128,6 +130,9 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<ShareLinkDto>> DisableShareLink(CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
@@ -159,7 +164,8 @@ public class ShareLinkController : ControllerBase
     /// <summary>
     /// Set which data categories anonymous viewers can see. Scopes must be read-permission atoms
     /// drawn from <c>Scope.PublicShareScopes</c>; an empty list keeps the link live but
-    /// shares nothing.
+    /// shares nothing. A caller limited to the last 24 hours cannot add one to a link that shares full
+    /// history (403), but may take one away.
     /// </summary>
     [HttpPut("scopes")]
     [RequireInteractiveSession]
@@ -183,6 +189,9 @@ public class ShareLinkController : ControllerBase
         if (Scope.ValidateDelegation(request.Scopes, ceiling.Scopes) is { } violation)
             return Problem(detail: violation.Description, statusCode: 403, title: violation.Code);
 
+        if (await WouldHandOutFullHistoryAsync(request.Scopes, ct))
+            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
+
         try
         {
             return Ok(await _shareLinkService.SetScopesAsync(_tenantAccessor.TenantId, request.Scopes, ct));
@@ -194,14 +203,15 @@ public class ShareLinkController : ControllerBase
     }
 
     /// <summary>
-    /// True when a clamped caller would come away holding a live link to a full-history share:
-    /// revealing it, or rotating it, which returns the new token. See
+    /// True when a clamped caller would hand out more history than they can give: by coming away holding a
+    /// live link to a full-history share (revealing it, or rotating it, which returns the new token), or,
+    /// when <paramref name="scopes"/> is what the link is to share, by adding a category to such a share. See
     /// <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
     /// </summary>
-    private async Task<bool> WouldHandOutFullHistoryAsync(CancellationToken ct) =>
+    private async Task<bool> WouldHandOutFullHistoryAsync(IReadOnlyList<string>? scopes, CancellationToken ct) =>
         HttpContext.CallerGrantCeiling() is not { HistoryClamped: false }
-        && (await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct)).FullHistory;
-
+        && await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct) is { FullHistory: true } link
+        && (scopes is null || scopes.Except(link.Scopes).Any());
 }
 
 public record SetShareFullHistoryRequest(bool FullHistory);

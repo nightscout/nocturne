@@ -517,7 +517,6 @@ public class AlertsController : ControllerBase
     [HttpGet("deliveries/pending")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<PendingDeliveryResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<PendingDeliveryResponse>>> GetPendingDeliveries(
         [FromQuery] ChannelType[] channelType, CancellationToken ct)

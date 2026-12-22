@@ -176,6 +176,7 @@ public static class ShareDataCategories
             ["profile_activations"] = "end_timestamp",
             ["sleep_sessions"] = "end_time",
             ["tracker_instances"] = "completed_at",
+            ["site_placements"] = "removed_at",
             ["in_app_notifications"] = "archived_at",
             ["dnd_windows"] = "ends_at",
             // A published year in review is a span that runs until it is deleted or expires, so a clamped holder of

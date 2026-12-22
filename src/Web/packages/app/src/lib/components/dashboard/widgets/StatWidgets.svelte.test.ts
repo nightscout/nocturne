@@ -1,10 +1,16 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
-const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {} }));
+const statistics = vi.hoisted(() => ({
+  resolve: (_stats: unknown) => {},
+  failing: false,
+  reads: 0,
+}));
 const store = reactiveFields({});
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
@@ -16,12 +22,16 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () =>
-    new Promise((resolve) => {
-      statistics.resolve = resolve;
-    }),
+  getMultiPeriodStatistics: () => {
+    statistics.reads++;
+    if (statistics.failing) return remoteQueryError(new Error("down"));
+    const held = deferredQuery<unknown>();
+    statistics.resolve = held.settle;
+    return held.query;
+  },
 }));
 
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -88,6 +98,69 @@ const cellHeight = (container: HTMLElement) =>
   container.querySelector("section")!.getBoundingClientRect().height;
 
 describe("stat widgets", () => {
+  afterEach(() => {
+    statistics.failing = false;
+    statistics.reads = 0;
+    pageState.data = {};
+  });
+
+  describe("in a document that came with statistics", () => {
+    const show = (served: unknown, servedAt = Date.now()) => {
+      pageState.data = { statistics: served, servedAt };
+      render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
+    };
+    const total = () => page.getByText("40.0", { exact: true });
+
+    it("shows them and reads none", async () => {
+      show(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it("waits for the ones still on their way", async () => {
+      let arrive: (stats: unknown) => void = () => {};
+      show(new Promise((resolve) => (arrive = resolve)));
+      expect(total().elements()).toHaveLength(0);
+
+      arrive(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it.each([
+      ["the server could not read them", () => Promise.resolve(null)],
+      ["the stream failed", () => Promise.reject(new Error("cut"))],
+    ])("reads them when %s", async (_name, served) => {
+      show(served());
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+
+      statistics.resolve(stats);
+
+      await expect.element(total()).toBeVisible();
+    });
+
+    it("reads them when the connection dropped before they came", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        show(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
+
+        expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("replaces the ones of an old document, as a restored tab shows", async () => {
+      show(stats, Date.now() - 86_400_000);
+
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+      expect(total().elements()).toHaveLength(0);
+    });
+  });
+
   it.each([
     ["Time in range", TirChartWidget, "in range", stats],
     ["Total daily dose", TddWidget, "Basal", stats],
@@ -284,4 +357,32 @@ describe("stat widgets", () => {
 
     await expect.element(page.getByText("No data in the last 24h")).toBeVisible();
   });
+
+  it.each([
+    ["Time in range", TirChartWidget, "Could not load the time in range."],
+    ["Total daily dose", TddWidget, "Could not load the total daily dose."],
+    ["Last 24h summary", DailySummaryWidget, "Could not load the daily summary."],
+  ])("%s says what did not load when its statistics failed", async (_name, Widget, message) => {
+    statistics.failing = true;
+    render(Widget);
+
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(`${message} Reload the page to try again.`);
+  });
+
+  it.each([
+    ["Time in range", TirChartWidget, "No data available"],
+    ["Total daily dose", TddWidget, "No data in the last 24h"],
+    ["Last 24h summary", DailySummaryWidget, "No data in the last 24h"],
+  ])(
+    "%s shows its empty state, not an error, when the statistics hold nothing",
+    async (_name, Widget, empty) => {
+      render(Widget);
+      statistics.resolve({ lastDay: { entryCount: 0 } });
+
+      await expect.element(page.getByText(empty)).toBeVisible();
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+    }
+  );
 });

@@ -23,14 +23,16 @@
   interface Props {
     onPointClick?: (time: Date) => void;
     /**
-     * "nightscout" draws basal as cgm-remote-monitor does: one basal colour, faint on the
-     * profile rate and stronger under a temp basal, the profile rate as a solid dashed line,
-     * and no axis, track name or temp basal strips.
+     * "nightscout" draws basal as cgm-remote-monitor does: one basal colour, faint on the profile
+     * rate and stronger under a temp basal, the profile rate as a solid dashed line, and no axis,
+     * track name or temp basal strips.
      */
     variant?: "default" | "nightscout";
+    /** Print the track's rate axis and name; off leaves the drawing alone. */
+    showAxis?: boolean;
   }
 
-  let { onPointClick, variant = "default" }: Props = $props();
+  let { onPointClick, variant = "default", showAxis = true }: Props = $props();
 
   const SCHEDULED_LINE = {
     default: "stroke-muted-foreground/50 stroke-1 fill-none print:stroke-foreground/70",
@@ -124,7 +126,9 @@
   }
 
   // Get pattern for basal delivery origin (only Inferred uses hatching)
-  function getBasalPattern(origin: BasalDeliveryOrigin): { size: number; lines: { rotate: number; opacity: number } } | undefined {
+  function getBasalPattern(
+    origin: BasalDeliveryOrigin
+  ): { size: number; lines: { rotate: number; opacity: number } } | undefined {
     if (origin === BasalDeliveryOrigin.Inferred) {
       return { size: 8, lines: { rotate: -45, opacity: 0.3 } };
     }
@@ -140,45 +144,35 @@
   <!-- The spans repeat the delivered rate the area already draws, and their
        rate labels are too small to read on paper. -->
   {#if !ctx.printing && variant === "default"}
-  <ChartClipPath>
-    <!-- Temp basal span indicators (shown in basal track when basal is visible) -->
-    {#each tempBasalSpans as span, i (markerKey(span.id, span.startTime, i))}
-      {@const spanLeft = chartCtx.xScale(span.displayStart)}
-      {@const spanUpper = chartCtx.yScale(basalScale(maxBasalRate * 0.9))}
-      {@const spanLower = chartCtx.yScale(basalScale(maxBasalRate * 0.7))}
-      {@const labelX = spanLeft + 4}
-      {@const labelY = chartCtx.yScale(basalScale(maxBasalRate * 0.8))}
-      <!-- Native rect: up to ~288 temp basals a day; layerchart Rect mounts ~5x slower (0.16 vs 0.03 ms each) and registers a component per span, which mark-registration.svelte.test.ts forbids. -->
-      <rect
-        x={spanLeft}
-        y={Math.min(spanUpper, spanLower)}
-        width={chartCtx.xScale(span.displayEnd) - spanLeft}
-        height={Math.abs(spanLower - spanUpper)}
-        fill={span.color}
-        class="opacity-40"
-      />
-      <!-- Show temp basal rate label -->
-      {#if span.rate !== null}
-        <text
-          x={labelX}
-          y={labelY}
-          dy="-0.355em"
-          class="text-4xs fill-entry-basal font-medium"
-        >
-          {ctx.labels.basalRate(span.rate.toFixed(2))}
-        </text>
-      {:else if span.percent !== null}
-        <text
-          x={labelX}
-          y={labelY}
-          dy="-0.355em"
-          class="text-4xs fill-entry-basal font-medium"
-        >
-          {typedPercent(span.percent, ctx.format.locale)}
-        </text>
-      {/if}
-    {/each}
-  </ChartClipPath>
+    <ChartClipPath>
+      <!-- Temp basal span indicators (shown in basal track when basal is visible) -->
+      {#each tempBasalSpans as span, i (markerKey(span.id, span.startTime, i))}
+        {@const spanLeft = chartCtx.xScale(span.displayStart)}
+        {@const spanUpper = chartCtx.yScale(basalScale(maxBasalRate * 0.9))}
+        {@const spanLower = chartCtx.yScale(basalScale(maxBasalRate * 0.7))}
+        {@const labelX = spanLeft + 4}
+        {@const labelY = chartCtx.yScale(basalScale(maxBasalRate * 0.8))}
+        <!-- Native rect: up to ~288 temp basals a day; layerchart Rect mounts ~5x slower (0.16 vs 0.03 ms each) and registers a component per span, which mark-registration.svelte.test.ts forbids. -->
+        <rect
+          x={spanLeft}
+          y={Math.min(spanUpper, spanLower)}
+          width={chartCtx.xScale(span.displayEnd) - spanLeft}
+          height={Math.abs(spanLower - spanUpper)}
+          fill={span.color}
+          class="opacity-40"
+        />
+        <!-- Show temp basal rate label -->
+        {#if span.rate !== null}
+          <text x={labelX} y={labelY} dy="-0.355em" class="text-4xs fill-entry-basal font-medium">
+            {ctx.labels.basalRate(span.rate.toFixed(2))}
+          </text>
+        {:else if span.percent !== null}
+          <text x={labelX} y={labelY} dy="-0.355em" class="text-4xs fill-entry-basal font-medium">
+            {typedPercent(span.percent, ctx.format.locale)}
+          </text>
+        {/if}
+      {/each}
+    </ChartClipPath>
   {/if}
 
   <!-- Stale basal data indicator -->
@@ -202,7 +196,9 @@
     </ChartClipPath>
     <AnnotationLine
       x={staleBasalData.start}
-      props={{ line: { class: "stroke-warning/50 stroke-1 print:stroke-foreground/60", dashArray: "2,2" } }}
+      props={{
+        line: { class: "stroke-warning/50 stroke-1 print:stroke-foreground/60", dashArray: "2,2" },
+      }}
     />
     <!-- On paper the callout would print over the mode lane; the chart key names the hatching instead. -->
     {#if !ctx.printing}
@@ -210,7 +206,10 @@
         x={staleBasalData.start.getTime()}
         y={basalScale(maxBasalRate)}
         label={ctx.labels.lastPumpSync}
-        labelPlacement={chartCtx.width - chartCtx.xScale(staleBasalData.start) < LAST_SYNC_LABEL_ROOM ? "bottom-left" : "bottom-right"}
+        labelPlacement={chartCtx.width - chartCtx.xScale(staleBasalData.start) <
+        LAST_SYNC_LABEL_ROOM
+          ? "bottom-left"
+          : "bottom-right"}
         fill="var(--warning)"
         class="hover:bg-background hover:text-foreground"
       />
@@ -232,7 +231,7 @@
     </ChartClipPath>
   {/if}
 
-  {#if variant === "default"}
+  {#if variant === "default" && showAxis}
     <TrackAxis scale={basalAxisScale} unit={ctx.labels.unitsPerHour} />
     <TrackLabel label={ctx.labels.basal} top={basalLayout.top} bottom={basalLayout.bottom} />
   {/if}
@@ -269,8 +268,7 @@
                 {@const step = {
                   x: left,
                   y: Math.min(top, bottom),
-                  width:
-                    chartCtx.xScale(new Date(nextPoint.timestamp ?? 0)) - left,
+                  width: chartCtx.xScale(new Date(nextPoint.timestamp ?? 0)) - left,
                   height: Math.abs(bottom - top),
                 }}
                 <!-- Native rect: same measured cost as the temp basal spans above. -->

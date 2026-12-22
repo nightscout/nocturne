@@ -155,6 +155,12 @@ internal sealed class DeviceStatusService(
         return true;
     }
 
+    public async Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var status = await store.GetTombstonesAsync(id, cancellationToken);
+        return [.. status, .. await decomposer.GetErasableOverridesAsync(status, cancellationToken)];
+    }
+
     public async Task<long> DeleteDeviceStatusesAsync(FindQuery find, CancellationToken cancellationToken = default)
     {
         var matching = await store.GetMatchingAsync(find, BulkDeleteLimit, skip: 0, cancellationToken);

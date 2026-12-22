@@ -48,7 +48,7 @@ internal static class ActiveSchedule
         var adjustment = await active.GetCircadianAdjustmentAsync(timeMills, ct);
         return await ResolveAsync(
             timeMills, profileName, snapshot, adjustment, repo, versions, storedEntries, snapshotEntries, therapyRepo,
-            (await patientRecordRepo.GetAsync(ct))?.Timezone, ct);
+            await versions.GetPatientTimezoneAsync(patientRecordRepo, ct), ct);
     }
 
     /// <summary>
@@ -113,9 +113,27 @@ internal static class ActiveSchedule
         Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries,
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped =>
+        EntriesOf(
+            snapshot,
+            // The stored version is read only when there is no snapshot.
+            snapshot is null ? await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) : null,
+            storedEntries,
+            snapshotEntries);
+
+    /// <summary>
+    /// The one rule for which schedule is in force: the <paramref name="snapshot"/>'s entries when there is a
+    /// snapshot, which is null when it carries none of this kind, and otherwise those of the
+    /// <paramref name="stored"/> version.
+    /// </summary>
+    public static List<TEntry>? EntriesOf<TRecord, TEntry>(
+        ProfileActivationSnapshot? snapshot,
+        TRecord? stored,
+        Func<TRecord, List<TEntry>> storedEntries,
+        Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries)
+        where TRecord : class =>
         snapshot is not null
             ? snapshotEntries(snapshot)
-            : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
+            : stored is null ? null : storedEntries(stored);
 
     /// <summary>
     /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at the time of day plus
@@ -151,8 +169,23 @@ internal static class ActiveSchedule
             })];
     }
 
+    /// <summary>
+    /// The timezone a schedule is read in at <paramref name="mills"/>, by <see cref="ScheduleTimeHelper.TimezoneOf"/>'s
+    /// order, with the store's timezone from the settings version in force then.
+    /// </summary>
+    /// <param name="patientTimezone">The patient's own timezone, which takes precedence.</param>
+    /// <param name="switchTimezone">The timezone the profile switch in force was uploaded with.</param>
+    /// <param name="settingsNewestFirst">The profile's settings versions, newest first.</param>
+    /// <param name="mills">The time the schedule is read at, in Unix milliseconds.</param>
+    public static string? TimezoneAt(
+        string? patientTimezone, string? switchTimezone, TherapySettings[] settingsNewestFirst, long mills) =>
+        ScheduleTimeHelper.TimezoneOf(
+            patientTimezone,
+            switchTimezone,
+            ProfileVersionCache.ActiveAt(settingsNewestFirst, mills.ToUtcDateTime())?.Timezone);
+
     /// <summary>The instant a schedule is looked up at for <paramref name="mills"/>: moved by the adjustment's timeshift.</summary>
-    private static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
+    public static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
 
     private const int SecondsPerDay = 86_400;
 }

@@ -112,8 +112,25 @@ const pageData: HarnessProps["data"] = {
   plotSnapshot: null,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
+  firstReading: null,
+  firstSummary: null,
+  statistics: null,
+  streamedChartData: null,
+  servedAt: null,
+  PeoplePage: null,
   initialWindowStart: Date.now() - 6 * 60 * 60 * 1000,
-  streamed: { historicalChartData: Promise.resolve(null) },
+};
+
+const noGlucose: HarnessProps["data"] = {
+  ...pageData,
+  canViewRealtimeData: true,
+  initialChartData: transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    glucoseData: [],
+  }),
 };
 
 const grid = () => page.getByTestId("widget-grid");
@@ -127,15 +144,17 @@ function renderDashboard(
     data = pageData,
     withRealtimeStore = false,
     currentReadingLoaded = false,
+    glucoseFailed = false,
   }: {
     data?: HarnessProps["data"];
     withRealtimeStore?: boolean;
     currentReadingLoaded?: boolean;
+    glucoseFailed?: boolean;
   } = {}
 ) {
   uiSettings.features = settings;
   render(DashboardPageHarness, {
-    props: { data, withRealtimeStore, currentReadingLoaded },
+    props: { data, withRealtimeStore, currentReadingLoaded, glucoseFailed },
   });
 }
 
@@ -207,6 +226,47 @@ describe("dashboard page", () => {
       currentReadingLoaded: true,
     });
 
+    await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
+  });
+
+  it("hands the chart the data that arrives behind the page", async () => {
+    let arrive: (data: typeof pageData.initialChartData) => void = () => {};
+    const streamedChartData = new Promise<typeof pageData.initialChartData>(
+      (resolve) => (arrive = resolve)
+    );
+    renderDashboard({}, { data: { ...pageData, initialChartData: null, streamedChartData } });
+    await expect.element(glucoseChart()).toHaveAttribute("data-pending", "true");
+
+    arrive(pageData.initialChartData);
+
+    await expect.element(glucoseChart()).toHaveAttribute("data-readings", "1");
+    await expect.element(glucoseChart()).toHaveAttribute("data-pending", "false");
+  });
+
+  it("shows the first-reading empty state when the readings loaded with none", async () => {
+    renderDashboard(features(), {
+      data: noGlucose,
+      withRealtimeStore: true,
+      currentReadingLoaded: true,
+    });
+
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
+  });
+
+  it("keeps the chart, and claims no first reading, when the readings failed to load", async () => {
+    // Loaded ahead, so the empty state would mount within the wait below if the check resolved.
+    await import("#lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte");
+    renderDashboard(features(), {
+      data: noGlucose,
+      withRealtimeStore: true,
+      currentReadingLoaded: true,
+      glucoseFailed: true,
+    });
+
+    await expect.element(glucoseChart()).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(page.getByTestId("first-reading-empty-state").elements()).toHaveLength(0);
+    await expect.element(glucoseChart()).toBeVisible();
     await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
   });
 

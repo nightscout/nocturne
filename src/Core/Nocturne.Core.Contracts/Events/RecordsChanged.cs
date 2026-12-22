@@ -40,4 +40,17 @@ public sealed record RecordTypeChange(
     IReadOnlyList<object> Deleted)
 {
     public bool HasRecords => Created.Count + Updated.Count + Deleted.Count > 0;
+
+    /// <summary>
+    /// The records the write left as copies that reads hide, whether it wrote them or only replaced them
+    /// as the record shown. Those it wrote are in the lists too: a subscriber that keeps what reads show
+    /// removes them, and one that reacts to every row does not look here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
+    /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
+    /// </summary>
+    public IReadOnlyList<object> Replaced { get; init; } = [];
 }

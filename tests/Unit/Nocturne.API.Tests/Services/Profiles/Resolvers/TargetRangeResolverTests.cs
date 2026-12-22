@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -18,19 +19,20 @@ public class TargetRangeResolverTests : IDisposable
     private readonly Mock<IPatientRecordRepository> _patientRecordRepo = new();
     private readonly Mock<IActiveProfileResolver> _activeProfileResolver = ActiveProfileResolverMock.WithDefault();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly ITenantCache _tenantCache;
     private readonly TargetRangeResolver _sut;
 
     private const long NoonMills = 1705320000000;
 
     public TargetRangeResolverTests()
     {
-
+        _tenantCache = TestTenantCache.Create(_cache);
         _sut = new TargetRangeResolver(
             _repo.Object,
             _therapyRepo.Object,
             _patientRecordRepo.Object,
             _activeProfileResolver.Object,
-            new ProfileVersionCache(TestTenantCache.Create(_cache)),
+            new ProfileVersionCache(_tenantCache),
             NullLogger<TargetRangeResolver>.Instance);
     }
 
@@ -263,6 +265,8 @@ public class TargetRangeResolverTests : IDisposable
         (await _sut.FindBGTargetEntryAsync(NoonMills))!.Low.Should().Be(80.0);
 
         PatientZone(Sydney);
+        await new LegacyReadCacheInvalidation(_tenantCache, NullLogger<LegacyReadCacheInvalidation>.Instance)
+            .WrittenAsync([typeof(PatientRecord)]);
         (await _sut.FindBGTargetEntryAsync(NoonMills))!.Low.Should().Be(90.0);
     }
 
@@ -287,6 +291,8 @@ public class TargetRangeResolverTests : IDisposable
             .ReturnsAsync(new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().Be((100.0, 140.0));
+        _repo.Verify(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
+            "a snapshot stands without the stored version being read");
     }
 
     [Fact]

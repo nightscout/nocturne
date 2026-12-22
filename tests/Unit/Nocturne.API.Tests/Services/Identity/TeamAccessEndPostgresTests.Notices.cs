@@ -198,7 +198,7 @@ public partial class TeamAccessEndPostgresTests
                 await Service(Guid.Empty, staff).RemoveStaffAsync(team.Id, staff, staff, Ct);
                 break;
             case Ending.Stop:
-                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct);
+                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct);
                 break;
             case Ending.DeleteTeam:
                 (await Service(Guid.Empty, team.Manager).DeleteTeamAsync(team.Id, team.Manager, Ct)).Should().Be(TeamDeletion.Deleted);
@@ -233,7 +233,7 @@ public partial class TeamAccessEndPostgresTests
             .Should().BeTrue();
 
     private async Task ReplaceRoleAsync(Site site, Guid subject, Guid removed, Guid added) =>
-        (await Tenants(site.Tenant).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], Ct))
+        (await Tenants(site.Tenant).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], allows: null, Ct))
             .Should().Be(OwnerGuardedChange.Changed);
 
     /// <summary>A site whose team's staff wait for its approval, and a second owner of it who is one of those staff.</summary>
@@ -266,7 +266,7 @@ public partial class TeamAccessEndPostgresTests
     {
         var (site, removed) = await PendingStaffOwnerAsync("notice-remove-owner");
 
-        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         CountOf(Waiting(site.Owner)).Should().Be(1);
     }
@@ -278,7 +278,7 @@ public partial class TeamAccessEndPostgresTests
         var (site, ending) = await PendingStaffOwnerAsync("notice-owner-end");
         var member = (await Members(site.Tenant).FindMemberAsync(site.Tenant, ending, Ct))!;
 
-        (await Tenants(site.Tenant).SetMemberAccessEndAsync(site.Tenant, member.Id, Now.AddDays(-1), Now, Ct))
+        (await Tenants(site.Tenant).SetMemberAccessEndAsync(site.Tenant, member.Id, Now.AddDays(-1), Now, allows: null, Ct))
             .Should().Be(OwnerGuardedChange.OwnerAccessEnds);
 
         Waiting(site.Owner).Should().BeNull();

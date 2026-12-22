@@ -50,7 +50,7 @@ public class CrossSourceIngestDedupTests : IDisposable
         var audit = new TestAuditActor();
         _boluses = new BolusRepository(factory, _dedup, audit, NullLogger<BolusRepository>.Instance);
         _carbs = new CarbIntakeRepository(factory, _dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
-        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance);
+        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         _tempBasals = new TempBasalRepository(factory, _dedup, audit, NullLogger<TempBasalRepository>.Instance);
         _notes = new NoteRepository(factory, _dedup, audit, NullLogger<NoteRepository>.Instance);
     }

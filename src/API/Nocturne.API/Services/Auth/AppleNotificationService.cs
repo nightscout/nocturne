@@ -19,7 +19,9 @@ namespace Nocturne.API.Services.Auth;
 ///   and the subject's sessions end. The identity stays, so signing in with Apple again reaches the
 ///   same account.</description></item>
 ///   <item><description><c>account-deleted</c>: the identity is removed, since that Apple Account
-///   can never sign in again, and the subject's sessions end.</description></item>
+///   can never sign in again, and the subject's sessions end, in one commit
+///   (<see cref="ISubjectRepository.RemoveDeadOidcIdentityAsync"/>). A failure leaves both as they were
+///   and fails the request, so another notification does all of it.</description></item>
 ///   <item><description><c>email-enabled</c>: the identity's email is updated.
 ///   <c>email-disabled</c> is only logged.</description></item>
 /// </list>
@@ -181,13 +183,25 @@ public class AppleNotificationService(
         {
             case ConsentRevoked:
                 await subjects.SetProviderRefreshTokenAsync(notification.Sub, provider.IssuerUrl, null, ct);
-                await EndSessionsAsync(identity, notification.Type, AuthAuditEventType.TokenRevoked, ct);
+                await EndSessionsAsync(identity, notification.Type, ct);
+                await auditService.LogAsync(AuthAuditEventType.TokenRevoked, identity.SubjectId, success: true,
+                    detailsJson: JsonSerializer.Serialize(new
+                    {
+                        method = OidcIdentityAuditMethod.AppleNotification,
+                        appleEvent = notification.Type,
+                        identityId = identity.Id,
+                    }));
                 break;
 
             case AccountDeleted:
             case AccountDelete:
-                await subjects.RemoveDeadOidcIdentityAsync(identity.Id, ct);
-                await EndSessionsAsync(identity, notification.Type, AuthAuditEventType.OidcIdentityUnlinked, ct);
+                if (await subjects.RemoveDeadOidcIdentityAsync(identity.Id, notification.Type, ct))
+                {
+                    logger.LogInformation(
+                        "Apple {Event} notification for subject {SubjectId}: removed the identity and ended the sessions",
+                        notification.Type, identity.SubjectId);
+                }
+
                 break;
 
             case EmailEnabled when !string.IsNullOrEmpty(notification.Email):
@@ -201,13 +215,9 @@ public class AppleNotificationService(
         }
     }
 
-    private async Task EndSessionsAsync(
-        SubjectOidcIdentity identity, string appleEvent, string auditEvent, CancellationToken ct)
+    private async Task EndSessionsAsync(SubjectOidcIdentity identity, string appleEvent, CancellationToken ct)
     {
         var revoked = await sessions.RevokeAllSessionsForSubjectAsync(identity.SubjectId, $"Apple {appleEvent}", ct);
-
-        await auditService.LogAsync(auditEvent, identity.SubjectId, success: true,
-            detailsJson: JsonSerializer.Serialize(new { method = "apple_notification", appleEvent, identityId = identity.Id }));
 
         logger.LogInformation(
             "Apple {Event} notification for subject {SubjectId}: ended {Count} sessions",

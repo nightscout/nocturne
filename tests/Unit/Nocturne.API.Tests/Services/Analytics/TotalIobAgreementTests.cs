@@ -30,7 +30,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -479,13 +478,13 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
-            entries.Object, Reader(now), InsulinDeliveryReaders.Over(),
-            _aps.Object, trackers.Object, Mock.Of<INotificationV1Service>(),
+            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
@@ -499,9 +498,9 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync("sgv", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Entry { Mills = now, Sgv = 120, Mgdl = 120, Type = "sgv" }]);
-        entries.Setup(e => e.GetEntriesAsync("cal", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var controller = new PebbleController(
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),

@@ -56,7 +56,9 @@ public static class RetryingTransactionExtensions
         Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default)
     {
-        if (context.Database.CurrentTransaction is not null || !context.Database.IsRelational())
+        if (!context.Database.IsRelational())
+            return await LockOrder.WithoutTransactionAsync(context, () => work(ct));
+        if (context.Database.CurrentTransaction is not null)
             return await work(ct);
 
         bool Detaches(object entity) => detachBeforeEachAttempt?.Invoke(entity) == true;

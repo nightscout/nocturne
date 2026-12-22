@@ -1,16 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import { MissingTherapySetting } from "@nocturne/charts";
 import type { COBPillData } from "#lib/types/status-pills.js";
 import COBPill from "./COBPill.svelte";
 
-const withCarbs = (): COBPillData => ({
-  cob: 12,
-  display: "12g",
-  info: [],
-  level: "none",
-});
+const withCarbs = (): COBPillData => ({ display: "12g" });
 
 const SETTINGS = [
   [
@@ -27,6 +23,24 @@ const SETTINGS = [
 ] as const;
 
 describe("COBPill with an unknown COB", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it("names every missing setting to a reader who cannot set them, and no instruction", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read"] };
+    render(COBPill, { data: null, cobMissingSettings: SETTINGS.map(([setting]) => setting) });
+
+    await page.getByRole("button", { name: /COB/ }).click();
+    for (const [, label, help] of SETTINGS) {
+      await expect.element(page.getByText(label)).toBeVisible();
+      expect(page.getByText(help).elements()).toHaveLength(0);
+    }
+  });
+
   it("shows no number and names every missing setting and where to set it", async () => {
     const { container } = render(COBPill, {
       data: null,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
-  import TrendArrow from "#lib/components/clock/TrendArrow.svelte";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
 

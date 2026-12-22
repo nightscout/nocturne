@@ -28,13 +28,14 @@ internal sealed class RelayRig : IAsyncDisposable
             Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
         SignIn = new RelaySignIn(
-            Store, Entitlements, Providers.Object, SignInSwitch, Options, baseDomain, Time, NullLogger<RelaySignIn>.Instance);
+            Store, Entitlements, Providers.Object, SignInSwitch, Discovery, Options, baseDomain, Time, NullLogger<RelaySignIn>.Instance);
         Chat = new RelayChat(State, Time, ChatLog);
         Worker = new RelayWorker(
             Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, SignIn, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
+        PlanCheck = new RelayPlanCheck(Store, Entitlements, State, Wakeup, Time);
         Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Providers.Object, Subjects.Object, SignInSwitch, Time);
         Sender = new RelayDiscordSender(Chat, Time, NullLogger<RelayDiscordSender>.Instance);
         Links = new RelayDiscordLinks(
@@ -66,6 +67,28 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayDirectorySync DirectorySync { get; }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
+
+    /// <summary>The sign-in broker's discovery document, which the worker keeps the relay row's cache of fresh.</summary>
+    public StubDiscovery Discovery { get; } = new();
+
+    /// <summary>Answers every request with <see cref="Body"/>, or with 503 while it is null, and counts them.</summary>
+    internal sealed class StubDiscovery : HttpMessageHandler, IHttpClientFactory
+    {
+        public string? Body { get; set; } =
+            """{"issuer":"https://relay.test/api/v1/signin","authorization_endpoint":"https://relay.test/api/v1/signin/authorize","idps_supported":["github","discord"]}""";
+
+        public List<Uri> Requests { get; } = [];
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!);
+            return Task.FromResult(Body is null
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(Body) });
+        }
+    }
 
     /// <summary>The <c>oidc_providers</c> rows, which the worker keeps the relay row of in step with the offer.</summary>
     public Mock<IOidcProviderRepository> Providers { get; } = new();
@@ -106,6 +129,7 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayChat Chat { get; }
     public RelayWorker Worker { get; }
     public RelayStatusReader Status { get; }
+    public RelayPlanCheck PlanCheck { get; }
 
     /// <summary>Connects through the device-code flow, approved at the first poll. Returns the instance id.</summary>
     public async Task<string> ConnectAsync(FakeRelay.TokenShape? plan = null)

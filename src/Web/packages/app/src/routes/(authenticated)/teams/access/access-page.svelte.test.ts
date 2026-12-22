@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import type { TeamAccessLinkDetails, TeamAccessSiteOption } from "@nocturne/api-client";
 import { ApproveTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
@@ -10,13 +10,14 @@ import { ApproveTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
 const mocks = vi.hoisted(() => ({
   getAccessLinkInfo: vi.fn(),
   approveAccessLink: vi.fn(),
-  getMyTenants: vi.fn(),
   goToTenant: vi.fn(),
 }));
 
 const live = $state({
   info: undefined as TeamAccessLinkDetails | undefined,
   error: undefined as unknown,
+  tenants: [] as { id: string; slug: string }[],
+  tenantsError: undefined as unknown,
 });
 
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
@@ -30,7 +31,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getMyTenants: (arg: unknown) => mocks.getMyTenants(arg),
+  getMyTenants: () =>
+    live.tenantsError === undefined
+      ? remoteQuery(() => live.tenants)
+      : remoteQueryError(live.tenantsError),
 }));
 
 vi.mock("#lib/utils/tenant-host.js", async (importOriginal) => ({
@@ -97,9 +101,9 @@ describe("team access page", () => {
     live.error = undefined;
     mocks.getAccessLinkInfo.mockReset();
     mocks.approveAccessLink.mockReset();
-    mocks.getMyTenants.mockReset();
+    live.tenantsError = undefined;
     mocks.goToTenant.mockReset();
-    mocks.getMyTenants.mockResolvedValue([{ id: samSite, slug: "sam" }]);
+    live.tenants = [{ id: samSite, slug: "sam" }];
   });
 
   it("names the team and the manager who made the link, and says Nocturne does not check who runs a team", async () => {
@@ -410,7 +414,7 @@ describe("team access page", () => {
   });
 
   it("shows the done state when the site is not among the person's reachable sites", async () => {
-    mocks.getMyTenants.mockResolvedValue([{ id: joSite, slug: "jo" }]);
+    live.tenants = [{ id: joSite, slug: "jo" }];
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
     render(AccessPage);
 
@@ -421,7 +425,7 @@ describe("team access page", () => {
   });
 
   it("shows the done state when the list of sites cannot be read", async () => {
-    mocks.getMyTenants.mockRejectedValue(new Error("down"));
+    live.tenantsError = new Error("down");
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
     render(AccessPage);
 
@@ -551,17 +555,20 @@ describe("team access page", () => {
     await expect.element(page.getByText("made.up.permission")).toBeVisible();
   });
 
-  it("keeps what the person chose after a refused approval", async () => {
-    mocks.approveAccessLink.mockRejectedValue(refused(400, "team_access_role_wider_than_approver"));
+  it.each([
+    [
+      400,
+      "team_access_role_wider_than_approver",
+      "A role that you chose gives more than you hold. Choose other roles.",
+    ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
+  ])("keeps what the person chose after a %i %s", async (status, code, sentence) => {
+    mocks.approveAccessLink.mockRejectedValue(refused(status, code));
     render(AccessPage);
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await approveButton().click();
-    await expect
-      .element(
-        page.getByText("A role that you chose gives more than you hold. Choose other roles.")
-      )
-      .toBeVisible();
+    await expect.element(page.getByText(sentence)).toBeVisible();
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeChecked();
     await expect.element(approveButton()).toBeEnabled();

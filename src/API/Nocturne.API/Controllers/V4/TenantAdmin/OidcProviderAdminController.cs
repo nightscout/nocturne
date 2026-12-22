@@ -108,7 +108,7 @@ public class OidcProviderAdminController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -172,7 +172,7 @@ public class OidcProviderAdminController : ControllerBase
 
     /// <inheritdoc cref="IOidcProviderService.EnableProviderAsync"/>
     [HttpPost("{id:guid}/enable")]
-    [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -186,7 +186,7 @@ public class OidcProviderAdminController : ControllerBase
 
     /// <inheritdoc cref="IOidcProviderService.DisableProviderAsync"/>
     [HttpPost("{id:guid}/disable")]
-    [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

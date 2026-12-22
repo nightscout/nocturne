@@ -369,6 +369,30 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         NeitherHolds(answer, broadcasts, Key(carbsKey), Amount("63.17"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_keyed_apart_that_a_clamped_writer_takes_out_of_a_meal_are_deleted_as_the_writers_own(bool hidden)
+    {
+        var at = hidden ? ThreeDaysAgo() : ThreeDaysAgo().AddDays(3).AddHours(-2);
+        var (bolusKey, carbsKey, retyped) = (NewLegacyId(), NewLegacyId(), NewLegacyId());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey, Guid.CreateVersion7(), carbs: 41.29);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = retyped, eventType = "Carb Correction", carbs = 17.0, created_at = Iso(at.AddMinutes(-20)) },
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new object[]
+        {
+            MealBolus(bolusKey, at, carbs: 0),
+            new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(at.AddMinutes(-20)) },
+        });
+
+        (await ColumnAsync<bool>(DeletedCarbsByUser, carbsKey)).Should().Equal([true], "the connector must not store them again");
+        (await ColumnAsync<bool>(DeletedCarbsByUser, retyped)).Should().Equal([false], "an upload that writes carbs again re-creates them");
+    }
+
     [Fact]
     public async Task A_resent_meal_bolus_updates_its_hidden_carbs_keyed_apart_rather_than_adding_a_second()
     {
@@ -487,6 +511,402 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         Ids(answer).Should().Equal(Ids(unclamped), "a matched meal is answered with its stored id, as Nightscout answers it");
     }
 
+    [Theory]
+    [InlineData("loop")]
+    [InlineData(null)]
+    public async Task A_resend_that_adds_carbs_to_a_bolus_stored_before_the_window_writes_them_under_the_bolus_key(string? uploaded)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedBolusAsync(at, id, source, syncIdentifier);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { Sourced(MealBolus(id, at, carbs: 20), uploaded) });
+
+        (await KeysAsync("boluses", id)).Should().Equal([$"{source}|{syncIdentifier}"]);
+        (await KeysAsync("carb_intakes", id)).Should().Equal(
+            [$"{source}|{syncIdentifier}"], "a part added to a stored treatment takes its parts' key, whether or not the clamp shows them");
+        NeitherAnswersNorAnnounces(answer, broadcasts, Key(source), Key(syncIdentifier));
+    }
+
+    [Theory]
+    [InlineData("loop")]
+    [InlineData(null)]
+    public async Task A_resend_that_adds_a_bolus_to_carbs_stored_before_the_window_answers_and_announces_its_own_source(string? uploaded)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@id, @tenant, @key, @source, @sync, @group, 20, @at)
+            """,
+            id, ("id", Guid.CreateVersion7()), ("source", source), ("sync", syncIdentifier), ("group", Guid.CreateVersion7()), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { Sourced(MealBolus(id, at, carbs: 20), uploaded) });
+
+        (await KeysAsync("boluses", id)).Should().Equal(
+            [$"{source}|{syncIdentifier}"], "the bolus is the part a treatment is announced by, and it takes the hidden carbs' key");
+        NeitherAnswersNorAnnounces(answer, broadcasts, Key(source), Key(syncIdentifier));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mongodb-import")]
+    public async Task A_resend_that_adds_carbs_to_a_bolus_stored_before_the_window_under_no_uploader_claims_both(string? stored)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await SeedBolusAsync(at, id, stored, syncIdentifier: null);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Sourced(MealBolus(id, at, carbs: 20), "loop") });
+
+        (await KeysAsync("boluses", id)).Should().Equal(["loop|-"]);
+        (await KeysAsync("carb_intakes", id)).Should().Equal(["loop|-"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mongodb-import")]
+    [InlineData(UploaderSource)]
+    public async Task A_put_without_an_id_over_a_prebolus_meal_stored_before_the_window_claims_none_of_it(string? stored)
+    {
+        var at = ThreeDaysAgo();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        stored = stored == UploaderSource ? $"stored-{NewLegacyId()}" : stored;
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Sourced(PreBolusMeal(at, insulin, carbs), stored) });
+        var storedKey = Keyed(stored);
+        (await BolusKeysOfInsulinAsync(insulin)).Should().Equal([storedKey]);
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([storedKey]);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Sourced(PreBolusMeal(at, insulin, carbs), "loop"));
+
+        var answer = await put.Content.ReadAsStringAsync();
+        put.StatusCode.Should().Be(HttpStatusCode.OK, answer);
+        (await BolusKeysOfInsulinAsync(insulin)).Should().Equal([storedKey], "a PUT is an edit, and an edit claims no stored part");
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([storedKey]);
+        if (stored is { } named && named.StartsWith("stored-", StringComparison.Ordinal))
+            NeitherAnswersNorAnnounces(answer, broadcasts, Key(named));
+    }
+
+    [Theory]
+    [InlineData(false, "-|-")]
+    [InlineData(true, "loop|-")]
+    public async Task A_resend_without_an_id_over_a_meal_stored_whole_before_the_window_keys_its_bolus_as_its_own_row(
+        bool post, string bolusKey)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var source = $"stored-{NewLegacyId()}";
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, NULL, @group, @insulin, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, @source, @group, @carbs, @at);
+            """,
+            id,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("insulin", insulin), ("carbs", carbs), ("source", source), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+
+        var response = post
+            ? await clamped.PostAsJsonAsync("/api/v1/treatments", new[] { meal })
+            : await clamped.PutAsJsonAsync("/api/v1/treatments", meal);
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, answer);
+        (await KeysAsync("boluses", id)).Should().Equal(
+            [bolusKey], "the stored bolus keeps its key in an edit, and an upload claims it, as an unclamped write does, whatever key its carbs hold");
+        NeitherAnswersNorAnnounces(answer, broadcasts, Key(source));
+    }
+
+    /// <summary>Stands for a source that names one uploader, made unique per run so a test can look for it.</summary>
+    private const string UploaderSource = "a named uploader";
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mongodb-import")]
+    public async Task A_post_without_an_id_over_a_prebolus_meal_stored_before_the_window_claims_it(string? stored)
+    {
+        var at = ThreeDaysAgo();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Sourced(PreBolusMeal(at, insulin, carbs), stored) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Sourced(PreBolusMeal(at, insulin, carbs), "loop") });
+
+        (await BolusKeysOfInsulinAsync(insulin)).Should().Equal(["loop|-"], "a POST is an upload, which claims a treatment no uploader holds");
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal(["loop|-"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mongodb-import")]
+    public async Task A_put_by_id_that_adds_carbs_to_a_bolus_stored_before_the_window_claims_none_of_it(string? stored)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await SeedBolusAsync(at, id, stored, syncIdentifier: null);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Sourced(MealBolus(id, at, carbs: 20), "loop"));
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await KeysAsync("boluses", id)).Should().Equal([Keyed(stored)], "a PUT is an edit, which claims no stored part");
+        (await KeysAsync("carb_intakes", id)).Should().Equal([Keyed(stored)], "a part an edit adds takes its stored parts' key");
+    }
+
+    [Fact]
+    public async Task A_put_by_an_id_that_names_nothing_stored_writes_under_the_uploaders_source()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Sourced(MealBolus(id, at, carbs: 20), "loop"));
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await KeysAsync("boluses", id)).Should().Equal(["loop|-"], "an edit of nothing stored is written as the create was");
+        (await KeysAsync("carb_intakes", id)).Should().Equal(["loop|-"]);
+    }
+
+    [Fact]
+    public async Task A_bolus_calculation_added_beside_a_note_stored_before_the_window_answers_and_announces_its_own_source()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await ExecuteAsync(
+            """
+            INSERT INTO notes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, text, is_announcement, "timestamp")
+            VALUES (@id, @tenant, @key, @source, @sync, @group, 'n', false, @at)
+            """,
+            id, ("id", Guid.CreateVersion7()), ("source", source), ("sync", syncIdentifier), ("group", Guid.CreateVersion7()), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Bolus Wizard", insulin = 0, notes = "n", data_source = "loop", created_at = Iso(at) },
+        });
+
+        (await ColumnAsync<string>("SELECT data_source FROM bolus_calculations WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().Equal([source], "a calculation keeps no sync identifier, and takes the hidden note's source alone");
+        NeitherAnswersNorAnnounces(answer, broadcasts, Key(source), Key(syncIdentifier));
+    }
+
+    [Fact]
+    public async Task A_put_that_splits_a_meal_stored_before_the_window_keys_the_half_inside_it_apart_from_the_meal()
+    {
+        var at = DateTime.UtcNow.AddHours(-24).AddMinutes(-5);
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", meal);
+
+        var answer = await put.Content.ReadAsStringAsync();
+        put.StatusCode.Should().Be(HttpStatusCode.OK, answer);
+        (await KeysAsync("boluses", id)).Should().Equal([$"{source}|{syncIdentifier}"], "an edit keeps a stored part's key");
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal(
+            ["loop|-"], "the carbs half lies inside the window, so it takes no key of a meal row the clamp hides");
+        NeitherAnswersNorAnnounces(answer, broadcasts, Key(source), Key(syncIdentifier));
+        var read = await clamped.GetStringAsync("/api/v1/treatments?count=1000");
+        read.Should().Contain(carbs.ToString(CultureInfo.InvariantCulture), "the clamp shows the carbs half");
+        read.Should().NotContain(syncIdentifier).And.NotContain(source);
+    }
+
+    [Fact]
+    public async Task A_put_that_splits_a_meal_the_clamp_shows_keys_the_new_half_under_the_meal()
+    {
+        var at = DateTime.UtcNow.AddHours(-2);
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", meal);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "the half of a meal the clamp shows takes the meal's key");
+    }
+
+    /// <summary>The carbs half lies before its bolus, so the clamp hides it while it shows the meal it is split from.</summary>
+    [Fact]
+    public async Task A_put_that_splits_a_meal_onto_a_half_before_the_window_keys_the_half_under_the_shown_meal()
+    {
+        var at = DateTime.UtcNow.AddHours(-24).AddMinutes(10);
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        // An upload may claim this source, so a half whose key the edit did not keep would read as the uploader's.
+        var (source, syncIdentifier) = ("mongodb-import", $"sync-{NewLegacyId()}");
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "the clamp shows the meal the half is split from");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "an edit keeps the key of the stored half");
+    }
+
+    [Fact]
+    public async Task A_put_that_splits_a_meal_stored_before_the_window_onto_an_earlier_half_takes_no_hidden_key()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await SeedMealAsync(at, id, $"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}", insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal(["loop|-"], "a split half takes the key of a meal row the clamp shows only");
+    }
+
+    /// <summary>Puts the meal back with its carbs 15 minutes before its bolus.</summary>
+    private static async Task PutSplitAsync(HttpClient client, string id, DateTime at, double insulin, double carbs)
+    {
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+        meal["preBolus"] = -15;
+        var put = await client.PutAsJsonAsync("/api/v1/treatments", meal);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>A meal stored whole: its bolus and carbs under one legacy id, sync key and group.</summary>
+    private Task SeedMealAsync(DateTime at, string id, string source, string syncIdentifier, double insulin, double carbs) =>
+        ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, @source, @sync, @group, @insulin, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, @source, @sync, @group, @carbs, @at);
+            """,
+            id,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("insulin", insulin), ("carbs", carbs), ("source", source), ("sync", syncIdentifier), ("at", at));
+
+    [Fact]
+    public async Task A_put_that_splits_a_meal_stored_whole_before_the_window_leaves_one_carb_intake()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, 'loop', @sync, @group, @insulin, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, 'loop', @sync, @group, @carbs, @at);
+            """,
+            id,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("insulin", insulin), ("carbs", carbs), ("sync", $"sync-{NewLegacyId()}"), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", meal);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await CarbKeysOfAmountAsync(carbs)).Should().ContainSingle("the split moves the carbs and adds none");
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty("the carbs left the meal's own record");
+    }
+
+    /// <summary>
+    /// The new carbs hold the sync key of the hidden carbs the batch re-types. Were those left for the drop, the
+    /// new carbs would be written onto them, under their legacy id, and be deleted with them.
+    /// </summary>
+    [Fact]
+    public async Task New_carbs_with_the_sync_key_of_carbs_retyped_before_the_window_are_stored_under_their_own_id()
+    {
+        var at = ThreeDaysAgo();
+        var (retyped, added) = (NewLegacyId(), NewLegacyId());
+        var carbs = 30 + Random.Shared.Next(1, 999) / 1000.0;
+        var syncIdentifier = $"sync-{NewLegacyId()}";
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, 'loop', @sync, @group, @carbs, @at);
+            """,
+            retyped,
+            ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()), ("carbs", carbs), ("sync", syncIdentifier), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            Sourced(new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(at) }, "loop"),
+            Sourced(new { _id = added, eventType = "Carb Correction", carbs, syncIdentifier, created_at = Iso(at) }, "loop"),
+        });
+
+        (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([added]);
+        (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
+    }
+
+    private static object PreBolusMeal(DateTime at, double insulin, double carbs) => new
+    {
+        eventType = "Meal Bolus",
+        insulin,
+        carbs,
+        preBolus = 15,
+        created_at = Iso(at),
+        enteredBy = "careportal",
+    };
+
+    /// <summary><paramref name="treatment"/> with <c>data_source</c> set to <paramref name="source"/>, or as it is when that is null.</summary>
+    private static JsonObject Sourced(object treatment, string? source)
+    {
+        var sourced = JsonSerializer.SerializeToNode(treatment)!.AsObject();
+        if (source is not null)
+            sourced["data_source"] = source;
+        return sourced;
+    }
+
+    private static string Keyed(string? source) => $"{source ?? "-"}|-";
+
+    private Task SeedBolusAsync(DateTime at, string id, string? source, string? syncIdentifier) =>
+        ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@id, @tenant, @key, @source, @sync, @group, 2, false, @at)
+            """,
+            id,
+            ("id", Guid.CreateVersion7()), ("source", (object?)source ?? DBNull.Value),
+            ("sync", (object?)syncIdentifier ?? DBNull.Value), ("group", Guid.CreateVersion7()), ("at", at));
+
+    /// <summary>The <c>data_source|sync_identifier</c> of each live row of <paramref name="table"/> under <paramref name="id"/>, <c>-</c> for null.</summary>
+    private Task<List<string>> KeysAsync(string table, string id) =>
+        ColumnAsync<string>($"SELECT {SyncKey} FROM {table} WHERE legacy_id = @key AND deleted_at IS NULL", id);
+
+    private Task<List<string>> BolusKeysOfInsulinAsync(double insulin) =>
+        ColumnAsync<string>($"SELECT {SyncKey} FROM boluses WHERE insulin = @key AND deleted_at IS NULL", insulin);
+
+    private Task<List<string>> CarbKeysOfAmountAsync(double carbs) =>
+        ColumnAsync<string>($"SELECT {SyncKey} FROM carb_intakes WHERE carbs = @key AND deleted_at IS NULL", carbs);
+
+    private const string SyncKey = "coalesce(data_source, '-') || '|' || coalesce(sync_identifier, '-')";
+
     private static List<string?> Ids(string answer) =>
         [.. JsonNode.Parse(answer)!.AsArray().Select(t => (string?)t!["_id"])];
 
@@ -580,6 +1000,22 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         {
             value.Pattern.IsMatch(Unescaped(answer)).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
             broadcasts.Sent.Where(body => value.Pattern.IsMatch(Unescaped(body))).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
+        }
+    }
+
+    /// <summary>
+    /// Asserts that none of <paramref name="hidden"/> is in the answer or a treatment announcement (what write-back
+    /// and the socket are sent), and that the write announced a treatment. The record changes a repository
+    /// broadcasts carry a row as it is stored, and no clamped credential receives them.
+    /// </summary>
+    private static void NeitherAnswersNorAnnounces(string answer, BroadcastLog broadcasts, params Hidden[] hidden)
+    {
+        var announced = broadcasts.Sent.Where(body => !body.StartsWith("{" + AnnouncedType, StringComparison.Ordinal)).ToList();
+        announced.Should().NotBeEmpty("the write announces the treatment it stored");
+        foreach (var value in hidden)
+        {
+            value.Pattern.IsMatch(Unescaped(answer)).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
+            announced.Where(body => value.Pattern.IsMatch(Unescaped(body))).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
         }
     }
 
@@ -720,6 +1156,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     private const string LiveCarbs =
         "SELECT id FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string DeletedCarbsByUser =
+        "SELECT deleted_by_user FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NOT NULL";
 
     private const string ExtrasAt =
         "SELECT correlation_id FROM device_status_extras WHERE \"timestamp\" = @key AND deleted_at IS NULL";

@@ -7,7 +7,6 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Platform;
@@ -66,54 +65,23 @@ public class ProfileController : ControllerBase
     }
 
     /// <summary>
-    /// When what <paramref name="newest"/> serves last changed: its own time, the newest write to any table a profile
-    /// is read from, deleted rows included, and the remote-control registrations' last change
-    /// (<see cref="ICollectionLastModifiedReader"/>), the stamp v3 search and <c>/api/v3/lastModified</c> read. The
-    /// document's served stamp alone can go down (deleting the newest version of a store it joins leaves the older
-    /// one's), which would answer a conditional GET with 304 over a changed document.
+    /// Answers 304 when the client holds what <paramref name="newest"/> would be served as
+    /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). What it serves last changed at its own time, or at
+    /// the newest <see cref="ProfileChange"/>. The document's served stamp alone can go down (deleting the newest
+    /// version of a store it joins leaves the older one's), which would answer 304 over a changed document.
     /// </summary>
-    private async Task<DateTimeOffset> ServedLastModifiedAsync(Profile newest, CancellationToken ct)
+    /// <param name="newest">The newest document served, or null for an empty list.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <returns>The 304, or null when the body is to be sent.</returns>
+    private async Task<ActionResult?> NotModifiedAsync(Profile? newest, CancellationToken ct)
     {
-        var served = Math.Max(newest.Mills, newest.SrvModified ?? 0);
-        if (await _collections.LastModifiedAsync(ApplicationConstants.ApiRoutes.Native.Profile, ct) is { } written)
-            served = Math.Max(served, new DateTimeOffset(DateTime.SpecifyKind(written, DateTimeKind.Utc)).ToUnixTimeMilliseconds());
-        return DateTimeOffset.FromUnixTimeMilliseconds(served);
-    }
+        var change = await _collections.ProfileChangeAsync(ct);
+        if (change.Unreadable)
+            return this.NotModifiedSinceWrite(null, _time);
 
-    /// <summary>
-    /// Sends <paramref name="lastModified"/> as <c>Last-Modified</c>, to the whole second, and tells whether the
-    /// request's <c>If-Modified-Since</c> names that second or a later one, so the client holds what would be served.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Both headers name whole seconds, so the stamp is compared truncated to its second: compared to the millisecond,
-    /// a <c>Last-Modified</c> echoed back is earlier than the change it names, and no read would ever be answered 304.
-    /// </para>
-    /// <para>
-    /// A second that is not over can still take a write after this read, and the truncated stamp would not tell that
-    /// write from the ones this read serves: a poller echoing a <c>Last-Modified</c> sent in that second would be
-    /// answered 304 over the write, and keep the older document (a replaced token) until something else changed. So
-    /// while the second of the last change runs, no <c>Last-Modified</c> is sent and no 304 answered: the poller reads
-    /// the whole document once more, and gets a <c>Last-Modified</c> that no later write can share on its next read.
-    /// A client that sends its own fetch time instead of the header it was sent can still miss a write later in the
-    /// second it fetched in, as with any stamp kept to the second.
-    /// </para>
-    /// </remarks>
-    private bool IsNotModified(DateTimeOffset lastModified)
-    {
-        var second = lastModified.ToUnixTimeSeconds();
-        if (second >= _time.GetUtcNow().ToUnixTimeSeconds())
-            return false;
-
-        var sent = DateTimeOffset.FromUnixTimeSeconds(second);
-        Response.Headers.LastModified = sent.ToString("R", CultureInfo.InvariantCulture);
-        return Request.Headers.IfModifiedSince.Count > 0
-            && DateTimeOffset.TryParse(
-                Request.Headers.IfModifiedSince.ToString(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var ifModifiedSince)
-            && sent <= ifModifiedSince;
+        var last = new[] { newest?.Mills, newest?.SrvModified, change.At?.ToMills() }.Max();
+        return this.NotModifiedSinceWrite(
+            last is { } mills ? DateTimeOffset.FromUnixTimeMilliseconds(mills) : _time.GetUtcNow().AddDays(-1), _time);
     }
 
     /// <summary>
@@ -125,7 +93,7 @@ public class ProfileController : ControllerBase
     [HttpGet]
     [NightscoutEndpoint("/api/v1/profile")]
     [ProducesResponseType(typeof(Profile[]), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult<Profile[]>> GetProfiles(
         [FromQuery] int? count = null,
@@ -151,21 +119,10 @@ public class ProfileController : ControllerBase
             if (profilesArray.Length == 0 && await _projectionService.GetProjectedProfileAsync(cancellationToken) is { } projected)
                 profilesArray = [projected];
 
-            // Set Last-Modified header for caching
-            DateTimeOffset lastModified;
-            if (profilesArray.Length > 0)
-            {
-                lastModified = await ServedLastModifiedAsync(profilesArray[0], cancellationToken);
-            }
-            else
-            {
-                lastModified = _time.GetUtcNow().AddDays(-1); // Default fallback
-            }
-
-            if (IsNotModified(lastModified))
+            if (await NotModifiedAsync(profilesArray.FirstOrDefault(), cancellationToken) is { } notModified)
             {
                 _logger.LogDebug("Returning 304 Not Modified for profiles request");
-                return StatusCode(304, Array.Empty<Profile>());
+                return notModified;
             }
 
             _logger.LogDebug("Returning {Count} profiles", profilesArray.Length);
@@ -406,7 +363,7 @@ public class ProfileController : ControllerBase
     [HttpGet("current")]
     [NightscoutEndpoint("/api/v1/profile/current")]
     [ProducesResponseType(typeof(Profile), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult> GetCurrentProfile(
         CancellationToken cancellationToken = default
@@ -421,10 +378,10 @@ public class ProfileController : ControllerBase
             return Content("null", "application/json");
         }
 
-        if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
+        if (await NotModifiedAsync(profile, cancellationToken) is { } notModified)
         {
             _logger.LogDebug("Returning 304 Not Modified for current profile request");
-            return StatusCode(304, Array.Empty<Profile>());
+            return notModified;
         }
 
         _logger.LogDebug("Returning current profile with ID: {ProfileId}", profile.Id);
@@ -441,7 +398,7 @@ public class ProfileController : ControllerBase
     [HttpGet("{spec}")]
     [NightscoutEndpoint("/api/v1/profile/{spec}")]
     [ProducesResponseType(typeof(Profile[]), 200)]
-    [ProducesResponseType(typeof(Profile[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.TherapyRead)]
     public async Task<ActionResult<Profile[]>> GetProfile(
         string spec,
@@ -475,10 +432,10 @@ public class ProfileController : ControllerBase
                 return Ok(Array.Empty<Profile>());
             }
 
-            if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
+            if (await NotModifiedAsync(profile, cancellationToken) is { } notModified)
             {
                 _logger.LogDebug("Returning 304 Not Modified for profile ID {ProfileId}", spec);
-                return StatusCode(304, Array.Empty<Profile>());
+                return notModified;
             }
 
             _logger.LogDebug("Returning profile with ID: {ProfileId}", spec);

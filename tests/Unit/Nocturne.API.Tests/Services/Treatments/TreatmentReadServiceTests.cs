@@ -300,6 +300,25 @@ public class TreatmentReadServiceTests
         _decomposer.Verify(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(false, nameof(ITreatmentDecomposer.DecomposeBatchAsync))]
+    [InlineData(true, nameof(ITreatmentDecomposer.EditBatchAsync))]
+    public async Task CreateAsync_DecomposesAsTheModeAsks(bool edit, string expected)
+    {
+        var treatment = new Treatment { Id = "t1", Mills = 1000, EventType = "Note", Notes = "test" };
+        _decomposer
+            .Setup(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DecompositionResult { CorrelationId = Guid.NewGuid() });
+
+        await _service.CreateAsync(
+            [treatment], WriteOrigin.Live, mode: edit ? TreatmentWriteMode.Edit : TreatmentWriteMode.Upload);
+
+        _decomposer.Invocations
+            .Where(i => i.Method.Name is nameof(ITreatmentDecomposer.DecomposeBatchAsync) or nameof(ITreatmentDecomposer.EditBatchAsync))
+            .Select(i => i.Method.Name)
+            .Should().Equal(expected);
+    }
+
     [Fact]
     public async Task CreateAsync_WhenTheCallerCancelsDuringDecomposition_StopsTheBatchCarryingWhatWasStored()
     {
@@ -1146,7 +1165,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task UpdateAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.UpdateAsync("0123456789abcdef01234567", new Treatment { EventType = "Note" })).Should().BeNull();
+        (await _service.UpdateAsync("0123456789abcdef01234567", new Treatment { EventType = "Note" }, TreatmentWriteMode.Edit)).Should().BeNull();
 
         VerifyOneHashScanPerTable();
         _decomposer.Verify(d => d.DecomposeAsync(
@@ -1175,7 +1194,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecompositionResult());
 
-        var updated = await _service.UpdateAsync(echoed, new Treatment { EventType = "Carb Correction", Carbs = 25 });
+        var updated = await _service.UpdateAsync(echoed, new Treatment { EventType = "Carb Correction", Carbs = 25 }, TreatmentWriteMode.Edit);
 
         updated!.Id.Should().Be(carb.Id.ToString());
         _decomposer.Verify(d => d.DecomposeAsync(
@@ -1211,7 +1230,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("store down"));
 
-        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction", Carbs = 25 });
+        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction", Carbs = 25 }, TreatmentWriteMode.Edit);
 
         await update.Should().ThrowAsync<DbUpdateException>();
     }
@@ -1227,7 +1246,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
-        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction" });
+        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction" }, TreatmentWriteMode.Edit);
 
         await update.Should().ThrowAsync<OperationCanceledException>();
     }

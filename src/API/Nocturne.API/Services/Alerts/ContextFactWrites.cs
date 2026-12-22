@@ -126,6 +126,7 @@ internal static class ContextFactWrites
         [typeof(UploaderSnapshot)] = [Uploader, Transmitter],
         [typeof(SensorStateReport)] = [SensorState],
         [typeof(DeviceEvent)] = [DeviceAges, Pump],
+        [typeof(SitePlacement)] = [],
         [typeof(ProfileActivation)] = [StateSpans, TimeZone, Glucose, Insulin, Carbs, Pump, Predictions, TargetRange, DoNotDisturb],
         [typeof(TherapySettings)] = [TimeZone, Insulin, Carbs, Predictions, TargetRange, DoNotDisturb],
         [typeof(BasalSchedule)] = [Insulin, Pump, Predictions],

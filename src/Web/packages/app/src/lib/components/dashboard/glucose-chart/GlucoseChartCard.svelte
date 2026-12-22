@@ -27,7 +27,7 @@
     GlucoseChartView,
     PredictionDisplayMode as ForecastMode,
     createLegendState,
-    drawnForecast,
+    forecastFor,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -50,8 +50,9 @@
   interface Props {
     dateRange?: { from: Date | string; to: Date | string };
     initialChartData?: TransformedChartData | null;
+    /** Whether `initialChartData` is still on its way behind the page. */
+    initialDataPending?: boolean;
     initialWindowStart?: number;
-    streamedHistoricalData?: Promise<TransformedChartData | null>;
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -79,8 +80,8 @@
   let {
     dateRange,
     initialChartData,
+    initialDataPending = false,
     initialWindowStart,
-    streamedHistoricalData,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -97,6 +98,10 @@
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
+  // True until the first live plot is complete, and never again: a plot mounted later, as after
+  // printing, must not have the page load's picture over it.
+  // svelte-ignore state_referenced_locally
+  let awaitingFirstPlot = $state(!plotDrawn);
   $effect(() => {
     if (deferDrawing || plotDrawn) return;
     // Whatever ended the deferral paints before the plot is drawn.
@@ -162,11 +167,11 @@
     get initialChartData() {
       return initialChartData;
     },
+    get initialDataPending() {
+      return initialDataPending;
+    },
     get initialWindowStart() {
       return initialWindowStart;
-    },
-    get streamedHistoricalData() {
-      return streamedHistoricalData;
     },
     get externalPredictionData() {
       return externalPredictionData;
@@ -229,6 +234,11 @@
   const effectiveShowPredictions = $derived(
     showPredictions && engine.effectiveShowPredictions && !print.active
   );
+  const predictionOptions = $derived({
+    show: effectiveShowPredictions,
+    displayMode: predictionDisplayMode.current,
+    enabled: predictionEnabled.current,
+  });
 
   // The controls' line is held until the prediction status says nothing will fill it.
   const reservePredictionControls = $derived(
@@ -275,9 +285,7 @@
 
   // ===== MINI OVERVIEW DATA =====
   const miniForecast = $derived(
-    effectiveShowPredictions && predictionEnabled.current && engine.predictionData
-      ? drawnForecast(engine.predictionData.curves, ForecastMode.Main)
-      : []
+    forecastFor(predictionOptions, engine.predictionData, ForecastMode.Main) ?? []
   );
   const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
@@ -302,6 +310,17 @@
     treatment: treatmentInspectionDialog,
   });
 </script>
+
+{#snippet snapshot()}
+  <div
+    class="first-reading h-full w-full overflow-hidden"
+    data-testid="plot-snapshot"
+    aria-hidden="true"
+  >
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
+    {@html plotSnapshot}
+  </div>
+{/snippet}
 
 {#snippet chartBody()}
   {#if !nightscout}
@@ -358,6 +377,9 @@
       heightClass={heightClass ?? (nightscout ? "h-(--ns-focus-height)" : undefined)}
       variant={nightscout ? "nightscout" : "default"}
       draw={plotDrawn}
+      scheduleStep={awaitingFirstPlot ? afterNextPaint : undefined}
+      onDrawn={() => (awaitingFirstPlot = false)}
+      placeholder={awaitingFirstPlot && plotSnapshot ? snapshot : undefined}
       bind:plotWidth
       bind:plotHeight
       appearance={{
@@ -369,22 +391,10 @@
         areaMode: chartAreaMode.current,
         areaOpacity: chartAreaOpacity.current,
       }}
-      predictions={{
-        show: effectiveShowPredictions,
-        displayMode: predictionDisplayMode.current,
-        enabled: predictionEnabled.current,
-      }}
+      predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       onTimeClick={openDayInReview}
     >
-      {#snippet placeholder()}
-        {#if plotSnapshot}
-          <div class="h-full w-full overflow-hidden" data-testid="plot-snapshot" aria-hidden="true">
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
-            {@html plotSnapshot}
-          </div>
-        {/if}
-      {/snippet}
       {#snippet belowPlot()}
         {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
@@ -448,8 +458,7 @@
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       iob={inspection.context.iob}
       noInsulinActionTime={inspection.context.noInsulinActionTime}
       cobMissingSettings={inspection.context.cobMissingSettings}
@@ -488,8 +497,7 @@
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       hasGlucoseContext={true}
       hasTreatmentContext={inspection.context.nearbyBolus != null ||
         inspection.context.nearbyCarbs != null}
@@ -517,8 +525,7 @@
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       hasGlucoseContext={true}
       hasDeliveryContext={inspection.context.basalRate != null}
       onClose={closeAllInspections}

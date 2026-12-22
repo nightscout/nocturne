@@ -2,6 +2,7 @@ using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -207,7 +208,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         }
 
         await using var ctx = Context(tenant);
-        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"))
+        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>())
             .WriterBucketsAsync(_at.AddDays(-1), _at.AddDays(-1), shownOnly: true, default);
 
         shown.Where(b => b.DataType == SourceDataTypes.Glucose).Should().ContainSingle()
@@ -302,7 +303,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         await conn.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
-        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsRepairJob);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync())!;
     }

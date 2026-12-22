@@ -59,6 +59,22 @@ public class EntryProjectionTests
         entry.Id.Should().Be("abc123legacy");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("abc123legacy")]
+    public void EveryProjection_NamesTheStoredRecord(string? legacyId)
+    {
+        var sg = CreateSensorGlucose();
+        sg.LegacyId = legacyId;
+        var mg = CreateMeterGlucose();
+        mg.LegacyId = legacyId;
+
+        EntryProjection.FromSensorGlucose(sg).RecordId.Should().Be(TestId);
+        EntryProjection.FromMeterGlucose(mg).RecordId.Should().Be(TestId);
+        EntryProjection.FromCalibration(new Calibration { Id = TestId, LegacyId = legacyId, Timestamp = TestTimestamp })
+            .RecordId.Should().Be(TestId);
+    }
+
     [Fact]
     public void FromSensorGlucose_FallsBackToGuidIdWhenNoLegacyId()
     {

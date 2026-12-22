@@ -154,6 +154,11 @@ public static class ServiceCollectionExtensions
                     options.EnableDetailedErrors();
                 }
 
+                if (config.LogLocksOutOfOrder)
+                {
+                    options.LogLocksOutOfOrder(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(LockOrder)));
+                }
+
                 options.EnableServiceProviderCaching();
                 options.AddInterceptors(
                     sp.GetRequiredService<TenantConnectionInterceptor>(),
@@ -272,6 +277,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICalibrationRepository, CalibrationRepository>();
         services.AddScoped<IBolusRepository, BolusRepository>();
         services.AddScoped<IBasalInjectionRepository, BasalInjectionRepository>();
+        services.AddScoped<ISitePlacementRepository, SitePlacementRepository>();
         services.AddScoped<ITempBasalRepository, TempBasalRepository>();
         services.AddScoped<IProfileActivationRepository, ProfileActivationRepository>();
         services.AddScoped<ICarbIntakeRepository, CarbIntakeRepository>();

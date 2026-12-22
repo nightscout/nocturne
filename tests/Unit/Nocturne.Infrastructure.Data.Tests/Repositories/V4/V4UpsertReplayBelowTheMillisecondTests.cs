@@ -70,7 +70,7 @@ public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
         {
             case "sensor glucose":
                 await ReplayAsync(
-                    new SensorGlucoseRepository(contexts, linker, audit, NullLogger<SensorGlucoseRepository>.Instance, changes.Object),
+                    new SensorGlucoseRepository(contexts, linker, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes.Object),
                     path,
                     sync => new SensorGlucose { Timestamp = At, Mgdl = 120, DataSource = "aaps", SyncIdentifier = sync });
                 break;

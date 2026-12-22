@@ -55,9 +55,16 @@ internal sealed class SpanState
     }
 
     /// <summary>
+    /// Opens a span the store will refuse, since a user-deleted row blocks it: it is written, so the refusal is
+    /// counted, and the folds do not see it.
+    /// </summary>
+    public void OpenUnseen(StateSpan span) => Opened.Add(span);
+
+    /// <summary>
     /// The read spans the folds changed, in one update by id, then the spans they opened, in one upsert
     /// in the order they were opened. An opened span a user-deleted row blocks wrote nothing and is
-    /// counted in <see cref="DecompositionResult.SkippedDeleted"/>. Each written span takes the owner of
+    /// counted in <see cref="DecompositionResult.SkippedDeleted"/>; one a row of another source holds wrote
+    /// nothing and the store counted it (<see cref="StateSpanUpsert.HeldByAnotherSource"/>). Each written span takes the owner of
     /// the span it was written from.
     /// </summary>
     /// <param name="service">Performs the update and the upsert.</param>
@@ -98,9 +105,9 @@ internal sealed class SpanState
         {
             foreach (var (span, upsert) in spans.Zip(upserted))
             {
-                if (upsert is null)
+                if (upsert is null or { HeldByAnotherSource: true })
                     continue;
-                var (written, outcome) = upsert;
+                var (written, outcome, _) = upsert;
                 var records = outcome switch
                 {
                     UpsertOutcome.Created => result.CreatedRecords,

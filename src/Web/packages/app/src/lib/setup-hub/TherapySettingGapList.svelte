@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import type { HTMLAttributes } from "svelte/elements";
   import type { TherapySettingGap } from "#lib/api/index.js";
   import {
@@ -20,11 +21,11 @@
 <ul data-testid="therapy-setting-gaps" {...rest}>
   {#each gaps as gap (gap.setting)}
     {#if gap.setting}
-      {@const copy = missingTherapySettingCopy(gap.setting)}
+      {@const copy = missingTherapySettingCopy(gap.setting, page.data.effectivePermissions)}
       <li>
-        {#if linked}
-          <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.href is resolved in missing-therapy-setting.svelte.ts -->
-          <a href={copy.href} class="font-medium text-foreground underline underline-offset-4">
+        {#if linked && copy.fix}
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.fix.href is resolved in missing-therapy-setting.svelte.ts -->
+          <a href={copy.fix.href} class="font-medium text-foreground underline underline-offset-4">
             {copy.label}.
           </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->

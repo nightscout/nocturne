@@ -22,7 +22,7 @@ RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
     && pnpm install --prod --frozen-lockfile --filter '@nocturne/app...' --store-dir /usr/local/share/pnpm
 WORKDIR /opt/nocturne/web/packages/app
 # Dockerfile.web's check of the imports the server makes, copied from it by the publisher.
-RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-origin-warning.js'); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
+RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-compression.js'); import('./server-origin-warning.js'); import('./server-imports.js').then((m) => m.assertServerImportsResolve()); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
 
 FROM ${BUILD_FROM}
 ARG BUILD_ARCH

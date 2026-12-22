@@ -28,7 +28,8 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 
 /// <summary>
 /// A caller whose own access ends on a date may change or delete only a role that no member
-/// outlasting them holds, and an edit of a role the Public member holds drops the cached public access.
+/// outlasting them holds, a caller limited to the last 24 hours only one that no member with full
+/// history holds, and an edit of a role the Public member holds drops the cached public access.
 /// </summary>
 public sealed class RoleControllerAccessEndTests : IDisposable
 {
@@ -71,7 +72,8 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         _dbContext.Subjects.Add(new SubjectEntity { Id = _callerSubjectId, Name = "Caller" });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = _callerMemberId, TenantId = _tenantId, SubjectId = _callerSubjectId, DirectPermissions = [Scope.RolesManage],
+            Id = _callerMemberId, TenantId = _tenantId, SubjectId = _callerSubjectId,
+            DirectPermissions = [Scope.RolesManage, Scope.GlucoseRead],
         });
 
         AddMember("Longer", null, _heldByLongerMember);
@@ -85,13 +87,13 @@ public sealed class RoleControllerAccessEndTests : IDisposable
             .Setup(i => i.GetForTenantAsync(_tenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 Invite(_invitedPast, null, revoked: false),
-                Invite(_invitedWithin, Now.AddDays(3), revoked: false),
+                Invite(_invitedWithin, Now.AddDays(3), revoked: false, limitTo24Hours: true),
                 Invite(_invitedPastButRevoked, null, revoked: true),
             ]);
     }
 
-    private MemberInviteRecord Invite(Guid roleId, DateTime? accessEndsAt, bool revoked) => new(
-        Guid.CreateVersion7(), _tenantId, null, _callerSubjectId, null, [roleId], null, null, false,
+    private MemberInviteRecord Invite(Guid roleId, DateTime? accessEndsAt, bool revoked, bool limitTo24Hours = false) => new(
+        Guid.CreateVersion7(), _tenantId, null, _callerSubjectId, null, [roleId], null, null, limitTo24Hours,
         Now.AddDays(7), null, 0, revoked ? Now : null, Now, [], accessEndsAt);
 
     private void AddMember(string name, DateTime? accessEndsAt, Guid roleId, bool isSystem = false)
@@ -327,10 +329,60 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var controller = BuildMixedController(new GrantCeiling(new HashSet<string> { Scope.RolesManage }, null, false));
 
         var created = await controller.CreateRole(new CreateRoleRequest("Helpers", null, [Scope.GlucoseRead]), CancellationToken.None);
-        var updated = await controller.UpdateRole(_heldByNobody, Edit(_heldByNobody), PublicAccess(), CancellationToken.None);
+        var updated = await controller.UpdateRole(
+            _heldByNobody, new UpdateRoleRequest("Helpers", null, [Scope.GlucoseRead, Scope.TreatmentsRead]), PublicAccess(), CancellationToken.None);
 
         ShouldRefuse(created, "Cannot grant 'glucose.read' because the caller does not hold it.");
-        ShouldRefuse(updated, "Cannot grant 'glucose.read' because the caller does not hold it.");
+        ShouldRefuse(updated, "Cannot grant 'treatments.read' because the caller does not hold it.");
+    }
+
+    private async Task<Guid> RoleAboveTheCallerAsync()
+    {
+        var id = Guid.CreateVersion7();
+        _dbContext.TenantRoles.Add(new TenantRoleEntity
+        {
+            Id = id, TenantId = _tenantId, Name = "auditor", Slug = "auditor", Permissions = [Scope.GlucoseRead, Scope.AuditManage],
+        });
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+        return id;
+    }
+
+    [Fact]
+    public async Task ARoleHoldingAPermissionTheCallerCouldNotGrant_isNeitherDeletedNorLosesIt()
+    {
+        var roleId = await RoleAboveTheCallerAsync();
+        var before = await RoleStateAsync(roleId);
+
+        ShouldRefuse(await ChangeAsync(BuildController(null), "delete", roleId, PublicAccess()), HttpContextExtensions.RoleHoldsMoreDetail);
+        ShouldRefuse(
+            await ChangeAsync(BuildController(null), "update", roleId, PublicAccess()), HttpContextExtensions.UngrantablePermissionRemovalDetail);
+
+        (await RoleStateAsync(roleId)).Should().Be(before, "a refusal writes nothing");
+    }
+
+    [Fact]
+    public async Task ARoleHoldingAPermissionTheCallerCouldNotGrant_mayHaveTheRestChanged()
+    {
+        var roleId = await RoleAboveTheCallerAsync();
+
+        var result = await BuildController(null).UpdateRole(
+            roleId, new UpdateRoleRequest("Auditors", null, [Scope.AuditManage]), PublicAccess(), CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+        (await RoleStateAsync(roleId)).Should().Be("Auditors|" + Scope.AuditManage);
+    }
+
+    [Fact]
+    public async Task GetRoles_saysWhichRolesAreAboveTheCallerAndWhatTheyMayNotChange()
+    {
+        var roleId = await RoleAboveTheCallerAsync();
+
+        var result = await BuildController(null).GetRoles(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, CancellationToken.None);
+
+        var roles = result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<TenantRoleDto>>().Subject;
+        roles.Where(r => r.AboveCaller).Select(r => r.Id).Should().Equal(roleId);
+        roles.Should().OnlyContain(r => r.LockedPermissions.Contains(Scope.AuditManage) && !r.LockedPermissions.Contains(Scope.GlucoseRead));
     }
 
     [Fact]
@@ -341,6 +393,70 @@ public sealed class RoleControllerAccessEndTests : IDisposable
 
         ShouldRefuse(await ChangeAsync(controller, "update", _heldByLongerMember, PublicAccess()));
         (await RoleStateAsync(_heldByLongerMember)).Should().Be(before);
+    }
+
+    private RoleController BuildLimitedController() =>
+        BuildMixedController(new GrantCeiling(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, null, HistoryClamped: true));
+
+    private async Task LimitShorterMemberAsync()
+    {
+        var member = await _dbContext.TenantMembers.SingleAsync(
+            m => m.TenantId == _tenantId && m.MemberRoles.Any(r => r.TenantRoleId == _heldByShorterMember));
+        member.LimitTo24Hours = true;
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
+    [Theory]
+    [InlineData("update", "member", HttpContextExtensions.RoleHeldWithFullHistoryDetail)]
+    [InlineData("delete", "member", HttpContextExtensions.RoleHeldWithFullHistoryDetail)]
+    [InlineData("update", "public", HttpContextExtensions.RoleHeldWithFullHistoryDetail)]
+    [InlineData("delete", "public", HttpContextExtensions.RoleHeldWithFullHistoryDetail)]
+    [InlineData("update", "invite", HttpContextExtensions.RoleInvitedWithFullHistoryDetail)]
+    [InlineData("delete", "invite", HttpContextExtensions.RoleInvitedWithFullHistoryDetail)]
+    public async Task ChangingARole_byACallerLimitedTo24Hours_isRefusedWhenFullHistoryIsReadThroughIt(string action, string held, string detail)
+    {
+        var roleId = held switch { "member" => _heldByLongerMember, "public" => _heldByPublic, _ => _invitedPast };
+        var before = await RoleStateAsync(roleId);
+
+        ShouldRefuse(await ChangeAsync(BuildLimitedController(), action, roleId, PublicAccess()), detail);
+
+        (await RoleStateAsync(roleId)).Should().Be(before, "a refusal writes nothing");
+    }
+
+    [Theory]
+    [InlineData("update", "limited-member")]
+    [InlineData("delete", "limited-member")]
+    [InlineData("update", "limited-invite")]
+    [InlineData("delete", "limited-invite")]
+    [InlineData("update", "nobody")]
+    [InlineData("delete", "nobody")]
+    public async Task ChangingARole_byACallerLimitedTo24Hours_isAllowedWhenOnlyLimitedAccessUsesIt(string action, string held)
+    {
+        await LimitShorterMemberAsync();
+        var roleId = held switch { "limited-member" => _heldByShorterMember, "limited-invite" => _invitedWithin, _ => _heldByNobody };
+        var before = await RoleStateAsync(roleId);
+
+        var result = await ChangeAsync(BuildLimitedController(), action, roleId, PublicAccess());
+
+        result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
+        (await RoleStateAsync(roleId)).Should().NotBe(before);
+    }
+
+    [Fact]
+    public async Task GetRoles_saysWhichRolesGiveMoreHistoryThanALimitedCallerCan()
+    {
+        await LimitShorterMemberAsync();
+        async Task<List<TenantRoleDto>> ReadAsync(RoleController controller) =>
+            (await controller.GetRoles(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, CancellationToken.None))
+                .Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<TenantRoleDto>>().Subject;
+
+        var limited = await ReadAsync(BuildLimitedController());
+        limited.Where(r => r.HeldWithFullHistory).Select(r => r.Id).Should().BeEquivalentTo([_heldByLongerMember, _heldByPublic]);
+        limited.Where(r => r.InvitedWithFullHistory).Select(r => r.Id).Should().BeEquivalentTo([_invitedPast]);
+
+        foreach (var unmarked in new[] { BuildController(null), BuildMixedController(null) })
+            (await ReadAsync(unmarked)).Should().OnlyContain(r => !r.HeldWithFullHistory && !r.InvitedWithFullHistory);
     }
 
     [Fact]

@@ -29,6 +29,21 @@ public interface IIobCobReader
     /// <param name="at">The instant the totals are read at, in Unix milliseconds.</param>
     /// <param name="ct">Cancels the read.</param>
     Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
+    /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
+    /// unless that one is of a later instant.
+    /// </summary>
+    Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
+
+    /// <summary>
+    /// The totals a device reported that hold at <paramref name="now"/>, as the live <see cref="ReadTotalAsync"/>
+    /// prefers them, and the temp basals it reads. For a reader the database hides the pump suspensions and the
+    /// therapy settings from, whose calculated total would differ from the owner's: where no device reported a
+    /// total it is unknown, never calculated. <see cref="IobCobReading.Inputs"/> holds nothing but the temp basals.
+    /// </summary>
+    Task<IobCobReading> ReadDeviceTotalsAsync(long now, CancellationToken ct = default);
 }
 
 /// <summary>The treatments the totals are calculated from.</summary>
@@ -43,6 +58,9 @@ public sealed record IobCobInputs(
 /// <param name="Inputs">The treatments the totals were calculated from.</param>
 public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs Inputs)
 {
+    /// <summary>The instant the totals were read at, in Unix milliseconds. Set by the reader.</summary>
+    public long At { get; init; }
+
     /// <summary>
     /// Whether a bolus, a temp basal or a pump suspension that reaches the insulin window stood behind
     /// <see cref="Iob"/>.

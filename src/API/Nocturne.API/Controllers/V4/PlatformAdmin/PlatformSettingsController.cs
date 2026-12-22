@@ -56,7 +56,7 @@ public class PlatformSettingsController : ControllerBase
     /// Google Health takes effect on the next request; bot settings require a frontend restart.
     /// </summary>
     [HttpPut("{category}")]
-    [RemoteCommand(Invalidates = ["GetAll", "Get"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Upsert(string category, [FromBody] UpsertPlatformSettingsRequest request)
@@ -72,7 +72,7 @@ public class PlatformSettingsController : ControllerBase
     /// Deletes platform settings for a category, removing all stored credentials.
     /// </summary>
     [HttpDelete("{category}")]
-    [RemoteCommand(Invalidates = ["GetAll", "Get"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string category)

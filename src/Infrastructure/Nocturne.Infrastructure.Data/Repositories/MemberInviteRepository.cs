@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
@@ -47,9 +48,10 @@ public class MemberInviteRepository : IMemberInviteRepository
     /// The maker's locks (<see cref="MemberCreations.LockMakerInForceAsync"/>) are held to the commit, so a removal or a
     /// lowered end either commits first and is read here, or waits; a removal then revokes this invite. A team reason
     /// keeps a membership in force when its direct reason goes, and a longer team reason hides the direct one's end, so
-    /// the direct reason is read by itself: what a member gives is bounded by it alone.
+    /// the direct reason is read by itself: what a member gives is bounded by it alone. The rest of what
+    /// <paramref name="maker"/> may give is read there too (<see cref="TenantMembershipRepository.RequireCallerAsync"/>).
     /// </remarks>
-    public virtual async Task<MemberInviteCreation> CreateAsync(NewMemberInvite invite, CancellationToken ct)
+    public virtual async Task<MemberInviteCreation> CreateAsync(NewMemberInvite invite, CallerStanding? maker, CancellationToken ct)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(Standalone, invite.TenantId, ct);
         var db = unit.Context;
@@ -61,6 +63,7 @@ public class MemberInviteRepository : IMemberInviteRepository
                 if (await TenantMembershipRepository.DirectReasonInForceAsync(
                         db, invite.TenantId, invite.CreatedBySubjectId, invite.CreatedAt, token) is not { } direct)
                     return new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerAccessFromTeam);
+                await TenantMembershipRepository.RequireCallerAsync(unit, invite.TenantId, maker, token);
 
                 var accessEndsAt = TimeBounds.Earlier(invite.AccessEndsAt, direct.AccessEndsAt);
                 if (accessEndsAt is not null

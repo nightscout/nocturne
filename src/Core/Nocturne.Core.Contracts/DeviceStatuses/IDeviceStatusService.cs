@@ -159,6 +159,13 @@ public interface IDeviceStatusService
     Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// What an erasure of the deleted status <paramref name="id"/> takes: its
+    /// <see cref="GetDeviceStatusTombstonesAsync"/>, and the deleted override spans stored under its key that hold
+    /// only what the status sent.
+    /// </summary>
+    Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes the statuses <paramref name="find"/> matches, at most
     /// <see cref="GetDeviceStatusesAsync"/>'s first 10,000, as legacy Nightscout caps a bulk delete.
     /// </summary>

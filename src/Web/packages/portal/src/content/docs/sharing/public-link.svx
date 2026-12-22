@@ -73,6 +73,10 @@ independently:
 | Food & meals | Your saved food items and the meals you have logged |
 | Reports | The report pages, such as the day-by-day and profile reports |
 
+The dashboard shows the insulin on board and the carbs on board only when
+**Treatments** and **Device status** are both on, and only when your pump or closed
+loop reported them.
+
 When public access is first switched on, only **Blood glucose** is shared. Every
 other category stays private until you deliberately switch it on, so a link you
 turn on and forget about never quietly widens.

@@ -21,9 +21,6 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// </remarks>
 public class OAuthGrantRepository : IOAuthGrantRepository
 {
-    /// <summary>First key of the two-key advisory lock form for a consent of one subject to one client.</summary>
-    private const int ConsentLockClass = 0x4E47_434E;
-
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
 
@@ -476,8 +473,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<bool> LockConsentAsync(Guid clientEntityId, Guid subjectId, CancellationToken ct)
     {
         var db = OwnUnit("Serialising consents holds a lock to the commit of the caller's unit of work.").Context;
-        await db.LockForTransactionAsync(ConsentLockClass, $"{db.TenantId}|{subjectId}|{clientEntityId}", ct);
         var tenantId = db.TenantId;
+        await db.LockConsentKeyAsync($"{tenantId}|{subjectId}|{clientEntityId}", ct);
         await MemberCreations.LockMemberAsync(db, tenantId, subjectId, ct);
         return await db.TenantMembers.AnyAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, ct);
     }

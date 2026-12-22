@@ -2096,6 +2096,7 @@ public partial class TandemE2eSyncTests
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
 
         private static Task<bool> Record<T>(List<T> sink, IEnumerable<T> records)
         {
@@ -2184,6 +2185,9 @@ public partial class TandemE2eSyncTests
 
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+
+        public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
 
         public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());

@@ -34,18 +34,26 @@ public class PebbleControllerTests
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
     private List<UploaderSnapshot> _uploaderSnapshotsNewestFirst = [];
     private int _requestedSgvCount;
+    private long? _requestedSgvToMills;
     private int _requestedCalCount;
+    private Entry[] _calsNewestFirst = [];
 
     private PebbleController NewController(string? tenantUnits, params Entry[] newestFirst)
     {
         _entryService
-            .Setup(s => s.GetEntriesAsync("sgv", It.IsAny<int>(), 0, It.IsAny<CancellationToken>()))
-            .Callback<string?, int, int, CancellationToken>((_, count, _, _) => _requestedSgvCount = count)
-            .ReturnsAsync(() => newestFirst.Take(_requestedSgvCount).ToArray());
+            .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) =>
+            {
+                _requestedSgvCount = q.Count;
+                _requestedSgvToMills = q.ToMills;
+            })
+            .ReturnsAsync((EntryQuery q, CancellationToken _) =>
+                newestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
         _entryService
-            .Setup(s => s.GetEntriesAsync("cal", It.IsAny<int>(), 0, It.IsAny<CancellationToken>()))
-            .Callback<string?, int, int, CancellationToken>((_, count, _, _) => _requestedCalCount = count)
-            .ReturnsAsync(Array.Empty<Entry>());
+            .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) => _requestedCalCount = q.Count)
+            .ReturnsAsync((EntryQuery q, CancellationToken _) =>
+                _calsNewestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
 
         _appearance
             .Setup(a => a.GetTenantAppearanceAsync(TenantId, It.IsAny<CancellationToken>()))
@@ -85,6 +93,9 @@ public class PebbleControllerTests
             Mills = Now - minutesAgo * 60_000L,
         };
 
+    private static Entry Cal(double slope, int minutesAgo) =>
+        new() { Type = "cal", Slope = slope, Intercept = 30_000, Scale = 1, Mills = Now - minutesAgo * 60_000L };
+
     private static async Task<PebbleResponse> Get(
         PebbleController controller,
         string? units = null,
@@ -111,6 +122,49 @@ public class PebbleControllerTests
         var bg = FirstBg(await Get(controller));
 
         bg.GetProperty("sgv").GetString().Should().Be("113");
+    }
+
+    [Fact]
+    public async Task AReadingDatedHoursAhead_IsNotTheCurrentOne()
+    {
+        var controller = NewController("mg/dl", Sgv(300, -180), Sgv(113, 5));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("113");
+        _requestedSgvToMills.Should().Be(Now + 5 * 60_000L);
+    }
+
+    [Fact]
+    public async Task ACalibrationDatedHoursAhead_IsNotTheCurrentOne()
+    {
+        _calsNewestFirst = [Cal(900, -180), Cal(800, 60)];
+        var controller = NewController("mg/dl", Sgv(113, 5));
+
+        var response = await Get(controller);
+
+        response.Cals.Should().ContainSingle().Which.Slope.Should().Be(800);
+    }
+
+    [Fact]
+    public async Task ACalibrationDatedFourMinutesAhead_IsStillTheCurrentOne()
+    {
+        _calsNewestFirst = [Cal(900, -4), Cal(800, 60)];
+        var controller = NewController("mg/dl", Sgv(113, 5));
+
+        var response = await Get(controller);
+
+        response.Cals.Should().ContainSingle().Which.Slope.Should().Be(900);
+    }
+
+    [Fact]
+    public async Task AReadingDatedFourMinutesAhead_IsStillTheCurrentOne()
+    {
+        var controller = NewController("mg/dl", Sgv(300, -4), Sgv(113, 5));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("300");
     }
 
     [Fact]

@@ -172,9 +172,9 @@ public static class RuleDataNeeds
             case AlertConditionType.GlucoseExtreme:
                 b.GlucoseSeries = true;
                 break;
-            // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
-            // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
-            // SensorContext carries what they read.
+                // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
+                // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
+                // SensorContext carries what they read.
         }
 
         // A judged glucose leaf is unknown while the sensor reports a state other than ok.

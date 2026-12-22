@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
@@ -40,16 +41,14 @@ internal static class TeamReasonWrites
     /// <summary>How many times <see cref="RunAsync{T}"/> runs a write that wrote nothing before it gives up.</summary>
     internal const int Attempts = 5;
 
-    /// <summary>Stops the team's access to <paramref name="tenantId"/>. False when it has none.</summary>
-    public static async Task<Written<bool>> StopAsync(
-        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, DateTime now,
-        CancellationToken ct) =>
-        await RunWithNoticesAsync<bool>(
+    /// <inheritdoc cref="TeamRepository.LockAccessStopAsync"/>
+    public static Task<Written<OwnerDecision>> StopAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, Guid? stoppedBy,
+        DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync<OwnerDecision>(
             "stop",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, token) is { } changes
-                ? (true, changes)
-                : (false, null),
+            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy, now, token),
             grantRevocation, now, ct);
 
     /// <summary>
@@ -209,11 +208,11 @@ internal static class TeamReasonWrites
     /// <inheritdoc cref="TenantMembershipRepository.LockRoleEditAsync"/>
     public static Task<TenantRoleUpdate> EditRoleAsync(
         INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid roleId,
-        TenantRoleEdit edit, Guid? editorSubjectId, DateTime now, CancellationToken ct) =>
+        TenantRoleEdit edit, CallerStanding? editor, DateTime now, CancellationToken ct) =>
         RunAsync(
             "role edit",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            (unit, token) => TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editorSubjectId, now, token),
+            (unit, token) => TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editor, now, token),
             grantRevocation, now, ct);
 
     /// <summary>
@@ -271,7 +270,7 @@ internal static class TeamReasonWrites
     /// <see cref="Attempts"/> times. Returns with the outcome the notices the committed write owes the owners
     /// of the sites (<see cref="TeamReasonChanges.WithStaffNotices"/>), which the caller files.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="TeamWriteContendedException">
     /// <paramref name="write"/> wrote nothing on every attempt: a staff member joined between each read and
     /// its locks, which only a flood of joins sustains.
     /// </exception>
@@ -299,7 +298,7 @@ internal static class TeamReasonWrites
             }
         }
 
-        throw new InvalidOperationException($"The {name} found a new staff member under its locks on each of {Attempts} attempts.");
+        throw new TeamWriteContendedException(name, Attempts);
     }
 
     /// <summary><see cref="RunWithNoticesAsync{T}"/> for a write that owes no notice.</summary>

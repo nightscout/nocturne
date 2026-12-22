@@ -44,6 +44,18 @@ public class SyncResult
     /// before is kept.
     /// </summary>
     public int ItemsUnreadable { get; set; }
+
+    /// <summary>
+    /// Records the run took but for a dose the source holds in a form the connector could not read. What was
+    /// stored of that dose is kept.
+    /// </summary>
+    public int DosesUnreadable { get; set; }
+
+    /// <summary>
+    /// Records the run fetched but did not write because a stored row of another source holds their
+    /// legacy id. That row is left as it is.
+    /// </summary>
+    public int ItemsHeldByAnotherSource { get; set; }
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

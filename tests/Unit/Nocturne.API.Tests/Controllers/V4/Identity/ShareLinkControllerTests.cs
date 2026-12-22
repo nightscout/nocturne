@@ -136,6 +136,53 @@ public sealed class ShareLinkControllerTests
         _service.Verify(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(true, "add", true)]
+    [InlineData(true, "swap", true)]
+    [InlineData(true, "remove", false)]
+    [InlineData(true, "keep", false)]
+    [InlineData(false, "add", false)]
+    public async Task SetShareLinkScopes_byAClampedCaller_isRefusedOnlyWhenItAddsToAFullHistoryShare(
+        bool fullHistory, string change, bool refused)
+    {
+        ServiceAnswersEveryWrite();
+        _service.Setup(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ShareLinkDto { Enabled = true, FullHistory = fullHistory, Scopes = [Scope.GlucoseRead, Scope.DevicesRead] });
+        var controller = BuildController(
+            historyClamped: true, Scope.SharingManage, Scope.GlucoseRead, Scope.DevicesRead, Scope.TreatmentsRead);
+        List<string> scopes = change switch
+        {
+            "add" => [Scope.GlucoseRead, Scope.DevicesRead, Scope.TreatmentsRead],
+            "swap" => [Scope.GlucoseRead, Scope.TreatmentsRead],
+            "remove" => [Scope.GlucoseRead],
+            _ => [Scope.DevicesRead, Scope.GlucoseRead],
+        };
+
+        var result = await controller.SetShareLinkScopes(new SetShareScopesRequest(scopes), CancellationToken.None);
+
+        if (refused)
+            ShouldRefuseTheHistoryCeiling(result.Result);
+        else
+            result.Result.Should().BeOfType<OkObjectResult>();
+        _service.Verify(
+            s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()),
+            refused ? Times.Never() : Times.Once());
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task GetShareLink_saysWhetherTheCallerMayAddACategory(bool clamped, bool fullHistory, bool mayNotAdd)
+    {
+        ShareHasFullHistory(fullHistory);
+
+        var result = await BuildController(historyClamped: clamped, Scope.SharingManage).GetShareLink(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<ShareLinkDto>()
+            .Which.CallerMayNotAddScopes.Should().Be(mayNotAdd);
+    }
+
     [Fact]
     public async Task Reveal_ofA24HourShare_byAClampedCaller_isAllowed()
     {

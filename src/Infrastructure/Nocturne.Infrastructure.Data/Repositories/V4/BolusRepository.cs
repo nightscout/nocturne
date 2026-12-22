@@ -87,6 +87,19 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var algorithm = BolusKind.Algorithm.ToString();
+        return await PagedRead(
+                ctx.Boluses.AsNoTracking(), from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false,
+                query => OfSources(query.Where(e => e.BolusKind == algorithm), dataSources))
+            .Select(e => e.Timestamp)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Bolus>> GetUnattributedAsync(DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

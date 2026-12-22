@@ -1,3 +1,4 @@
+import { pendingQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +9,6 @@ const { store } = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     store: {
-      bgDelta: 4,
       lastUpdated: now,
       now,
       connectionPresentation: "pending",
@@ -19,6 +19,7 @@ const { store } = vi.hoisted(() => {
       carbIntakes: [],
       trackerInstances: [],
       trackerDefinitions: [],
+      readFailed: () => false,
     },
   };
 });
@@ -32,13 +33,16 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
-  getCurrentBatteryStatus: () => new Promise(() => {}),
+  getCurrentBatteryStatus: () => pendingQuery(),
 }));
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () => new Promise(() => {}),
+  getMultiPeriodStatistics: () => pendingQuery(),
 }));
 
 import WidgetGrid from "./WidgetGrid.svelte";
+
+/** Imported with the grid, so they show no placeholder while a component loads. */
+const WITH_THE_GRID: TopWidgetId[] = [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd];
 
 const cellHeights = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>("[data-slot=card] section")].map(
@@ -57,7 +61,8 @@ describe("WidgetGrid", () => {
       for (const width of [1440, 375]) {
         await page.viewport(width, 900);
         const { container, unmount } = render(WidgetGrid, { widgets });
-        expect(page.getByText("Loading").elements()).toHaveLength(widgets.length);
+        const loaded = widgets.filter((id) => !WITH_THE_GRID.includes(id));
+        expect(page.getByText("Loading").elements()).toHaveLength(loaded.length);
         const placeholderHeights = cellHeights(container);
 
         // The first test in a cold run also waits on the widgets' first dynamic imports,

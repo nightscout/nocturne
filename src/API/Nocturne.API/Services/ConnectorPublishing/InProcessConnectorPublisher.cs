@@ -41,6 +41,8 @@ public class InProcessConnectorPublisher : IConnectorPublisher
 
     public int Refused => _skips.Refused;
 
+    public int HeldByAnotherSource => _skips.HeldByAnotherSource;
+
     /// <summary>
     /// Initializes a new instance of <see cref="InProcessConnectorPublisher"/>.
     /// </summary>

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ChartThresholdsDto } from "@nocturne/api-client";
-import { FALLBACK_GLUCOSE_THRESHOLDS } from "@nocturne/charts/core";
+import { FALLBACK_GLUCOSE_THRESHOLDS, GLUCOSE_NEUTRAL_COLOR } from "@nocturne/charts/core";
 import Harness from "./GlucoseSparklineHarness.test.svelte";
 
 const realtime = vi.hoisted(() => ({
@@ -18,6 +18,12 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
     }),
   };
 });
+
+/** What the server sends for a tenant with no profile. */
+const NO_CUTS_SERVED = { veryLow: 0, low: 0, high: 0, veryHigh: 0 };
+
+const neutralTrace = (container: HTMLElement) =>
+  container.querySelector(`path[stroke="${GLUCOSE_NEUTRAL_COLOR}"]`);
 
 const dayStartMills = Date.UTC(2026, 9, 6);
 const entries = [90, 140, 200].map((mgdl, i) => ({
@@ -44,6 +50,10 @@ const HIGHEST = 200;
 const fallbackCeiling = Math.max(FALLBACK_GLUCOSE_THRESHOLDS.veryHigh, HIGHEST) * 1.05;
 
 describe("GlucoseSparkline day domain", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+  });
+
   const hour = 3_600_000;
   const berlinDays = [
     { name: "25 hour day", start: 1792879200000, end: 1792969200000 },
@@ -92,15 +102,30 @@ describe("GlucoseSparkline day domain", () => {
   }
 });
 
-describe("GlucoseSparkline thresholds", () => {
+describe("GlucoseSparkline while the thresholds are not known", () => {
   beforeEach(() => {
     realtime.chartThresholds = null;
   });
 
-  it("draws a trace with no therapy state in the store", async () => {
-    const { container } = render(Harness, { entries });
+  it("draws the trace in one neutral colour, with no range and no threshold lines", async () => {
+    const { container } = render(Harness, { entries, detailed: true, rangeBand: true });
 
-    await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
+    await expect.poll(() => neutralTrace(container)).not.toBeNull();
+    expect(container.querySelectorAll("linearGradient")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
+    expect(container.innerHTML).not.toContain("glucose-");
+  });
+
+  it("draws the supplied thresholds all the same", async () => {
+    const offset = await veryLowBoundaryOffset({ veryLow: 80, low: 100, high: 160, veryHigh: 300 });
+
+    expect(offset).toBeCloseTo(boundaryOffset(80, 300 * 1.05), 2);
+  });
+});
+
+describe("GlucoseSparkline thresholds", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
   });
 
   it("sizes its axis to its own readings above the shared very-high cut", async () => {
@@ -164,6 +189,10 @@ describe("GlucoseSparkline thresholds", () => {
 });
 
 describe("GlucoseSparkline range band", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+  });
+
   it("shades the range from the low to the high threshold behind the trace", async () => {
     const { container } = render(Harness, {
       entries,

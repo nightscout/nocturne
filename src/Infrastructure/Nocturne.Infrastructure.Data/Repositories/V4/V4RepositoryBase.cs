@@ -100,10 +100,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> created,
         IReadOnlyList<TModel> updated,
         IReadOnlyList<TModel> deleted,
+        IReadOnlyCollection<Guid> hidden,
         WriteOrigin origin,
         CancellationToken ct) =>
         _changes?.PublishAsync(
-            new RecordsChanged([new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)]), ct)
+            new RecordsChanged([new RecordTypeChange(typeof(TModel), origin, created, updated, deleted) { Hidden = hidden }]), ct)
         ?? Task.CompletedTask;
 
     /// <summary>
@@ -140,6 +141,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
     /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
     /// holds it, so its entry is announced as that pull.
+    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -149,9 +151,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         CancellationToken ct,
         IReadOnlyList<TModel>? vacated = null,
         IReadOnlyList<TModel>? promoted = null,
-        bool reannounced = false)
+        bool reannounced = false,
+        IReadOnlyCollection<Guid>? hidden = null)
     {
-        await PublishAsync(created, updated, deleted, origin, ct);
+        await PublishAsync(created, updated, deleted, hidden ?? [], origin, ct);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -414,6 +417,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (extra != null) query = extra(query);
         return query.ExcludeDuplicatesWhereFlagged();
     }
+
+    /// <summary>The rows of any of <paramref name="dataSources"/>, or every row when it is null.</summary>
+    protected static IQueryable<TEntity> OfSources(IQueryable<TEntity> query, IReadOnlyCollection<string>? dataSources) =>
+        dataSources is null ? query : query.Where(e => e.DataSource != null && dataSources.Contains(e.DataSource));
 
     /// <summary>Returns the records sharing <paramref name="correlationId"/>.</summary>
     public async Task<IEnumerable<TModel>> GetByCorrelationIdAsync(Guid correlationId, CancellationToken ct = default)
@@ -962,9 +969,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         ctx.Set<TEntity>().Add(entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
-        await DedupCommittedAsync([entity], ct);
+        var moves = await DedupCommittedAsync([entity], [], ct);
         var created = ToDomain(entity);
-        await RaiseBroadcastAsync([created], [], [], origin, ct);
+        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden);
+        await AnnounceShownAsync(moves, [], origin, ct);
         await AnnouncePromotedAsync(promoted, [entity.Id], origin, ct);
         return created;
     }
@@ -1053,7 +1061,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await SaveWriteAsync(ctx, entity, before.Timestamp, promoted, ct);
         var updated = ToDomain(entity);
         if (materiallyChanged)
-            await RaiseBroadcastAsync([], [updated], [], origin, ct, vacated: [before]);
+            await RaiseBroadcastAsync([], [updated], [], origin, ct, vacated: [before], hidden: HiddenCopies([entity]));
         else
             await ReportWrittenAsync();
         await AnnouncePromotedAsync(promoted, materiallyChanged ? [id] : [], origin, ct);
@@ -1159,13 +1167,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         if (inserted.Count > 0 || split.UpdatedInPlace.Count > 0)
         {
-            await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), ct);
+            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, ct);
             await RaiseBroadcastAsync(
                 inserted.Select(i => outcomes[i.LegacyId].Record).ToList(),
                 split.MateriallyChanged.Select(ToDomain).ToList(),
                 [],
                 origin, ct,
-                vacated: split.Vacated);
+                vacated: split.Vacated,
+                hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)));
+            await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
         }
 
         Logger.LogSkippedDeleted(typeof(TModel).Name, skippedDeleted);
@@ -1235,7 +1245,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Broadcasts what a restore brought back into normal reads: a restored row that normal reads
     /// show is re-added as a create, and a live copy promoted to its group's primary, or a primary whose
     /// group the restore re-identified, as an update. A restored copy that is not its group's primary
-    /// stays hidden, so it is not announced.
+    /// stays hidden, so it is not announced, and the live primary a restored row replaced goes out as hidden.
     /// </summary>
     private async Task BroadcastRestoreAsync(
         NocturneDbContext ctx, GroupRestore<TEntity> restore, WriteOrigin origin, CancellationToken ct)
@@ -1253,7 +1263,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
-        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true);
+        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true, hidden: restore.Demoted);
 
         await AnnouncePromotedAsync(restore.StreamPromoted, candidates, origin, ct);
     }
@@ -1274,10 +1284,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>The live records of <paramref name="ids"/>.</summary>
     private async Task<IReadOnlyList<TModel>> LoadAsync(
-        NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? narrow = null) =>
         ids.Count == 0
             ? []
-            : (await ctx.Set<TEntity>().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct))
+            : (await (narrow ?? (rows => rows))(ctx.Set<TEntity>().AsNoTracking().Where(e => ids.Contains(e.Id))).ToListAsync(ct))
                 .Select(ToDomain).ToList();
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.CountAsync" />
@@ -1365,7 +1376,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
         }
 
-        await AnnouncePromotedAsync(result.StreamPromoted, [], origin, ct);
+        await AnnouncePromotedAsync(result.StreamPromoted, result.Collapsed ? [] : [.. result.Promoted, .. result.Reidentified], origin, ct);
 
         return result.Count;
     }
@@ -1517,26 +1528,68 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// The write reports again in <see cref="RaiseBroadcastAsync"/>, which the paths without dedup
     /// reach straight from their commit.
     /// </summary>
-    private async Task DedupCommittedAsync(IReadOnlyList<TEntity> inserted, CancellationToken ct)
+    /// <returns>
+    /// What the linking changed in what reads show, for the write's broadcast; nothing when it failed. A
+    /// client follows every glucose stream, so linking tells it only whether a reading this write inserted
+    /// or updated (<paramref name="updated"/>) is a copy: linking stamps the other stored readings it moves,
+    /// and announces none of them (<see cref="AnnounceShownAsync"/>).
+    /// </returns>
+    private async Task<CopyMoves> DedupCommittedAsync(
+        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct)
     {
         try
         {
             if (inserted.Count == 0 || _linker is null || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
-                return;
+                return CopyMoves.None;
 
             try
             {
-                await _linker.DeduplicateBatchAsync(recordType, LinkedRecordTypes.InputsOf(recordType, inserted), ct);
+                var linked = await _linker.DeduplicateBatchAsync(recordType, LinkedRecordTypes.InputsOf(recordType, inserted), ct);
+                if (linked is null)
+                    return CopyMoves.None;
+                return recordType == RecordType.SensorGlucose
+                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Concat(updated).Select(e => e.Id))], linked.Promoted)
+                    : new CopyMoves(linked.Hidden, linked.Promoted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Logger.LogWarning(ex, "Failed to deduplicate {Type} batch of {Count}", recordType, inserted.Count);
+                return CopyMoves.None;
             }
         }
         finally
         {
             await ReportWrittenAsync();
         }
+    }
+
+    /// <summary>The records linking an insert left hidden, and the stored ones it made reads show.</summary>
+    private readonly record struct CopyMoves(IReadOnlyCollection<Guid> Hidden, IReadOnlyCollection<Guid> Promoted)
+    {
+        public static CopyMoves None { get; } = new([], []);
+
+        /// <summary><see cref="Hidden"/> with <paramref name="copies"/>, whose flags were read before the linking.</summary>
+        public IReadOnlyCollection<Guid> HiddenWith(IEnumerable<Guid> copies) => [.. Hidden.Union(copies.Except(Promoted))];
+    }
+
+    /// <summary>The rows of <paramref name="written"/> that reads hide as copies.</summary>
+    protected static IReadOnlyCollection<Guid> HiddenCopies(IEnumerable<TEntity> written) =>
+        [.. written.OfType<IDuplicateFlagged>().Where(e => e.IsDuplicate).Select(e => e.Id)];
+
+    /// <summary>
+    /// Announces the stored records a live insert's linking made reads show, as updates of them. A row of
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it. Silent for glucose
+    /// (<see cref="DedupCommittedAsync"/>).
+    /// </summary>
+    private async Task AnnounceShownAsync(
+        CopyMoves moves, IReadOnlyCollection<TEntity> broadcast, WriteOrigin origin, CancellationToken ct)
+    {
+        List<Guid> shown = [.. moves.Promoted.Except(broadcast.Select(e => e.Id))];
+        if (origin != WriteOrigin.Live || shown.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() == RecordType.SensorGlucose)
+            return;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await RaiseBroadcastAsync([], await LoadAsync(ctx, shown, ct), [], origin, ct, reannounced: true);
     }
 
     /// <summary>
@@ -1553,7 +1606,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>
     /// Announces rows a committed write made canonical in place of the rows it displaced, as a write of
     /// them: the stream a reader follows now shows them, and no earlier event told it of them. A row in
-    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it.
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it, and so is a row a
+    /// later change of the same write made secondary again.
     /// </summary>
     protected async Task AnnouncePromotedAsync(
         IReadOnlyCollection<Guid> ids, IReadOnlyCollection<Guid> broadcast, WriteOrigin origin, CancellationToken ct)
@@ -1563,8 +1617,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        await RaiseBroadcastAsync(await LoadAsync(ctx, unannounced, ct), [], [], origin, ct, reannounced: true);
+        await RaiseBroadcastAsync(await LoadAsync(ctx, unannounced, ct, Announceable), [], [], origin, ct, reannounced: true);
     }
+
+    /// <summary>
+    /// Narrows the rows <see cref="AnnouncePromotedAsync"/> loads to those still worth announcing. A type
+    /// overrides it when a later change of the same write can undo a promotion, as a stream flag made
+    /// secondary again does. Default every row.
+    /// </summary>
+    protected virtual IQueryable<TEntity> Announceable(IQueryable<TEntity> rows) => rows;
 
     /// <summary>
     /// Runs first inside the bulk write's transaction, before any row is written. Default nothing.
@@ -1592,7 +1653,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     public Task<BulkWrite<TModel>> BulkCreateAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: false, ct);
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: false, replaced: [], ct);
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertAsync" />
     /// <remarks>
@@ -1603,7 +1664,39 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </remarks>
     public Task<BulkWrite<TModel>> BulkUpsertAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, ct);
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced: [], ct);
+
+    /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync" />
+    public Task<BulkWrite<TModel>> BulkUpsertReplacingAsync(
+        IEnumerable<TModel> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default)
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced, ct);
+
+    /// <remarks>
+    /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do
+    /// not depend on which of them its caller could read, and none is answered.
+    /// </remarks>
+    private static Task DeleteReplacedAsync(
+        NocturneDbContext ctx, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct) =>
+        ctx.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var deleted = 0;
+                foreach (var rows in replaced)
+                {
+                    var forms = LegacyKeyCase.LookupForms<TEntity>(rows.LegacyIds);
+                    var deletes = await ctx.SparingAsync(
+                        ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId)),
+                        rows.Kept,
+                        rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
+                        token);
+                    foreach (var (query, copies) in deletes)
+                        deleted += await ctx.AuditedSoftDeleteAsync(
+                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
+                }
+
+                return deleted;
+            },
+            ct);
 
     /// <summary>
     /// The body of <see cref="BulkCreateAsync"/> and <see cref="BulkUpsertAsync"/>. Virtual so a type
@@ -1619,7 +1712,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// or overwrites a writer that landed in between, as any two concurrent upserts may.
     /// </remarks>
     protected virtual async Task<BulkWrite<TModel>> BulkWriteAsync(
-        List<TModel> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<TModel> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
@@ -1631,6 +1725,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
                 promoted.Clear();
                 await BeginBulkWriteAsync(ctx, token);
+                if (replaced.Count > 0)
+                    await DeleteReplacedAsync(ctx, replaced, token);
                 var legacy = updateByLegacyId
                     ? await SplitLegacyIdUpdatesAsync(ctx, records, token)
                     : UpsertSplit.Empty(records.Select(ToEntity).ToList());
@@ -1662,7 +1758,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
                 return (upserts, toInsert);
             },
-            standsWithoutCheck: attempt => attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
+            standsWithoutCheck: attempt =>
+                replaced.Count == 0 && attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
             ct: ct);
 
         var (upserts, inserted) = written;
@@ -1678,13 +1775,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
-                await DedupCommittedAsync(inserted, ct);
+                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
                     upserts.MateriallyChanged.Select(e => Answered(upserts, e)).ToList(),
                     [],
                     origin, ct,
-                    vacated: upserts.Vacated);
+                    vacated: upserts.Vacated,
+                    hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)));
+                await AnnounceShownAsync(moves, upserts.MateriallyChanged, origin, ct);
                 await AnnouncePromotedAsync(
                     promoted,
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],

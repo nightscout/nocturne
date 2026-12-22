@@ -1166,59 +1166,59 @@ public class TreatmentDecomposerBatchTests : IDisposable
             new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)], RecordAccepted: true));
     }
 
+    /// <summary>
+    /// A pump suspend that is an upstream edit of a record write-back sent opens its suspension span under the
+    /// record's owner, as the device event beside it is stored.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_AnUpstreamEditOfAPumpSuspend_OpensItsSpanUnderTheOwner()
+    {
+        using var pull = NightscoutPull.Begin();
+        const string legacyId = "suspend-sync-3a7c";
+        var sent = PulledSuspend("66f0a1b2c3d4e0f6a7b8c9d0", legacyId, "sent");
+        _deviceEventRepoMock
+            .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
+        _deviceEventRepoMock
+            .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriteBackSendable(legacyId, "aaps", WriteBackFingerprint.Of(sent))]);
+        _deviceEventRepoMock
+            .Setup(x => x.GetDecomposedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        List<StateSpan> spans = [];
+        _stateSpanServiceMock
+            .Setup(x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => spans.Add(span))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+
+        await _decomposer.DecomposeBatchAsync([PulledSuspend("66f0a1b2c3d4e0f6a7b8c9d1", legacyId, "edited")], WriteOrigin.Live);
+
+        spans.Should().ContainSingle().Which.Source.Should().Be("aaps");
+    }
+
+    private static Treatment PulledSuspend(string id, string identifier, string notes) => new()
+    {
+        Id = id,
+        UpstreamIdentifier = identifier,
+        EventType = "Pump Suspend",
+        Notes = notes,
+        Mills = 1700000000000,
+        DataSource = "nightscout-connector",
+    };
+
     /// <summary>The real keys, recording what is stamped as an applied upstream edit instead of writing it.</summary>
-    private sealed class SentRecordingKeys(IDecomposedTreatmentKeys keys) : IDecomposedTreatmentKeys
+    private sealed class SentRecordingKeys(IDecomposedTreatmentKeys keys) : DelegatingDecomposedTreatmentKeys(keys)
     {
         public List<WriteBackSentRecord> Applied { get; } = [];
 
-        public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-            => keys.RecordSentAsync(records, ct);
-
-        public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        public override Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
         {
             Applied.AddRange(records);
             return Task.CompletedTask;
         }
-
-        public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-            => keys.RecordSendingAsync(records, ct);
-
-        public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
-            => keys.GetSentRowsAsync(rowIds, ct);
-
-        public Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
-            => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
-
-        public Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
-
-        public Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetHeldClientIdsAsync(legacyIds, ct);
-
-        public Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetStoredGroupRowsAsync(legacyIds, ct);
-
-        public Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetDeletedLegacyIdsAsync(legacyIds, ct);
-
-        public Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
-            => keys.GetLiveInvalidLegacyIdsAsync(ct);
-
-        public Task StoreDeletedAsync(
-            IReadOnlyCollection<V4Models.IV4Record> records, IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
-            => keys.StoreDeletedAsync(records, spans, ct);
-
-        public Task<ClientIdRekey> RekeyClientIdsAsync(
-            string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
-            => keys.RekeyClientIdsAsync(source, equivalents, ct);
-
-        public Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
-            string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetFingerprintsFromSourceAsync(source, legacyIds, ct);
-
-        public Task StampUnfingerprintedAsync(
-            string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
-            => keys.StampUnfingerprintedAsync(source, fingerprints, ct);
     }
 
     private static readonly DateTime PulledAt = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime;

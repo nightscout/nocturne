@@ -92,7 +92,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
     private async Task<Dictionary<Activity, PlannedIdentity>> PlanAsync(IReadOnlyList<Activity> activities, CancellationToken ct)
     {
-        if (!NightscoutPull.IsUnderWay)
+        if (!ReadFromNightscout)
             return new Dictionary<Activity, PlannedIdentity>(ReferenceEqualityComparer.Instance);
 
         var now = _time.GetUtcNow();
@@ -208,6 +208,12 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         for (var i = 0; i < activities.Count; i++)
         {
             var activity = activities[i];
+            if (SkipsUndated && ActivityTime.IsUndated(activity))
+            {
+                result.SkippedUndated++;
+                continue;
+            }
+
             NormalizeMills(activity, receivedAt);
             switch (Classify(activity))
             {
@@ -258,7 +264,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// <summary>
     /// Upserts each sleep activity as a <see cref="SleepSession"/>. A session the user deleted is
     /// reported through <see cref="ActivityDecomposition.DeletedByUser"/> and does not fail the batch.
-    /// A pulled copy that names a session by its uuid, as write-back sends one no source record names, is
+    /// A copy read from Nightscout that names a session by its uuid, as write-back sends one no source record names, is
     /// written onto that session.
     /// </summary>
     private async Task WriteSleepAsync(
@@ -271,7 +277,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
             {
                 var session = ActivityStateSpanMapper.ToSleepSession(activity);
                 var named = activity.UpstreamIdentifier ?? activity.Id;
-                if (NightscoutPull.IsUnderWay && Guid.TryParse(named, out _))
+                if (ReadFromNightscout && Guid.TryParse(named, out _))
                     session.Id = named;
                 var created = ActivityStateSpanMapper.SleepSessionToActivity(await _sleepService.UpsertSessionAsync(session, ct));
                 result.RecordOwners[created] = groups[index];

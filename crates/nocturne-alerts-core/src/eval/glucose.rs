@@ -23,7 +23,7 @@ use crate::unknown::UnknownReason;
 
 /// How old a reading may be before its glucose facts are unknown, for a rule
 /// without its own bound (engine-semantics.md §3).
-pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes(11);
+pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes(12);
 
 /// The most minutes a rule's own bound may be: a day. A longer one would judge a reading
 /// however old, which the bound exists to stop.

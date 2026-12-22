@@ -166,8 +166,8 @@
                 rules={responses}
                 seriesFromRules
                 fixedRules
-                chartEngine={({ range, onDataReady }) =>
-                    createStaticChartView({ data: current.chart, range, onDataReady })}
+                chartEngine={({ range, onSettled }) =>
+                    createStaticChartView({ data: current.chart, range, onSettled })}
             />
         {:else if !failure}
             <div class="h-[280px] animate-pulse rounded-md border bg-muted/30"></div>

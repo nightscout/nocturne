@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Legacy;
@@ -204,6 +205,99 @@ public class DDataServiceTests
                 .Take(q.Count)
                 .Select(m => new Entry { Type = type, Mills = m })
                 .ToList());
+    }
+
+    private DDataService DDataAt(DateTimeOffset now) =>
+        new(
+            _mockEntryService.Object,
+            _mockTreatmentService.Object,
+            _mockProfileProjectionService.Object,
+            _mockDeviceStatusService.Object,
+            _mockFoodRepository.Object,
+            _mockActivityService.Object,
+            _mockStoreSize.Object,
+            new FakeTimeProvider(now),
+            _mockLogger.Object);
+
+    private static readonly DateTimeOffset ClockNow = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+
+    private static List<Entry> EntriesOf(DData ddata, string type) =>
+        type switch
+        {
+            "sgv" => ddata.Sgvs,
+            "mbg" => ddata.Mbgs,
+            _ => ddata.Cals,
+        };
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task GetDDataAsync_LeavesOutAnEntryDatedHoursAheadBesideACurrentOne(string type)
+    {
+        var now = ClockNow.ToUnixTimeMilliseconds();
+        SeedStores(type, [now + 3 * 60 * Minute, now - 5 * Minute]);
+
+        var ddata = await DDataAt(ClockNow).GetDDataAsync(now, CancellationToken.None);
+
+        Assert.Equal([now - 5 * Minute], EntriesOf(ddata, type).Select(e => e.Mills));
+    }
+
+    [Theory]
+    [InlineData("sgv", 4, true)]
+    [InlineData("sgv", 5, true)]
+    [InlineData("sgv", 6, false)]
+    [InlineData("mbg", 4, true)]
+    [InlineData("mbg", 6, false)]
+    [InlineData("cal", 4, true)]
+    [InlineData("cal", 6, false)]
+    public async Task GetDDataAsync_KeepsAnEntryUpToTheClockSkewBound(string type, int minutesAhead, bool kept)
+    {
+        var now = ClockNow.ToUnixTimeMilliseconds();
+        SeedStores(type, [now + minutesAhead * Minute]);
+
+        var ddata = await DDataAt(ClockNow).GetDDataAsync(now, CancellationToken.None);
+
+        Assert.Equal(kept, EntriesOf(ddata, type).Count == 1);
+    }
+
+    [Theory]
+    [InlineData(3 * 60, -5)]
+    [InlineData(4, 4)]
+    public async Task GetDDataAsync_TheCalibrationIsTheNewestUpToTheClockSkewBound(int newerMinutesAhead, int expectedMinutesAhead)
+    {
+        var now = ClockNow.ToUnixTimeMilliseconds();
+        SeedStores("cal", [now + newerMinutesAhead * Minute, now - 5 * Minute]);
+
+        var ddata = await DDataAt(ClockNow).GetDDataAsync(now, CancellationToken.None);
+
+        Assert.Equal(now + expectedMinutesAhead * Minute, ddata.Cal!.Mills);
+    }
+
+    [Fact]
+    public async Task GetDDataAsync_BoundsTheSgvsAtTheClockNotTheRequestedTimestamp()
+    {
+        var now = ClockNow.ToUnixTimeMilliseconds();
+        SeedStores("sgv", [now + 3 * 60 * Minute]);
+
+        var ddata = await DDataAt(ClockNow).GetDDataAsync(now + 4 * 60 * Minute, CancellationToken.None);
+
+        Assert.Empty(ddata.Sgvs);
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task GetDDataFrameAsync_ReturnsAnEntryDatedHoursAheadWhenTheFrameCoversIt(string type)
+    {
+        var now = ClockNow.ToUnixTimeMilliseconds();
+        var ahead = now + 3 * 60 * Minute;
+        SeedStores(type, [ahead, now - 5 * Minute]);
+
+        var frame = await DDataAt(ClockNow).GetDDataFrameAsync(now + 4 * 60 * Minute, CancellationToken.None);
+
+        Assert.Equal([now - 5 * Minute, ahead], EntriesOf(frame, type).Select(e => e.Mills).Order());
     }
 
     private void SeedTreatments(params Treatment[] stored)

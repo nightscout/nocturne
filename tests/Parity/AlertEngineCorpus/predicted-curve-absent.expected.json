@@ -127,7 +127,7 @@
             "state": "idle",
             "held_since": "2026-01-05T12:00:00Z"
           },
-          "next_change_at": "2026-01-05T12:11:00Z"
+          "next_change_at": "2026-01-05T12:12:00Z"
         }
       ]
     },
@@ -256,7 +256,7 @@
             "state": "idle",
             "held_since": "2026-01-05T12:00:00Z"
           },
-          "next_change_at": "2026-01-05T12:16:00Z"
+          "next_change_at": "2026-01-05T12:17:00Z"
         }
       ]
     },
@@ -366,7 +366,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-01-05T12:21:00Z"
+          "next_change_at": "2026-01-05T12:22:00Z"
         }
       ]
     }

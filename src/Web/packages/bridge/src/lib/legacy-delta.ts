@@ -17,7 +17,27 @@ export type LegacyFamily = 'entries' | 'treatments' | 'devicestatus' | 'profiles
 
 export type DeltaKey = 'sgvs' | 'mbgs' | 'cals' | 'treatments' | 'devicestatus' | 'profiles' | 'food';
 
-type StorageEventType = 'create' | 'update' | 'delete';
+export type StorageEventType = 'create' | 'update' | 'delete';
+
+/**
+ * The field the API sets on a storage event whose record is dated past its clock-skew bound
+ * (`StorageDocumentEvent.BeyondClockSkew`). The web app's room does not receive such an event;
+ * classic and v3 clients receive it without the field.
+ */
+export const BEYOND_CLOCK_SKEW_FIELD = 'beyondClockSkew';
+
+/**
+ * The field of an entry that names its stored record, by which the web app orders readings of one
+ * time. Classic and v3 clients receive the entry without it, as Nightscout has none.
+ */
+const RECORD_ID_FIELD = 'recordId';
+
+/** `event` as a classic or v3 client receives it. */
+export function compatibleEvent(event: Payload): Payload {
+  if (stringField(event, 'colName') !== 'entries' || !isRecord(event.doc) || !(RECORD_ID_FIELD in event.doc)) return event;
+  const { [RECORD_ID_FIELD]: _recordId, ...doc } = event.doc;
+  return { ...event, doc };
+}
 
 /**
  * Each API broadcast category's v1 collection. A V4 category answers to the same read scope as
@@ -41,7 +61,7 @@ const FAMILY_OF_CATEGORY: Record<string, LegacyFamily> = {
 
 const V1_COLLECTIONS: Record<string, true> = { entries: true, treatments: true, devicestatus: true, profiles: true, food: true };
 
-const DEFAULT_KEY: Record<LegacyFamily, DeltaKey> = {
+export const DEFAULT_KEY: Readonly<Record<LegacyFamily, DeltaKey>> = {
   entries: 'sgvs',
   treatments: 'treatments',
   devicestatus: 'devicestatus',

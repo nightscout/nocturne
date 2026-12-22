@@ -435,6 +435,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<BasalInjectionEntity> BasalInjections { get; set; }
 
+    public DbSet<SitePlacementEntity> SitePlacements { get; set; }
+
     public DbSet<CarbIntakeEntity> CarbIntakes { get; set; }
 
     public DbSet<BGCheckEntity> BGChecks { get; set; }

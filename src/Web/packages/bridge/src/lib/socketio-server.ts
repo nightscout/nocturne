@@ -13,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
+import { BEYOND_CLOCK_SKEW_FIELD, DEFAULT_KEY, LegacyDeltaBuffer, compatibleEvent, legacyFamily, legacyFamilies, ddataDocuments, type LegacyFamily, type StorageEventType } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -42,6 +42,7 @@ interface BridgeSocketData {
   categories?: string[];
   /** Whether the socket was admitted through the classic `authorize` exchange. */
   legacy?: boolean;
+  loopFollow?: boolean;
   /** What a classic socket's `authorize` acks, from its latest admission. */
   classic?: ClassicPermissions;
   /** Whether the socket has been sent `connected` (see {@link SocketIOServer.announceConnected}). */
@@ -923,6 +924,7 @@ class SocketIOServer {
 
     this.setGrant(socket, tenantSlug, admission);
     socket.data.legacy = true;
+    socket.data.loopFollow = stringField(payload, 'client') === 'LoopFollow';
     socket.data.classic = admission.classic;
     socket.data.handshakeToken = undefined;
     this.joinTenantRoom(socket);
@@ -1080,15 +1082,25 @@ class SocketIOServer {
    * tenant's storage events are reaching the bridge. A socket that is not sent it keeps its
    * client polling at its own pace.
    */
-  private announceConnected(socket: BridgeSocket): void {
+  private announceConnected(socket: BridgeSocket, catchUp = false): void {
     const { tenantSlug, legacy, connectedAnnounced, categories = [] } = socket.data;
     if (!legacy || connectedAnnounced || !tenantSlug) return;
     // NIGHTSCOUT-COMPAT: Nightscout sends `connected` on every successful authorize, since its
     // deltas always flow. Here they may not, and a client told otherwise stops refreshing.
-    if (!this.relays.has(tenantSlug) || legacyFamilies(categories).length === 0) return;
+    const families = legacyFamilies(categories);
+    if (!this.relays.has(tenantSlug) || families.length === 0) return;
 
     socket.data.connectedAnnounced = true;
     socket.emit('connected');
+
+    // Empty deltas prompt LoopFollow to refetch writes missed while the relay was down.
+    if (catchUp && socket.data.loopFollow) {
+      const delta: Payload = { delta: true };
+      for (const family of families) {
+        if (family !== 'food') delta[DEFAULT_KEY[family]] = [];
+      }
+      if (Object.keys(delta).length > 1) socket.emit('dataUpdate', delta);
+    }
   }
 
   /**
@@ -1107,7 +1119,7 @@ class SocketIOServer {
 
     for (const socket of this.io?.of('/').sockets.values() ?? []) {
       if (socket.data.tenantSlug !== tenantSlug || !socket.data.legacy) continue;
-      if (relayed) this.announceConnected(socket);
+      if (relayed) this.announceConnected(socket, true);
       else if (socket.data.connectedAnnounced) this.disconnectSocket(socket);
     }
   }
@@ -1220,18 +1232,12 @@ class SocketIOServer {
     this.alarmNsp?.to(alarmRoom(tenantSlug)).emit(event, payload);
   }
 
-  broadcastStatusUpdate(status: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
-
-    logger.debug(`Broadcasting status update${tenantSlug ? ` to tenant ${tenantSlug}` : ''}`);
-    target.emit('status', status);
-  }
-
   /** Emit a storage event to the sockets granted its category, read from `colName`. An event naming
    *  no category reaches no default-namespace socket: the tenant room holds members whose scopes
-   *  do not cover every category. */
-  broadcastStorageEvent(eventType: 'create' | 'update' | 'delete', data: Payload, tenantSlug?: string): void {
+   *  do not cover every category. An event flagged {@link BEYOND_CLOCK_SKEW_FIELD} skips those
+   *  sockets alone: classic deltas and v3 `/storage` clients get it without the flag.
+   *  Classic sockets, in the category's room or not, and `/storage` clients get {@link compatibleEvent}. */
+  broadcastStorageEvent(eventType: StorageEventType, payload: Payload, tenantSlug?: string): void {
     if (!this.io) return;
     if (!tenantSlug) {
       logger.warn('Refusing to broadcast without a tenant slug');
@@ -1248,11 +1254,23 @@ class SocketIOServer {
       logger.debug('No Socket.IO clients connected - event will not be delivered to frontend');
     }
 
+    const { [BEYOND_CLOCK_SKEW_FIELD]: beyondClockSkew, ...data } = payload;
     const broadcastCollection = stringField(data, 'colName') ?? stringField(data, 'collection');
     if (!broadcastCollection) return;
 
-    this.io.to(categoryRoom(tenantSlug, broadcastCollection)).emit(eventType, data);
-    this.legacyDeltas.add(tenantSlug, eventType, data);
+    const compatible = compatibleEvent(data);
+    if (beyondClockSkew !== true) {
+      const room = this.io.to(categoryRoom(tenantSlug, broadcastCollection));
+      const family = legacyFamily(broadcastCollection);
+      if (compatible === data || !family) {
+        room.emit(eventType, data);
+      } else {
+        const classicRoom = legacyFamilyRoom(tenantSlug, family);
+        room.except(classicRoom).emit(eventType, data);
+        this.io.to(classicRoom).emit(eventType, compatible);
+      }
+    }
+    this.legacyDeltas.add(tenantSlug, eventType, compatible);
 
     // Fan out to v3 `/storage` namespace clients (AAPS, xDrip+, ...). Each
     // spelling of the collection has its own room and its own `colName`, since
@@ -1262,7 +1280,7 @@ class SocketIOServer {
       for (const clientCollection of clientCollectionNames(broadcastCollection)) {
         this.storageNsp
           .to(storageRoom(tenantSlug, clientCollection))
-          .emit(eventType, { ...data, colName: clientCollection });
+          .emit(eventType, { ...compatible, colName: clientCollection });
       }
     }
   }
@@ -1303,14 +1321,6 @@ class SocketIOServer {
     if (!target) return;
     logger.debug(`Broadcasting configChanged${tenantSlug ? ` to tenant ${tenantSlug}` : ''}`);
     target.emit('configChanged', data);
-  }
-
-  // Send message to specific room
-  sendToRoom(room: string, event: string, data: unknown): void {
-    if (!this.io) return;
-
-    logger.debug(`Sending ${event} to room: ${room}`);
-    this.io.to(room).emit(event, data);
   }
 
   // Get server statistics

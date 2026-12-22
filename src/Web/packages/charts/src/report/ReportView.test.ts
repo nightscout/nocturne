@@ -9,7 +9,13 @@ import ReportView from "./ReportView.svelte";
 import type { ReportLayer, ReportPanel, ReportResult } from "./types.js";
 
 const offset = { name: "offset", label: "Minutes from the event", kind: "offset" as const };
-const glucose = { name: "glucose", label: "Glucose", kind: "number" as const, unit: "mg/dL", color: "glucose-in-range" as const };
+const glucose = {
+  name: "glucose",
+  label: "Glucose",
+  kind: "number" as const,
+  unit: "mg/dL",
+  color: "glucose-in-range" as const,
+};
 
 function layer(id: string, values: number[]): ReportLayer {
   return {
@@ -72,7 +78,9 @@ describe("a report view", () => {
   });
 
   it("draws no heading for an untitled chart, so its section is not labelled by an empty one", () => {
-    const body = html({ report: report([{ ...panel("a", [layer("low", [100, 110])]), title: null }]) });
+    const body = html({
+      report: report([{ ...panel("a", [layer("low", [100, 110])]), title: null }]),
+    });
 
     expect(body).not.toContain('id="panel-a"');
     expect(body).not.toContain('aria-labelledby="panel-a"');
@@ -99,7 +107,8 @@ describe("a report view", () => {
     expect(grid).toContain('data-layout="multiples"');
     expect(grid).toContain('data-group="events"');
     expect(grid).toMatch(/class="grid[^"]*@2xl:grid-cols-2/);
-    const heights = (body: string) => [...body.matchAll(/--plot-height: (\d+)px/g)].map((m) => Number(m[1]));
+    const heights = (body: string) =>
+      [...body.matchAll(/--plot-height: (\d+)px/g)].map((m) => Number(m[1]));
     expect(Math.max(...heights(grid))).toBeLessThan(Math.min(...heights(stack)) / 2);
   });
 
@@ -122,22 +131,41 @@ describe("a report view", () => {
   });
 
   it("does not break a small chart across printed pages", () => {
-    const body = html({ report: report([grouped(panel("a", [layer("g", [100])]), "g"), grouped(panel("b", [layer("g", [120])]), "g")]) });
+    const body = html({
+      report: report([
+        grouped(panel("a", [layer("g", [100])]), "g"),
+        grouped(panel("b", [layer("g", [120])]), "g"),
+      ]),
+    });
 
-    expect(body.match(/class="[^"]*break-inside-avoid[^"]*" data-testid="report-panel"/g)).toHaveLength(2);
+    expect(
+      body.match(/class="[^"]*break-inside-avoid[^"]*" data-testid="report-panel"/g)
+    ).toHaveLength(2);
   });
 
   it("says a sentence every small multiple shares once, under the grid", () => {
     const a = panel("a", [layer("g", [100])]);
     const b = panel("b", [layer("g", [120])]);
 
-    expect(html({ report: report([a, b]) }).match(/data-testid="report-sentence"/g)).toHaveLength(2);
-    expect(html({ report: report([grouped(a, "g"), grouped(b, "g")]) }).match(/data-testid="report-sentence"/g)).toHaveLength(1);
+    expect(html({ report: report([a, b]) }).match(/data-testid="report-sentence"/g)).toHaveLength(
+      2
+    );
+    expect(
+      html({ report: report([grouped(a, "g"), grouped(b, "g")]) }).match(
+        /data-testid="report-sentence"/g
+      )
+    ).toHaveLength(1);
   });
 
   it("draws only the drawings, figures and warnings when embedded in a host's page", () => {
     const titled: ReportResult = {
-      ...report([{ ...panel("a", [layer("g", [100])]), context: "Last 14 days", summary: "The long summary." }]),
+      ...report([
+        {
+          ...panel("a", [layer("g", [100])]),
+          context: "Last 14 days",
+          summary: "The long summary.",
+        },
+      ]),
       spec: { version: 1, title: "Ambulatory glucose profile" },
       warnings: ["Two days have no readings."],
     };
@@ -148,14 +176,30 @@ describe("a report view", () => {
     expect(body).toContain('data-testid="report-layered-chart"');
     expect(body).toContain('data-testid="report-facts"');
     expect(body).toContain("Two days have no readings.");
-    for (const text of ["Ambulatory glucose profile", 'id="panel-a"', 'data-testid="report-context"', 'data-testid="report-sentence"', 'data-testid="report-summary"'])
+    for (const text of [
+      "Ambulatory glucose profile",
+      'id="panel-a"',
+      'data-testid="report-context"',
+      'data-testid="report-sentence"',
+      'data-testid="report-summary"',
+    ])
       expect(body).not.toContain(text);
-    for (const text of ["Ambulatory glucose profile", 'id="panel-a"', 'data-testid="report-context"', 'data-testid="report-sentence"', 'data-testid="report-summary"'])
+    for (const text of [
+      "Ambulatory glucose profile",
+      'id="panel-a"',
+      'data-testid="report-context"',
+      'data-testid="report-sentence"',
+      'data-testid="report-summary"',
+    ])
       expect(full).toContain(text);
   });
 
   it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
-    const field = (name: string, label: string, kind: "category" | "number") => ({ name, label, kind });
+    const field = (name: string, label: string, kind: "category" | "number") => ({
+      name,
+      label,
+      kind,
+    });
     const comparison: ReportPanel = {
       id: "comparison",
       title: "Comparison",
@@ -172,9 +216,36 @@ describe("a report view", () => {
         field("delta", "Change", "number"),
       ],
       rows: [
-        { metric: "icr", group: "Insulin and carbs", label: "Carb ratio", a: 10, b: 12.5, delta: 2.5, unit: "g/U", direction: "neither" },
-        { metric: "mean", group: "Overview", label: "Mean glucose", a: 150.25, b: 140, delta: -10.25, unit: "mg/dL", direction: "down" },
-        { metric: "inRange", group: "Overview", label: "In range", a: 60, b: 65.5, delta: 5.5, unit: "%", direction: "up" },
+        {
+          metric: "icr",
+          group: "Insulin and carbs",
+          label: "Carb ratio",
+          a: 10,
+          b: 12.5,
+          delta: 2.5,
+          unit: "g/U",
+          direction: "neither",
+        },
+        {
+          metric: "mean",
+          group: "Overview",
+          label: "Mean glucose",
+          a: 150.25,
+          b: 140,
+          delta: -10.25,
+          unit: "mg/dL",
+          direction: "down",
+        },
+        {
+          metric: "inRange",
+          group: "Overview",
+          label: "In range",
+          a: 60,
+          b: 65.5,
+          delta: 5.5,
+          unit: "%",
+          direction: "up",
+        },
       ],
       summary: "",
     };
@@ -184,19 +255,38 @@ describe("a report view", () => {
       report: report([comparison]),
       comparisonFigureText: (figure) => {
         seen.push(`${figure.metric} ${figure.unit} ${figure.a} ${figure.b} ${figure.delta}`);
-        return figure.metric === "icr" ? { a: "1:10", b: "1:12.5", delta: "+0.2 U/10g" } : undefined;
+        return figure.metric === "icr"
+          ? { a: "1:10", b: "1:12.5", delta: "+0.2 U/10g" }
+          : undefined;
       },
     });
 
-    expect(seen).toEqual(["icr g/U 10 12.5 2.5", "mean mg/dL 150.25 140 -10.25", "inRange % 60 65.5 5.5"]);
-    for (const text of ["1:10", "1:12.5", "+0.2 U/10g", "150 mg/dL", "140 mg/dL", "−10 mg/dL", "65.5%", "+5.5 pp", "Before", "After"])
+    expect(seen).toEqual([
+      "icr g/U 10 12.5 2.5",
+      "mean mg/dL 150.25 140 -10.25",
+      "inRange % 60 65.5 5.5",
+    ]);
+    for (const text of [
+      "1:10",
+      "1:12.5",
+      "+0.2 U/10g",
+      "150 mg/dL",
+      "140 mg/dL",
+      "−10 mg/dL",
+      "65.5%",
+      "+5.5 pp",
+      "Before",
+      "After",
+    ])
       expect(body).toContain(text);
     expect(body).not.toContain("10 g/U");
   });
 
   it("heads each panel with the host's words in place of the engine's title", () => {
     const panels = report([panel("engine name", [layer("g", [100])])]);
-    const heading = createRawSnippet((p: () => ReportPanel) => ({ render: () => `<span>Group A: ${p().id.length} letters</span>` }));
+    const heading = createRawSnippet((p: () => ReportPanel) => ({
+      render: () => `<span>Group A: ${p().id.length} letters</span>`,
+    }));
 
     const body = html({ report: panels, heading });
 
@@ -207,8 +297,20 @@ describe("a report view", () => {
 
 describe("a series the result textures", () => {
   const day = { name: "day", label: "Day", kind: "day" as const };
-  const total = { name: "total", label: "Total insulin", kind: "number" as const, unit: "U", color: "insulin-bolus" as const };
-  const bolus = { name: "bolus", label: "Total bolus", kind: "number" as const, unit: "U", color: "insulin-bolus" as const };
+  const total = {
+    name: "total",
+    label: "Total insulin",
+    kind: "number" as const,
+    unit: "U",
+    color: "insulin-bolus" as const,
+  };
+  const bolus = {
+    name: "bolus",
+    label: "Total bolus",
+    kind: "number" as const,
+    unit: "U",
+    color: "insulin-bolus" as const,
+  };
 
   function bars(id: string, field: typeof total, texture?: string): ReportLayer {
     return {
@@ -227,24 +329,45 @@ describe("a series the result textures", () => {
   }
 
   const insulin = report([
-    { ...panel("daily", [bars("total", total), bars("bolus", bolus, "cat-2")]), xKind: "day", window: { from: Date.UTC(2026, 0, 1), to: Date.UTC(2026, 0, 4) } },
+    {
+      ...panel("daily", [bars("total", total), bars("bolus", bolus, "cat-2")]),
+      xKind: "day",
+      window: { from: Date.UTC(2026, 0, 1), to: Date.UTC(2026, 0, 4) },
+    },
   ]);
 
   it("hatches the later of two bars of one colour, and only that one", () => {
     const [plain, hatched] = insulin.panels[0].tracks[0].layers;
-    const rects = (l: ReportLayer) => barRects(l, (v) => (v - Date.UTC(2026, 0, 1)) / 1e6, (v) => 100 - v, 300);
+    const rects = (l: ReportLayer) =>
+      barRects(
+        l,
+        (v) => (v - Date.UTC(2026, 0, 1)) / 1e6,
+        (v) => 100 - v,
+        300
+      );
 
     expect(rects(plain).map((r) => r.texture)).toEqual([null, null, null]);
     expect(rects(hatched).map((r) => r.texture)).toEqual(["cat-2", "cat-2", "cat-2"]);
     expect(rects(hatched).map((r) => r.color)).toEqual(rects(plain).map((r) => r.color));
     expect(panelTextures(insulin.panels[0])).toEqual(["cat-2"]);
     // cat-2 is a back slash at a gap of 6; layerchart draws a positive turn as one.
-    expect(inkPattern("cat-2")).toEqual(expect.objectContaining({ id: "chart-ink-cat-2", size: 6, lines: [expect.objectContaining({ rotate: 45 })] }));
+    expect(inkPattern("cat-2")).toEqual(
+      expect.objectContaining({
+        id: "chart-ink-cat-2",
+        size: 6,
+        lines: [expect.objectContaining({ rotate: 45 })],
+      })
+    );
     expect(inkPattern("in-range")).toBeNull();
   });
 
   it("hatches a band by its layer's or its fields' texture, and the legend says so", () => {
-    const band: ReportLayer = { ...layer("wide", [100]), mark: "band", bindings: { x: "offset", y: ["glucose"], edges: ["glucose", "glucose"] }, texture: "cat-3" };
+    const band: ReportLayer = {
+      ...layer("wide", [100]),
+      mark: "band",
+      bindings: { x: "offset", y: ["glucose"], edges: ["glucose", "glucose"] },
+      texture: "cat-3",
+    };
 
     expect(bandSets(band).map((s) => s.texture)).toEqual(["cat-3"]);
     expect(legendOf({ tracks: [{ id: "t", height: 1, layers: [band] }] })[0].texture).toBe("cat-3");
@@ -260,7 +383,11 @@ describe("a series the result textures", () => {
   });
 
   it("ignores a texture name this build does not know", () => {
-    const body = html({ report: report([{ ...panel("daily", [bars("bolus", bolus, "no-such-texture")]), xKind: "day" }]) });
+    const body = html({
+      report: report([
+        { ...panel("daily", [bars("bolus", bolus, "no-such-texture")]), xKind: "day" },
+      ]),
+    });
 
     expect(body).not.toContain("data-texture=");
     expect(body).not.toContain("<pattern");

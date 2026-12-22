@@ -7,6 +7,14 @@ on:
       - "src/Web/**/*.svelte"
       - "src/Web/**/*.ts"
       - "src/Web/locales/en.po"
+  workflow_dispatch:
+
+# Queued rather than cancelled: GitHub keeps only the newest pending run, so a burst of merges
+# still ends in one run on the newest main, and a steady stream of merges cannot cancel every run
+# before it pushes.
+concurrency:
+  group: sync-translations
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -17,30 +25,46 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
         with:
-          version: "11.5.0"
+          ref: main
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          node-version: 24
-          check-latest: true
-          cache: "pnpm"
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Sync translations
         working-directory: src/Web
         run: pnpm run translations:sync
 
+      # The catalogues are extracted from the source, so when main moves before the push the run
+      # extracts again on the new main instead of rebasing its commit, which could conflict with
+      # another run's catalogue commit.
       - name: Commit translation changes
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "chore: sync translations [skip ci]"
-          file_pattern: "src/Web/locales/*.po"
+        env:
+          COMMIT_AUTHOR: "${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>"
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          catalogues='src/Web/locales/*.po'
+
+          for attempt in 1 2 3 4 5; do
+            if [ -z "$(git status --porcelain -- "$catalogues")" ]; then
+              echo "No translation changes on $(git rev-parse --short HEAD)."
+              exit 0
+            fi
+            git add -- "$catalogues"
+            git commit --author "$COMMIT_AUTHOR" -m "chore: sync translations [skip ci]"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+
+            echo "main moved during the run (attempt $attempt); extracting again on the latest main."
+            git fetch --depth=1 origin main
+            git reset --hard FETCH_HEAD
+            (cd src/Web && pnpm install --frozen-lockfile && pnpm run translations:sync)
+          done
+
+          echo "::error::main moved on every attempt; the next run on main syncs the catalogues."
+          exit 1

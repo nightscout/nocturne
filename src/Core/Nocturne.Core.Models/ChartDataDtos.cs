@@ -301,6 +301,9 @@ public class DeviceEventMarkerDto
     public string? TreatmentId { get; set; }
     public ChartColor Color { get; set; }
 
+    /// <summary>What the event renews, from <see cref="V4.DeviceRenewals"/>, or null when it renews nothing.</summary>
+    public LegacyConsumableKind? Renewal { get; set; }
+
     /// <inheritdoc cref="V4.DeviceEvent.IsInferred"/>
     public bool IsInferred { get; set; }
 }

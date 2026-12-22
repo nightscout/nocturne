@@ -31,6 +31,8 @@ pnpm --filter @nocturne/video run preview -- compositions/idp   # HyperFrames St
 `scripts/build.js`, `scripts/preview.js` and `scripts/beats.js` take `--features` to work on the feature films
 (`compositions/feature-<name>/`) in place of the reports.
 
+`pnpm --filter @nocturne/video run build:features` bundles the feature films without rendering.
+
 `render` and `check` build first. The build needs the app's generated API client: run the API
 build once (`aspire start` or `dotnet build src/API/Nocturne.API`) if
 `src/Web/packages/api-client/src/` is missing. HyperFrames downloads its own headless

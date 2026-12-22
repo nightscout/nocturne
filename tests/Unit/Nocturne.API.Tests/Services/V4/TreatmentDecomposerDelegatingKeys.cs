@@ -1,0 +1,66 @@
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
+using V4Models = Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Tests.Services.V4;
+
+/// <summary>The decomposed treatment keys <paramref name="keys"/> holds, for a test to replace one member of.</summary>
+internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) : IDecomposedTreatmentKeys
+{
+    public virtual Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => keys.RecordSentAsync(records, ct);
+
+    public virtual Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => keys.RecordAppliedAsync(records, ct);
+
+    public virtual Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => keys.RecordSendingAsync(records, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetSentRowsAsync(rowIds, ct);
+
+    public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
+        => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
+
+    public virtual Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetHeldClientIdsAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetStoredGroupRowsAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetDeletedLegacyIdsAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
+        => keys.GetLiveInvalidLegacyIdsAsync(ct);
+
+    public virtual Task StoreDeletedAsync(
+        IReadOnlyCollection<V4Models.IV4Record> records, IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
+        => keys.StoreDeletedAsync(records, spans, ct);
+
+    public virtual Task<ClientIdRekey> RekeyClientIdsAsync(
+        string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
+        => keys.RekeyClientIdsAsync(source, equivalents, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> HandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
+        => keys.HandOverAsync(handovers, ct);
+
+    public virtual Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetFingerprintsFromSourceAsync(source, legacyIds, ct);
+
+    public virtual Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.MarkTempBasalsKeptForUnreadAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetTempBasalsKeptForUnreadAsync(legacyIds, ct);
+
+    public virtual Task StampUnfingerprintedAsync(
+        string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
+        => keys.StampUnfingerprintedAsync(source, fingerprints, ct);
+}

@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -20,12 +21,13 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <remarks>
 /// <see cref="PurgeAsync"/> reads as the scope's tenant. The tenant overloads pin the tenant the caller
 /// looked up and report as it in a job scope, since a platform admin's own scope resolves none and
-/// the report would clear nothing.
+/// the report would clear nothing. The keeper of the override spans runs in such a scope for the same reason.
 /// </remarks>
 public class DemoDataPurgeRepository(
     INocturneDbContextFactory contexts,
     TimeProvider time,
     IServiceScopeFactory scopes,
+    IStatusOverrideKeeper overrides,
     IRecordChangePublisher? changes = null) : IDemoDataPurge
 {
     private const string AuditEndpoint = "service:demo-purge";
@@ -37,17 +39,20 @@ public class DemoDataPurgeRepository(
 
     private static readonly IReadOnlyList<V4RecordTable> DeviceStatusTables = V4RecordTables.OfKind(V4RecordKind.DeviceStatus);
 
+    /// <summary>Purged with the treatments, and not counted with them: a placement is a part of the treatment that placed it.</summary>
+    private static readonly IReadOnlyList<V4RecordTable> PlacementTables = V4RecordTables.OfKind(V4RecordKind.Placement);
+
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
-        [.. GlucoseTables, .. TreatmentTables, .. DeviceStatusTables];
+        [.. GlucoseTables, .. TreatmentTables, .. PlacementTables, .. DeviceStatusTables];
 
     private const string DemoLabResultNote = "Demo lab result";
 
     private static readonly Type[] GlucoseModels = [.. GlucoseTables.Select(t => t.Model)];
 
     private static readonly Type[] TreatmentModels =
-        [.. TreatmentTables.Select(t => t.Model), typeof(CompressionLowSuggestion), typeof(LabHbA1cResult)];
+        [.. TreatmentTables.Select(t => t.Model), .. PlacementTables.Select(t => t.Model), typeof(CompressionLowSuggestion), typeof(LabHbA1cResult)];
 
-    private static readonly Type[] DeviceStatusModels = [.. DeviceStatusTables.Select(t => t.Model)];
+    private static readonly Type[] DeviceStatusModels = [.. DeviceStatusTables.Select(t => t.Model), typeof(StateSpan)];
 
     /// <inheritdoc/>
     public async Task<DemoPurgeCounts> PurgeAsync(CancellationToken ct)
@@ -58,7 +63,7 @@ public class DemoDataPurgeRepository(
         {
             var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, ct));
             var glucose = await RunAsync(written, GlucoseModels, () => DeleteGlucoseAsync(db, ct));
-            var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(db, ct));
+            var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(db, overrides.KeepHeldAsync, ct));
             return new DemoPurgeCounts(glucose, treatments, deviceStatus);
         }
         finally
@@ -104,7 +109,8 @@ public class DemoDataPurgeRepository(
         try
         {
             var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, ct));
-            var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(db, ct));
+            var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(
+                db, (opened, leaving, token) => KeepHeldInTenantAsync(opened, leaving, tenant, token), ct));
             return treatments + deviceStatus;
         }
         finally
@@ -128,6 +134,7 @@ public class DemoDataPurgeRepository(
     private async Task<long> DeleteTreatmentsAsync(NocturneDbContext db, CancellationToken ct)
     {
         var deleted = await DeleteAsync(db, TreatmentTables, ct);
+        await DeleteAsync(db, PlacementTables, ct);
         var demoAcceptedSpanIds = (await db.StateSpans
                 .Where(s => s.Source == "compression-low-detection" && s.MetadataJson != null)
                 .Select(s => new { s.Id, s.MetadataJson })
@@ -146,8 +153,41 @@ public class DemoDataPurgeRepository(
         return deleted;
     }
 
-    private static Task<long> DeleteDeviceStatusAsync(NocturneDbContext db, CancellationToken ct) =>
-        DeleteAsync(db, DeviceStatusTables, ct);
+    /// <summary>
+    /// Deletes the demo statuses with the override spans they opened (<see cref="StatusOverrideSpans"/>), but the
+    /// spans <paramref name="keepHeld"/> keeps.
+    /// </summary>
+    /// <remarks>
+    /// A hard-deleted status no longer names its span, so the spans are moved or deleted before any status is: a purge
+    /// that stops partway then finds the rest again by the statuses it left.
+    /// </remarks>
+    private static async Task<long> DeleteDeviceStatusAsync(
+        NocturneDbContext db,
+        Func<OpenedStatusOverrides, RecordSelector, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
+        CancellationToken ct)
+    {
+        var demo = RecordSelector.ForSource(DataSources.DemoService);
+        var opened = await db.OverridesOpenedByAsync(demo, includingDeleted: true, ct);
+        IReadOnlyList<Guid> unheld = opened.Live.Spans.Count == 0 ? [] : await keepHeld(opened.Live, demo, ct);
+        long deleted = await PurgeSpansAsync(db, [.. opened.Deleted, .. unheld], ct);
+        return deleted + await DeleteAsync(db, DeviceStatusTables, ct);
+    }
+
+    private static async Task<int> PurgeSpansAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? 0
+            : await db.ExecuteInTransactionAsync(async token =>
+            {
+                await db.PlanForEachArrayAsync(ids.Length, token);
+                return await db.StateSpans.PurgeAsync(s => ids.Contains(s.Id), token);
+            }, ct: ct);
+
+    private async Task<IReadOnlyList<Guid>> KeepHeldInTenantAsync(
+        OpenedStatusOverrides opened, RecordSelector leaving, TenantContext tenant, CancellationToken ct)
+    {
+        await using var job = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
+        return await job.ServiceProvider.GetRequiredService<IStatusOverrideKeeper>().KeepHeldAsync(opened, leaving, ct);
+    }
 
     private static bool HasDemoSeedMarker(string? metadata)
     {

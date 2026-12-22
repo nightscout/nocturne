@@ -318,7 +318,7 @@ windows then cannot know if they are true.
   [While a rule waits](#while-a-rule-waits)).
 - When the sensor reports OK again, Nocturne checks the rules at once with the
   newest reading.
-- Nocturne uses a state only when the source sends it, and only for 11 minutes
+- Nocturne uses a state only when the source sends it, and only for 12 minutes
   after it arrives. Nocturne does not calculate a state from the time since a
   sensor start. For a source that sends no state, the rules work as before.
 - Readings that arrive with no glucose value do not stop **Signal loss**. Signal

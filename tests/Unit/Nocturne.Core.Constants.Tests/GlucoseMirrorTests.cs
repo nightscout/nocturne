@@ -12,7 +12,8 @@ namespace Nocturne.Core.Constants.Tests;
 /// <summary>
 /// TypeScript, Rust and the Windhawk mod cannot link the constants that decide how a reading is
 /// rendered, so each declares its own copy of the ones it needs: the mg/dL-per-mmol factor, the
-/// target range that splits low from in-range from high, and the tile colour per status. Drift is
+/// target range that splits low from in-range from high, the age past which a reading is stale, and the
+/// tile colour per status. Drift is
 /// invisible at build time and silent at runtime — a factor off by 1 part in 7,000 moves a rounded
 /// mmol reading, and a range or colour off by any amount means two surfaces describe the same
 /// reading differently.
@@ -47,6 +48,9 @@ public class GlucoseMirrorTests
     private const string TrayIcon = "desktop tray.rs";
     private const string GlucosePoll = "desktop glucose_poll.rs";
     private const string TaskbarMod = "taskbar mod.wh.cpp";
+    private const string PebblePhone = "pebble summary.js";
+    private const string PebbleWatch = "pebble state.rs";
+    private const string AlertEngine = "alert engine glucose.rs";
 
     private static readonly Dictionary<string, string> Sources = new()
     {
@@ -56,6 +60,9 @@ public class GlucoseMirrorTests
         [GlucosePoll] =
             Path.Combine("src", "Web", "packages", "desktop", "src-tauri", "src", "glucose_poll.rs"),
         [TaskbarMod] = Path.Combine("src", "Taskbar", "mod.wh.cpp"),
+        [PebblePhone] = Path.Combine("src", "Pebble", "src", "pkjs", "summary.js"),
+        [PebbleWatch] = Path.Combine("src", "Pebble", "watch", "core", "src", "state.rs"),
+        [AlertEngine] = Path.Combine("crates", "nocturne-alerts-core", "src", "eval", "glucose.rs"),
     };
 
     private static readonly string ModDefaultsPath = Path.Combine("src", "Taskbar", "settings-defaults.json");
@@ -100,6 +107,26 @@ public class GlucoseMirrorTests
     public void MirroredFactorMatchesTheBackend(string source, string pattern)
     {
         ReadNumber(source, pattern).Should().Be(GlucoseConstants.MgdlPerMmol);
+    }
+
+    /// <summary>
+    /// The age a client falls back on until the server has served its own, and the alert engine's default bound,
+    /// in minutes whatever unit the declaration counts in.
+    /// </summary>
+    public static TheoryData<string, string> StaleAgeDeclarations() => new()
+    {
+        { UiGlucose, @"export const STALE_AFTER_MINUTES = ([0-9]+);" },
+        { TaskbarMod, @"constexpr int kStaleAfterMinutes = ([0-9]+);" },
+        { PebblePhone, @"var DEFAULT_STALE_AFTER_MILLS = ([0-9]+) \* 60 \* 1000;" },
+        { PebbleWatch, @"pub const DEFAULT_STALE_AFTER: u16 = ([0-9]+) \* 60;" },
+        { AlertEngine, @"pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes\(([0-9]+)\);" },
+    };
+
+    [Theory]
+    [MemberData(nameof(StaleAgeDeclarations))]
+    public void MirroredStaleAgeMatchesTheBackend(string source, string pattern)
+    {
+        ReadNumber(source, pattern).Should().Be(GlucoseConstants.StaleAfterMinutes);
     }
 
     /// <summary>

@@ -573,8 +573,8 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   }
 
   /**
-   * Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no
-   * credential. `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
+   * Connects with a query token. LoopFollow also supplies it as `secret` on `authorize`.
+   * `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
    */
   async function loopFollow(port: number, token: string, authorize: Record<string, unknown> = {}) {
     const client = connectClient(`http://127.0.0.1:${port}`, {
@@ -681,6 +681,57 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
+  it('puts a reading flagged beyond the clock-skew bound in the delta, without the flag', async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
+    relay.handleStorageCreate({
+      colName: 'entries',
+      beyondClockSkew: true,
+      doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 99999999 },
+    });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([
+      {
+        delta: true,
+        sgvs: [
+          { _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
+          { _id: 'e2', type: 'sgv', sgv: 124, date: 99999999, mills: 99999999, mgdl: 124 },
+        ],
+      },
+    ]);
+    await server.stop();
+  });
+
+  it("receives a reading without the id of its record, in the delta and in its category's room", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const creates: unknown[] = [];
+    client.on('create', (payload: unknown) => creates.push(payload));
+    relay.handleStorageCreate({
+      colName: 'entries',
+      doc: { _id: 'e1', recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', type: 'sgv', sgv: 120, date: 1000 },
+    });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
+    expect(creates).toHaveLength(1);
+    expect(creates[0]).toMatchObject({ colName: 'entries', doc: { _id: 'e1', sgv: 120 } });
+    expect(creates[0]).not.toHaveProperty('doc.recordId');
+    await server.stop();
+  });
+
   it('names the collection of a native V4 write that carries no v1 document', async () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
@@ -716,18 +767,26 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
-  it('is told it is connected only once the tenant relay is up', async () => {
-    admitting(FULL_GRANT);
+  it.each([
+    { name: 'LoopFollow', grant: FULL_GRANT, refresh: { sgvs: [], treatments: [], devicestatus: [], profiles: [] } },
+    { name: 'LoopFollow', grant: { tenantRelay: false, categories: ['glucose', 'entries'], historyClamped: false }, refresh: { sgvs: [] } },
+    { name: 'other', grant: FULL_GRANT, refresh: null },
+  ])('sends $name the expected updates for $grant.categories on relay recovery', async ({ name, grant, refresh }) => {
+    admitting(grant);
     const { server, port } = await listening();
-
-    const { client, events, deltasArrived } = await loopFollow(port, TOKEN);
+    const { client, events, updates, deltasArrived } = await loopFollow(port, TOKEN, { client: name, secret: TOKEN });
     expect(events).not.toContain('connected');
 
     const connected = socketEvent(client, 'connected');
     server.setRelayState('rhys', true);
     await connected;
+    server.setRelayState('rhys', true);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await deltasArrived(1);
+    await deltasArrived(refresh ? 2 : 1);
+    expect(updates).toEqual([
+      ...(refresh ? [{ delta: true, ...refresh }] : []),
+      { delta: true, sgvs: [{ _id: 'e1', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
     expect(events.filter((event) => event === 'connected')).toHaveLength(1);
     await server.stop();
   });
@@ -2094,15 +2153,49 @@ describe('SocketIOServer storage category fan-out', () => {
       const glucoseOnly = await browser(port, grant(true, { categories: ['entries', 'glucose'] }));
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
 
-      await latestIs(glucoseOnly, 'status', status);
-      expect(glucoseOnly).toEqual([{ event: 'status', payload: status }]);
-      await latestIs(treatmentsReader, 'status', status);
+      await latestIs(glucoseOnly, 'configChanged', status);
+      expect(glucoseOnly).toEqual([{ event: 'configChanged', payload: status }]);
+      await latestIs(treatmentsReader, 'configChanged', status);
       expect(treatmentsReader).toEqual([
         { event: 'create', payload: bolus },
-        { event: 'status', payload: status },
+        { event: 'configChanged', payload: status },
       ]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it.each(['create', 'update'] as const)(
+    'withholds a %s flagged beyond the clock-skew bound from the web app and sends the rest as before',
+    async (eventType) => {
+      const { server, port } = await listening();
+      try {
+        const member = await browser(port, grant(true, { categories: ['entries'] }));
+        const credible = { colName: 'entries', doc: { sgv: 120 } };
+
+        server.broadcastStorageEvent(eventType, { colName: 'entries', beyondClockSkew: true, doc: { sgv: 300 } }, 'rhys');
+        server.broadcastStorageEvent(eventType, credible, 'rhys');
+
+        await latestIs(member, eventType, credible);
+        expect(member).toEqual([{ event: eventType, payload: credible }]);
+      } finally {
+        await server.stop();
+      }
+    },
+  );
+
+  it('sends the web app the id of the record behind a reading', async () => {
+    const { server, port } = await listening();
+    try {
+      const member = await browser(port, grant(true, { categories: ['entries'] }));
+      const event = { colName: 'entries', doc: { _id: 'e1', recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', sgv: 120 } };
+
+      server.broadcastStorageEvent('create', event, 'rhys');
+
+      await latestIs(member, 'create', event);
+      expect(member).toEqual([{ event: 'create', payload: event }]);
     } finally {
       await server.stop();
     }
@@ -2118,7 +2211,6 @@ describe('SocketIOServer storage category fan-out', () => {
     server.broadcastDataUpdate({ data: [{ sgv: 120 }] }, 'rhys');
     server.broadcastTrackerUpdate({ id: 'tr1' }, 'rhys');
     server.broadcastTrackerDefinitionUpdate({ id: 'td1' }, 'rhys');
-    server.broadcastStatusUpdate({ status: 'ok' }, 'rhys');
     server.broadcastAnnouncement({ title: 'hi' }, 'rhys');
     server.broadcastAlarm('alarm', { level: 1 } as never, 'rhys');
     server.broadcastNotification({ title: 'n' }, 'rhys');
@@ -2157,7 +2249,7 @@ describe('SocketIOServer storage category fan-out', () => {
       const closing = { colName: 'care', recordType: 'bolus', doc: { id: 'b2', insulin: 1 } };
       server.broadcastStorageEvent('create', closing, 'rhys');
 
-      const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'status', 'announcement',
+      const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'announcement',
         'alarm', 'notification', 'syncProgress', 'configChanged'];
       await latestIs(member, 'create', closing);
       await latestIs(guest, 'create', closing);
@@ -2181,12 +2273,12 @@ describe('SocketIOServer storage category fan-out', () => {
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
       server.broadcastStorageEvent('create', { colName: 'entries', doc: { sgv: 120 } }, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
       guestSocket.emit('sentinel', status);
 
-      await latestIs(clamped, 'status', status);
+      await latestIs(clamped, 'configChanged', status);
       await latestIs(clampedGuest, 'sentinel', status);
-      expect(clamped).toEqual([{ event: 'status', payload: status }]);
+      expect(clamped).toEqual([{ event: 'configChanged', payload: status }]);
       expect(clampedGuest).toEqual([{ event: 'sentinel', payload: status }]);
     } finally {
       await server.stop();
@@ -2216,10 +2308,10 @@ describe('SocketIOServer storage category fan-out', () => {
       const member = await browser(port, grant(true, { categories: ['entries', 'care'] }));
 
       server.broadcastStorageEvent('create', { doc: { id: 'x' } }, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
 
-      await latestIs(member, 'status', status);
-      expect(member).toEqual([{ event: 'status', payload: status }]);
+      await latestIs(member, 'configChanged', status);
+      expect(member).toEqual([{ event: 'configChanged', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2293,11 +2385,11 @@ describe('SocketIOServer storage category fan-out', () => {
       relay.handleStorageUpdate({ colName: 'entries', doc: { _id: 'e1', sgv: 121 } });
       relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
       relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
-      relay.handleStatusUpdate({ status: 'ok' });
+      relay.handleConfigChanged(status);
       server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
       await latestIs(overview, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
-      await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('status'));
+      await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('configChanged'));
       const pings = overview.slice(0, -1);
       expect(pings.every(({ event, payload }) =>
         event === 'overviewUpdate' && JSON.stringify(payload) === JSON.stringify({ tenantId: TENANT_ID }))).toBe(true);
@@ -2374,6 +2466,34 @@ describe('SocketIOServer v3 /storage broadcast fan-out', () => {
       { room: 'storage:rhys:food', payload: { colName: 'food', doc: {} } },
       { room: 'storage:rhys:foods', payload: { colName: 'foods', doc: {} } },
     ]);
+    server.getIO()!.close();
+  });
+
+  it('fans a flagged event out to /storage without the flag', async () => {
+    const server = await startedServer();
+    const storageNsp = server.getIO()!.of('/storage');
+
+    const emitted: unknown[] = [];
+    vi.spyOn(storageNsp, 'to').mockReturnValue({ emit: (_event: string, payload: unknown) => emitted.push(payload) } as never);
+
+    server.broadcastStorageEvent('create', { colName: 'entries', beyondClockSkew: true, doc: { sgv: 300 } }, 'rhys');
+
+    expect(emitted).toEqual([{ colName: 'entries', doc: { sgv: 300 } }]);
+    server.getIO()!.close();
+  });
+
+  it.each(['create', 'update', 'delete'] as const)('fans a %s out to /storage without the id of its record', async (eventType) => {
+    const server = await startedServer();
+    const storageNsp = server.getIO()!.of('/storage');
+
+    const emitted: unknown[] = [];
+    vi.spyOn(storageNsp, 'to').mockReturnValue({ emit: (_event: string, payload: unknown) => emitted.push(payload) } as never);
+    const event = { colName: 'entries', doc: { recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', sgv: 120 } };
+
+    server.broadcastStorageEvent(eventType, event, 'rhys');
+
+    expect(emitted).toEqual([{ colName: 'entries', doc: { sgv: 120 } }]);
+    expect(event.doc).toHaveProperty('recordId');
     server.getIO()!.close();
   });
 

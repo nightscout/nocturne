@@ -538,6 +538,8 @@ public class V4ToLegacyProjectionServiceTests
             TenantId = TenantId,
             Timestamp = Cursor,
             Carbs = 42.0,
+            FatGrams = 0,
+            ProteinGrams = 0,
             CorrelationId = correlationId,
         };
         await AddModifiedAsync((bolus, Cursor.AddMinutes(1)), (carb, Cursor.AddMinutes(1)));

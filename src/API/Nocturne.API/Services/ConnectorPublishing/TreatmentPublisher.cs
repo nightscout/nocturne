@@ -59,7 +59,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// (<see cref="UpstreamFingerprintScope"/>), which <see cref="PublishRecentTreatmentsAsync"/>
     /// compares against. The fingerprints are keyed by the id each treatment will be stored under
     /// (<see cref="ITreatmentService.ResolveStoredIdentitiesAsync"/>), and write-back echoes are
-    /// dropped there. Rows stored under a treatment's client id are moved onto its id first
+    /// dropped there, their ids kept for the write (<see cref="EchoedTreatments"/>). Rows stored under a
+    /// treatment's client id are moved onto its id first
     /// (<see cref="ITreatmentService.RekeyClientIdRecordsAsync"/>), so the write lands on them.
     /// </remarks>
     public async Task<bool> PublishTreatmentsAsync(
@@ -70,11 +71,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         try
         {
             var list = Disowned(treatments);
+            IReadOnlySet<Treatment> echoes;
             using (PushSystemAudit())
-            {
-                var echoes = await _treatmentService.ResolveStoredIdentitiesAsync(list, cancellationToken);
-                list.RemoveAll(echoes.Contains);
-            }
+                echoes = await _treatmentService.ResolveStoredIdentitiesAsync(list, cancellationToken);
+            list.RemoveAll(echoes.Contains);
 
             var fingerprints = FingerprintsOf(list, source);
 
@@ -82,6 +82,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 await _treatmentService.RekeyClientIdRecordsAsync(source, list, cancellationToken);
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
+            using var echoed = EchoedTreatments.Open(echoes.Select(e => e.Id));
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);
@@ -308,6 +309,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             return 0;
 
         var spansWritten = await RepublishSpansAsync(selected.Spans, source, origin, cancellationToken);
+        using var echoed = EchoedTreatments.Open(selected.Echoes.Select(e => e.Id));
         var decomposed = selected.Decompose.Count == 0
                          || await PublishTreatmentsAsync(selected.Decompose, source, origin, cancellationToken);
         return spansWritten && decomposed ? selected.Count : null;
@@ -342,6 +344,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
         => _treatmentService.GetStoredIdsFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default)
+        => _treatmentService.GetKeptDosesAsync(source, treatments, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(

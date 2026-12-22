@@ -35,7 +35,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
       },
     });
   }),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { error } from "@sveltejs/kit";
@@ -43,7 +43,8 @@ import { flushSync } from "svelte";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getPredictions, getPredictionStatus } from "#lib/api/predictions.remote.js";
-import { transformChartData } from "@nocturne/charts/core";
+import { GLUCOSE_NEUTRAL_COLOR, transformChartData } from "@nocturne/charts/core";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import type { Entry } from "#lib/websocket/types.js";
 import Harness from "./chart-data-engine-harness.test.svelte";
 import type { ChartDataView } from "@nocturne/charts";
@@ -176,17 +177,46 @@ describe("chart data engine — realtime glucose source", () => {
     expect(engine.glucoseData.map((p) => p.sgv).sort((a, b) => a - b)).toEqual([110, 120]);
   });
 
-  it("uses the fixed band with no target until the store has the therapy state's thresholds", () => {
+  const colours = (engine: ChartDataView) => [...new Set(engine.glucoseData.map((p) => p.color))];
+
+  it("knows no thresholds and colours no reading while the therapy state is still to load", () => {
     const engine = mountSidebar();
 
-    expect(engine.thresholds).toMatchObject({
-      veryLow: 54,
-      low: 70,
-      high: 180,
-      veryHigh: 250,
-      targetLow: null,
-      targetHigh: null,
+    expect(engine.thresholds).toBeNull();
+    expect(engine.glucoseData.length).toBeGreaterThan(1);
+    expect(colours(engine)).toEqual([GLUCOSE_NEUTRAL_COLOR]);
+  });
+
+  it("knows none after the first load failed, takes the person's own when a later one lands, and keeps them when a re-read fails", () => {
+    let store!: RealtimeStore;
+    const engine = mountSidebar(sidebar, (s) => {
+      store = s;
+      setListRead(s, "therapyState", "failed");
     });
+    expect(store.readFailed("therapyState")).toBe(true);
+    expect(engine.thresholds).toBeNull();
+    expect(colours(engine)).toEqual([GLUCOSE_NEUTRAL_COLOR]);
+
+    const own = { veryLow: 60, low: 115, high: 160, veryHigh: 220 };
+    store.chartThresholds = own;
+    setListRead(store, "therapyState", "loaded");
+    flushSync();
+    expect(engine.thresholds).toMatchObject(own);
+    const landed = colours(engine);
+    expect(landed.sort()).toEqual(["var(--glucose-in-range)", "var(--glucose-low)"]);
+
+    setListRead(store, "therapyState", "failed");
+    flushSync();
+    expect(engine.thresholds).toMatchObject(own);
+    expect(colours(engine).sort()).toEqual(landed);
+  });
+
+  it("uses the shared cut for one the server sent as 0", () => {
+    const engine = mountSidebar(sidebar, (s) => {
+      s.chartThresholds = { veryLow: 0, low: 0, high: 115, veryHigh: 0 };
+    });
+
+    expect(engine.thresholds).toMatchObject({ veryLow: 54, low: 70, high: 115, veryHigh: 250 });
   });
 
   it("takes the thresholds the store holds, colouring points by them", () => {
@@ -280,13 +310,12 @@ describe("chart data engine — realtime glucose source", () => {
 
 describe("chart data engine — predictions", () => {
   afterEach(() => {
-    vi.mocked(getPredictionStatus).mockImplementation((async () => ({
-      available: false,
-    })) as never);
+    vi.mocked(getPredictionStatus).mockImplementation((() =>
+      remoteQuery(() => ({ available: false }))) as never);
   });
 
   it("asks for predictions while the service status is still unknown", async () => {
-    vi.mocked(getPredictionStatus).mockImplementation((() => new Promise(() => {})) as never);
+    vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
     vi.mocked(getPredictions).mockClear();
 
     render(Harness, {
@@ -308,7 +337,7 @@ describe("chart data engine — predictions", () => {
   it("fetches the forecast afresh when a newer reading arrives", async () => {
     vi.useFakeTimers();
     try {
-      vi.mocked(getPredictionStatus).mockImplementation((() => new Promise(() => {})) as never);
+      vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
       forecast.fetches = 0;
       const withReading = (minutesAgo: number) =>
         transformChartData({
@@ -594,7 +623,7 @@ describe("chart data engine — SSR data refresh", () => {
     data.bolusMarkers = [{ time: new Date(Date.now() - MINUTE), insulin }] as never;
     return data;
   };
-  const reactiveOptions = (initialChartData: Served) => {
+  const reactiveOptions = (initialChartData: Served | null) => {
     const options = $state<ChartDataEngineOptions>({
       focusHours: 3,
       enablePredictions: false,
@@ -616,6 +645,34 @@ describe("chart data engine — SSR data refresh", () => {
 
     expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
     expect(calls()).toBe(0);
+  });
+
+  it("waits for data still on its way behind the page, and reads none", async () => {
+    const options = reactiveOptions(null);
+    options.initialDataPending = true;
+    const { engine } = await mount(undefined, undefined, options);
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    expect(calls()).toBe(0);
+
+    options.initialChartData = pageData(7);
+    options.initialDataPending = false;
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(calls()).toBe(0);
+  });
+
+  it("reads the window itself when the data on its way does not come", async () => {
+    const options = reactiveOptions(null);
+    options.initialDataPending = true;
+    await mount(undefined, undefined, options);
+
+    options.initialDataPending = false;
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls()).toBe(1);
   });
 
   it("adopts page data from the window the server loaded, not from the client clock", async () => {

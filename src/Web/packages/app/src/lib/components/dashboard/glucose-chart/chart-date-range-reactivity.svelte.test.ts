@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi } from "vitest";
 
@@ -10,13 +11,13 @@ type ChartWindow = {
 // `vi.mock` factories are hoisted above every other statement, so the spy has to
 // be created in a hoisted block for both the factory and the assertions to see it.
 const { getChartData } = vi.hoisted(() => ({
-  getChartData: vi.fn((_window: ChartWindow) => Promise.resolve(transformed())),
+  getChartData: vi.fn((_window: ChartWindow) => remoteQuery(() => transformed())),
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { transformChartData } from "@nocturne/charts/core";

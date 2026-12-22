@@ -458,7 +458,7 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
 
     private SensorGlucoseRepository SensorGlucose(AsyncServiceScope scope) => new(
         Factory(scope), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
-        NullLogger<SensorGlucoseRepository>.Instance, _published, _projected);
+        NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, _published, _projected);
 
     private MeterGlucoseRepository MeterGlucose(AsyncServiceScope scope) => new(
         Factory(scope), new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance, _published, _projected);

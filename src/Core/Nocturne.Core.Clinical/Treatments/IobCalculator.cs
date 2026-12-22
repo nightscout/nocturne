@@ -452,7 +452,7 @@ public class IobCalculator(
     /// The device IOB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; null where
     /// the calculation holds.
     /// </summary>
-    internal async Task<IobResult?> GetDeviceIobAsync(long time, bool live, CancellationToken ct = default)
+    public async Task<IobResult?> GetDeviceIobAsync(long time, bool live, CancellationToken ct = default)
     {
         if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, pumpSnapshotRepo, time, live, ct)).Iob is not { } reading)
             return null;
@@ -468,6 +468,8 @@ public class IobCalculator(
             Device = reading.Device,
             Mills = reading.IobTime,
             ReportedByDevice = true,
+            DeviceAlgorithm = reading.Algorithm,
+            DeviceHoldsUntil = reading.IobHoldsUntil,
         };
     }
 

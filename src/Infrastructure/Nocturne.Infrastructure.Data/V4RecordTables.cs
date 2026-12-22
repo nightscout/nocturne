@@ -31,6 +31,9 @@ internal enum V4RecordKind
     DeviceStatus,
     Profile,
     Activity,
+
+    /// <summary>Where on the body a record was placed, a part of the record that placed it.</summary>
+    Placement,
 }
 
 /// <summary>
@@ -82,6 +85,7 @@ internal static class V4RecordTables
         TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals)
             .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From),
         TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections),
+        TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
                 source => s => s.Source == source, source => [s => s.Source == source], s => s.Source,
@@ -144,7 +148,15 @@ internal static class V4RecordTables
         [typeof(PumpSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its pump snapshot is a part of it",
         [typeof(UploaderSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its uploader snapshot is a part of it",
         [typeof(SensorStateReportEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its sensor state report is a part of it",
+        [typeof(SitePlacementEntity)] = "a site placement is a part of the record that placed it, which is counted",
     };
+
+    /// <summary>
+    /// Whether a source's per-type counts and purge tallies name the rows of <paramref name="table"/>
+    /// under its data type. A placement's rows are not: each is a part of the record that placed it,
+    /// whose data type it shares.
+    /// </summary>
+    internal static bool IsTallied(V4RecordTable table) => table.Kind != V4RecordKind.Placement;
 
     /// <summary>
     /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
@@ -597,7 +609,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<long> CountAsync(NocturneDbContext db, string source, CancellationToken ct);
 
     /// <summary>
-    /// The key of the record each row <paramref name="selector"/> names is a part of, for a table whose
+    /// The key of the record each row a <see cref="RecordSelector"/> names is a part of, for a table whose
     /// rows are parts of a record that other tables of its <see cref="DataType"/> hold parts of, or null
     /// for a table counted by its rows. A profile store becomes five rows that share a legacy id, or, when
     /// written natively, a correlation and a store name.

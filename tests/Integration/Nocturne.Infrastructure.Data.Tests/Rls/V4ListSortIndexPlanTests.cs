@@ -42,7 +42,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
                     factory,
                     new Mock<IDuplicateLinker>().Object,
                     new TestAuditActor(),
-                    NullLogger<SensorGlucoseRepository>.Instance);
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
                 (await repository.GetAsync(null, null, null, null, Limit, 0, descending: true))
                     .Should().HaveCount(Limit);
             });

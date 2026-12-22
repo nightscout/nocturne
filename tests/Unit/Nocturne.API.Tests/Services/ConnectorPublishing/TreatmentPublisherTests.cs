@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
-using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -167,7 +168,7 @@ public class TreatmentPublisherTests
 
     /// <summary>
     /// The fingerprint scope and the write are keyed by the id each treatment is stored under, which
-    /// is resolved first, and a write-back echo is not handed on at all.
+    /// is resolved first, and a write-back echo is not handed on: the write is only told the id of its record.
     /// </summary>
     [Fact]
     public async Task PublishTreatmentsAsync_ResolvesStoredIdentitiesFirst_AndDropsEchoes()
@@ -189,14 +190,20 @@ public class TreatmentPublisherTests
             .Callback(() => calls.Add("rekey"))
             .ReturnsAsync(0);
         List<Treatment>? written = null;
+        var named = (Echo: false, Moved: true);
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) => written = [.. t])
+            .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
+            {
+                written = [.. t];
+                named = (EchoedTreatments.Names("loop-1"), EchoedTreatments.Names("aaps-2"));
+            })
             .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(t.ToList(), 0));
 
         var result = await _publisher.PublishTreatmentsAsync([echo, moved], "nightscout-connector", WriteOrigin.Live);
 
         result.Should().BeTrue();
+        named.Should().Be((true, false));
         calls.Should().Equal("resolve", "rekey");
         written.Should().ContainSingle().Which.Id.Should().Be("aaps-2");
     }
@@ -1507,7 +1514,7 @@ public class TreatmentPublisherTests
     {
         var logger = Mock.Of<ILogger>();
         var mapper = new GlookoV4TreatmentMapper(
-            "glooko-connector", new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger), logger);
+            "glooko-connector", OneZoneGlookoTime.Unzoned(logger: logger), logger);
         var (_, boluses) = mapper.MapV3ManualInsulin(new GlookoV3GraphResponse
         {
             Series = new GlookoV3Series

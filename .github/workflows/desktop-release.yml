@@ -26,10 +26,6 @@ on:
 permissions:
   contents: write
 
-env:
-  NODE_VERSION: "24"
-  PNPM_VERSION: "11.5.0"
-
 jobs:
   build:
     strategy:
@@ -60,18 +56,10 @@ jobs:
             libssl-dev \
             build-essential
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: "pnpm"
-          cache-dependency-path: src/Web/pnpm-lock.yaml
+          install: src/Web
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -82,10 +70,6 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src/Web/packages/desktop/src-tauri -> target
-
-      - name: Install web dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
 
       - name: Build and publish (tauri-action)
         uses: tauri-apps/tauri-action@v0

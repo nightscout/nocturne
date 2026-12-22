@@ -21,6 +21,7 @@
   import type {
     PlatformSettingsSummary,
     RelayDisconnectResponse,
+    RelayPlanCheckResponse,
     RelayStatus,
   } from "#lib/api/index.js";
   import RelayCard from "./RelayCard.svelte";
@@ -49,6 +50,7 @@
       onCancel: () => Promise<void>;
       onDisconnect: () => Promise<RelayDisconnectResponse>;
       onSetSignIn: (on: boolean) => Promise<void>;
+      onCheck: () => Promise<RelayPlanCheckResponse>;
     };
   } = $props();
 
@@ -172,6 +174,7 @@
         onCancel={relay.onCancel}
         onDisconnect={relay.onDisconnect}
         onSetSignIn={relay.onSetSignIn}
+        onCheck={relay.onCheck}
       />
     {/if}
     {#each platforms as platform (platform.category)}

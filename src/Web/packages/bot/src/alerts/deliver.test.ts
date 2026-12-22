@@ -7,7 +7,8 @@ import { WINDOW_CLOSED_REASON, WhatsAppWindow } from "../whatsapp/window.js";
 import { AlertDeliveryHandler } from "./deliver.js";
 import { parseChatAlertDispatch } from "./parse-dispatch.js";
 import type { ChatAlertDispatch, BotApiClient } from "../types.js";
-import { cardButtons } from "../cards/card.test-utils.js";
+import { cardButtons, cardTexts } from "../cards/card.test-utils.js";
+import { MissingTherapySetting } from "@nocturne/api-client";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
 import { createMemoryState, type MemoryStateAdapter } from "@chat-adapter/state-memory";
@@ -80,6 +81,7 @@ function createEvent(
       readingTimestamp: "2026-01-01T00:00:00.000Z",
       severity: "critical",
     } as ChatAlertDispatch["payload"],
+    recipient: { canSetTherapy: false, canChangeRule: false, hasFullAccess: false },
   };
 }
 
@@ -195,6 +197,46 @@ describe("AlertDeliveryHandler adapter routing", () => {
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "Adapter 'resend' cannot open a direct message",
     });
+  });
+});
+
+describe("AlertDeliveryHandler and a missing therapy setting", () => {
+  it.each([
+    [true, " Set the insulin sensitivity in the therapy profile."],
+    [false, ""],
+  ])("gives the instruction only to a recipient who can set it: %s", async (canSetTherapy, instruction) => {
+    const bits = createBot();
+    const event = createEvent("discord_dm", "123456789012345678");
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+      ...event,
+      payload: { ...event.payload, kind: "forecast_off", missingSetting: MissingTherapySetting.Sensitivity },
+      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false },
+    });
+
+    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+      `This rule uses the glucose forecast. Forecast off: no insulin sensitivity set.${instruction}`,
+    ]);
+  });
+});
+
+describe("AlertDeliveryHandler and a rule that cannot run", () => {
+  it.each([
+    [true, " Open the rule, check its settings, and save it."],
+    [false, ""],
+  ])("gives the instruction only to a recipient who can change the rule: %s", async (canChangeRule, instruction) => {
+    const bits = createBot();
+    const event = createEvent("discord_dm", "123456789012345678");
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+      ...event,
+      payload: { ...event.payload, kind: "unevaluable" },
+      recipient: { canSetTherapy: false, canChangeRule, hasFullAccess: false },
+    });
+
+    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+      `This rule cannot run as set, so it sends no alerts.${instruction}`,
+    ]);
   });
 });
 

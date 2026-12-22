@@ -44,6 +44,14 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.ConnectorUnavailable]:
     "This connector is not configured, or it is turned off.",
   [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.GlookoInsulinHeld]:
+    "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
+  [ConnectorSyncReason.GlookoTimeZonesUnreadable]:
+    "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import.",
+  [ConnectorSyncReason.GlookoTimeZoneUnknown]:
+    "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
+  [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
+    "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",

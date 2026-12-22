@@ -35,6 +35,9 @@
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import AddressComposer from "#lib/components/tenants/AddressComposer.svelte";
@@ -199,11 +202,10 @@
     return `${resolve("/(unauthenticated)/start")}?${params.toString()}`;
   }
 
-  function signInWithProvider(providerId: string) {
+  function signInWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
-    selectedProvider = providerId;
-    const params = new URLSearchParams({ provider: providerId, returnUrl: returnHere() });
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    selectedProvider = choiceKey(provider);
+    hardNavigate(choiceSignInAddress(provider, returnHere()));
   }
 
   function next() {

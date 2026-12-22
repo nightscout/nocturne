@@ -93,7 +93,7 @@ dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Da
 
 Aspire orchestrates everything: PostgreSQL, the API, the SvelteKit frontend, and background services. A YARP gateway is the single external HTTPS endpoint; API and Web run as plain HTTP behind it. The AppHost itself does not run under `dotnet watch` (`features.defaultWatchEnabled` is false); in run mode the `nocturne-api` resource is a `dotnet watch` process (`DotnetWatchExtensions`). Method-body edits hot-reload in place; a rude edit restarts only the API process, and Postgres, Web, the gateway and their ports stay up. Changes under `src/Aspire/` need an Aspire restart. Watch builds skip analyzers, the build server, MSBuild node reuse and the OpenAPI XML comment generator (`dev/msbuild/dev-fast.targets`); CI, the IDE and plain `dotnet build` keep them. The API runs with Workstation GC in dev. Publish mode uses the plain project resource.
 
-The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
+The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. A change to `src/Web/remote-codegen.config.ts` triggers it too, and reruns only the remote functions. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
 
 ### Generated Files
 
@@ -203,24 +203,49 @@ Domain models use **mills-first** timestamps. `Entry.Mills` (Unix milliseconds) 
 Every sign-in a person makes (passkey, OIDC, TOTP code, invite, creation link, first-run setup)
 completes through `SignInCompletion` (`Services/Auth/SignInCompletion.cs`): admission, the
 second-factor gate, the session, last-login and the `Login` audit row, in that order.
-`ApplySignInAsync` turns its outcome into cookies. `SessionIssueAllowlistTests` pins who else
-may call `IssueSessionAsync` (login handoff, the demo member, the dev-only controllers), who names
-the `Login` code the handoff redeems, who holds the `refresh_tokens` store or writes a row, and who
-mints an access token. `SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row,
-a step-up token or the session cookies, and who builds the attempt, the admissions and the
-second-factor proof the module takes on trust. When one fires, send the new path through
-`SignInCompletion` and allowlist it with its reason: the proof it holds, or why it is not a
-person's sign-in.
+`ApplySignInAsync` turns its outcome into cookies. A first passkey (access request, member invite,
+creation link, first-run setup) is enrolled through `PasskeyEnrolment`, which stores it, runs the
+flow's join, signs in through `SignInCompletion`, makes the first recovery codes and has the cookies
+written, in that order; what it undoes follows from the `EnrolmentStanding` the join answers with,
+never from the flow. `SessionIssueAllowlistTests` pins who else may call `IssueSessionAsync` (login
+handoff, the demo member, the dev-only controllers), who names the `Login` code the handoff redeems,
+who holds the `refresh_tokens` store or writes a row, and who mints an access token.
+`SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row, a step-up token or the
+session cookies, and who builds the attempt, the admissions and the second-factor proof the module
+takes on trust. When one fires, send the new path through `SignInCompletion` and allowlist it with
+its reason: the proof it holds, or why it is not a person's sign-in.
 
 ## Database
 
 - **PostgreSQL** via Entity Framework Core: a squashed baseline plus every migration since the last release (see [Migration baseline](#migration-baseline))
 - Domain models → Database entities via mappers in `Infrastructure.Data/Mappers/`
 - EF migrations live in `Nocturne.Infrastructure.Data.Migrations`, which no project references at compile time; the API loads it at runtime from its output directory (so `dotnet watch` never loads the migration Designer files). `dotnet watch` does not see that directory, so after adding a migration restart the API: `aspire resource nocturne-api restart`
-- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (interrupted jobs, under Apply only; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
+- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (connector resets an older version left live, under Verify only once they are 6 hours old; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
+
+### Write-back effect of database steps
+
+Write-back sends a person's change up to Nightscout; a migration's data pass, a startup data pass and
+a scheduled repair or merge job send nothing, so Nightscout keeps the copy it was sent
+(`docs/postgres/write-back-effect.md`). Every migration after the baseline, every `IScheduledJob` and every
+startup data pass (the types `DatabaseStartup.Production` calls under `ProtectKeyRing` and `RunDataPasses`)
+whose source writes a table write-back sends carries `[WriteBackEffect(kind, "reason")]`. Those tables are
+the entities that implement `IWriteBackTracked` or `IWriteBackFingerprinted` and the ones behind the profile
+and food documents write-back upserts (`V3CollectionTables`). The step touches no sent row, changes sent rows
+locally (fields named, and whether they include insulin, carbs, time, duration or rate, which is what a later
+outbox would send), changes their identity while write-back still resolves the old upstream identity, or loses
+it (`LosesSentIdentity`: a known gap, the reason cites its open issue, and a job may use it only if named in
+`MayLoseIdentity`). A step that writes `legacy_id`, `original_id` or a fingerprint is never a local change.
+`WriteBackEffectDeclarationGuardTests` (migrations, read through `MigrationSourceFiles.UpAndItsSql` like the
+overlap guard) and `WriteBackEffectJobGuardTests` (jobs and passes) read the sendable tables from the EF model and
+the writes from source with `WriteBackWrites`; each detection path has a self-test. The connector poll services and
+the Nightscout import (`MigrationRunJob`) are out of scope: they sync, and the echo rules govern how they meet sent
+rows. The guards do not see a write through a helper outside a migration's class, a job's write more than one type
+away (an extension method is followed by name, one level; a member of a C# 14 `extension(...)` block is not), SQL
+built at run time, an identity written by a class a job only calls into, or whether a reason is true; a write to a
+table the guard cannot name is read as a write of a sendable one. The reviewer reads each reason against the code.
 
 ### Record writers
 
@@ -289,8 +314,14 @@ ten rows. On tables without statistics, as after a first large import or a resto
 tens to hundreds of times longer from that tenth run, and a lock that joins its array can pass the
 statement timeout. A transaction that filters by an id list as long as the data (a source's rows, a
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
-the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
-and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
+the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore,
+the flag repair, the dedup merges and the prune of single links do. A filter by a handful of values needs
+nothing: no plan hashes fewer than nine. A long read with no transaction goes through
+`ReadPlannedForAsync`, which opens one for it, as the flag audit does for each page.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`). `LookUpPlannedForAsync`, which they use, leaves a transaction
+that is already open as it is.
 
 ### Unique indexes over existing data
 
@@ -617,7 +648,7 @@ tests locally" in `AGENTS.md`.
 ## Web Frontend
 
 - **SvelteKit 2** / **Svelte 5** (runes), **Tailwind CSS 4**, **shadcn-svelte**, **layerchart**, **Zod 4**
-- **pnpm** workspaces (Node.js 24+, pnpm 11; `pnpm-workspace.yaml` is written for v11 and `pnpm install --frozen-lockfile` fails the lockfile check on pnpm 10, so use `npx pnpm@11` or install 11)
+- **pnpm** workspaces (Node.js 24+, pnpm 11: the version is `packageManager` in `src/Web/package.json`, and `PnpmVersionPinTests` pins the places that cannot read it; `pnpm-workspace.yaml` is written for v11 and `pnpm install --frozen-lockfile` fails the lockfile check on pnpm 10)
 
 ## Local Container Build
 

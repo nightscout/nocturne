@@ -54,4 +54,10 @@ public class ShareLinkDto
     /// cannot change the link. Set by the plain read only.
     /// </summary>
     public DateTime? CallerAccessEndsAt { get; set; }
+
+    /// <summary>
+    /// Whether the caller can give only the last 24 hours while the link shares full history, so they may
+    /// take a category away from it but not add one. Set by the plain read only.
+    /// </summary>
+    public bool CallerMayNotAddScopes { get; set; }
 }

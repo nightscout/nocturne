@@ -7,7 +7,9 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// <param name="Done">Whether every one of them was read.</param>
 /// <param name="After">The last one read; it and those before it are not read again.</param>
 /// <param name="On">The one a sync ran out of windows in, read on by the next sync from the day after.</param>
-public sealed record TandemExerciseReadAgain(bool Done, TandemExerciseReadAfter? After, TandemExerciseReadOn? On = null)
+/// <param name="Failed">The exercise the last syncs left a window unanswered for.</param>
+public sealed record TandemExerciseReadAgain(
+    bool Done, TandemExerciseReadAfter? After, TandemExerciseReadOn? On = null, TandemFailedSyncs? Failed = null)
 {
     /// <summary>The vendor-state key it is kept under for a pump.</summary>
     public static string StateKey(string deviceAssignmentId) => $"exercise-read-again:{deviceAssignmentId}";

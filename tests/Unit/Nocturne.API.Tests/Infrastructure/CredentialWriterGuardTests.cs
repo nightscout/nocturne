@@ -80,10 +80,10 @@ public class CredentialWriterGuardTests
         "ChatIdentityService.ClaimPendingLinkAsync",
         "ITenantService.AddMemberAsync",
         "ITenantService.ProvisionWithOwnerAsync",
-        "ITenantService.SetMemberAccessEndAsync",
-        "ITenantService.ReplaceMemberRolesAsync",
+        "ITenantService.ChangeMemberAsync",
         "ITenantMembershipRepository.AddMemberAsync",
         "ITenantMembershipRepository.SetDirectPermissionsAsync",
+        "ITenantMembershipRepository.EditDirectPermissionsAsync",
         "ITenantMembershipRepository.SetLimitTo24HoursAsync",
         "TenantMembershipRepository.ReplaceRolesUnlessLastOwnerAsync",
         "ITenantRoleService.UpdateRoleAsync",
@@ -95,6 +95,10 @@ public class CredentialWriterGuardTests
         "IJwtService.GenerateAccessToken",
         "IPasskeyService.GenerateRegistrationOptionsAsync",
         "IPasskeyService.CompleteRegistrationAsync",
+        // The module access-request/*, invite/*, tenant-invite/* and setup/owner/complete reach IPasskeyService
+        // through; named here so those actions still read as minting.
+        "PasskeyEnrolment.BeginAsync",
+        "PasskeyEnrolment.CompleteAsync",
         "IRecoveryCodeService.GenerateCodesAsync",
         "ITotpService.GenerateSetupAsync",
         "ITotpService.CompleteSetupAsync",
@@ -348,6 +352,7 @@ public class CredentialWriterGuardTests
             "GuestLinkController.CreateGuestLink",
             "ShareLinkController.RotateShareLink",
             "ChatIdentityController.ClaimLink",
+            "MemberInviteController.UpdateMember",
             "MemberInviteController.SetMemberRoles",
             "OAuthController.UpdateGrant",
             "MigrationController.StartMigration",
@@ -407,6 +412,8 @@ public class CredentialWriterGuardTests
         "ISubjectRepository.AddOidcIdentityAsync")]
     [InlineData("class C { [HttpPost] public async Task A() { var factor = new TotpCredentialEntity { Id = id }; } }",
         "TotpCredentialEntity")]
+    [InlineData("class C { PasskeyEnrolment _e; [HttpPost] public async Task A() { await _e.CompleteAsync<R>(c, async s => j); } }",
+        "PasskeyEnrolment.CompleteAsync")]
     [InlineData("class C { IPasskeyCredentialRepository _p; [HttpDelete] public async Task A() { await _p.RemoveAsync(id, s, ct); } }", "")]
     [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await _g.RevokeAsync(); } }", "")]
     [InlineData("class C { IContextFactory _f; [HttpPost] public async Task A() { await _f.CreateAsync(); } }", "")]

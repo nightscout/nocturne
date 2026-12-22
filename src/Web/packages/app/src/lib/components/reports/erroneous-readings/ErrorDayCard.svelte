@@ -260,7 +260,7 @@
               if (editing && domain) editing.domain = domain;
             }
           : undefined}
-        onDataReady={() => onChartReady?.(true)}
+        onSettled={() => onChartReady?.(true)}
       >
         {#snippet under()}
           <EpisodeBands {spans} />

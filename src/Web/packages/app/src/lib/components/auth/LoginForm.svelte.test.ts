@@ -17,6 +17,9 @@ interface StubProvider {
   name: string;
   icon?: string;
   buttonColor?: string;
+  isNocturneRelay?: boolean;
+  upstream?: string;
+  besideDirect?: boolean;
 }
 
 let providers: StubProvider[] = [];
@@ -78,6 +81,7 @@ const signIn = vi.hoisted(() => {
     invalidateAll: vi.fn(async () => {}),
     invalidate: vi.fn(async (_key: string) => {}),
     goto: vi.fn(async (_url: string, _options?: unknown) => {}),
+    hardNavigate: vi.fn((_url: string) => {}),
     authenticatorEnhance: undefined as
       | undefined
       | ((args: { submit: () => Submitted }) => Promise<void>),
@@ -107,6 +111,9 @@ vi.mock("./passkey-login", async (importOriginal) => ({
   },
   offerPasskeyInAutofill: async (assertion: () => Promise<unknown>) =>
     signIn.autofillAvailable ? assertion() : null,
+}));
+vi.mock("#lib/navigation/hard-navigate.js", () => ({
+  hardNavigate: (url: string) => signIn.hardNavigate(url),
 }));
 vi.mock("#lib/navigation/return-url.js", () => ({
   goToReturnUrl: (url: string, options?: unknown) => signIn.goToReturnUrl(url, options),
@@ -199,6 +206,49 @@ describe("LoginForm on a tenantless host", () => {
     await expect
       .element(page.getByRole("button", { name: /^Sign in with/ }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("LoginForm with each upstream of Nocturne Relay as a choice", () => {
+  const RELAY = "7c1d2e3f-0000-4000-8000-000000000002";
+
+  beforeEach(() => {
+    providersLoading = false;
+    setLastSignIn(null);
+    signIn.hardNavigate.mockClear();
+    providers = [
+      { id: "direct-github", name: "GitHub" },
+      { id: RELAY, name: "GitHub", isNocturneRelay: true, upstream: "github", besideDirect: true },
+      { id: RELAY, name: "Discord", isNocturneRelay: true, upstream: "discord" },
+    ];
+  });
+
+  it("signs in through the upstream the button names", async () => {
+    render(LoginForm, { props: { tenantless: true } });
+
+    await page.getByRole("button", { name: "Sign in with Discord" }).click();
+
+    expect(signIn.hardNavigate).toHaveBeenCalledOnce();
+    const address = new URL(signIn.hardNavigate.mock.calls[0][0], "https://site.example");
+    expect(address.pathname).toBe("/api/auth/oidc/login");
+    expect(Object.fromEntries(address.searchParams)).toEqual({
+      provider: RELAY,
+      upstream: "discord",
+    });
+  });
+
+  it("says a choice goes through Nocturne Relay only beside a direct provider of the same name", async () => {
+    render(LoginForm, { props: { tenantless: true } });
+
+    await expect
+      .element(page.getByRole("button", { name: "Sign in with GitHub", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Sign in with GitHub via Nocturne Relay" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Sign in with Discord", exact: true }))
+      .toBeVisible();
   });
 });
 

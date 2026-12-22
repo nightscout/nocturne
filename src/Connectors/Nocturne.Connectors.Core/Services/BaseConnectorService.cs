@@ -195,16 +195,23 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _resetCrawled = null;
         _pendingReset = null;
         _recorrecting = false;
+        MovesStoredRecords = false;
         _redatedRecordTypes.Clear();
         _resumedFrom = null;
         _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
         var refusedBefore = _publisher?.Refused ?? 0;
+        var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
             var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
+            result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;
+            if (result.ItemsHeldByAnotherSource > 0)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] {Count} records were not written: a stored row of another source holds their legacy id",
+                    ConnectorSource, result.ItemsHeldByAnotherSource);
             StandInFailureMessage(result);
             StandInFailureReason(result);
             await ReportSyncOutcomeAsync(result.Success, FailureMessage(result), cancellationToken);
@@ -876,7 +883,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// <param name="unavailable">What a caller gets when the publisher is unavailable.</param>
     /// <param name="publish">Writes the batch under the origin resolved for it.</param>
     /// <param name="originOverride">The origin to write with in place of the route's family.</param>
-    /// <param name="redate">Moves the stored rows first, when the run re-corrects (<see cref="RedateFor{T}"/>); a failure is a failed publish.</param>
+    /// <param name="redate">Moves the stored rows first, when the run does so (<see cref="RedateFor{T}"/>); a failure is a failed publish.</param>
     private async Task<TOut> DispatchAsync<T, TOut>(
         PublishRoute<T> route,
         IEnumerable<T> records,
@@ -923,12 +930,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _recorrecting && route.PublishRecorrection is { } publish ? publish : route.Publish;
 
     /// <summary>
-    ///     What a re-correction does with the stored rows of <paramref name="records"/> before they are
-    ///     published, for a record type whose route names one, and nothing for any other run.
+    ///     What a re-correction, or a run that <see cref="MovesStoredRecords"/>, does with the stored rows of
+    ///     <paramref name="records"/> before they are published, for a record type whose route names one, and
+    ///     nothing for any other run.
     /// </summary>
     private Func<IConnectorPublisher, Task<bool>>? RedateFor<T>(
         PublishRoute<T> route, IEnumerable<T> records, CancellationToken cancellationToken) where T : class =>
-        _recorrecting && !_redatedRecordTypes.Contains(route.RecordType) && route.Redate is { } redate
+        (_recorrecting || MovesStoredRecords) && !_redatedRecordTypes.Contains(route.RecordType) && route.Redate is { } redate
             ? publisher => redate(publisher, records, ConnectorSource, cancellationToken)
             : null;
 
@@ -1093,6 +1101,18 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         // joins every entry, so the tenant reads one line per distinct failure rather than per chunk.
         if (!result.Errors.Contains(error))
             result.Errors.Add(error);
+    }
+
+    /// <summary>
+    ///     Records a failure whose <paramref name="reason"/> tells the person what is wrong. It names the run over a
+    ///     failed fetch or publish, whichever came first.
+    /// </summary>
+    protected void RecordNamedFailure(SyncResult result, ConnectorSyncReason reason, string error)
+    {
+        _logger.LogWarning("[{ConnectorSource}] {Error}", ConnectorSource, error);
+        RecordFailure(result, error, reason, error);
+        if (result.Reason is null or ConnectorSyncReason.FetchFailed or ConnectorSyncReason.PublishFailed)
+            result.Reason = reason;
     }
 
     /// <summary>

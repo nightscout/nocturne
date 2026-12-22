@@ -289,7 +289,7 @@ public class AlertSweepJobWallClockTests
         await fixture.SweepAt(T0.AddMinutes(21));
         fixture.InstancesCreated.Should().Be(1, "the reading arrived a minute ago");
 
-        await fixture.SweepAt(T0.AddMinutes(32));
+        await fixture.SweepAt(T0.AddMinutes(33));
         (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be("hysteresis");
     }
 
@@ -576,7 +576,7 @@ public class AlertSweepJobWallClockTests
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 120 });
         await fixture.ReadingAt(T0);
         (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
-            new { NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddMinutes(11) });
+            new { NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddMinutes(12) });
 
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(5), Mgdl = 60 });
         fixture.LatestMgdl = 60;
@@ -805,14 +805,14 @@ public class AlertSweepJobWallClockTests
         var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LatestMgdl = 55,
-            ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(11)),
+            ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(12)),
         };
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, CreatedAt = T0, Mgdl = 55 });
 
         await fixture.WriteAt(T0, ContextFactWrites.Glucose);
         fixture.InstancesCreated.Should().Be(0, "the sensor reported an error, so the low waits");
 
-        fixture.ReportedSensorState = new SensorStateSnapshot(SensorState.Ok, null, T0.AddMinutes(12));
+        fixture.ReportedSensorState = new SensorStateSnapshot(SensorState.Ok, null, T0.AddMinutes(13));
         await fixture.WriteAt(T0.AddMinutes(1), ContextFactWrites.SensorState);
 
         fixture.InstancesCreated.Should().Be(1, "the status write evaluated the low on the reading it already had");
@@ -828,7 +828,7 @@ public class AlertSweepJobWallClockTests
         var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LatestMgdl = 55,
-            ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(11)),
+            ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(12)),
         };
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, CreatedAt = T0, Mgdl = 55 });
         var reportWrite = ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(SensorStateReport)])).Facts;

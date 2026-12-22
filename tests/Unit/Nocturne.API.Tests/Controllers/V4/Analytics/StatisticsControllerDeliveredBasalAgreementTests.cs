@@ -1,0 +1,253 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Wrapped;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Wrapped;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Basal;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
+
+namespace Nocturne.API.Tests.Controllers.V4.Analytics;
+
+/// <summary>One person's local day, read by every reader of basal delivery, has one total and one exactness.</summary>
+public partial class StatisticsControllerTests
+{
+    private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+    public static TheoryData<string> DaysAroundTheClockChanges => new() { "2026-03-07", "2026-03-08", "2026-10-31", "2026-11-01" };
+
+    private sealed record LocalDay(DateOnly Date, DateTime Start, DateTime End)
+    {
+        public double Hours => (End - Start).TotalHours;
+
+        public static LocalDay Of(string date)
+        {
+            var day = DateOnly.ParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            DateTime Midnight(DateOnly d) => StatisticsService.PunchCardRange(d, d, NewYork).StartUtc;
+            return new LocalDay(day, Midnight(day), Midnight(day.AddDays(1)));
+        }
+
+        public TempBasal Temp(double fromHours, double toHours, double rate, string? device = null, TempBasalOriginEvidence? evidence = null) => new()
+        {
+            StartTimestamp = Start.AddHours(fromHours),
+            EndTimestamp = Start.AddHours(toHours),
+            Rate = rate,
+            ScheduledRate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+            OriginEvidence = evidence,
+            Device = device,
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(DaysAroundTheClockChanges))]
+    public async Task EveryReader_OfAPumpWithASuspension_CountsTheSameBasal(string date)
+    {
+        var day = LocalDay.Of(date);
+        SetupPerson(
+            day,
+            temps: [day.Temp(-3, -2, 2.0), day.Temp(2, 4, 2.0)],
+            spans: [MockStateSpans.Suspension(Mills(day.Start.AddHours(10)), Mills(day.Start.AddHours(13)))]);
+
+        await EveryReaderShouldCountAsync(day, day.Hours - 5 + 4, onPump: true);
+    }
+
+    [Theory]
+    [MemberData(nameof(DaysAroundTheClockChanges))]
+    public async Task EveryReader_OfAPumpWithGapsBetweenItsTemps_CountsTheSameBasal(string date)
+    {
+        var day = LocalDay.Of(date);
+        SetupPerson(day, temps: [day.Temp(-3, 1, 2.0), day.Temp(5, 6, 0.5), day.Temp(20, 21, 3.0)]);
+
+        await EveryReaderShouldCountAsync(day, day.Hours - 3 + 2 + 0.5 + 3, onPump: true);
+    }
+
+    /// <summary>The mirror holds more records, so only the evidence that the other stream is the loop's own ranks it lower.</summary>
+    [Theory]
+    [MemberData(nameof(DaysAroundTheClockChanges))]
+    public async Task EveryReader_OfALoopAndAMirrorOfIt_CountsTheLoopsBasal(string date)
+    {
+        var day = LocalDay.Of(date);
+        SetupPerson(day, temps:
+        [
+            day.Temp(-3, -2, 2.0, "loop", TempBasalOriginEvidence.Snapshot),
+            day.Temp(5, 9, 2.0, "loop", TempBasalOriginEvidence.Snapshot),
+            day.Temp(5, 6, 0.5, "mirror"),
+            day.Temp(6, 7, 0.5, "mirror"),
+            day.Temp(7, 8, 0.5, "mirror"),
+        ]);
+
+        await EveryReaderShouldCountAsync(day, day.Hours - 4 + 8, onPump: true);
+    }
+
+    [Theory]
+    [MemberData(nameof(DaysAroundTheClockChanges))]
+    public async Task EveryReader_OfInjectionsWithADoseTheEveningBefore_CountsTheSameBasal(string date)
+    {
+        var day = LocalDay.Of(date);
+        SetupPerson(day, doses:
+        [
+            new BasalInjection { Timestamp = day.Start.AddHours(-2), Units = 20 },
+            new BasalInjection { Timestamp = day.End.AddHours(-2), Units = 20 },
+        ]);
+
+        await EveryReaderShouldCountAsync(day, 20, onPump: false);
+    }
+
+    private void SetupPerson(LocalDay day, TempBasal[]? temps = null, StateSpan[]? spans = null, BasalInjection[]? doses = null)
+    {
+        SetupGlucose([.. Enumerable.Range(1, 24).Select(i => new SensorGlucose { Timestamp = day.End.AddMinutes(-5 * i), Mgdl = 120 })]);
+        SetupEmptyTreatments();
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepoMock, temps ?? []);
+        PumpDeliveryStores.HoldBoluses(_bolusRepoMock);
+        PumpDeliveryStores.HoldBasalInjections(_basalInjectionRepoMock, doses ?? []);
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(_stateSpanRepoMock, spans ?? []);
+        _therapySettingsResolverMock
+            .Setup(r => r.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(NewYork.Id);
+        _therapySettingsResolverMock
+            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _basalSegmentsMock
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) => AsAsync([new BasalSegment(from, to, 1.0, 1.0, "Default")]));
+    }
+
+    private async Task EveryReaderShouldCountAsync(LocalDay day, double units, bool onPump)
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(day.End));
+        var statistics = new StatisticsService(time);
+        var controller = CreateController(statisticsService: statistics, timeProvider: time);
+        var reader = InsulinDeliveryReaders.Over(
+            _tempBasalRepoMock.Object, _basalInjectionRepoMock.Object, time, _bolusRepoMock.Object,
+            _stateSpanRepoMock.Object, _basalSegmentsMock.Object);
+        var key = day.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var totals = new Dictionary<string, (double Basal, bool IsEstimated)>();
+
+        var delivery = Served(await controller.GetInsulinDeliveryStatistics(day.Start, day.End));
+        totals["insulin delivery"] = (delivery.TotalBasal, delivery.IsBasalEstimated);
+
+        var ratios = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End));
+        totals["daily ratios"] = (ratios.DailyData.Single(d => d.Date == key).Basal, ratios.IsBasalEstimated);
+
+        var card = Served(await controller.GetPunchCardData(day.Date, day.Date));
+        var square = card.Months.Single().Days.Single();
+        totals["punch card"] = (square.TotalBasal, square.IsBasalEstimated);
+
+        // This one covers the 24 hours to now, which are the local day only when the clocks do not change in it.
+        if (day.Hours == 24)
+        {
+            var lastDay = Served(await controller.GetMultiPeriodStatistics()).LastDay!.InsulinDelivery!;
+            totals["multi-period"] = (lastDay.TotalBasal, lastDay.IsBasalEstimated);
+        }
+
+        var report = await ReportFiguresAsync(day, statistics, time);
+        totals["report"] = (report.TotalBasal, report.IsBasalEstimated);
+
+        totals["year in review"] = await WrappedBasalAsync(day, reader);
+
+        var overview = (await YearOverview(reader, statistics, time).GetDailySummaryAsync(day.Date.Year)).Days.Single(d => d.Date == key);
+        totals["year overview"] = (overview.TotalBasalUnits ?? double.NaN, overview.IsBasalEstimated);
+
+        // These two spread a dose over the time to the next one, so on a day the clocks change they are not the units given.
+        if (onPump || day.Hours == 24)
+        {
+            var analysis = Served(await controller.GetBasalAnalysis(day.Start, day.End));
+            totals["basal analysis"] = (analysis.Stats.TotalDelivered, analysis.IsBasalEstimated);
+
+            var hourly = Served(await controller.GetHourlyInsulinDelivery(day.Start, day.End));
+            hourly.Hours.Sum(h => h.Basal).Should().BeApproximately(units, 24 * 0.01, "each hour is rounded to 0.01 U");
+            hourly.IsBasalEstimated.Should().BeFalse();
+        }
+
+        if (onPump)
+        {
+            var pump = await reader.PumpDeliveredAsync(day.Start, day.End, 5000, CancellationToken.None);
+            totals["reservoir"] = (pump.BasalUnits, pump.UncountedTime > TimeSpan.Zero);
+        }
+
+        totals.Should().AllSatisfy(t =>
+        {
+            t.Value.Basal.Should().BeApproximately(units, 0.011, t.Key);
+            t.Value.IsEstimated.Should().BeFalse(t.Key);
+        });
+    }
+
+    private static T Served<T>(ActionResult<T> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<T>().Subject;
+
+    private async Task<InsulinDeliveryStatistics> ReportFiguresAsync(LocalDay day, IStatisticsService statistics, TimeProvider time)
+    {
+        await using var services = new ServiceCollection()
+            .AddSingleton(_bolusRepoMock.Object)
+            .AddSingleton(_carbIntakeRepoMock.Object)
+            .AddSingleton(_tempBasalRepoMock.Object)
+            .AddSingleton(_basalInjectionRepoMock.Object)
+            .AddSingleton(_stateSpanRepoMock.Object)
+            .AddSingleton(_basalSegmentsMock.Object)
+            .AddSingleton(statistics)
+            .AddSingleton(time)
+            .AddAnalyticsReaders()
+            .BuildServiceProvider();
+        var request = new ReportDatasetRequest(
+            new GlucoseStatisticsParameters(), ReportPanelKind.StatTiles, new DateTimeOffset(day.Start), new DateTimeOffset(day.End), false,
+            new HashSet<string>([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead]),
+            services, new ReportReadLog(), RunCache: null, Now: time.GetUtcNow());
+        return (await new ReportRunCache().InsulinFiguresAsync(request, CancellationToken.None))!;
+    }
+
+    private static async Task<(double Basal, bool IsEstimated)> WrappedBasalAsync(LocalDay day, InsulinDeliveryReader reader)
+    {
+        var sources = await new WrappedDataReaderTests.Harness().Reader(reader).ReadAsync(
+            new WrappedReadRequest(
+                day.Start, day.End, new WrappedWindow(day.Date, day.Date), NewYork,
+                WrappedAccess.Of(new HashSet<string>([Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead]), true),
+                Guid.NewGuid()),
+            CancellationToken.None);
+        var records = sources.Insulin!.Insulin;
+        var pump = StatisticsService.DeliveredWithin(
+            records.TempBasals.Concat(sources.ScheduledFill ?? []), records.Suspensions, day.Start, Mills(day.End));
+        var injected = records.BasalInjections.Where(i => i.Timestamp >= day.Start && i.Timestamp < day.End).Sum(i => i.Units);
+        return (pump.Sum(p => StatisticsService.GetTempBasalInsulin(p) ?? 0) + injected, sources.ScheduledFill is null);
+    }
+
+    private DataOverviewService YearOverview(InsulinDeliveryReader reader, IStatisticsService statistics, TimeProvider time)
+    {
+        var database = $"agreement_{Guid.NewGuid()}";
+        var tenant = Guid.NewGuid();
+        var contexts = new Mock<INocturneDbContextFactory>();
+        contexts.Setup(f => f.CreateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        {
+            var context = TestDbContextFactory.CreateInMemoryContext(database);
+            context.TenantId = tenant;
+            return context;
+        });
+        return new DataOverviewService(
+            contexts.Object,
+            new TenantClockResolver(
+                _therapySettingsResolverMock.Object, new CategoryReadContext(), new ShareClockDouble(_therapySettingsResolverMock.Object),
+                NullLogger<TenantClockResolver>.Instance),
+            statistics,
+            Mock.Of<IPatientRecordRepository>(),
+            reader,
+            TestTenantCache.Create(tenantId: tenant),
+            time,
+            NullLogger<DataOverviewService>.Instance);
+    }
+}

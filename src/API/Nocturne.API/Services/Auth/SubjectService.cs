@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// Service for managing authentication <see cref="Subject"/>s — creation, lookup, role assignment
 /// and the rules around a subject's sign-in factors — over <see cref="ISubjectRepository"/>.
-/// All audit-significant operations are forwarded to <see cref="IAuthAuditService"/>.
+/// The repository writes the audit row of a credential that is linked or removed, and of a deleted subject, in the
+/// commit of the change; the other audited operations go through <see cref="IAuthAuditService"/>.
 /// </summary>
 /// <seealso cref="ISubjectService"/>
 /// <seealso cref="IAuthAuditService"/>
@@ -313,7 +314,8 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null)
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null,
+        OidcLinkAudit? audit = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
@@ -325,7 +327,8 @@ public class SubjectService : ISubjectService
                 () => _subjects.AddOidcIdentityAsync(
                     new NewSubjectOidcIdentity(
                         subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName, upstreamProvider),
-                    CancellationToken.None));
+                    CancellationToken.None,
+                    audit));
             if (winner is null)
             {
                 await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
@@ -382,26 +385,23 @@ public class SubjectService : ISubjectService
 
         _logger.LogInformation(
             "Setup adopted subject {SubjectId} in place of {CreatedSubjectId}", match.Subject.Id, createdSubjectId);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, createdSubjectId, success: true,
-            actor: new AuthAuditActor(match.Subject.Id, null));
         return match.Subject.Id;
     }
 
     /// <inheritdoc />
     public async Task<Guid?> TakeUnclaimedOidcIdentityAsync(
-        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified)
+        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified,
+        OidcLinkAudit? audit = null)
     {
         var match = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (match is null
-            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None)
+            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None, audit)
                 is not { } identityId)
             return null;
 
         _logger.LogInformation(
             "Subject {SubjectId} took an identity from unclaimed subject {UnclaimedSubjectId}, which was deleted",
             subjectId, match.Subject.Id);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, match.Subject.Id, success: true,
-            actor: new AuthAuditActor(subjectId, null));
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return identityId;
     }
@@ -476,12 +476,13 @@ public class SubjectService : ISubjectService
             .FirstOrDefault();
 
     /// <inheritdoc />
-    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId)
+    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(
+        Guid subjectId, Guid identityId, Guid? auditTenantId = null)
     {
         var providerGrants = await _providerGrants.CaptureAsync(subjectId, identityId);
 
         var result = await _subjects.TryRemoveFactorAsync(
-            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None);
+            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None, auditTenantId);
 
         if (result == FactorRemovalResult.Removed)
             await _providerGrants.RevokeAsync(providerGrants);
@@ -490,12 +491,18 @@ public class SubjectService : ISubjectService
     }
 
     /// <inheritdoc />
-    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId) =>
-        _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None);
+    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(
+        Guid subjectId, Guid credentialId, Guid? auditTenantId = null) =>
+        _subjects.TryRemoveFactorAsync(
+            subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None, auditTenantId);
 
     /// <inheritdoc />
     public Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId) =>
         _subjects.GetRelayPasskeyStandingAsync(subjectId, CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync() =>
+        _subjects.ListWorkingRelayUpstreamsAsync(CancellationToken.None);
 
     /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>

@@ -9,6 +9,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -83,10 +84,18 @@ public class OidcController : ControllerBase
     }
 
     /// <summary>
-    /// Get available OIDC providers for login.
+    /// Get the sign-in choices: each enabled OIDC provider, with Nocturne Relay as one choice for each upstream provider it offers.
     /// </summary>
-    /// <returns>List of enabled <see cref="OidcProviderInfo"/> for display on the login page.</returns>
-    /// <response code="200">List of enabled OIDC providers.</response>
+    /// <returns>List of <see cref="OidcProviderInfo"/> for display on the login page.</returns>
+    /// <remarks>
+    /// Nocturne Relay is listed only while this instance's plan includes sign-in through it
+    /// (<see cref="IOidcProviderService.GetEnabledProvidersAsync"/>), and then once per upstream in
+    /// <see cref="RelayUpstreams.Offered"/>: an upstream that a directly configured provider takes every
+    /// account of is left out, so the direct one is the only choice for it, unless someone signs in with
+    /// it through the relay. Only then are the working relay identities read. While the relay's cached
+    /// discovery document lists no upstreams, the relay is one choice that leads to its own chooser.
+    /// </remarks>
+    /// <response code="200">The sign-in choices.</response>
     [HttpGet("providers")]
     [AllowAnonymous]
     [AllowDuringSetup]
@@ -94,9 +103,32 @@ public class OidcController : ControllerBase
     public async Task<ActionResult<List<OidcProviderInfo>>> GetProviders()
     {
         var providers = await _providerService.GetEnabledProvidersAsync();
+        var direct = providers.Where(p => !p.IsNocturneRelay).ToList();
 
-        var result = providers
-            .Select(p => new OidcProviderInfo
+        var result = new List<OidcProviderInfo>();
+        foreach (var p in providers)
+        {
+            if (p.IsNocturneRelay)
+            {
+                var inUse = RelayUpstreams.Covered(p, direct).Count > 0
+                    ? await _subjectService.ListWorkingRelayUpstreamsAsync()
+                    : [];
+                if (RelayUpstreams.Offered(p, direct, inUse) is { } choices)
+                {
+                    result.AddRange(choices.Select(choice => new OidcProviderInfo
+                    {
+                        Id = p.Id,
+                        Name = RelayUpstreams.NameOf(choice.Code)!,
+                        IsNocturneRelay = true,
+                        Upstream = choice.Code,
+                        BesideDirect = choice.BesideDirect,
+                        AdmitsOnlyKnownAccounts = p.AdmitsOnlyKnownAccounts,
+                    }));
+                    continue;
+                }
+            }
+
+            result.Add(new OidcProviderInfo
             {
                 Id = p.Id,
                 Name = p.Name,
@@ -104,8 +136,9 @@ public class OidcController : ControllerBase
                 ButtonColor = p.ButtonColor,
                 ButtonForegroundColor = ButtonColorContrast.ForegroundFor(p.ButtonColor),
                 IsNocturneRelay = p.IsNocturneRelay,
-            })
-            .ToList();
+                AdmitsOnlyKnownAccounts = p.AdmitsOnlyKnownAccounts,
+            });
+        }
 
         return Ok(result);
     }
@@ -124,6 +157,10 @@ public class OidcController : ControllerBase
     /// </summary>
     /// <param name="provider">Provider ID (optional, uses default if not specified)</param>
     /// <param name="returnUrl">URL to return to after login</param>
+    /// <param name="upstream">
+    /// For Nocturne Relay, the upstream provider of the choice (<see cref="OidcProviderInfo.Upstream"/>).
+    /// A provider that is not offered now, the relay after its plan ended included, is refused with 400.
+    /// </param>
     /// <returns>Redirect to OIDC provider</returns>
     [HttpGet("login")]
     [AllowAnonymous]
@@ -132,7 +169,8 @@ public class OidcController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Login(
         [FromQuery] Guid? provider = null,
-        [FromQuery] string? returnUrl = null
+        [FromQuery] string? returnUrl = null,
+        [FromQuery] string? upstream = null
     )
     {
         if (!string.IsNullOrEmpty(returnUrl) && !_baseDomain.IsValidReturnUrl(returnUrl))
@@ -143,7 +181,8 @@ public class OidcController : ControllerBase
         try
         {
             var tenantSlug = (HttpContext.GetTenantContext())?.Slug;
-            var authRequest = await _authService.GenerateAuthorizationUrlAsync(provider, returnUrl, tenantSlug: tenantSlug);
+            var authRequest = await _authService.GenerateAuthorizationUrlAsync(
+                provider, returnUrl, tenantSlug: tenantSlug, upstream: upstream);
 
             // Store state in a secure cookie for verification on callback
             SetStateCookie(authRequest.State, authRequest.ExpiresAt);
@@ -196,11 +235,7 @@ public class OidcController : ControllerBase
         // Handle provider errors
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning(
-                "OIDC provider returned error: {Error} - {Description}",
-                error,
-                error_description
-            );
+            _logger.LogWarning("OIDC provider returned error: {Error}", LogText.Quote(error));
             ClearStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -328,7 +363,8 @@ public class OidcController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Link(
         [FromQuery] Guid provider,
-        [FromQuery] string? returnUrl = null)
+        [FromQuery] string? returnUrl = null,
+        [FromQuery] string? upstream = null)
     {
         var auth = HttpContext.GetAuthContext();
         if (auth == null || !auth.IsAuthenticated || !auth.SubjectId.HasValue)
@@ -344,7 +380,7 @@ public class OidcController : ControllerBase
         {
             var tenantSlug = (HttpContext.GetTenantContext())?.Slug;
             var req = await _authService.GenerateLinkAuthorizationUrlAsync(
-                provider, auth.SubjectId.Value, returnUrl, tenantSlug);
+                provider, auth.SubjectId.Value, returnUrl, tenantSlug, upstream);
             SetLinkStateCookie(req.State, req.ExpiresAt);
 
             _logger.LogInformation(
@@ -458,8 +494,7 @@ public class OidcController : ControllerBase
 
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on link callback: {Error} - {Description}",
-                error, error_description);
+            _logger.LogWarning("OIDC provider returned error on link callback: {Error}", LogText.Quote(error));
             ClearLinkStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -495,10 +530,6 @@ public class OidcController : ControllerBase
             return RedirectToError(result.Error ?? "link_failed");
         }
 
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = result.IdentityId }));
-
         _logger.LogInformation(
             "OIDC identity {IdentityId} linked to subject {SubjectId}",
             result.IdentityId, auth.SubjectId);
@@ -514,7 +545,7 @@ public class OidcController : ControllerBase
         ClearLinkStateCookie();
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", error);
+            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", LogText.Quote(error));
             return ProviderError(error, errorDescription, iss, fromRecovery: true);
         }
 
@@ -529,7 +560,7 @@ public class OidcController : ControllerBase
             result => result.Success,
             HttpContext.RequestAborted);
 
-        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked, SubjectId: { } subjectId })
+        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked })
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
                 ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
@@ -540,10 +571,6 @@ public class OidcController : ControllerBase
                 ? RedirectToError(refused.Error ?? "link_failed", fromRecovery: true)
                 : RedirectToError("recovery_session_required", fromRecovery: true);
         }
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, subjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = linked.IdentityId, method = "recovery" }));
 
         var returnUrl = linked.ReturnUrl ?? "/";
         var separator = returnUrl.Contains('?') ? '&' : '?';
@@ -583,7 +610,9 @@ public class OidcController : ControllerBase
             {
                 Id = i.Id,
                 ProviderId = i.ProviderId,
-                ProviderName = i.ProviderName,
+                ProviderName = i.IsNocturneRelay && RelayUpstreams.NameOf(i.UpstreamProvider) is { } upstreamName
+                    ? upstreamName
+                    : i.ProviderName,
                 ProviderIcon = i.ProviderIcon,
                 ProviderButtonColor = i.ProviderButtonColor,
                 Email = i.Email,
@@ -639,10 +668,6 @@ public class OidcController : ControllerBase
         var result = await _subjectService.TryRemoveOidcIdentityAsync(auth.SubjectId.Value, identityId);
         if (result != FactorRemovalResult.Removed)
             return this.FactorRemovalRefusal(result, "OIDC identity");
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityUnlinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId }));
 
         _logger.LogInformation(
             "OIDC identity {IdentityId} unlinked from subject {SubjectId}",
@@ -1042,6 +1067,25 @@ public class OidcProviderInfo
     /// which an owner links only beside a passkey.
     /// </summary>
     public bool IsNocturneRelay { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay, the upstream provider this choice signs in with (<c>github</c>,
+    /// <c>discord</c>, ...), which the sign-in start takes as <c>upstream</c>; <see cref="Name"/> is
+    /// that provider's. Null for the relay's own chooser, and for every other provider.
+    /// </summary>
+    public string? Upstream { get; set; }
+
+    /// <summary>
+    /// For a Nocturne Relay choice, whether a directly configured provider signs in with the same
+    /// upstream, so both carry its <see cref="Name"/> and this one says it goes through the relay.
+    /// </summary>
+    public bool BesideDirect { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay while its plan is in grace: it signs in only the accounts it already knows,
+    /// so no new sign-in can be linked through it.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
 }
 
 /// <summary>The provider a recovery session links, and where to return after signing in with it.</summary>
@@ -1187,6 +1231,11 @@ public class LinkedOidcIdentityDto
 {
     public Guid Id { get; set; }
     public Guid ProviderId { get; set; }
+
+    /// <summary>
+    /// The provider's name; for Nocturne Relay, the upstream provider's (<see cref="UpstreamProvider"/>)
+    /// when this instance knows it.
+    /// </summary>
     public string ProviderName { get; set; } = string.Empty;
     public string? ProviderIcon { get; set; }
     public string? ProviderButtonColor { get; set; }

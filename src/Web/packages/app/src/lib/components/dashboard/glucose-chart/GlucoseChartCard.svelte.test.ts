@@ -1,20 +1,15 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { MealPeriod } from "#lib/api/index.js";
@@ -92,6 +87,45 @@ describe("GlucoseChartCard inspection dialogs", () => {
       .element(page.getByRole("dialog").getByText("40g Late night", { exact: true }))
       .toBeVisible();
   });
+
+  it.each(["Glucose", "Delivery", "Treatment"])(
+    "draws the limits of the person's own thresholds in the %s dialog",
+    async (name) => {
+      const ago = (minutes: number) => Date.now() - minutes * 60 * 1000;
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          thresholds: { veryLow: 60, low: 80, high: 150, veryHigh: 210 },
+          basalSeries: [{ timestamp: ago(30), rate: 0.8, scheduledRate: 0.8 }],
+          carbMarkers: [{ time: ago(8), carbs: 40 }],
+          onready: () => {},
+        },
+      });
+
+      const plot = page.getByTestId("glucose-plot");
+      await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+      const box = plot.element().getBoundingClientRect();
+      await userEvent.hover(plot, { position: { x: box.width - 60, y: box.height / 2 } });
+      const point = await vi.waitFor(() => {
+        const circle = plot.element().querySelector<SVGCircleElement>(".lc-highlight-point");
+        expect(circle).not.toBeNull();
+        return circle!;
+      });
+      await userEvent.click(point);
+      await page.getByRole("dialog").getByText(name, { exact: true }).click();
+
+      const limit = (kind: string) =>
+        document
+          .querySelector(`[role="dialog"] svg [class*="stroke-glucose-${kind}/40"]`)
+          ?.getBoundingClientRect().top;
+      // The response chart draws 0 to 262.5 mg/dL, the default very-high cut and its headroom, over 160 px.
+      await expect
+        .poll(() => (limit("very-low") ?? Number.NaN) - (limit("high") ?? Number.NaN), {
+          timeout: 5000,
+        })
+        .toBeCloseTo(((150 - 80) / 262.5) * 160, 0);
+    }
+  );
 
   it("draws its axis ticks and inspection dialog in the units it is given, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";

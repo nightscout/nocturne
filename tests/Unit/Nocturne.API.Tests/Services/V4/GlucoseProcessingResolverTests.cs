@@ -234,6 +234,24 @@ public class GlucoseProcessingResolverTests
         model.SmoothedMgdl.Should().Be(120);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Resolve_StoredRulesWithNulls_ArePassedOverForTheNextRule()
+    {
+        _configProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<GlucoseProcessingSourceDefault>
+            {
+                null!,
+                new() { Match = null!, Field = "device", Processing = GlucoseProcessing.Unsmoothed },
+                new() { Match = "xDrip", Field = null!, Processing = GlucoseProcessing.Unsmoothed },
+                new() { Match = "xDrip", Field = "device", Processing = GlucoseProcessing.Smoothed },
+            });
+        var model = new SensorGlucose { Mgdl = 120, Device = "xDrip-DexcomG5", App = "xDrip" };
+        await _resolver.ResolveAsync(model, null, null, null);
+        model.GlucoseProcessing.Should().Be(GlucoseProcessing.Smoothed);
+        model.SmoothedMgdl.Should().Be(120);
+    }
+
     // Case-insensitive glucoseProcessing parsing
     [Fact]
     [Trait("Category", "Unit")]

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { parse } from "svelte/compiler";
 import ts from "typescript";
 
@@ -185,4 +187,196 @@ export function svelteElements(text: string, name: string): SvelteElement[] {
   };
   visit(parse(text, { modern: true }).fragment);
   return found.sort((a, b) => a.start - b.start);
+}
+
+/** A name the app takes from a generated remote module; `ANY_NAME` stands for every name in it. */
+export interface RemoteUse {
+  /** The module, without extension: `grants.generated.remote`. */
+  module: string;
+  name: string;
+  /** The binding the name is read through, for an import. */
+  local?: string;
+}
+
+export const ANY_NAME = "*";
+
+/** A generated module's name, from the specifier that reaches it. */
+export const remoteModuleOf = (specifier: string) => basename(specifier).replace(/\.(js|ts)$/, "");
+
+/** What each name the generated barrel exports is, in the module it comes from. */
+export type RemoteBarrel = Map<string, { module: string; name: string }>;
+
+const BARREL_SPECIFIER = /(?:^|\/)api\/generated(?:\/index(?:\.js)?)?$/;
+
+function exportedNames(source: string): string[] {
+  const file = parseTypeScript("module.ts", source);
+  return file.statements.flatMap((statement) => {
+    if (!ts.canHaveModifiers(statement)) return [];
+    if (!ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) return [];
+    if (ts.isVariableStatement(statement)) {
+      return statement.declarationList.declarations.flatMap((d) =>
+        ts.isIdentifier(d.name) ? [d.name.text] : []
+      );
+    }
+    return ts.isFunctionDeclaration(statement) && statement.name ? [statement.name.text] : [];
+  });
+}
+
+/**
+ * Reads the generated barrel's own exports, so a name imported through it resolves to the module it
+ * comes from. `moduleSource` gives a generated module's text, for `export *`.
+ */
+export function parseBarrel(
+  indexSource: string,
+  moduleSource: (module: string) => string
+): RemoteBarrel {
+  const barrel: RemoteBarrel = new Map();
+  for (const statement of parseTypeScript("index.ts", indexSource).statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) continue;
+    if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const module = remoteModuleOf(statement.moduleSpecifier.text);
+    const clause = statement.exportClause;
+    if (!clause) {
+      for (const name of exportedNames(moduleSource(module))) barrel.set(name, { module, name });
+    } else if (ts.isNamedExports(clause)) {
+      for (const element of clause.elements) {
+        barrel.set(element.name.text, {
+          module,
+          name: (element.propertyName ?? element.name).text,
+        });
+      }
+    }
+  }
+  return barrel;
+}
+
+/** The barrel of a generated directory, read from its `index.ts`. */
+export function readBarrel(generatedDir: string): RemoteBarrel {
+  return parseBarrel(readFileSync(join(generatedDir, "index.ts"), "utf8"), (module) =>
+    readFileSync(join(generatedDir, `${module}.ts`), "utf8")
+  );
+}
+
+/** A namespace import of a generated module, or of the barrel when `module` is `undefined`. */
+export interface RemoteNamespace {
+  local: string;
+  module: string | undefined;
+}
+
+/** What reading `name` off a namespace import takes: from its module, or through the barrel. */
+export function namespaceRead(
+  namespace: RemoteNamespace,
+  name: string,
+  barrel: RemoteBarrel
+): RemoteUse | undefined {
+  const origin =
+    namespace.module === undefined ? barrel.get(name) : { module: namespace.module, name };
+  return origin && { ...origin, local: namespace.local };
+}
+
+/**
+ * The bindings a dynamic import is destructured into, as in `const { list } = await import("...")`,
+ * or `undefined` when any other name of the module could be read too.
+ */
+function destructuredImport(
+  call: ts.CallExpression
+): { name: string; local?: string }[] | undefined {
+  if (!ts.isAwaitExpression(call.parent)) return undefined;
+  const declaration = call.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isObjectBindingPattern(declaration.name)) {
+    return undefined;
+  }
+  const taken: { name: string; local?: string }[] = [];
+  for (const { propertyName, name, dotDotDotToken } of declaration.name.elements) {
+    const source = propertyName ?? name;
+    if (dotDotDotToken || !ts.isIdentifier(source)) return undefined;
+    taken.push({ name: source.text, local: ts.isIdentifier(name) ? name.text : undefined });
+  }
+  return taken;
+}
+
+/**
+ * The names the code takes from generated remote modules, read from named, renamed, namespace and
+ * dynamic imports, imports through the barrel, and `export ... from` re-exports. A type-only import
+ * or export is not a use. A namespace import is returned in `namespaces`. A dynamic import that is
+ * destructured is a use of the names it takes. Any other dynamic import, or `export *`, is a use of
+ * every name in the module, or, of the barrel, in every module it names.
+ */
+export function remoteUses(
+  roots: readonly CodeRoot[],
+  barrel: RemoteBarrel
+): { uses: RemoteUse[]; namespaces: RemoteNamespace[] } {
+  const uses: RemoteUse[] = [];
+  const namespaces: RemoteNamespace[] = [];
+  const everyBarrelModule = () => {
+    for (const module of new Set([...barrel.values()].map((origin) => origin.module))) {
+      uses.push({ module, name: ANY_NAME });
+    }
+  };
+
+  forEachCodeNode(roots, (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      const text = node.arguments[0].text;
+      const viaBarrel = BARREL_SPECIFIER.test(text);
+      if (!viaBarrel && !text.includes("generated.remote")) return;
+      const module = remoteModuleOf(text);
+      const taken = destructuredImport(node);
+      if (taken) {
+        for (const { name, local } of taken) {
+          const origin = viaBarrel ? barrel.get(name) : { module, name };
+          if (origin) uses.push({ ...origin, local });
+        }
+      } else if (viaBarrel) {
+        everyBarrelModule();
+      } else {
+        uses.push({ module, name: ANY_NAME });
+      }
+      return;
+    }
+
+    const declaration =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node : undefined;
+    const specifier = declaration?.moduleSpecifier;
+    if (!declaration || !specifier || !ts.isStringLiteral(specifier)) return;
+    const viaBarrel = BARREL_SPECIFIER.test(specifier.text);
+    if (!viaBarrel && !specifier.text.includes("generated.remote")) return;
+    const module = remoteModuleOf(specifier.text);
+
+    if (ts.isExportDeclaration(declaration)) {
+      if (declaration.isTypeOnly) return;
+      const clause = declaration.exportClause;
+      if (!clause) {
+        if (viaBarrel) everyBarrelModule();
+        else uses.push({ module, name: ANY_NAME });
+      } else if (ts.isNamedExports(clause)) {
+        for (const element of clause.elements) {
+          if (element.isTypeOnly) continue;
+          const name = (element.propertyName ?? element.name).text;
+          const origin = viaBarrel ? barrel.get(name) : { module, name };
+          if (origin) uses.push(origin);
+        }
+      }
+      return;
+    }
+
+    const bindings = declaration.importClause?.namedBindings;
+    if (!bindings || declaration.importClause?.isTypeOnly) return;
+    if (ts.isNamespaceImport(bindings)) {
+      namespaces.push({ local: bindings.name.text, module: viaBarrel ? undefined : module });
+      return;
+    }
+    for (const element of bindings.elements) {
+      if (element.isTypeOnly) continue;
+      const name = (element.propertyName ?? element.name).text;
+      const origin = viaBarrel ? barrel.get(name) : { module, name };
+      if (origin) uses.push({ ...origin, local: element.name.text });
+    }
+  });
+
+  return { uses, namespaces };
 }

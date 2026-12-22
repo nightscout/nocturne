@@ -5,14 +5,19 @@ import { GlucoseStatus } from "@nocturne/api-client";
 import { glucoseChartLookback } from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const { now, store, settings, summary } = vi.hoisted(() => {
+const {
+  now,
+  store,
+  pills: shown,
+  settings,
+  summary,
+} = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     now,
     store: {
       currentBG: 160,
       currentEntry: { mills: now, sgv: 160 },
-      bgDelta: -4,
       lastUpdated: now - 2 * 60 * 1000,
       now,
       isConnected: true,
@@ -22,45 +27,44 @@ const { now, store, settings, summary } = vi.hoisted(() => {
       demoMode: false,
       currentReservoir: 45.5 as number | null,
       currentLinkBatteryVoltage: null,
-      pillsData: {
-        iob: { display: "3.27U", label: "IOB", info: [], level: "none", iob: 3.27 },
-        cob: { display: "11g", label: "COB", info: [], level: "none", cob: 11 },
-        basal: {
-          display: "1.200U",
-          label: "Basal",
-          info: [],
-          level: "none",
-          totalBasal: 1.2,
-          scheduledBasal: 1.2,
-          isTempBasal: false,
-          isComboActive: false,
-        },
-        loop: {
-          display: "",
-          info: [],
-          level: "none",
-          status: "looping",
-          symbol: "↻",
-          lastLoopTime: now - 2 * 60 * 1000,
-          loopName: "Loop",
-          eventualBG: 101,
-        },
-      },
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
       isReady: true,
       noteTreatmentWrite: () => {},
+      readFailed: () => false,
       refreshTrackers: () => {},
     },
+    pills: {
+      iob: { display: "3.27U" },
+      cob: { display: "11g" },
+      basal: { display: "1.200U", scheduledBasal: 1.2 },
+      loop: {
+        level: "none",
+        status: "looping",
+        lastLoopTime: now - 2 * 60 * 1000,
+        loopName: "Loop",
+        eventualBG: 101,
+      },
+      noInsulinActionTime: false,
+      cobMissingSettings: [],
+    },
     settings: { features: { trackerPills: { enabled: false } } },
-    summary: { current: undefined as { mills: number; status: string } | undefined },
+    summary: {
+      current: undefined as
+        | { mills: number; sgv: number; status: string; delta?: number }
+        | undefined,
+    },
   };
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
+}));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => shown,
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
@@ -90,7 +94,7 @@ const pills = () =>
 describe("CurrentBGDisplay layout=nightscout", () => {
   beforeEach(() => {
     glucoseChartLookback.current = 4;
-    summary.current = { mills: now, status: GlucoseStatus.InRange };
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange, delta: -4 };
   });
 
   afterEach(() => {
@@ -115,7 +119,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("colours the reading by its status and names no range", async () => {
-    summary.current = { mills: now, status: GlucoseStatus.High };
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.High };
     render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
@@ -143,6 +147,15 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     });
     const flipped = document.querySelectorAll("[data-pill-flip] [data-pill]");
     expect(flipped).toHaveLength(2);
+  });
+
+  it("leaves out the delta pill when the server has no change", async () => {
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange };
+    render(CurrentBGDisplay, { layout: "nightscout" });
+
+    await expect.element(header()).toBeInTheDocument();
+    await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("IOB"));
+    expect(pills().map((p) => p.label)).not.toContain("mg/dL");
   });
 
   it("words the loop pill as Nightscout does", async () => {

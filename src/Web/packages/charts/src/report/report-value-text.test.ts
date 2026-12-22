@@ -23,9 +23,7 @@ const field = (unit: string | null, glucoseScale = false): ReportField => ({
 describe("report values with their units", () => {
   it("writes a percentage the way the locale does", () => {
     expect(formatReportValueWithUnit(7.5, field("%"), english)).toBe("7.5%");
-    expect(formatReportValueWithUnit(7.5, field("%"), german)).toBe(
-      "7,5\u00a0%",
-    );
+    expect(formatReportValueWithUnit(7.5, field("%"), german)).toBe("7,5\u00a0%");
   });
 
   it("splits a percentage's sign from its number for a design that sets it small", () => {
@@ -46,9 +44,7 @@ describe("report values with their units", () => {
   it("writes a glucose value to one place in mmol/L and none in mg/dL, with the locale's mark", () => {
     expect(formatReportValue(10, field("mmol/L", true), english)).toBe("10.0");
     expect(formatReportValue(10, field("mmol/L", true), german)).toBe("10,0");
-    expect(formatReportValueWithUnit(10, field("mmol/L", true), german)).toBe(
-      "10,0 mmol/L",
-    );
+    expect(formatReportValueWithUnit(10, field("mmol/L", true), german)).toBe("10,0 mmol/L");
     expect(formatReportValue(120.4, field("mg/dL", true), german)).toBe("120");
   });
 
@@ -84,20 +80,15 @@ describe("a single stacked category bar", () => {
     }).body;
     expect(body).toContain("7,5\u00a0%");
     expect(body).toContain("92,5\u00a0%");
-    expect(
-      render(CategoryBars, { props: { layer, format: english } }).body,
-    ).toContain("7.5%");
+    expect(render(CategoryBars, { props: { layer, format: english } }).body).toContain("7.5%");
   });
 });
 
 describe("glucose fields as the API sends them", () => {
   const fields: { name: string; label: string; unit: string | null }[] = [];
-  for (const dataset of catalogue.datasets)
-    for (const field of dataset.fields) fields.push(field);
+  for (const dataset of catalogue.datasets) for (const field of dataset.fields) fields.push(field);
   const named = (name: string): ReportField => {
-    const found = fields.find(
-      (candidate) => candidate.name === name && candidate.unit === "mg/dL",
-    );
+    const found = fields.find((candidate) => candidate.name === name && candidate.unit === "mg/dL");
     if (!found) throw new Error(`The fixture has no glucose field ${name}`);
     return {
       name: found.name,

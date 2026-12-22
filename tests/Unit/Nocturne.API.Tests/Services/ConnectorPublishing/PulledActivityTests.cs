@@ -30,6 +30,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -51,6 +52,7 @@ public class PulledActivityTests : IDisposable
     private string _heldUpstream = "[]";
     private readonly ActivityService _activities;
     private readonly IMetadataPublisher _publisher;
+    private readonly PublishSkipTally _skips = new();
 
     public PulledActivityTests()
     {
@@ -59,7 +61,8 @@ public class PulledActivityTests : IDisposable
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
         var audit = new TestAuditActor();
-        var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
+        var spans = new StateSpanRepository(
+            contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance, held: _skips);
 
         var keys = new DecomposedActivityKeys(contexts, TimeProvider.System);
 
@@ -104,7 +107,7 @@ public class PulledActivityTests : IDisposable
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             audit,
-            new PublishSkipTally(),
+            _skips,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<MetadataPublisher>.Instance));
     }
@@ -133,6 +136,23 @@ public class PulledActivityTests : IDisposable
     }
 
     /// <summary>
+    /// A Nightscout pull restates the site every uploader sent the activity to; another connector sending an
+    /// activity under the id the uploader stored it by is a writer the row does not belong to.
+    /// </summary>
+    [Fact]
+    public async Task Another_connectors_activity_under_an_uploaders_id_is_refused_and_counted()
+    {
+        await UploadAsync(30, WriteOrigin.Backfill);
+
+        await _publisher.PublishActivityAsync(
+            [Activity("act-1", 45, DataSources.GlookoConnector)], DataSources.GlookoConnector, WriteOrigin.Live);
+
+        var stored = await StoredAsync();
+        (Minutes(stored), stored.Source).Should().Be((30, "xdrip"));
+        _skips.HeldByAnotherSource.Should().Be(1);
+    }
+
+    /// <summary>
     /// The uploader's restatement reaches the source too, so a copy the source serves next is an edit of it
     /// only when it is neither what was sent nor what the source held before.
     /// </summary>
@@ -155,15 +175,99 @@ public class PulledActivityTests : IDisposable
         Writes().Should().ContainSingle();
     }
 
+    /// <summary>
+    /// A Nightscout import stores an activity that names no source with none, whoever entered it, which the
+    /// connector claims when it sends the activity, so the connector's edits and deletes reach it.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete(string? enteredBy)
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Backfill);
+        (await StoredAsync()).Source.Should().BeNull();
+
+        await PullAsync(30);
+        (await StoredAsync()).Source.Should().Be(Source);
+
+        (await PullRecentAsync(45)).Should().Be(1);
+        Minutes(await StoredAsync()).Should().Be(45);
+
+        var stored = await _publisher.GetStoredActivityIdsAsync(Source, DateTime.MinValue, DateTime.MaxValue);
+        (await _publisher.DeleteActivityAsync(Source, new HashSet<string>(stored.Keys))).Should().Be(1);
+        _context.ChangeTracker.Clear();
+        (await _context.StateSpans.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.LegacyId == "act-1"))
+            .DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// Write-back sent the activity, so Nightscout serves it under the <c>enteredBy</c> a client is served for an
+    /// activity no uploader named, which names no one who sent it to Nocturne.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource(string? enteredBy)
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Live);
+        Writes().Should().ContainSingle();
+
+        await _publisher.PublishActivityAsync(
+            [Activity("act-1", 45, Source, enteredBy: ActivityStateSpanMapper.UnsourcedEnteredBy)], Source, WriteOrigin.Live);
+
+        var stored = await StoredAsync();
+        (Minutes(stored), stored.Source).Should().Be((45, null));
+    }
+
+    [Fact]
+    public async Task AWriteThatOnlyNamesWhoEnteredIt_LeavesTheStoredSource()
+    {
+        await PullAsync(30);
+
+        await _activities.UpdateActivityAsync("act-1", Activity("act-1", 40, source: null, enteredBy: "xdrip"), WriteOrigin.Live);
+        var updated = await StoredAsync();
+        await _activities.CreateActivitiesAsync([Activity("act-1", 50, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        var sentAgain = await StoredAsync();
+
+        (Minutes(updated), updated.Source).Should().Be((40, Source));
+        (Minutes(sentAgain), sentAgain.Source).Should().Be((50, Source));
+    }
+
+    /// <summary>
+    /// An edit or a second send replaces the whole document, as in Nightscout, so a name it leaves out is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWriteWithNoName_RemovesTheStoredName_AndIsServedAsUnsourced(bool update)
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        (await ServedAsync()).EnteredBy.Should().Be("xdrip");
+
+        var unnamed = Activity("act-1", 40, source: null);
+        if (update)
+            await _activities.UpdateActivityAsync("act-1", unnamed, WriteOrigin.Live);
+        else
+            await _activities.CreateActivitiesAsync([unnamed], WriteOrigin.Live);
+
+        var served = await ServedAsync();
+        (served.Duration, served.EnteredBy, served.DataSource)
+            .Should().Be((40, ActivityStateSpanMapper.UnsourcedEnteredBy, null));
+    }
+
+    private async Task<Activity> ServedAsync() =>
+        (await _activities.GetStoredActivitiesAsync("act-1")).Should().ContainSingle().Subject;
+
     private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];
 
-    private static Activity Activity(string id, double minutes, string source) => new()
+    private static Activity Activity(string id, double minutes, string? source, string? enteredBy = null) => new()
     {
         Id = id,
         Type = "exercise",
         CreatedAt = "2026-03-01T09:00:00.000Z",
         Duration = minutes,
         DataSource = source,
+        EnteredBy = enteredBy,
     };
 
     private Task UploadAsync(double minutes, WriteOrigin origin) =>

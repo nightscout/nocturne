@@ -403,7 +403,7 @@ public class CobCalculator(
     /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; a pump
     /// reports no COB. Null where the calculation holds.
     /// </summary>
-    internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
+    public async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
         if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, null, time, live, ct)).Cob is not { } reading)
             return null;
@@ -415,6 +415,8 @@ public class CobCalculator(
             Device = reading.Device,
             Mills = reading.CobTime,
             ReportedByDevice = true,
+            DeviceAlgorithm = reading.Algorithm,
+            DeviceHoldsUntil = reading.CobHoldsUntil,
         };
     }
 

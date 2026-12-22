@@ -28,6 +28,7 @@
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import { SkippedRecordsNote } from "#lib/components/shared/index.js";
 
   let { connectorId }: { connectorId: string } = $props();
 
@@ -216,6 +217,13 @@
             {:else}
               {syncReasonText(result.reason)}
             {/if}
+            <SkippedRecordsNote
+              deleted={result.itemsSkipped}
+              refused={result.itemsRefused}
+              unreadable={result.itemsUnreadable}
+              dosesUnreadable={result.dosesUnreadable}
+              heldByAnotherSource={result.itemsHeldByAnotherSource}
+            />
           </Alert.Description>
         </Alert.Root>
       {/if}

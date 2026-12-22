@@ -13,6 +13,7 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
   import Bell from "@lucide/svelte/icons/bell";
   import History from "@lucide/svelte/icons/history";
@@ -25,13 +26,14 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { CompletionReason, type TrackerInstanceDto } from "#lib/api/index.js";
 
+  import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
   import {
@@ -41,6 +43,8 @@
   import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
+
+  const { data }: { data: PageData } = $props();
 
   // Get the realtime store for reactive tracker data
   const realtimeStore = getRealtimeStore();
@@ -156,6 +160,8 @@
 
   // Total active count for header
   const totalActiveCount = $derived(inAppNotifications.length + trackerNotifications.length);
+  const notificationsFailed = $derived(realtimeStore.readFailed("notifications"));
+  const trackersFailed = $derived(realtimeStore.readFailed("trackers"));
 </script>
 
 <svelte:head>
@@ -182,7 +188,17 @@
   </div>
 
   <div class="space-y-6">
-    {#if totalActiveCount === 0}
+    {#if data.canViewRealtimeData && !realtimeStore.isReady}
+      <Skeleton class="h-40 w-full rounded-lg" data-testid="notifications-loading" />
+    {:else if totalActiveCount === 0 && (notificationsFailed || trackersFailed)}
+      <ReadFailed
+        message={notificationsFailed && trackersFailed
+          ? "Could not load the notifications and tracker alerts. Reload the page to try again."
+          : notificationsFailed
+            ? "Could not load the notifications. Reload the page to try again."
+            : "Could not load the tracker alerts. Reload the page to try again."}
+      />
+    {:else if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
     {:else}
       <Card>
@@ -194,7 +210,12 @@
           <CardDescription>Messages from Nocturne</CardDescription>
         </CardHeader>
         <CardContent>
-          {#if inAppNotifications.length === 0}
+          {#if inAppNotifications.length === 0 && notificationsFailed}
+            <ReadFailed
+              compact
+              message="Could not load the notifications. Reload the page to try again."
+            />
+          {:else if inAppNotifications.length === 0}
             <p class="text-sm text-muted-foreground">No active notifications</p>
           {:else}
             <div class="divide-y rounded-lg border">
@@ -238,7 +259,12 @@
           </div>
         </CardHeader>
         <CardContent>
-          {#if trackerNotifications.length === 0}
+          {#if trackerNotifications.length === 0 && trackersFailed}
+            <ReadFailed
+              compact
+              message="Could not load the tracker alerts. Reload the page to try again."
+            />
+          {:else if trackerNotifications.length === 0}
             <p class="text-sm text-muted-foreground">No active tracker alerts</p>
           {:else}
             <div class="space-y-3">

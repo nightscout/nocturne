@@ -28,6 +28,7 @@
       // response, and this is what makes the server render the destination as the signed-in member.
       window.location.replace(returnUrl ?? "/");
     } catch {
+      // Every failure shows the one dead-end card, which sends the person to the usual sign-in.
       failed = true;
     }
   });

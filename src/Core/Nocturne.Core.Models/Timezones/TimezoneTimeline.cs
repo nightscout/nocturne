@@ -27,6 +27,7 @@ public sealed class TimezoneTimeline
     private readonly IReadOnlyList<DateTime> _startsUtcDesc;
     private readonly double? _fallbackOffsetHours;
     private readonly IReadOnlyList<DeviceClockSegment> _deviceClockSegments;
+    private readonly IReadOnlySet<TimezoneTimelineEntry> _fallbackEntries;
 
     /// <summary>
     /// Creates a timeline resolver.
@@ -42,15 +43,25 @@ public sealed class TimezoneTimeline
     /// an explicit user entry — a trip or move with a real <see cref="TimezoneTimelineEntry.EffectiveFrom"/>
     /// — always wins over derived evidence.
     /// </param>
+    /// <param name="fallbackEntries">
+    /// Zones nobody asserted for these times, used only for a time before the first of
+    /// <paramref name="entries"/>. A device-clock segment overrides them whatever their start.
+    /// </param>
     public TimezoneTimeline(
         IEnumerable<TimezoneTimelineEntry> entries,
         double? fallbackOffsetHours = null,
-        IEnumerable<DeviceClockSegment>? deviceClockSegments = null)
+        IEnumerable<DeviceClockSegment>? deviceClockSegments = null,
+        IEnumerable<TimezoneTimelineEntry>? fallbackEntries = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
-        _entriesDesc = entries
-            .Where(e => !string.IsNullOrWhiteSpace(e.Timezone))
+        var asserted = entries.Where(e => !string.IsNullOrWhiteSpace(e.Timezone)).ToList();
+        var assertedFrom = asserted.Count > 0 ? asserted.Min(e => e.EffectiveFrom) : DateTime.MaxValue;
+        _fallbackEntries = (fallbackEntries ?? [])
+            .Where(e => !string.IsNullOrWhiteSpace(e.Timezone) && e.EffectiveFrom < assertedFrom)
+            .ToHashSet<TimezoneTimelineEntry>(ReferenceEqualityComparer.Instance);
+        _entriesDesc = asserted
+            .Concat(_fallbackEntries)
             .OrderByDescending(e => e.EffectiveFrom)
             .ToList();
         _fallbackOffsetHours = fallbackOffsetHours;
@@ -160,10 +171,11 @@ public sealed class TimezoneTimeline
 
     /// <summary>
     /// Derived evidence may only override where the user has asserted nothing specific: no entry at
-    /// all, or the machine-seeded origin entry (which covers all history from the minimum instant).
+    /// all, the machine-seeded origin entry (which covers all history from the minimum instant), or a
+    /// fallback entry.
     /// </summary>
-    private static bool DerivedMayOverride(TimezoneTimelineEntry? entry) =>
-        entry is null || entry.EffectiveFrom == DateTime.MinValue;
+    private bool DerivedMayOverride(TimezoneTimelineEntry? entry) =>
+        entry is null || entry.EffectiveFrom == DateTime.MinValue || _fallbackEntries.Contains(entry);
 
     /// <summary>
     /// Finds the derived segment covering a fake-UTC wall clock, if any is allowed to apply. The

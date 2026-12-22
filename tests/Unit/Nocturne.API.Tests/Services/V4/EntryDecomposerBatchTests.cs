@@ -481,9 +481,10 @@ public class EntryDecomposerBatchTests : IDisposable
     /// with whether upstream had accepted a send of it.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnUpstreamEditOfASentReading_IsWrittenUnderItsSource_AndKeptAsWhatUpstreamHolds(bool accepted)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task AnUpstreamEditOfASentReading_IsWrittenUnderItsSource_AndKeptAsWhatUpstreamHolds(bool accepted, bool import)
     {
         var now = DateTimeOffset.UtcNow;
         var sentDocument = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 };
@@ -494,7 +495,7 @@ public class EntryDecomposerBatchTests : IDisposable
         var written = CaptureWritten();
         var edited = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 150.0, DataSource = DataSources.NightscoutConnector };
 
-        using (NightscoutPull.Begin())
+        using (import ? NightscoutImport.Begin() : NightscoutPull.Begin())
             await _decomposer.DecomposeBatchAsync([edited], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Should().Match<SensorGlucose>(r => r.LegacyId == "entry-1" && r.DataSource == "xdrip");
@@ -505,6 +506,47 @@ public class EntryDecomposerBatchTests : IDisposable
                     && records.Single().RecordAccepted == accepted),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    /// <summary>An import that meets the copy write-back sent writes nothing, so a later edit made in Nocturne stays.</summary>
+    [Fact]
+    public async Task AnImportedCopyOfASentReading_Unchanged_WritesNothing()
+    {
+        var sentDocument = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 };
+        Hold("entry-1");
+        Sent("xdrip", WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(sentDocument)], DateTimeOffset.UtcNow));
+        var written = CaptureWritten();
+
+        using (NightscoutImport.Begin())
+            await _decomposer.DecomposeBatchAsync([sentDocument], WriteOrigin.Backfill);
+
+        written.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An import deletes no stored reading. The invalidation of one write-back sent is not kept as applied, so
+    /// the next pull meets it as an edit and settles it.
+    /// </summary>
+    [Fact]
+    public async Task AnImportedInvalidEditOfASentReading_DeletesNothing_AndIsNotKeptAsApplied()
+    {
+        Hold("entry-1");
+        Sent("xdrip", WriteBackFingerprint.Accepted(
+            null, [WriteBackFingerprint.Of(new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 })], DateTimeOffset.UtcNow));
+        _sgRepoMock
+            .Setup(x => x.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = "entry-1", DataSource = "xdrip" }]);
+        var written = CaptureWritten();
+
+        using (NightscoutImport.Begin())
+            await _decomposer.DecomposeBatchAsync(
+                [new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0, IsValid = false }], WriteOrigin.Backfill);
+
+        VerifyNothingDeleted();
+        written.Should().BeEmpty();
+        _keysMock.Verify(
+            x => x.RecordAppliedAsync(It.Is<IReadOnlyList<WriteBackSentRecord>>(r => r.Count > 0), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

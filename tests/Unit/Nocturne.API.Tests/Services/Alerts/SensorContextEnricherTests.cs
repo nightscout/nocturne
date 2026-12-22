@@ -32,7 +32,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 [Trait("Category", "Unit")]
-public class SensorContextEnricherTests
+public partial class SensorContextEnricherTests
 {
     private readonly Mock<IIobCalculator> _iobCalculator = new();
     private readonly Mock<ICobCalculator> _cobCalculator = new();
@@ -110,8 +110,8 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(7)),
-            "it arrived 4 minutes ago, so it counts for 7 more");
+        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(8)),
+            "it arrived 4 minutes ago, so it counts for 8 more");
     }
 
     [Theory]
@@ -252,15 +252,15 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(noValue, [noValueFor15, error], CancellationToken.None);
 
         enriched.SensorState.Should().Be(new SensorStateSnapshot(
-            SensorState.Error, Since: null, now.AddMinutes(7), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
+            SensorState.Error, Since: null, now.AddMinutes(8), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
         var whileReported = await EvaluatedAsync(error, enriched);
-        _timeProvider.Advance(TimeSpan.FromMinutes(8));
+        _timeProvider.Advance(TimeSpan.FromMinutes(9));
         var noValueRead = await EvaluatedAsync(noValueFor15, enriched);
         var errorRead = await EvaluatedAsync(error, enriched);
 
-        whileReported.ConditionMet.Should().BeTrue("the report counts for 7 more minutes");
+        whileReported.ConditionMet.Should().BeTrue("the report counts for 8 more minutes");
         noValueRead.ConditionUnknown.Should().BeFalse("the lapsed report falls back to the reading's no_value");
-        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 18");
+        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 19");
         errorRead.ConditionUnknown.Should().BeFalse();
         errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
     }
@@ -689,6 +689,29 @@ public class SensorContextEnricherTests
         await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
         asked.Should().Contain([DeviceEventType.SiteChange, DeviceEventType.PodChange, DeviceEventType.PodActivated]);
+    }
+
+    /// <summary>A replay reads the site change as it stood at its tick; a live pass reads the latest.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SiteAge_reads_the_site_change_as_of_a_replay_tick(bool replay)
+    {
+        var enricher = BuildEnricher();
+        var tick = new DateTime(2026, 3, 21, 6, 0, 0, DateTimeKind.Utc);
+        DateTime? asOf = DateTime.MinValue;
+        _deviceEventRepository.Setup(r => r.GetLatestOfAnyTypeAsync(
+                It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<DeviceEventType> _, DateTime? at, CancellationToken _) => asOf = at)
+            .ReturnsAsync((DeviceEvent?)null);
+        var rule = MakeRule(AlertConditionType.SiteAge, """{"schema_version":2,"operator":">","minutes":4320}""");
+
+        if (replay)
+            await enricher.EnrichAsOfAsync(BaseContext(), [rule], tick, CancellationToken.None);
+        else
+            await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        asOf.Should().Be(replay ? tick : null);
     }
 
     [Fact]

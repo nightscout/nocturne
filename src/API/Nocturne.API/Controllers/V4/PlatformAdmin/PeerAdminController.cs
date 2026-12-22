@@ -50,7 +50,7 @@ public class PeerAdminController(
 
     /// <inheritdoc cref="PeerDirectory.SuspendAsync"/>
     [HttpPost("{id:guid}/suspend")]
-    [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Suspend(Guid id, CancellationToken ct) =>
@@ -71,7 +71,7 @@ public class PeerAdminController(
     /// was applied and the peer is as it was.
     /// </remarks>
     [HttpPost("{id:guid}/refresh")]
-    [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -90,7 +90,7 @@ public class PeerAdminController(
     /// <c>blocked</c> when the peer's address is.
     /// </remarks>
     [HttpPost("{id:guid}/reinstate")]
-    [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -132,7 +132,7 @@ public class PeerAdminController(
     /// Lists or blocks a server's address. An address that already has a rule gets the new one.
     /// </summary>
     [HttpPut("address-rules")]
-    [RemoteCommand(Invalidates = ["GetAddressRules", "GetPeers"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(PeerAddressRule), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SetAddressRule([FromBody] UpsertPeerAddressRuleRequest request, CancellationToken ct)
@@ -150,7 +150,7 @@ public class PeerAdminController(
     }
 
     [HttpDelete("address-rules/{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetAddressRules", "GetPeers"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveAddressRule(Guid id, CancellationToken ct)
@@ -192,7 +192,7 @@ public class PeerAdminController(
     /// block its address too.
     /// </remarks>
     [HttpPut("key-blocks")]
-    [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(PeerKeyBlock), StatusCodes.Status200OK)]
     public async Task<IActionResult> BlockKey([FromBody] UpsertPeerKeyBlockRequest request, CancellationToken ct)
     {
@@ -203,7 +203,7 @@ public class PeerAdminController(
     }
 
     [HttpDelete("key-blocks/{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnblockKey(Guid id, CancellationToken ct)

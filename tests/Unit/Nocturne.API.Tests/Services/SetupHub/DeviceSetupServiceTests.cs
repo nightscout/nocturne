@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -360,6 +361,29 @@ public class DeviceSetupServiceTests : IDisposable
         (g6.IsCurrent, g6.StartDate, g6.EndDate).Should().Be((false, (DateOnly?)null, (DateOnly?)today),
             "the first device claims its history and ends on the patient's today");
         (g7.IsCurrent, g7.StartDate, g7.EndDate).Should().Be((true, (DateOnly?)today, (DateOnly?)null));
+    }
+
+    /// <summary>It is still 29 October in UTC when the patient's day is the 30th.</summary>
+    [Theory]
+    [InlineData("2026-10-01", "2026-10-30")]
+    [InlineData("2026-10-30", "2026-10-30")]
+    [InlineData("2026-11-05", "2026-11-05")]
+    public async Task AReplacedDevice_EndsOnTheLaterOfThePatientsTodayAndItsStart(string start, string end)
+    {
+        _clock.Advance(TimeSpan.FromHours(10));
+        await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
+        _db.ChangeTracker.Clear();
+        _db.PatientDevices.Single().StartDate = DateOnly.Parse(start, CultureInfo.InvariantCulture);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
+
+        _db.ChangeTracker.Clear();
+        var replaced = _db.PatientDevices.Single(d => d.CatalogId == "dexcom-g6");
+        (replaced.IsCurrent, replaced.EndDate).Should()
+            .Be((false, (DateOnly?)DateOnly.Parse(end, CultureInfo.InvariantCulture)));
+        _db.PatientDevices.Single(d => d.CatalogId == "dexcom-g7").StartDate.Should().Be(new DateOnly(2026, 10, 30));
     }
 
     [Fact]

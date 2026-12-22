@@ -1,7 +1,8 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 
 type Status = { available: boolean; source: string | null; missingSetting: string | null };
 
@@ -9,18 +10,12 @@ const predictionStatus = vi.hoisted(() => ({
   value: { available: false, source: null, missingSetting: null } as Status,
 }));
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
   getPredictionStatus: vi.fn(() => remoteQuery(() => predictionStatus.value)),
 }));
 
@@ -34,8 +29,24 @@ import Harness from "./DeferredPlotHarness.test.svelte";
 const controls = () => page.getByTestId("prediction-controls");
 
 describe("GlucoseChartCard with no forecast", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
   afterEach(() => {
+    pageState.data = {};
     predictionStatus.value = { available: false, source: null, missingSetting: null };
+  });
+
+  it("names the setting to a reader who cannot set it, with no instruction or link", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect.element(note).toHaveTextContent(/^Forecast off: no insulin sensitivity set\.$/);
+    expect(note.getByRole("link").elements()).toHaveLength(0);
   });
 
   it("says which setting turns the forecast off, with a link to where it is set", async () => {

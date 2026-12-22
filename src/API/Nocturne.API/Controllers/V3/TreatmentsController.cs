@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -41,7 +42,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     /// <summary>
     /// Get treatments with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors <c>If-None-Match</c> and <c>If-Modified-Since</c>, returning 304 when nothing changed.
+    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -50,7 +51,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </returns>
     /// <remarks>
     /// Supports the full V3 query parameter set including <see cref="V3FilterCriteria"/>-based filtering.
-    /// Conditional requests via If-None-Match and If-Modified-Since return 304 when data has not changed.
+    /// The if-none-match and if-modified-since query parameters return 304 when data has not changed; the headers are not read.
     /// </remarks>
     /// <response code="200">V3 collection of treatments.</response>
     /// <response code="304">Not modified.</response>
@@ -93,7 +94,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (ShouldReturn304(lastModified, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -135,6 +136,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         Response.Headers["ETag"] = FormatCursorETag(treatment.SrvModified ?? treatment.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
+        // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(treatment);
     }
 
@@ -188,15 +190,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
             // A create with isValid: false is not a duplicate of the treatment its id names: it
             // deletes it (InvalidUploads in Services/V4).
-            if (existingTreatment != null && treatment.IsValid != false)
+            if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
             {
                 if (UnwrittenUpdateAnswer(
                         V3Collection.Treatments, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingTreatment, existingTreatment.Id), existingTreatment.Id,
+                        ToV3Document(existingTreatment, existingId), existingId,
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
+                return V3Deduplicated(existingId, existingTreatment.SrvModified);
             }
         }
 

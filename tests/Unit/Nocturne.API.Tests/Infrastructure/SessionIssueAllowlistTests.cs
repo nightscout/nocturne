@@ -128,6 +128,13 @@ public partial class SessionIssueAllowlistTests
         "rotation: the successor of a live, unexpired row of the same session, for an active subject, written in "
         + "the transaction that revokes the row it replaces; it continues a session and starts none";
 
+    private static readonly string[] RefreshRowCalls =
+    [
+        nameof(IRefreshTokenService.CreateRefreshTokenAsync),
+        nameof(IRefreshTokenService.RotateRefreshTokenAsync),
+        nameof(IFirstPartyTokenRepository.TryRotateAsync),
+    ];
+
     /// <summary>
     /// The members that write a <c>refresh_tokens</c> row: the service and repository calls that store
     /// one, the record and entity they are built from, the set they are added to, SQL that inserts
@@ -165,13 +172,6 @@ public partial class SessionIssueAllowlistTests
                 _ => false,
             }))
             .Concat(SqlInserts(source)));
-
-    private static readonly string[] RefreshRowCalls =
-    [
-        nameof(IRefreshTokenService.CreateRefreshTokenAsync),
-        nameof(IRefreshTokenService.RotateRefreshTokenAsync),
-        nameof(IFirstPartyTokenRepository.TryRotateAsync),
-    ];
 
     private static readonly string[] SetWrites = ["Add", "AddAsync", "AddRange", "AddRangeAsync", "Attach", "Update"];
 

@@ -7,7 +7,8 @@ namespace Nocturne.API.Models.Requests.V4;
 public class UpsertActivityRequest
 {
     /// <summary>
-    /// When the activity occurred, as a Unix millisecond timestamp.
+    /// When the activity occurred, as a Unix millisecond timestamp. Left out or 0, a create is dated by its
+    /// receipt and an update keeps the stored time.
     /// </summary>
     public long Mills { get; set; }
 
@@ -27,7 +28,7 @@ public class UpsertActivityRequest
     public string? Description { get; set; }
 
     /// <summary>
-    /// Duration of the activity in minutes.
+    /// Duration of the activity in minutes, 0 or more. 0 is the same as none.
     /// </summary>
     public double? Duration { get; set; }
 

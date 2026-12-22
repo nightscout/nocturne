@@ -89,42 +89,44 @@ public class PatientDevicePriorityReadTests
     private static readonly DateTime Created = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
-    /// Devices saved together tie on rank, start date and creation time, so serial, catalog id and model
-    /// decide, compared by code point whatever the database collation: <c>B1</c> before <c>a</c> before
-    /// <c>b-2</c>, which an <c>en_US</c> collation does not give. A missing serial or catalog id reads as empty.
+    /// Devices saved together tie on rank, start date and creation time, so the id decides, as it did in
+    /// v0.4.1, whatever their serials, catalog ids and models. The ids differ in each group of the uuid,
+    /// with the top bit set in some, so a read that compared them other than as the in-memory order does
+    /// would fail.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Devices_saved_together_read_in_the_order_the_stream_obeys_whatever_their_ids(bool idsFollowTheOrder)
+    public async Task Devices_saved_together_read_in_id_order_whatever_their_serials(bool serialsFollowTheIds)
     {
-        (string? Serial, string? Catalog, string Model)[] inOrder =
+        var run = serialsFollowTheIds ? 1 : 2;
+        Guid[] idsInOrder =
         [
-            (null, null, "M"),
-            ("B1", null, "M"),
-            ("a", null, "M"),
-            ("b-2", null, "M"),
-            ("x", null, "M"),
-            ("x", "K1", "M"),
-            ("x", "k2", "M"),
-            ("y", "c", "M1"),
-            ("y", "c", "m0"),
+            Guid.Parse($"00000000-0000-7000-8000-{run}00000000001"),
+            Guid.Parse($"00000000-0000-7000-8000-{run}00000000002"),
+            Guid.Parse($"00000000-0000-7000-9000-{run}00000000000"),
+            Guid.Parse($"00000000-0000-8000-8000-{run}00000000000"),
+            Guid.Parse($"00000000-8000-7000-8000-{run}00000000000"),
+            Guid.Parse($"7fffffff-0000-7000-8000-{run}00000000000"),
+            Guid.Parse($"80000000-0000-7000-8000-{run}00000000000"),
         ];
         using var scope = await _fx.BeginTenantScopeAsync(Guid.NewGuid());
         await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
         {
-            foreach (var (key, index) in inOrder.Select((key, index) => (key, index)).Reverse())
+            foreach (var (id, index) in idsInOrder.Select((id, index) => (id, index)).Reverse())
             {
+                var serialIndex = serialsFollowTheIds ? index : idsInOrder.Length - index;
                 db.PatientDevices.Add(new PatientDeviceEntity
                 {
-                    Id = Guid.Parse($"0000000{(idsFollowTheOrder ? 1 : 2)}-0000-7000-8000-{(idsFollowTheOrder ? index : inOrder.Length - index):D12}"),
+                    Id = id,
                     TenantId = db.TenantId,
                     DeviceCategory = nameof(DeviceCategory.CGM),
                     Manufacturer = "Dexcom",
-                    Model = key.Model,
-                    SerialNumber = key.Serial,
-                    CatalogId = key.Catalog,
+                    Model = $"G{serialIndex}",
+                    SerialNumber = $"s{serialIndex}",
+                    CatalogId = $"c{serialIndex}",
                     IsCurrent = true,
+                    StartDate = new DateOnly(2026, 3, 1),
                     SysCreatedAt = Created,
                 });
             }
@@ -138,11 +140,10 @@ public class PatientDevicePriorityReadTests
             new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc),
             CancellationToken.None)).ToList();
 
-        var expected = all.AsEnumerable().Reverse().InPriorityOrder().Select(d => d.Id).ToList();
-        all.Select(d => (d.SerialNumber, d.CatalogId, d.Model)).Should().Equal(inOrder);
-        all.Select(d => d.Id).Should().Equal(expected);
-        current.Select(d => d.Id).Should().Equal(expected);
-        inRange.Select(d => d.Id).Should().Equal(expected);
+        all.Select(d => d.Id).Should().Equal(idsInOrder);
+        all.AsEnumerable().Reverse().InPriorityOrder().Select(d => d.Id).Should().Equal(idsInOrder);
+        current.Select(d => d.Id).Should().Equal(idsInOrder);
+        inRange.Select(d => d.Id).Should().Equal(idsInOrder);
 
         var at = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
         var readings = all.Select((d, index) => new SensorGlucose
@@ -153,6 +154,6 @@ public class PatientDevicePriorityReadTests
             PatientDeviceId = d.Id,
         }).ToList();
         CanonicalGlucoseStream.Select(readings, [.. all.AsEnumerable().Reverse()])
-            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(all[0].Id);
+            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(idsInOrder[0]);
     }
 }

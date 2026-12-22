@@ -11,7 +11,6 @@ const { now, store, settings } = vi.hoisted(() => {
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      bgDelta: 4,
       lastUpdated: now,
       now,
       isConnected: true,
@@ -19,13 +18,13 @@ const { now, store, settings } = vi.hoisted(() => {
       entries: [{ mills: now, sgv: 123 }],
       direction: "Flat",
       demoMode: false,
-      pillsData: { cob: null, basal: null, iob: null, loop: null },
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
       refreshTrackers: () => Promise.resolve(),
+      readFailed: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
   };
@@ -34,6 +33,10 @@ const { now, store, settings } = vi.hoisted(() => {
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
+}));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({

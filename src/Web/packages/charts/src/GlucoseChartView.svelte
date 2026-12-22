@@ -3,7 +3,7 @@
   the legend. Everything it shows comes in as props; what a click opens is the host's.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { ComponentProps, Snippet } from "svelte";
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
   import ChartLegend from "./ChartLegend.svelte";
   import ChartTooltip from "./ChartTooltip.svelte";
@@ -56,6 +56,14 @@
     heightClass?: string;
     /** While false the plot's box is held empty, showing `placeholder`. */
     draw?: boolean;
+    /**
+     * Draws the plot in steps, the glucose first, each in the task this schedules, so that input is
+     * answered between them; `placeholder` stays over the plot until the last. Without it the plot
+     * is drawn at once. Returns a cancel.
+     */
+    scheduleStep?: (step: () => void) => () => void;
+    /** Called once every track is drawn. */
+    onDrawn?: () => void;
     plotWidth?: number;
     plotHeight?: number;
     inspection?: ChartInspector;
@@ -72,6 +80,9 @@
      * variants, sized by its rules, and no legend.
      */
     variant?: "default" | "nightscout";
+    /** False leaves the legend out, for a chart shown as a picture of one. */
+    showLegend?: boolean;
+    onGlucosePlot?: ComponentProps<typeof GlucoseChartShell>["onGlucosePlot"];
   }
 
   let {
@@ -89,6 +100,8 @@
     brushDomain = null,
     heightClass = "h-[400px] @md:h-[450px]",
     draw = true,
+    scheduleStep,
+    onDrawn,
     plotWidth = $bindable(0),
     plotHeight = $bindable(0),
     inspection,
@@ -98,13 +111,15 @@
     belowPlot,
     tooltipExtras,
     variant = "default",
+    showLegend = true,
+    onGlucosePlot,
   }: Props = $props();
 
   const ownLegend = createLegendState();
   const legend = $derived(legendProp ?? ownLegend);
 
   const legendSystemEvents = $derived(
-    view.displaySystemEvents.map((e) => ({ id: e.id, eventType: e.eventType, color: e.color })),
+    view.displaySystemEvents.map((e) => ({ id: e.id, eventType: e.eventType, color: e.color }))
   );
 
   // The focus range Nightscout sizes its dots by: the window shown, forecast excluded.
@@ -118,13 +133,25 @@
   const drawnPredictions = $derived(
     variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
       ? { ...predictions, displayMode: PredictionDisplayMode.Main }
-      : predictions,
+      : predictions
   );
+
+  const LAST_STEP = 4;
+  let stepsDrawn = $state(0);
+  const step = $derived(
+    scheduleStep && !printing && variant === "default" ? stepsDrawn : LAST_STEP
+  );
+  $effect(() => {
+    if (!draw) return;
+    if (step >= LAST_STEP) return onDrawn?.();
+    return scheduleStep?.(() => (stepsDrawn += 1));
+  });
+  const covered = $derived(placeholder !== undefined && step < LAST_STEP);
 
   const hasUnreportedBasal = $derived(
     legend.basal &&
       (view.staleBasalData != null ||
-        view.basalData.some((p) => p.origin === BasalDeliveryOrigin.Inferred)),
+        view.basalData.some((p) => p.origin === BasalDeliveryOrigin.Inferred))
   );
 </script>
 
@@ -132,124 +159,136 @@
      a 320px chart left them 38px, 13px and 58px tall on a phone: too little
      for their labels. 400px is what a portrait phone shows above the fold. -->
 <div
-  class={heightClass}
+  class={["relative", heightClass]}
   data-testid="glucose-plot"
   bind:clientWidth={plotWidth}
   bind:clientHeight={plotHeight}
 >
   {#if draw}
-    <GlucoseChartShell
-      {view}
-      {inspection}
-      {legend}
-      {glucoseUnits}
-      {rangePalette}
-      {labels}
-      {format}
-      {printing}
-      {brushDomain}
-      {padding}
-      predictions={drawnPredictions}
-      layoutMode={variant}
-      timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
-    >
-      {#snippet tracks()}
-        {#if variant === "nightscout"}
-          <BasalTrack variant="nightscout" />
-          <DataExclusionTrack />
-          <ThresholdRules variant="nightscout" />
-          <GlucoseTrack
-            showLine={false}
-            showPoints={true}
-            lineColorMode={LineColorMode.Single}
-            pointColorMode={LineColorMode.Threshold}
-            pointRadius={sgvDotRadius(plotWidth, focusMs)}
-            pointClass=""
-            axisPlacement="inside-right"
-            axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
-          />
-          <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
-          <IobCobTrack variant="nightscout" {onMarkerClick} />
-          <DeviceEventMarkers {onMarkerClick} />
-          <BgCheckMarkers />
-          <ChartHighlight />
-        {:else}
-        <BasalTrack />
-        <SwimLaneTrack />
-        <DataExclusionTrack />
-        <ThresholdRules />
-        <TemporaryTargetTrack />
-        <GlucoseTrack {...appearance} />
-        <PredictionTrack />
-        <IobCobTrack {onMarkerClick} />
-        <DeviceEventMarkers {onMarkerClick} />
-        <SystemEventMarkers />
-        <TrackerMarkers />
-        <BasalInjectionMarkers />
-        <BgCheckMarkers />
-        <FluidMarkers />
-        <ChartHighlight />
-        {/if}
-      {/snippet}
-      {#snippet overlays()}
-        <ChartTooltip {onTimeClick} {tooltipExtras} />
-      {/snippet}
-    </GlucoseChartShell>
-  {:else}
-    {@render placeholder?.()}
+    <div class={["h-full", covered && "invisible"]}>
+      <GlucoseChartShell
+        {view}
+        {inspection}
+        {legend}
+        {glucoseUnits}
+        {rangePalette}
+        {labels}
+        {format}
+        {printing}
+        {brushDomain}
+        {padding}
+        predictions={drawnPredictions}
+        layoutMode={variant}
+        {onGlucosePlot}
+        timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
+      >
+        {#snippet tracks()}
+          {#if variant === "nightscout"}
+            <BasalTrack variant="nightscout" />
+            <DataExclusionTrack />
+            <ThresholdRules variant="nightscout" />
+            <GlucoseTrack
+              showLine={false}
+              showPoints={true}
+              lineColorMode={LineColorMode.Single}
+              pointColorMode={LineColorMode.Threshold}
+              pointRadius={sgvDotRadius(plotWidth, focusMs)}
+              pointClass=""
+              axisPlacement="inside-right"
+              axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
+            />
+            <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
+            <IobCobTrack variant="nightscout" {onMarkerClick} />
+            <DeviceEventMarkers {onMarkerClick} />
+            <BgCheckMarkers />
+            <ChartHighlight />
+          {:else}
+            <!-- The tracks keep their order whatever the step: a later one draws over an earlier. -->
+            {#if step >= 2}
+              <BasalTrack />
+              <SwimLaneTrack />
+              <DataExclusionTrack />
+            {/if}
+            {#if step >= 1}
+              <ThresholdRules />
+            {/if}
+            {#if step >= 2}
+              <TemporaryTargetTrack />
+            {/if}
+            {#if step >= 1}
+              <GlucoseTrack {...appearance} />
+              <PredictionTrack />
+            {/if}
+            {#if step >= 3}
+              <IobCobTrack {onMarkerClick} />
+            {/if}
+            {#if step >= LAST_STEP}
+              <DeviceEventMarkers {onMarkerClick} />
+              <SystemEventMarkers />
+              <TrackerMarkers />
+              <BasalInjectionMarkers />
+              <BgCheckMarkers />
+              <FluidMarkers />
+              <ChartHighlight />
+            {/if}
+          {/if}
+        {/snippet}
+        {#snippet overlays()}
+          <ChartTooltip {onTimeClick} {tooltipExtras} />
+        {/snippet}
+      </GlucoseChartShell>
+    </div>
+  {/if}
+  {#if placeholder && (!draw || covered)}
+    <div class="absolute inset-0">{@render placeholder()}</div>
   {/if}
 </div>
 
 {@render belowPlot?.()}
 
-{#if variant === "default"}
-<ChartLegend
-  omitted={omittedTracks}
-  {glucoseUnits}
-  locale={format.locale}
-  {labels}
-  {printing}
-  glucoseData={view.glucoseData}
-  highThreshold={view.thresholds.high}
-  lowThreshold={view.thresholds.low}
-  veryHighThreshold={view.thresholds.veryHigh}
-  veryLowThreshold={view.thresholds.veryLow}
-  showBasal={legend.basal}
-  showIob={legend.iob}
-  showCob={legend.cob}
-  showBolus={legend.bolus}
-  showCarbs={legend.carbs}
-  showPumpModes={legend.pumpModes}
-  showAlarms={legend.alarms}
-  showScheduledTrackers={legend.scheduledTrackers}
-  showOverrideSpans={legend.overrideSpans}
-  showProfileSpans={legend.profileSpans}
-  showActivitySpans={legend.activitySpans}
-  onToggleBasal={() => legend.toggle("basal")}
-  onToggleIob={() => legend.toggle("iob")}
-  onToggleCob={() => legend.toggle("cob")}
-  onToggleBolus={() => legend.toggle("bolus")}
-  onToggleCarbs={() => legend.toggle("carbs")}
-  onTogglePumpModes={() => legend.toggle("pumpModes")}
-  onToggleAlarms={() => legend.toggle("alarms")}
-  onToggleScheduledTrackers={() => legend.toggle("scheduledTrackers")}
-  onToggleOverrideSpans={() => legend.toggle("overrideSpans")}
-  onToggleProfileSpans={() => legend.toggle("profileSpans")}
-  onToggleActivitySpans={() => legend.toggle("activitySpans")}
-  deviceEventMarkers={view.deviceEventMarkers}
-  systemEvents={legendSystemEvents}
-  pumpModeSpans={view.displayPumpModeSpans}
-  scheduledTrackerMarkers={view.displayTrackerMarkers}
-  currentPumpMode={view.currentPumpMode}
-  uniquePumpModes={view.uniquePumpModes}
-  expandedPumpModes={legend.expandedPumpModes}
-  hasBgChecks={view.bgCheckMarkers.length > 0}
-  hasInvalidReadings={view.invalidGlucoseData.length > 0}
-  hasExcludedTime={view.displayDataExclusionSpans.length > 0}
-  {hasUnreportedBasal}
-  hasScheduledBasal={legend.basal && view.hasScheduledBasal}
-  targetLow={view.thresholds.targetLow}
-  targetHigh={view.thresholds.targetHigh}
-  onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
-/>
+{#if variant === "default" && showLegend}
+  <ChartLegend
+    omitted={omittedTracks}
+    {glucoseUnits}
+    locale={format.locale}
+    {labels}
+    {printing}
+    glucoseData={view.glucoseData}
+    thresholds={view.thresholds}
+    showBasal={legend.basal}
+    showIob={legend.iob}
+    showCob={legend.cob}
+    showBolus={legend.bolus}
+    showCarbs={legend.carbs}
+    showPumpModes={legend.pumpModes}
+    showAlarms={legend.alarms}
+    showScheduledTrackers={legend.scheduledTrackers}
+    showOverrideSpans={legend.overrideSpans}
+    showProfileSpans={legend.profileSpans}
+    showActivitySpans={legend.activitySpans}
+    onToggleBasal={() => legend.toggle("basal")}
+    onToggleIob={() => legend.toggle("iob")}
+    onToggleCob={() => legend.toggle("cob")}
+    onToggleBolus={() => legend.toggle("bolus")}
+    onToggleCarbs={() => legend.toggle("carbs")}
+    onTogglePumpModes={() => legend.toggle("pumpModes")}
+    onToggleAlarms={() => legend.toggle("alarms")}
+    onToggleScheduledTrackers={() => legend.toggle("scheduledTrackers")}
+    onToggleOverrideSpans={() => legend.toggle("overrideSpans")}
+    onToggleProfileSpans={() => legend.toggle("profileSpans")}
+    onToggleActivitySpans={() => legend.toggle("activitySpans")}
+    deviceEventMarkers={view.deviceEventMarkers}
+    systemEvents={legendSystemEvents}
+    pumpModeSpans={view.displayPumpModeSpans}
+    scheduledTrackerMarkers={view.displayTrackerMarkers}
+    currentPumpMode={view.currentPumpMode}
+    uniquePumpModes={view.uniquePumpModes}
+    expandedPumpModes={legend.expandedPumpModes}
+    hasBgChecks={view.bgCheckMarkers.length > 0}
+    hasInvalidReadings={view.invalidGlucoseData.length > 0}
+    hasExcludedTime={view.displayDataExclusionSpans.length > 0}
+    {hasUnreportedBasal}
+    hasScheduledBasal={legend.basal && view.hasScheduledBasal}
+    onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
+  />
 {/if}

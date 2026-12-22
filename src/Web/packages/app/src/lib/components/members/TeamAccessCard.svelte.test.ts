@@ -300,19 +300,22 @@ describe("TeamAccessCard refusals of a staff decision", () => {
     expect(onStale).toHaveBeenCalled();
   });
 
-  it("words a refusal of the staff setting", async () => {
-    mocks.setTeamStaffRule.mockRejectedValue(refusal(403, "team_staff_decision_not_owner"));
+  it.each([
+    [
+      403,
+      "team_staff_decision_not_owner",
+      "Only an owner of this site can decide which staff of a team can see this site.",
+    ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
+  ])("words a %i %s of the staff setting", async (status, code, sentence) => {
+    mocks.setTeamStaffRule.mockRejectedValue(refusal(status, code));
     show();
 
     await page.getByRole("radio", { name: /I trust the whole team/ }).click();
     await page.getByRole("button", { name: "Change setting" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Change setting" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(
-        "Only an owner of this site can decide which staff of a team can see this site."
-      );
+    await expect.element(page.getByRole("alert")).toHaveTextContent(sentence);
   });
 });
 
@@ -347,6 +350,7 @@ describe("TeamAccessCard refusals of an edit", () => {
       "The access cannot last longer than your own access. Choose an earlier end date.",
     ],
     [400, "team_access_end_invalid", "The end date must be in the future. Choose a later date."],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("words a %i %s on the card and keeps the form open", async (status, code, sentence) => {
     mocks.editTeamAccess.mockRejectedValue(refusal(status, code));
     show();
@@ -455,5 +459,24 @@ describe("TeamAccessCard stopping a staff member", () => {
         "This person is no longer on the staff of a team that has access to this site."
       );
     expect(onStale).toHaveBeenCalled();
+  });
+});
+
+describe("TeamAccessCard stopping the access", () => {
+  const stop = () => page.getByRole("button", { name: "Stop the access of Clinic" });
+
+  it("disables the stop with the reason when the API says only an owner may", async () => {
+    show(false, { roles: [viewer] }, { ...team, onlyOwnersMayStop: true });
+
+    await expect.element(stop()).toBeDisabled();
+    await expect
+      .element(stop())
+      .toHaveAccessibleDescription("Only an owner of this site can stop the access of a team.");
+  });
+
+  it("offers the stop when the API does not", async () => {
+    show(true, { roles: [viewer] }, { ...team, onlyOwnersMayStop: false });
+
+    await expect.element(stop()).toBeEnabled();
   });
 });

@@ -1,0 +1,61 @@
+using Nocturne.Core.Models.V4;
+using Nocturne.Widget.Contracts.Helpers;
+
+namespace Nocturne.Widget.Contracts.Live;
+
+/// <summary>
+/// One link of a <see cref="LiveSummary"/> to a server, from a start to the stop or restart that ends it. A display
+/// that takes <see cref="LiveSummary.Link"/> before it asks for data, and compares it before it shows them, shows
+/// nothing of an ended link. The loop pages kept here are forgotten with it.
+/// </summary>
+public sealed class LiveLink
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (ApsSnapshot? Cycle, long AskedAt)> _loopPages = [];
+    private readonly TimeProvider _time;
+
+    internal LiveLink(TimeProvider time) => _time = time;
+
+    /// <summary>
+    /// Makes the loop request of a card and keeps the answer as what that card shows. When <paramref name="read"/>
+    /// gives no answer the card shows an error, so its page is forgotten. Neither touches the page of a request
+    /// that was made later: requests of one card can overlap and end in any order.
+    /// </summary>
+    public async Task ReadLoopPageAsync(string cardId, Func<Task<PaginatedResponse<ApsSnapshot>?>> read)
+    {
+        var askedAt = _time.GetTimestamp();
+        var page = await read();
+        lock (_gate)
+        {
+            if (_loopPages.TryGetValue(cardId, out var kept) && kept.AskedAt > askedAt)
+                return;
+
+            if (page is null)
+                _loopPages.Remove(cardId);
+            else
+                _loopPages[cardId] = (page.Data?.FirstOrDefault(), askedAt);
+        }
+    }
+
+    /// <summary>The loop page the card shows, or null when it shows none.</summary>
+    public LoopPage? LoopPageOf(string cardId)
+    {
+        (ApsSnapshot? Cycle, long AskedAt) kept;
+        lock (_gate)
+        {
+            if (!_loopPages.TryGetValue(cardId, out kept))
+                return null;
+        }
+
+        var age = (long)_time.GetElapsedTime(kept.AskedAt).TotalMilliseconds;
+        return new LoopPage(kept.Cycle, TimeAgoHelper.IsStaleMilliseconds(age));
+    }
+}
+
+/// <summary>What the loop card is drawn from.</summary>
+/// <param name="Cycle">The newest loop cycle, or null when the server has none.</param>
+/// <param name="IsStale">
+/// Whether the page was asked for longer ago than <see cref="TimeAgoHelper.IsStaleMilliseconds"/> allows. Its
+/// insulin on board and eventual glucose are then unknown.
+/// </param>
+public sealed record LoopPage(ApsSnapshot? Cycle, bool IsStale);

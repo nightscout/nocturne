@@ -248,6 +248,8 @@ public class TempBasalRepositoryTests : IDisposable
         absent.Should().BeEquivalentTo("first", "last");
         (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
             .Should().Be(3, "the row without a legacy id goes too");
+        (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
+            .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");
     }
 
     [Fact]
@@ -267,5 +269,50 @@ public class TempBasalRepositoryTests : IDisposable
         var found = await _repository.GetByLegacyIdsAsync(["absolute", "percent"]);
 
         found.Select(t => t.LegacyId).Should().BeEquivalentTo("absolute", "percent");
+    }
+
+    [Fact]
+    public async Task GetDeliveriesAsync_ReadsWhatADeliveryNeeds_OfTheWindowAndSourcesAskedFor()
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedAsync(TenantA,
+            (from.AddHours(-1), null, 9), (from.AddHours(1), from.AddHours(2), 0.6), (from, null, 0.5), (from.AddHours(2), null, 0.7));
+        var rows = _context.TempBasals.Where(t => ids.Contains(t.Id)).ToDictionary(t => t.Id);
+        foreach (var (id, source) in ids.Zip(new[] { "a", "a", "b", null }))
+            rows[id].DataSource = source;
+        rows[ids[1]].Origin = nameof(TempBasalOrigin.Manual);
+        rows[ids[1]].ScheduledRate = 0.8;
+        rows[ids[1]].Device = "pump";
+        rows[ids[1]].App = "uploader";
+        rows[ids[1]].LegacyId = "legacy-1";
+        rows[ids[1]].OriginEvidence = nameof(TempBasalOriginEvidence.OtherDevice);
+        var device = new DeviceEntity { Id = Guid.CreateVersion7(), TenantId = TenantA, Category = "InsulinPump", Type = "pump", Serial = "1" };
+        var snapshot = new ApsSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            Timestamp = from,
+            AidAlgorithm = "Loop",
+            SysCreatedAt = from,
+            SysUpdatedAt = from,
+        };
+        _context.AddRange(device, snapshot);
+        await _context.SaveChangesAsync();
+        rows[ids[1]].DeviceId = device.Id;
+        rows[ids[1]].ApsSnapshotId = snapshot.Id;
+        await _context.SaveChangesAsync();
+
+        var all = (await _repository.GetDeliveriesAsync(from, from.AddHours(3), null)).ToList();
+        var some = (await _repository.GetDeliveriesAsync(from, from.AddHours(3), ["a"])).ToList();
+
+        all.Select(t => t.Rate).Should().Equal(0.5, 0.6, 0.7);
+        var temp = some.Should().ContainSingle().Subject;
+        (temp.Id, temp.StartTimestamp, temp.EndTimestamp).Should().Be((ids[1], from.AddHours(1), (DateTime?)from.AddHours(2)));
+        (temp.Origin, temp.ScheduledRate, temp.Device).Should().Be((TempBasalOrigin.Manual, (double?)0.8, (string?)"pump"));
+        temp.DeviceId.Should().Be(device.Id);
+        temp.App.Should().Be("uploader");
+        temp.LegacyId.Should().Be("legacy-1");
+        temp.OriginEvidence.Should().Be(TempBasalOriginEvidence.OtherDevice);
+        temp.ApsSnapshotId.Should().Be(snapshot.Id);
     }
 }

@@ -21,7 +21,8 @@ internal readonly record struct VersionSlice<TRecord>(long StartMills, long EndM
 /// Caches every stored version of a profile's schedule in <see cref="ITenantCache"/> under
 /// <see cref="TenantCacheFamily.ProfileVersions"/>, which every write of a profile-scoped model clears,
 /// and picks the version active at the asked time from the cached list, so the answer never depends
-/// on which time was looked up first.
+/// on which time was looked up first. The patient's timezone, which the resolvers read beside them, is
+/// cached the same way under <see cref="TenantCacheFamily.PatientRecord"/>.
 /// </summary>
 internal sealed class ProfileVersionCache
 {
@@ -37,9 +38,9 @@ internal sealed class ProfileVersionCache
 
     /// <summary>
     /// Makes every later read of this scope load from the repository, once per profile and record type
-    /// for the life of the scope, and leaves the cache alone. For a scope that persists what it computes
-    /// from the versions and so cannot take a value a racing read filled before a write; the scope opens
-    /// after the write, so what it loads cannot predate it.
+    /// for the life of the scope (the patient's timezone once), and leaves the cache alone. For a scope
+    /// that persists what it computes from the versions and so cannot take a value a racing read filled
+    /// before a write; the scope opens after the write, so what it loads cannot predate it.
     /// </summary>
     public void ReadUncached() => _scopeLoads ??= [];
 
@@ -58,22 +59,34 @@ internal sealed class ProfileVersionCache
         string profileName,
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped =>
-        _scopeLoads is null
-            ? _cache.GetOrSetAsync(Key<TRecord>(profileName), () => LoadAsync(repo, profileName, ct), Ttl, ct)
-            : LoadOnceAsync(repo, profileName, ct);
+        ReadAsync(Key<TRecord>(profileName), () => LoadAsync(repo, profileName, ct), ct);
 
-    private Task<TRecord[]> LoadOnceAsync<TRecord>(
-        IProfileScopedRepository<TRecord> repo, string profileName, CancellationToken ct)
-        where TRecord : class, IV4Record, IProfileScoped
+    /// <summary>
+    /// The patient's own timezone, which takes precedence over every profile's; null when the record holds
+    /// none. Cached under <see cref="TenantCacheFamily.PatientRecord"/>, which every change of it clears.
+    /// </summary>
+    public async Task<string?> GetPatientTimezoneAsync(IPatientRecordRepository patientRecords, CancellationToken ct) =>
+        (await ReadAsync(
+            PatientTimezoneKey, async () => new PatientTimezone((await patientRecords.GetAsync(ct))?.Timezone), ct))
+        .Timezone;
+
+    private Task<T> ReadAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
+        where T : class =>
+        _scopeLoads is null ? _cache.GetOrSetAsync(key, load, Ttl, ct) : LoadOnce(key, load);
+
+    private Task<T> LoadOnce<T>(string key, Func<Task<T>> load)
     {
-        var key = Key<TRecord>(profileName);
         if (_scopeLoads!.TryGetValue(key, out var loaded))
-            return (Task<TRecord[]>)loaded;
+            return (Task<T>)loaded;
 
-        var load = LoadAsync(repo, profileName, ct);
-        _scopeLoads[key] = load;
-        return load;
+        var started = load();
+        _scopeLoads[key] = started;
+        return started;
     }
+
+    private sealed record PatientTimezone(string? Timezone);
+
+    private static readonly string PatientTimezoneKey = $"{TenantCacheFamily.PatientRecord}:timezone";
 
     private static string Key<TRecord>(string profileName) =>
         $"{TenantCacheFamily.ProfileVersions}:{typeof(TRecord).Name}:{profileName}";

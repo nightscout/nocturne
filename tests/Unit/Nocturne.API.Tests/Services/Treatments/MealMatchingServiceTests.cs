@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -282,7 +283,7 @@ public class MealMatchingServiceTests
         _notificationRepository
             .Setup(r => r.FindBySourceAsync(
                 UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new InAppNotification { SourceId = id.ToString() });
+            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt));
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
 
@@ -294,7 +295,80 @@ public class MealMatchingServiceTests
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        VerifyWithdrawn(id, Times.Never());
     }
+
+    /// <summary>
+    /// Accepting the old suggestion would attribute the food to the carb intake at the time the entry no longer has.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNewFoodEntriesAsync_WithdrawsTheSuggestionOfAnEntryThatMoved_AndNamesTheNewMatch()
+    {
+        var id = Guid.NewGuid();
+        var atTheNewTime = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 30, Timestamp = ConsumedAt.UtcDateTime };
+        ReturnsCarbIntakes(atTheNewTime);
+        MovedSuggestion(id);
+        var raised = new List<Dictionary<string, object>?>();
+        _notificationService
+            .Setup(n => n.CreateNotificationAsync(
+                UserId, InAppNotificationType.MealMatchingSuggestedMatch, It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), id.ToString(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                Capture.In(raised), It.IsAny<CancellationToken>()));
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        VerifyWithdrawn(id, Times.Once());
+        raised.Should().ContainSingle().Which!["carbIntakeId"].Should().Be(atTheNewTime.Id);
+    }
+
+    [Fact]
+    public async Task ProcessNewFoodEntriesAsync_WithdrawsTheSuggestionOfAnEntryThatMovedAwayFromEveryCarbIntake()
+    {
+        var id = Guid.NewGuid();
+        ReturnsCarbIntakes();
+        MovedSuggestion(id);
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        VerifyWithdrawn(id, Times.Once());
+    }
+
+    private void ReturnsCarbIntakes(params CarbIntake[] carbIntakes) =>
+        _carbIntakeRepository
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(carbIntakes);
+
+    /// <summary>The entry is at <see cref="ConsumedAt"/>, and its active suggestion was raised ten hours before that.</summary>
+    private void MovedSuggestion(Guid id)
+    {
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entry(id)]);
+        _notificationRepository
+            .Setup(r => r.FindBySourceAsync(
+                UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt.AddHours(-10)));
+    }
+
+    /// <summary>A suggestion as the store returns it, with its metadata read back from JSON.</summary>
+    private static InAppNotification SuggestionRaisedFor(Guid id, DateTimeOffset consumedAt) => new()
+    {
+        SourceId = id.ToString(),
+        Metadata = JsonSerializer.Deserialize<Dictionary<string, object>>(
+            $$"""{"consumedAtMills":{{consumedAt.ToUnixTimeMilliseconds()}}}"""),
+    };
+
+    private void VerifyWithdrawn(Guid id, Times times) =>
+        _notificationService.Verify(
+            n => n.ArchiveBySourceAsync(
+                UserId, InAppNotificationType.MealMatchingSuggestedMatch, id.ToString(),
+                NotificationArchiveReason.ConditionMet, It.IsAny<CancellationToken>()),
+            times);
 
     [Fact]
     public async Task ProcessNewFoodEntriesAsync_RaisesOneSuggestionForAnEntryWithNoneYet()

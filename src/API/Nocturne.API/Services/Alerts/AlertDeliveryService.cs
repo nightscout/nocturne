@@ -809,21 +809,9 @@ internal sealed class AlertDeliveryService(
     /// back only the channels that go to a member (<see cref="AlertChannelStates.Unread"/>), so the
     /// rest of an urgent low still goes out.
     /// </summary>
-    private async Task<AlertChannelStates> StatesAsync(IReadOnlyList<AlertRuleChannelSnapshot> channels, CancellationToken ct)
-    {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        try
-        {
-            return await AlertChannelStates.LoadAsync(channels, tenantAccessor.TenantId, now, members, contextFactory, relay, ct);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            logger.LogError(ex,
-                "The members of tenant {TenantId} could not be read; alert channels that go to a member are not sent",
-                tenantAccessor.TenantId);
-            return AlertChannelStates.Unread(now, await AlertChannelStates.RelayChannels.LoadAsync(relay, ct));
-        }
-    }
+    private Task<AlertChannelStates> StatesAsync(IReadOnlyList<AlertRuleChannelSnapshot> channels, CancellationToken ct) =>
+        AlertChannelStates.LoadOrUnreadAsync(
+            channels, tenantAccessor.TenantId, timeProvider.GetUtcNow().UtcDateTime, members, contextFactory, relay, logger, ct);
 
     private async Task DispatchToProviderAsync(
         AlertDeliveryEntity delivery,
@@ -871,7 +859,8 @@ internal sealed class AlertDeliveryService(
                 var chatBotProvider = serviceProvider.GetService<Providers.ChatBotProvider>();
                 if (chatBotProvider is not null)
                 {
-                    await chatBotProvider.SendAsync(delivery.Id, delivery.ChannelType, delivery.Destination, payload, ct);
+                    await chatBotProvider.SendAsync(
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, states.RecipientOf(channel), ct);
                 }
                 break;
 

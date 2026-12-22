@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -32,6 +34,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// A device status's extras row has no source, so it follows its status
 /// (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device status tables, uncounted and
 /// unannounced, since no alert or cache reads its writes; a release revives no row.
+/// An override span a device status opened has the status's device as its source, so it follows its status too
+/// (<see cref="StatusOverrideSpans"/>), counted with the state spans, unless a status that stays still
+/// carries it (<see cref="IStatusOverrideKeeper"/>). The spans are settled before any table is purged, so a purge
+/// that stops partway leaves the statuses that name the rest of them. A release frees its tombstone with the status's.
 /// Each purge and each release announces once, after its tables have committed, which model types it
 /// changed (<see cref="IRecordChangePublisher"/>), so the legacy read caches stop serving them and the
 /// alert rules over them are evaluated.
@@ -40,6 +46,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly IAuditContext _audit;
+    private readonly IStatusOverrideKeeper _overrides;
     private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
@@ -48,10 +55,12 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// <c>deleted_by_user</c> flag, so the next sync would re-import what the user deleted.
     /// </summary>
     public SourceOwnedDataRepository(
-        INocturneDbContextFactory contexts, IAuditContext audit, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contexts, IAuditContext audit, IStatusOverrideKeeper overrides,
+        IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
         _changes = changes;
     }
 
@@ -172,13 +181,19 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             if (count > 0) counts[type] = counts.GetValueOrDefault(type) + count;
         }
 
-        var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, RecordSelector.ForSource(source), ct);
-        foreach (var table in V4RecordTables.All)
+        var selector = RecordSelector.ForSource(source);
+        var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
+        long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
+
+        var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
         {
             if (table.RecordKeys is null)
                 Add(table.DataType, await table.CountAsync(db, source, ct));
             else if (records.Remove(table.DataType, out var count))
                 Add(table.DataType, count);
+            if (table.Entity == typeof(StateSpanEntity))
+                Add(table.DataType, openedOverrides);
         }
 
         return counts;
@@ -227,19 +242,40 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         var written = new HashSet<Type>();
         try
         {
+            var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
             var records = await V4RecordTables.CountRecordsAsync(db, PurgedTables, selector, ct);
+            var overrides = 0;
+            if (opened.Live.Spans.Count > 0)
+            {
+                written.Add(typeof(StateSpan));
+                Guid[] unheld = [.. await _overrides.KeepHeldAsync(opened.Live, selector, ct)];
+                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, ct);
+            }
+
+            var held = await db.OverridesHeldByOthersAsync(selector, ct);
             foreach (var table in PurgedTables)
             {
-                var count = await table.SoftDeleteAsync(db, selector, _audit, ct);
+                var count = held.Length > 0 && table.Entity == typeof(StateSpanEntity)
+                    ? await DeleteSpansAsync(
+                        db, db.StateSpans.Where(StatusOverrideSpans.SpansNamedBy(selector)).Where(s => !held.Contains(s.Id)),
+                        held.Length, selector.Scope, ct)
+                    : await table.SoftDeleteAsync(db, selector, _audit, ct);
                 if (count <= 0) continue;
 
-                deleted[table.DataType] = table.RecordKeys is null
-                    ? deleted.GetValueOrDefault(table.DataType) + count
-                    : records[table.DataType];
+                if (V4RecordTables.IsTallied(table))
+                {
+                    deleted[table.DataType] = table.RecordKeys is null
+                        ? deleted.GetValueOrDefault(table.DataType) + count
+                        : records[table.DataType];
+                }
+
                 written.Add(table.Model);
             }
 
             await db.AuditedSoftDeleteAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct: ct);
+
+            if (overrides > 0)
+                deleted[SourceDataTypes.StateSpans] = deleted.GetValueOrDefault(SourceDataTypes.StateSpans) + overrides;
         }
         finally
         {
@@ -248,6 +284,23 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
         return new SourcePurgeResult(deleted);
     }
+
+    /// <summary>
+    /// Soft-deletes <paramref name="spans"/>, which filter by <paramref name="ids"/> row ids. Another source's copy
+    /// of such a span is not deleted with it.
+    /// </summary>
+    private async Task<int> DeleteSpansAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, CancellationToken ct) =>
+        ids == 0
+            ? 0
+            : await db.ExecuteInTransactionJudgedByCommitAsync(
+                async token =>
+                {
+                    await db.PlanForEachArrayAsync(ids, token);
+                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, ct: token);
+                },
+                standsWithoutCheck: _ => false,
+                ct: ct);
 
     /// <inheritdoc/>
     public virtual async Task AllowReimportAsync(RecordSelector selector, CancellationToken ct)
@@ -263,10 +316,21 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             }
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
+
+            var overrides = (await db.OverridesOpenedByAsync(selector, includingDeleted: true, ct)).Deleted;
+            if (overrides.Length > 0 && await ReleaseOverridesAsync(overrides) > 0)
+                written.Add(typeof(StateSpan));
         }
         finally
         {
             await ReportWrittenAsync(written);
         }
+
+        Task<int> ReleaseOverridesAsync(Guid[] ids) => db.ExecuteInTransactionAsync(async token =>
+        {
+            await db.PlanForEachArrayAsync(ids.Length, token);
+            return await db.AuditedAllowReimportAsync(
+                db.StateSpans.Where(s => ids.Contains(s.Id)), _audit, selector.Scope, token);
+        }, ct: ct);
     }
 }

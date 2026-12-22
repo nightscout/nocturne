@@ -101,12 +101,12 @@ internal static class PumpModeSpanRefold
     {
         foreach (var job in jobs)
         {
-            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.Tenant!.TenantId, ct))
+            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.RequiredTenant.TenantId, ct))
                 continue;
 
             logger.LogWarning(
                 "Pump-mode spans for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
-                run.Tenant.TenantId, job, PendingRecheck);
+                run.RequiredTenant.TenantId, job, PendingRecheck);
             return JobOutcome.Resume(null, run.StartedAt + PendingRecheck);
         }
 
@@ -175,7 +175,7 @@ internal static class PumpModeSpanRefold
 
         logger.LogInformation(
             "Folded {Folded} of {Count} pump-mode record(s) again from {From} for tenant {TenantId}",
-            folded, inputs.Count, from, run.Tenant!.TenantId);
+            folded, inputs.Count, from, run.RequiredTenant.TenantId);
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 
@@ -210,10 +210,15 @@ internal static class PumpModeSpanRefold
     }
 
     /// <summary>
-    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span it can open,
-    /// with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
+    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span its own records can
+    /// open, with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
     /// the upload and not carried it, and folding it again opens nothing; carrying a span again writes nothing.
     /// </summary>
+    /// <remarks>
+    /// A fold can also open the span of a record stored before the upload: a suspend inside what a late resume cut, or
+    /// the status after a late one. A run stopped before it carried that span leaves it uncarried, since only
+    /// <paramref name="opened"/> names it.
+    /// </remarks>
     private static Dictionary<string, DateTime> Carried(
         List<Input> upload, IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans spans)
     {

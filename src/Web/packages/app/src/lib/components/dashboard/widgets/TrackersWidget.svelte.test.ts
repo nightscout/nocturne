@@ -9,6 +9,8 @@ const store = reactiveFields({
   now: NOW,
   trackerDefinitions: [] as unknown[],
   trackerInstances: [] as unknown[],
+  failedLists: [] as string[],
+  readFailed: (...lists: string[]) => lists.some((list) => store.failedLists.includes(list)),
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
@@ -45,6 +47,31 @@ describe("TrackersWidget", () => {
     store.now = NOW + HOUR;
 
     await expect.element(page.getByText("Site")).toBeVisible();
+  });
+
+  it("shows an error, not the empty state, when the first read of the trackers failed", async () => {
+    store.trackerDefinitions = [];
+    store.trackerInstances = [];
+    store.failedLists = ["trackers"];
+    renderWidget();
+
+    await expect
+      .element(page.getByText("Could not load the trackers. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No active trackers").elements()).toHaveLength(0);
+    store.failedLists = [];
+  });
+
+  it("shows the empty state when the trackers loaded with none", async () => {
+    store.trackerDefinitions = [];
+    store.trackerInstances = [];
+    store.failedLists = [];
+    renderWidget();
+
+    await expect.element(page.getByText("No active trackers")).toBeVisible();
+    expect(
+      page.getByText("Could not load the trackers. Reload the page to try again.").elements()
+    ).toHaveLength(0);
   });
 
   it("does not list a tracker the server never shows at its visibility", async () => {

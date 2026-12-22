@@ -397,15 +397,34 @@ public class V4BulkValidationTests
     [Fact]
     public async Task SleepBulk_RejectsASessionWithASourceAppLongerThanItsColumn()
     {
+        var start = T0.UtcDateTime;
         var service = new Mock<ISleepService>();
 
         var result = await RegisteredValidators.On(Sleep(service)).CreateSessionsBulk(
         [
-            new SleepSession { SourceApp = "health-connect" },
-            new SleepSession { SourceApp = new string('a', 201) },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8), SourceApp = "health-connect" },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8), SourceApp = new string('a', 201) },
         ]);
 
         Rejected(result.Result, "Sleep session at index 1 is invalid: SourceApp: The length of 'Source App' must be 200 characters or fewer. You entered 201 characters.");
+        service.Verify(
+            s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task SleepBulk_NamesTheSessionThatEndsBeforeItStarts_AndSavesNone()
+    {
+        var start = T0.UtcDateTime;
+        var service = new Mock<ISleepService>();
+
+        var result = await RegisteredValidators.On(Sleep(service)).CreateSessionsBulk(
+        [
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8) },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(-1) },
+        ]);
+
+        Rejected(result.Result, "Sleep session at index 1 is invalid: EndTime: EndTime must not be before StartTime");
         service.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -581,5 +600,6 @@ public class V4BulkValidationTests
             (repo ?? new Mock<ISensorGlucoseRepository>()).Object,
             Mock.Of<IGlucoseProcessingResolver>(),
             Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPatientDeviceStamper>()));
+            Mock.Of<IPatientDeviceStamper>(),
+            TimeProvider.System));
 }

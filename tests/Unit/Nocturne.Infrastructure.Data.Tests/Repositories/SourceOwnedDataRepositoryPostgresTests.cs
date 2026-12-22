@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -52,7 +53,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         }
     }
 
-    private SourceOwnedDataRepository Repository(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), User());
+    private SourceOwnedDataRepository Repository(Guid scope) =>
+        new(new SuppliedContextFactory(() => Context(scope)), User(), Mock.Of<IStatusOverrideKeeper>());
 
     private async Task<Guid> InsertTenantAsync()
     {
@@ -97,6 +99,15 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         {
             Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = DateTime.UtcNow,
             ProfileName = "Day",
+        });
+        db.SitePlacements.Add(new SitePlacementEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
+            Kind = nameof(SitePlacementKind.InfusionSite),
+            BodySite = nameof(BodySite.BackLeftButtock),
         });
         await db.SaveChangesAsync();
         return tenant;
@@ -167,6 +178,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             (await db.BasalInjections.IgnoreQueryFilters().ToListAsync()).Should().OnlyContain(e => e.DeletedAt == null);
             (await db.PumpSnapshots.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().BeNull();
             (await db.UploaderSnapshots.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().BeNull();
+            (await db.SitePlacements.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().BeNull();
         }
         await using (var db = Context(a))
         {
@@ -179,6 +191,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             injections.Single(e => e.DataSource == OtherSource).DeletedAt.Should().BeNull("another source's rows stay");
             (await db.PumpSnapshots.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().NotBeNull();
             (await db.UploaderSnapshots.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().NotBeNull();
+            (await db.SitePlacements.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().NotBeNull(
+                "a placement goes with its source but is no data type of its own, so it is in no count");
             foreach (var entity in new object[] { injections.Single(e => e.DataSource == Source), await db.PumpSnapshots.IgnoreQueryFilters().SingleAsync(), await db.UploaderSnapshots.IgnoreQueryFilters().SingleAsync() })
                 db.Entry(entity).Property("DeletedByUser").CurrentValue.Should().Be(false);
         }
@@ -316,7 +330,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             await db.SaveChangesAsync();
         }
         var changes = new RecordingRecordChanges();
-        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), User(), changes);
+        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), changes);
 
         await repository.SoftDeleteAsync(RecordSelector.ForSource(OtherSource), CancellationToken.None);
         var untouched = changes.Changes.Select(c => c.RecordType).ToList();
@@ -513,7 +527,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     {
         var capture = new QueryCapture();
         var repository = new SourceOwnedDataRepository(
-            new SuppliedContextFactory(() => Context(tenant, capture)), User());
+            new SuppliedContextFactory(() => Context(tenant, capture)), User(), Mock.Of<IStatusOverrideKeeper>());
 
         foreach (var source in sources)
         {

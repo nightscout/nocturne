@@ -98,7 +98,7 @@ WORKTREE_LOCK="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.loc
 
 # Takes this worktree's slot, then a machine-wide one, for command $1.
 take_slots() {
-  slot_take "the other run in this worktree, which builds the same outputs" "$1" "$WORKTREE_LOCK"
+  slot_take "the other run in this worktree, which builds the same outputs" "$1" "$WORKTREE_LOCK" || return $?
   slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$1" "${SLOT_DIRS[@]}"
 }
 
@@ -293,7 +293,7 @@ run_logged() {
   local kind=$1 description=$2
   shift 2
   new_log "$kind"
-  take_slots "$description"
+  take_slots "$description" || return $?
   say "$description"
   say "log: $(display_path "$LOG")"
   local started=$SECONDS status lost=0
@@ -406,7 +406,7 @@ web_guard_files() {
 }
 
 run_guards() {
-  local started=$SECONDS status=0 projects files sln_dir build=build project
+  local started=$SECONDS status=0 web_status projects files sln_dir build=build project
   mapfile -t projects < <(guard_projects)
   if [ "${#projects[@]}" -eq 0 ]; then
     say "no test project under tests/Unit holds a guard"
@@ -422,8 +422,11 @@ run_guards() {
     guards_build_current "${projects[@]}" && build=no-build
     say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
     run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
-      guards_dotnet "$sln_dir/guards.slnx" "$build" || status=1
+      guards_dotnet "$sln_dir/guards.slnx" "$build"
+    status=$?
     rm -rf "$sln_dir"
+    [ "$status" -eq "$SLOT_NESTED_STATUS" ] && return "$status"
+    [ "$status" -eq 0 ] || status=1
   fi
 
   if [ ! -d "$REPO_ROOT/src/Web/node_modules" ]; then
@@ -435,7 +438,10 @@ run_guards() {
     run_logged guards-web "vitest guards (${#files[@]} files)" \
       bash -c 'cd "$1" && shift && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
         --config vitest.config.ts --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" \
-        "${files[@]}" || status=1
+        "${files[@]}"
+    web_status=$?
+    [ "$web_status" -eq "$SLOT_NESTED_STATUS" ] && return "$web_status"
+    [ "$web_status" -eq 0 ] || status=1
   fi
 
   if [ "$status" -eq 0 ]; then
@@ -507,7 +513,7 @@ case "$mode" in
   run)
     [ $# -ge 1 ] || { usage >&2; exit 2; }
     ensure_pg
-    slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$*" "${SLOT_DIRS[@]}"
+    slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$*" "${SLOT_DIRS[@]}" || exit $?
     "$@"
     status=$?
     slot_release_all || report_lost

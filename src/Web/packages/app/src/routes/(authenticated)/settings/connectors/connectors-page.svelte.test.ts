@@ -1,5 +1,5 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { error } from "@sveltejs/kit";
@@ -1230,5 +1230,31 @@ describe("a session opened from a sign-in link", () => {
       .element(dialog.getByRole("link", { name: /Enter a device code/ }))
       .not.toBeInTheDocument();
     await expect.element(dialog.getByRole("button", { name: "Copy base URL" })).toBeVisible();
+  });
+});
+
+describe("a link that names an app", () => {
+  afterEach(() => {
+    page.url = new URL("http://localhost/settings/connectors");
+  });
+
+  it("opens that app's setup and drops the parameter", async () => {
+    page.url = new URL("http://localhost/settings/connectors?connect=xdrip");
+    render(ConnectorsPage);
+
+    await expect
+      .element(browserPage.getByRole("dialog", { name: "Configure xDrip+" }))
+      .toBeVisible();
+    expect(page.url.searchParams.has("connect")).toBe(false);
+  });
+
+  it("opens Add a connection for an app it does not know", async () => {
+    page.url = new URL("http://localhost/settings/connectors?connect=nonesuch");
+    render(ConnectorsPage);
+
+    await expect
+      .element(browserPage.getByRole("dialog", { name: "Add a connection" }))
+      .toBeVisible();
+    expect(page.url.searchParams.has("connect")).toBe(false);
   });
 });

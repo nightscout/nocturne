@@ -5,6 +5,41 @@
     <link rel="icon" href="%sveltekit.assets%/logos/nocturne.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     %sveltekit.head%
+    <!--
+      Before first paint, for the watercolour stills in the server's HTML: which surface CSS shows,
+      read after mode-watcher's script above has set the theme class, unless the server named the
+      dark surface for a theme that is dark by itself; this device's stored
+      presentation (illustrations.svelte.ts), so `off` never shows one; and whether the browser
+      saves data, which hides the incidental ones (app.css).
+    -->
+    <script nonce="%sveltekit.nonce%">
+      (function () {
+        var root = document.documentElement;
+        var dark = root.classList.contains("dark") || root.dataset.nwcSurface === "dark";
+        root.dataset.nwcSurface = dark ? "dark" : "light";
+        var stored = null;
+        try {
+          stored = localStorage.getItem("nocturne-illustrations");
+        } catch (e) {}
+        if (stored === "still" || stored === "off") root.dataset.nwcPresentation = stored;
+        if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
+        // ServedAtGuard.svelte
+        var served = document.querySelector('meta[name="served-at"]');
+        if (!served) return;
+        var servedAt = Number(served.content);
+        var check = function () {
+          var live = root.dataset.hydrated !== undefined;
+          if (!live && Math.abs(Date.now() - servedAt) > 60000) root.dataset.oldDocument = "";
+          if (live || root.dataset.oldDocument !== undefined) clearInterval(timer);
+        };
+        // Repeated, because the clock can be set back while the page waits.
+        var timer = setInterval(check, 5000);
+        check();
+        // A page put to sleep, or kept for the back button, runs no timer.
+        document.addEventListener("visibilitychange", check);
+        addEventListener("pageshow", check);
+      })();
+    </script>
   </head>
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>

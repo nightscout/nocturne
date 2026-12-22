@@ -1,11 +1,10 @@
 /**
  * Which treatment markers get a text label at the current zoom.
  *
- * Every bolus and carb marker carries its amount as a small label, and a meal
- * its name. At a phone's width a two-hour window puts five-minute SMBs about
- * 12px apart, so the labels paint over one another into a smear. This decides,
- * in pixel space, which labels fit: the largest amounts first, then anything
- * whose text does not overlap a label already placed. Glyphs are never hidden,
+ * Every bolus and carb marker carries its amount as a small label, and a meal its name. At a
+ * phone's width a two-hour window puts five-minute SMBs about 12px apart, so the labels paint over
+ * one another into a smear. This decides, in pixel space, which labels fit: the largest amounts
+ * first, then anything whose text does not overlap a label already placed. Glyphs are never hidden,
  * only their text; the tooltip and inspection dialogs still carry every value.
  */
 
@@ -36,16 +35,13 @@ function overlaps(a: Interval, b: Interval): boolean {
   return a.left < b.right && a.right > b.left;
 }
 
-function byPriorityThenX<T>(
-  a: LabelCandidate<T>,
-  b: LabelCandidate<T>
-): number {
+function byPriorityThenX<T>(a: LabelCandidate<T>, b: LabelCandidate<T>): number {
   return b.priority - a.priority || a.x - b.x;
 }
 
 /**
- * Place labels centred on their marker along one row. `obstacles` are spans the
- * row must also keep clear of, such as the track's own name.
+ * Place labels centred on their marker along one row. `obstacles` are spans the row must also keep
+ * clear of, such as the track's own name.
  */
 export function placeCenteredLabels<T>(
   candidates: readonly LabelCandidate<T>[],
@@ -67,13 +63,12 @@ export function placeCenteredLabels<T>(
 }
 
 /**
- * Place meal names, which hang to the left of their marker's waist. A name must
- * clear every other marker's glyph column, or it would be painted over by a
- * neighbouring triangle, and every name already placed.
+ * Place meal names, which hang to the left of their marker's waist. A name must clear every other
+ * marker's glyph column, or it would be painted over by a neighbouring triangle, and every name
+ * already placed.
  *
  * @param glyphXs Centres of every treatment glyph in the row, in chart pixels.
- * @param halfWidth Half-width of a glyph; the name starts `halfWidth + gap`
- *   left of its own marker.
+ * @param halfWidth Half-width of a glyph; the name starts `halfWidth + gap` left of its own marker.
  * @param gap Space between the glyph and the name's trailing edge.
  */
 export function placeTrailingLabels<T>(

@@ -21,7 +21,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Bolus"/>
 /// <seealso cref="MealEvent"/>
 [JsonSchemaFlatten]
-public class CarbIntake : V4RecordBase
+public class CarbIntake : V4RecordBase, ISyncIdentified
 {
     /// <summary>
     /// Carbohydrates in grams
