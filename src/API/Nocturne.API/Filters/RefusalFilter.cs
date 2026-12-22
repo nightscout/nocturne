@@ -6,8 +6,10 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -18,9 +20,11 @@ namespace Nocturne.API.Filters;
 /// and a <see cref="ConflictRefusedException"/> or a <see cref="HistoryClampRefusalException"/> as a 409, each
 /// with its own text, which is written for people, and a <see cref="SecretEncryptionNotConfiguredException"/> as the coded 400
 /// <see cref="V4Problems.SecretEncryptionNotConfiguredCode"/> with a fixed detail, since its message is
-/// written for the operator. An <see cref="ErrorEnvelopeAttribute"/> action on a V1 or V3 route gets the
-/// Nightscout envelope, as <see cref="RecreationBlockedFilter"/> answers it; V2 and V4 answer the
-/// coded problem, which is their envelope too.
+/// written for the operator. A <see cref="TeamWriteContendedException"/> is the coded 409
+/// <see cref="TeamProblemCodes.ChangedMeanwhile"/>, also with a fixed detail. An
+/// <see cref="ErrorEnvelopeAttribute"/> action on a V1 or V3 route gets the Nightscout envelope, as
+/// <see cref="RecreationBlockedFilter"/> answers it; V2 and V4 answer the coded problem, which is
+/// their envelope too.
 /// </summary>
 /// <remarks>
 /// Registered for every controller, because the setup and identity services are shared by routes of
@@ -49,13 +53,20 @@ public sealed class RefusalFilter(
                 "Bad Request",
                 V4Problems.SecretEncryptionNotConfiguredDetail,
                 V4Problems.SecretEncryptionNotConfiguredCode),
+            TeamWriteContendedException => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                TeamProblemCodes.ChangedMeanwhileDetail,
+                TeamProblemCodes.ChangedMeanwhile),
             _ => (0, "", "", null),
         };
         if (status == 0)
             return;
 
-        if (code is not null)
+        if (context.Exception is SecretEncryptionNotConfiguredException)
             logger.LogWarning(context.Exception, "Refused a request that needs secret encryption, which is not configured");
+        else if (context.Exception is TeamWriteContendedException)
+            logger.LogWarning(context.Exception, "Refused a team write that ran out of attempts");
 
         context.Result = UsesNightscoutEnvelope(context)
             ? Envelope(context.HttpContext, status, title, detail)

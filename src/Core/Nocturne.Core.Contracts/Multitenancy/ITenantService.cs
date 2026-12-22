@@ -122,33 +122,29 @@ public interface ITenantService
         Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default);
 
     /// <summary>
-    /// Sets when a member's access ends, or clears it with null, as
-    /// <c>TenantMembershipRepository.SetAccessEndUnlessOwnerAsync</c> does. When a date is set,
-    /// every live guest link and device credential the member made in the tenant that would outlive
-    /// the membership's end, the sum of its reasons, has its expiry lowered to it, and so does the
-    /// stop of every alert channel they added, in the same transaction; when the sum has no end, none
-    /// is. An expiry only ever shrinks: a later date lengthens none, and clearing the date changes none.
+    /// Changes the roles, direct permissions, 24-hour limit and end date of a member's direct reason in one
+    /// transaction: every part of <paramref name="change"/> or none. A part the member already has as asked
+    /// writes nothing.
     /// </summary>
-    /// <param name="now">The instant the change is made at, which decides which grants are live.</param>
+    /// <remarks>
+    /// The same transaction brings the member's team reasons on the tenant into line, since an owner holds
+    /// none: one who loses the owner role gains what the team's rows give, and one who gains it loses them.
+    /// When a date is set, every live guest link and device credential the member made in the tenant that
+    /// would outlive the membership's end, the sum of its reasons, has its expiry lowered to it, and so does
+    /// the stop of every alert channel they added; when the sum has no end, none is. An expiry only ever
+    /// shrinks: a later date lengthens none, and clearing the date changes none.
+    /// The owner rules read the member as the whole change leaves them:
+    /// <see cref="OwnerGuardedChange.LastOwner"/> and <see cref="OwnerGuardedChange.OwnerAccessEnds"/>.
+    /// </remarks>
+    /// <param name="at">The instant the change is made at, which decides which grants are live; the clock's, read under the locks, when null.</param>
     /// <param name="allows">
-    /// Whether the caller may change the member, who holds a direct reason, as read under the locks the change
-    /// holds; false changes nothing and answers <see cref="OwnerGuardedChange.NotAllowed"/>. Null when nothing
-    /// about the member bounds the caller.
+    /// Whether the caller may make the change, on what is read under the locks it holds; false changes nothing
+    /// and answers <see cref="OwnerGuardedChange.NotAllowed"/>. It also refuses a change that leaves the member
+    /// with neither a role nor a direct permission. Null when nothing about the member bounds the caller.
     /// </param>
-    Task<OwnerGuardedChange> SetMemberAccessEndAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, Func<TenantMemberRecord, bool>? allows,
+    Task<OwnerGuardedChange> ChangeMemberAsync(
+        Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
         CancellationToken ct = default);
-
-    /// <summary>
-    /// Replaces the roles of a member's direct reason, as
-    /// <c>TenantMembershipRepository.ReplaceRolesUnlessLastOwnerAsync</c> does, and in the same
-    /// transaction brings the member's team reasons on the tenant into line, since an owner holds none:
-    /// one who loses the owner role gains what the team's rows give, and one who gains it loses them.
-    /// </summary>
-    /// <param name="allows">As on <see cref="SetMemberAccessEndAsync"/>.</param>
-    Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
-        Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
-        Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
 
     /// <summary>
     /// Returns all tenants that the specified subject is a member of: tenants the subject owns

@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -53,7 +54,8 @@ internal static partial class TreatmentDecomposerDoubles
         TimeProvider? time = null,
         IRecordChangePublisher? changes = null,
         FoodLogCarbHolds? foodLogHolds = null,
-        ISitePlacementRepository? sitePlacements = null)
+        ISitePlacementRepository? sitePlacements = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
@@ -76,6 +78,8 @@ internal static partial class TreatmentDecomposerDoubles
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
             audit,
+            SettableTenantAccessor.Resolved(),
+            skipped ?? new SkippedTreatmentMemo(),
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,
@@ -137,5 +141,14 @@ internal static partial class TreatmentDecomposerDoubles
             changes: changes,
             logger: logger,
             time: time);
+    }
+
+    /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>
+    public static Func<IReadOnlyList<Treatment>, Task> StoredUploads(
+        INocturneDbContextFactory contexts, IDuplicateLinker dedup, IAuditContext audit, IStateSpanService stateSpans,
+        TimeProvider time)
+    {
+        var decomposer = Stored(contexts, dedup, audit, stateSpans: stateSpans, time: time);
+        return treatments => decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Live);
     }
 }

@@ -9,7 +9,6 @@ using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
@@ -32,7 +31,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     private readonly ICanonicalGlucoseService _canonicalGlucose;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
-    private readonly IApsSnapshotRepository _apsSnapshots;
+    private readonly CurrentBasalReader _currentBasal;
     private readonly ITrackerRepository _trackerRepository;
     private readonly INotificationV1Service _notificationService;
     private readonly IGlucoseStatusClassifier _statusClassifier;
@@ -46,12 +45,13 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// </summary>
     private const long CgmIntervalMills = 5 * 60 * 1000;
 
-    /// <summary>
-    /// How far back a temp basal still marks the tenant as a pump user.
-    /// </summary>
-    private static readonly TimeSpan PumpLookback = TimeSpan.FromHours(24);
-
     private const long MinuteMills = 60_000;
+
+    /// <summary>
+    /// The most readings read for an hour of history, the newest kept: twice those of a one-minute sensor, as
+    /// the chart allows (<see cref="Nocturne.API.Services.ChartData.Stages.DataFetchStage"/>).
+    /// </summary>
+    private const int MaxReadingsPerHour = 120;
 
     /// <summary>How old the newest cycle may be before the tenant is read as having no loop.</summary>
     private const long LoopRecentMills = 6 * 60 * MinuteMills;
@@ -60,18 +60,12 @@ public class WidgetSummaryService : IWidgetSummaryService
     private const long LoopWarnMills = 30 * MinuteMills;
     private const long LoopUrgentMills = 60 * MinuteMills;
 
-    /// <summary>The longest temp basal a loop enacts.</summary>
-    private static readonly TimeSpan LongestEnactedTemp = TimeSpan.FromHours(2);
-
-    /// <summary>Every cycle of <see cref="LongestEnactedTemp"/> for a loop that runs each minute.</summary>
-    private const int MaxCyclesOfEnactedTemp = 120;
-
     public WidgetSummaryService(
         IEntryService entryService,
         ICanonicalGlucoseService canonicalGlucose,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
-        IApsSnapshotRepository apsSnapshots,
+        CurrentBasalReader currentBasal,
         ITrackerRepository trackerRepository,
         INotificationV1Service notificationService,
         IGlucoseStatusClassifier statusClassifier,
@@ -86,7 +80,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         _canonicalGlucose = canonicalGlucose;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
-        _apsSnapshots = apsSnapshots;
+        _currentBasal = currentBasal;
         _trackerRepository = trackerRepository;
         _notificationService = notificationService;
         _statusClassifier = statusClassifier;
@@ -109,30 +103,19 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        var entryCount = hours > 0 ? (hours * 12) + 1 : 1; // 12 readings per hour (5-minute intervals)
-        // Meter and calibration entries are not CGM readings, so they never become the current reading.
-        var entries = (await _entryService.QueryEntriesAsync(
-            new EntryQuery
-            {
-                Type = "sgv",
-                Count = entryCount,
-                ToMills = DeviceClockSkew.LatestCredible(currentTime.ToUtcDateTime()).ToMills(),
-            },
-            cancellationToken)).ToList();
-
-        // Process glucose readings
-        ProcessGlucoseReadings(response, entries, hours, currentTime);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken));
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
         await FillCurrentDeltaAsync(response, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         var onBoard = await CalculateIobCobAsync(response, cancellationToken);
 
-        var newestCycle = await ReadNewestCycleAsync(currentTime, cancellationToken);
+        var cycleRead = _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
+        var newestCycle = await NoneWhenFailedAsync(cycleRead);
         response.Loop = LoopStatusOf(newestCycle, currentTime);
         if (onBoard is not null)
         {
-            response.Basal = await ReadBasalAsync(onBoard.Inputs, newestCycle, currentTime, cancellationToken);
+            response.Basal = await _currentBasal.ReadAsync(onBoard.Inputs, cycleRead, currentTime, cancellationToken);
         }
 
         await ReadBasalInjectionAsync(response, currentTime, cancellationToken);
@@ -159,37 +142,49 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// Process glucose readings into the widget format
+    /// The sensor readings of the last <paramref name="hours"/>, newest first. The newest reading alone when
+    /// <paramref name="hours"/> is 0 or holds none, since the current reading is served however old it is.
     /// </summary>
-    private void ProcessGlucoseReadings(
-        V4SummaryResponse response,
-        List<Entry> entries,
-        int hours,
-        long currentTime
-    )
+    private async Task<List<Entry>> ReadGlucoseAsync(int hours, long now, CancellationToken cancellationToken)
+    {
+        // Meter and calibration entries are not CGM readings, so they never become the current reading.
+        var newest = new EntryQuery
+        {
+            Type = "sgv",
+            Count = 1,
+            ToMills = DeviceClockSkew.LatestCredible(now.ToUtcDateTime()).ToMills(),
+        };
+        if (hours > 0)
+        {
+            var window = newest with { FromMills = now - (hours * 60 * MinuteMills), Count = hours * MaxReadingsPerHour };
+            var readings = (await _entryService.QueryEntriesAsync(window, cancellationToken)).ToList();
+            if (readings.Count > 0)
+            {
+                return readings;
+            }
+        }
+
+        return (await _entryService.QueryEntriesAsync(newest, cancellationToken)).ToList();
+    }
+
+    /// <summary>
+    /// Sets the newest of <paramref name="entries"/> as the current reading and the others as the history.
+    /// </summary>
+    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries)
     {
         if (!entries.Any())
         {
             return;
         }
 
-        // Entries are typically ordered newest first, so the first entry is current
         var currentEntry = entries.First();
         response.Current = MapEntryToGlucoseReading(currentEntry);
 
-        // If hours > 0, include history (excluding current)
-        if (hours > 0)
-        {
-            var cutoffMills = currentTime - (hours * 60 * 60 * 1000L);
-
-            // Filter entries within the time range and exclude the current reading
-            var historyEntries = entries
-                .Where(e => e.Mills >= cutoffMills && e.Id != currentEntry.Id)
-                .OrderBy(e => e.Mills) // Order oldest to newest for history
-                .ToList();
-
-            response.History = historyEntries.Select(MapEntryToGlucoseReading).ToList();
-        }
+        response.History = entries
+            .Where(e => e.Id != currentEntry.Id)
+            .OrderBy(e => e.Mills)
+            .Select(MapEntryToGlucoseReading)
+            .ToList();
     }
 
     private async Task ClassifyCurrentReadingAsync(
@@ -333,13 +328,11 @@ public class WidgetSummaryService : IWidgetSummaryService
             HoldsUntilMills = holdsUntil,
         };
 
-    private async Task<ApsSnapshot?> ReadNewestCycleAsync(long now, CancellationToken cancellationToken)
+    private async Task<ApsSnapshot?> NoneWhenFailedAsync(Task<ApsSnapshot?> cycleRead)
     {
         try
         {
-            return (await _apsSnapshots.GetAsync(
-                from: null, to: DeviceClockSkew.LatestCredible(now.ToUtcDateTime()), device: null, source: null,
-                limit: 1, offset: 0, descending: true, ct: cancellationToken)).FirstOrDefault();
+            return await cycleRead;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -383,156 +376,8 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// The basal that runs at <paramref name="now"/>: the delivered piece that covers it
-    /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), else a temp basal the loop enacted when it
-    /// uploads no temp basal records, else the schedule. Null when none of them gives a rate, and when the piece
-    /// that covers now has none: its delivery is unknown (<see cref="TempBasal.Rate"/>).
-    /// </summary>
-    /// <remarks>
-    /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
-    /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
-    /// A suspension fills only the time no record covers, so the piece of a record is the one its owner is served.
-    /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
-    /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
-    /// can be the other source's, as for a history-clamped member.
-    /// </remarks>
-    private async Task<V4BasalStatus?> ReadBasalAsync(
-        IobCobInputs inputs,
-        ApsSnapshot? newestCycle,
-        long now,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var piece = StatisticsService
-                .ClipOverlappingTempBasals(inputs.TempBasals, inputs.Suspensions, now + 1)
-                .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
-            var pumpRate = piece?.Origin == TempBasalOrigin.Suspended ? 0 : piece?.Rate;
-            if (piece is not null && pumpRate is null)
-            {
-                return null;
-            }
-
-            var holdLimit = now + DeviceReportedValues.RecencyThresholdMs;
-            if (_categoryReadContext.IsShare)
-            {
-                if (piece is null)
-                {
-                    return null;
-                }
-
-                var recorded = BasalOfRecord(piece, pumpRate!.Value, inputs.TempBasals);
-                recorded.HoldsUntilMills = Math.Min(recorded.EndMills ?? long.MaxValue, holdLimit);
-                return recorded;
-            }
-
-            var schedule = await _insulinDelivery.ReadBasalScheduleAsync(
-                now.ToUtcDateTime(), (holdLimit + 1).ToUtcDateTime(), cancellationToken);
-            var scheduled = new ScheduledBasal(schedule.Segments, schedule.Overrides);
-
-            var basal = pumpRate is { } delivered
-                ? BasalOfRecord(piece!, delivered, inputs.TempBasals)
-                : await ReadEnactedTempAsync(inputs, newestCycle, now, cancellationToken) is { } enacted
-                    ? new V4BasalStatus
-                    {
-                        Rate = enacted.Rate,
-                        Origin = BasalDeliveryOrigin.Algorithm,
-                        ScheduledRate = scheduled.At(now),
-                        StartMills = enacted.StartMills,
-                        EndMills = enacted.EndMills,
-                    }
-                    : scheduled.At(now) is { } rate
-                        ? new V4BasalStatus { Rate = rate, Origin = BasalDeliveryOrigin.Inferred, ScheduledRate = rate }
-                        : null;
-            if (basal is null)
-            {
-                return null;
-            }
-
-            if (piece is not null)
-            {
-                basal.ScheduledRate = scheduled.Under(piece, now);
-            }
-
-            basal.Rate = ScaledRounding.Round(basal.Rate, 3);
-            basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, 3) : null;
-            basal.ProfileName = ProfileAt(schedule, now);
-            basal.HoldsUntilMills = Math.Min(
-                basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
-            return basal;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Error reading the current basal for widget summary");
-            return null;
-        }
-    }
-
-    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
-        new()
-        {
-            Rate = ScaledRounding.Round(rate, 3),
-            Origin = piece.Origin.ToDeliveryOrigin(),
-            StartMills = piece.RecordStartMills,
-            EndMills = records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills)?.EndMills,
-        };
-
-    private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
-        schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;
-
-    /// <summary>When the scheduled rate or the profile first differs from the one at <paramref name="now"/>, up to <paramref name="until"/>.</summary>
-    private static long? NextScheduleChange(ProfileBasalSchedule schedule, ScheduledBasal scheduled, long now, long until)
-    {
-        var current = (scheduled.At(now), ProfileAt(schedule, now));
-        return schedule.Segments.SelectMany(s => new[] { s.StartMills, s.EndMills })
-            .Concat(schedule.Overrides.SelectMany(o => new[] { o.Start, o.End }))
-            .Where(t => t > now && t <= until)
-            .Order()
-            .Select(t => (long?)t)
-            .FirstOrDefault(t => (scheduled.At(t!.Value), ProfileAt(schedule, t.Value)) != current);
-    }
-
-    private readonly record struct EnactedTemp(double Rate, long StartMills, long EndMills);
-
-    /// <summary>
-    /// The temp basal of the newest command a loop enacted, while it runs, for a loop that uploads its
-    /// cycles and no treatments. A command with no length cancels, so nothing runs. Null for a tenant with temp
-    /// basal records in <see cref="PumpLookback"/>.
-    /// </summary>
-    private async Task<EnactedTemp?> ReadEnactedTempAsync(
-        IobCobInputs inputs, ApsSnapshot? newestCycle, long now, CancellationToken cancellationToken)
-    {
-        var from = now.ToUtcDateTime() - LongestEnactedTemp;
-        if (newestCycle is null || newestCycle.Timestamp < from || HasRecentTempBasals(inputs.TempBasals, now))
-        {
-            return null;
-        }
-
-        var newest = CommandsTemp(newestCycle)
-            ? newestCycle
-            : (await _apsSnapshots.GetAsync(
-                from: from, to: newestCycle.Timestamp, device: null, source: null,
-                limit: MaxCyclesOfEnactedTemp, offset: 0, descending: true, ct: cancellationToken))
-                .FirstOrDefault(CommandsTemp);
-        if (newest is not { EnactedRate: { } rate, EnactedDuration: { } minutes and > 0 })
-        {
-            return null;
-        }
-
-        var start = ApsStoredColumns.EnactedMills(newest, DeviceClockSkew.LatestCredible(now.ToUtcDateTime()));
-        var end = start + minutes * MinuteMills;
-        return end > now ? new EnactedTemp(rate, start, end) : null;
-    }
-
-    private static bool CommandsTemp(ApsSnapshot cycle) =>
-        cycle is { Enacted: true, EnactedRate: not null, EnactedDuration: not null };
-
-    private static bool HasRecentTempBasals(IEnumerable<TempBasal> temps, long now) =>
-        StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
-
-    /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
-    /// temp basals in <see cref="PumpLookback"/>. Unlike in a delivery over a window
+    /// temp basals in <see cref="CurrentBasalReader.PumpLookback"/>. Unlike in a delivery over a window
     /// (<see cref="InsulinDeliveryReader.DeliverAsync"/>), a last dose that no longer covers now still shows; it then has no rate.
     /// The rate is the piece of <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
     /// </summary>
@@ -551,8 +396,8 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
-        var temps = await _insulinDelivery.ReadTempBasalsAsync(nowUtc - PumpLookback, nowUtc, cancellationToken);
-        if (HasRecentTempBasals(temps, now))
+        var temps = await _insulinDelivery.ReadTempBasalsAsync(nowUtc - CurrentBasalReader.PumpLookback, nowUtc, cancellationToken);
+        if (CurrentBasalReader.HasRecentTempBasals(temps, now))
         {
             return;
         }

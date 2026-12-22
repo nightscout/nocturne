@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { formatInsulinDisplay, time } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
+  import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { IOBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
   interface IOBPillProps {
@@ -15,13 +17,7 @@
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
       return noInsulinActionTime
-        ? [
-            {
-              label: "No insulin action time",
-              value:
-                "Set a rapid-acting insulin and its action time in Devices to see insulin on board.",
-            },
-          ]
+        ? missingSettingInfo(["insulin_action_time"], page.data.effectivePermissions)
         : [];
     }
 

@@ -1002,10 +1002,12 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.Invocations.Should().BeEmpty();
     }
 
-    [Fact]
-    public void SetMemberAccessEnd_withoutMembersManage_isForbidden()
+    [Theory]
+    [InlineData(nameof(MemberInviteController.UpdateMember))]
+    [InlineData(nameof(MemberInviteController.SetMemberAccessEnd))]
+    public void ChangingAMember_withoutMembersManage_isForbidden(string action)
     {
-        Gate(nameof(MemberInviteController.SetMemberAccessEnd), Scope.MembersInvite)
+        Gate(action, Scope.MembersInvite)
             .ShouldBeScopeRefusal(Scope.MembersManage);
     }
 

@@ -55,6 +55,12 @@ internal sealed class SpanState
     }
 
     /// <summary>
+    /// Opens a span the store will refuse, since a user-deleted row blocks it: it is written, so the refusal is
+    /// counted, and the folds do not see it.
+    /// </summary>
+    public void OpenUnseen(StateSpan span) => Opened.Add(span);
+
+    /// <summary>
     /// The read spans the folds changed, in one update by id, then the spans they opened, in one upsert
     /// in the order they were opened. An opened span a user-deleted row blocks wrote nothing and is
     /// counted in <see cref="DecompositionResult.SkippedDeleted"/>; one a row of another source holds wrote

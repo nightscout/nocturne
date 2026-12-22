@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -6,8 +7,10 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -41,6 +44,9 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
     private readonly GroupRows _keys;
     private readonly TreatmentDecomposer _decomposer;
     private readonly Func<TimeProvider, TreatmentDecomposer> _decomposerAt;
+    private readonly ICarbIntakeRepository _carbs;
+    private readonly Mock<IStateSpanService> _refusingSpans = new();
+    private readonly TreatmentDecomposer _overRefusingSpans;
 
     public TreatmentDecomposerHiddenKeyTests()
     {
@@ -50,12 +56,16 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
         var audit = new AuditContext { IsSystem = true };
         var dedup = Mock.Of<IDuplicateLinker>();
         _keys = new GroupRows(new DecomposedTreatmentKeys(factory, TimeProvider.System));
+        _carbs = HiddenGroupCarbs.Over(
+            new CarbIntakeRepository(factory, dedup, audit, NullLogger<CarbIntakeRepository>.Instance));
         _decomposerAt = time => TreatmentDecomposerDoubles.Stored(
             factory, dedup, audit,
             stateSpans: new StateSpanService(
                 new StateSpanRepository(factory, dedup, audit, NullLogger<StateSpanRepository>.Instance),
                 NullLogger<StateSpanService>.Instance),
-            keys: _keys, time: time);
+            keys: _keys, time: time, carbIntakes: _carbs);
+        _refusingSpans.BacksWith([]);
+        _overRefusingSpans = TreatmentDecomposerDoubles.Stored(factory, dedup, audit, stateSpans: _refusingSpans.Object);
         _decomposer = _decomposerAt(TimeProvider.System);
     }
 
@@ -118,17 +128,17 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
         _context.ChangeTracker.Clear();
     }
 
-    private async Task StoreCarbsAsync(string source, string sync)
+    private async Task StoreCarbsAsync(string source, string sync, string legacyId = Id, double carbs = 20)
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = TenantId,
-            LegacyId = Id,
+            LegacyId = legacyId,
             CorrelationId = Group,
             DataSource = source,
             SyncIdentifier = sync,
-            Carbs = 20,
+            Carbs = carbs,
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
         });
         await _context.SaveChangesAsync();
@@ -217,6 +227,62 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
         result.StoredRecords.Should().BeEmpty();
         (await _context.CarbIntakes.CountAsync()).Should().Be(0);
         (await _context.StateSpans.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AWriteThatMovesAHiddenBolusIntoTheWindow_IsRefusedBesideAHiddenRowItLeaves()
+    {
+        _keys.Rows = [StoredBolus, new(typeof(V4Models.ProfileActivation), Id, Group, StoredSource, StoredSync)];
+
+        var result = await WithWindowStarting(TimeSpan.Zero).DecomposeBatchAsync([Exercise()], WriteOrigin.Live);
+
+        result.Rejected.Should().ContainKey(0).WhoseValue.Should().BeOfType<HistoryClampRefusalException>();
+    }
+
+    /// <summary>
+    /// The clamp shows the bolus and hides the carbs its meal keyed apart, which an upload's carbs would be written onto.
+    /// Carbs the clamp shows under the treatment's own id take the write instead.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWriteBesideHiddenMealCarbsKeyedApart_IsRefusedUnlessItsOwnCarbsAreShown(bool ownCarbs)
+    {
+        await StoreBolusAsync();
+        await StoreCarbsAsync(OtherSource, "s-2", "x-1-carbs", carbs: 40);
+        if (ownCarbs)
+            await StoreCarbsAsync(StoredSource, StoredSync);
+        _keys.Rows = [StoredBolus];
+
+        var result = await WithWindowStarting(TimeSpan.Zero).DecomposeBatchAsync([Exercise()], WriteOrigin.Live);
+
+        result.Rejected.ContainsKey(0).Should().Be(!ownCarbs);
+    }
+
+    /// <summary>
+    /// A suspension the clamp refuses stays as stored, and its treatment is stored. A refusal of another span, or of a
+    /// suspension for another reason, refuses the treatment.
+    /// </summary>
+    [Theory]
+    [InlineData("Pump Suspend", true, false)]
+    [InlineData("Pump Suspend", false, true)]
+    [InlineData("Exercise", true, true)]
+    public async Task ARefusedSpan_RefusesItsTreatment_UnlessTheClampHidesASuspension(string eventType, bool byClamp, bool refused)
+    {
+        DbUpdateException refusal = byClamp
+            ? new HistoryClampRefusalException()
+            : new DbUpdateException("refused", new Npgsql.PostgresException("too long", "ERROR", "ERROR", "22001"));
+        _refusingSpans
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(refusal);
+        var upload = new Treatment { Id = Id, EventType = eventType, Mills = At, Duration = 30, DataSource = Sender };
+
+        var result = await _overRefusingSpans.DecomposeBatchAsync([upload], WriteOrigin.Live);
+
+        _refusingSpans.Verify(
+            s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
+        result.Rejected.ContainsKey(0).Should().Be(refused);
     }
 
     /// <summary>The bolus half of a split is refused, so the carbs half named by it is too, in either order.</summary>
@@ -400,6 +466,30 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
         Answered<V4Models.Bolus>(result).Should().Be((OtherSource, (string?)"s-2"), "the writer reads the bolus it updated");
         (await StoredCarbsAsync()).Should().Be((StoredSource, StoredSync));
         Answered<V4Models.CarbIntake>(result).Should().Be((Sender, (string?)null));
+    }
+
+    /// <summary>The real carb store, which answers every carb intake of a group keyed apart from <see cref="Id"/> as hidden.</summary>
+    public class HiddenGroupCarbs : DispatchProxy
+    {
+        private ICarbIntakeRepository _inner = null!;
+
+        public static ICarbIntakeRepository Over(ICarbIntakeRepository inner)
+        {
+            var proxy = Create<ICarbIntakeRepository, HiddenGroupCarbs>();
+            ((HiddenGroupCarbs)(object)proxy)._inner = inner;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var answer = targetMethod!.Invoke(_inner, args);
+            return targetMethod.Name == nameof(ICarbIntakeRepository.GetGroupCarbsAsync)
+                ? HideKeyedApart((Task<IEnumerable<StoredCarbIntake>>)answer!)
+                : answer;
+        }
+
+        private static async Task<IEnumerable<StoredCarbIntake>> HideKeyedApart(Task<IEnumerable<StoredCarbIntake>> read) =>
+            [.. (await read).Select(c => c with { Hidden = c.Record.LegacyId != Id })];
     }
 
     /// <summary>The real keys, with the group rows a history-clamped writer's lifted read would return set by the test.</summary>

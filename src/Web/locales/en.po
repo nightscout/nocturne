@@ -33417,16 +33417,14 @@ msgstr "Brand / name"
 msgid "Duration of insulin action"
 msgstr "Duration of insulin action"
 
-#: src/lib/components/patient/InsulinFormFields.svelte
-#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/UsageDateFields.svelte
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Start date"
 msgstr "Start date"
 
-#: src/lib/components/patient/InsulinFormFields.svelte
-#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/UsageDateFields.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "End date"
 msgstr "End date"
@@ -33470,6 +33468,7 @@ msgstr "AID algorithm"
 msgid "Add device"
 msgstr "Add device"
 
+#: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 msgid "Edit device"
 msgstr "Edit device"
@@ -39366,6 +39365,7 @@ msgstr "Import the history of a Nightscout site: entries, treatments, device sta
 msgid "Leave blank if the site needs none"
 msgstr "Leave blank if the site needs none"
 
+#: src/lib/components/patient/UsageDateFields.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "The end date is before the start date."
 msgstr "The end date is before the start date."
@@ -55031,18 +55031,12 @@ msgstr "No insulin is set for {0}, so Nocturne cannot calculate {1}'s insulin on
 msgid "No insulin is set, so Nocturne cannot calculate insulin on board or predictions. Set a rapid-acting insulin in Devices."
 msgstr "No insulin is set, so Nocturne cannot calculate insulin on board or predictions. Set a rapid-acting insulin in Devices."
 
-#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
-#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
-#: src/lib/components/reports/RetrospectiveStats.svelte
-#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "No insulin action time"
 msgstr "No insulin action time"
 
-#: src/lib/components/status-pills/IOBPill.svelte
-msgid "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
-msgstr "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
+#~ msgid "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
+#~ msgstr "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "Trust this device for # day"
@@ -65434,3 +65428,21 @@ msgstr "The pump did not receive the command"
 #: src/lib/components/status-pills/LoopPill.svelte
 msgid "No reason available"
 msgstr "No reason available"
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because it has no date or time."
+msgid_plural "# records were not added because they have no date or time."
+msgstr[0] "# record was not added because it has no date or time."
+msgstr[1] "# records were not added because they have no date or time."
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set a rapid-acting insulin and its action time in the patient record."
+msgstr "Set a rapid-acting insulin and its action time in the patient record."
+
+#: src/lib/teams/problem-messages.svelte.ts
+msgid "The team changed at the same time. Try again."
+msgstr "The team changed at the same time. Try again."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team that has this role changed at the same time. Try again."
+msgstr "A team that has this role changed at the same time. Try again."

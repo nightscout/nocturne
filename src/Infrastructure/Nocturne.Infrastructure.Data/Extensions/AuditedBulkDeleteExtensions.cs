@@ -58,6 +58,11 @@ public readonly record struct AuditedSoftDeleteResult<T>(
 /// <see cref="BroadcastMaterializationCap"/>. A hard delete destroys the row, so its per-row snapshots
 /// are the only surviving copy and are kept.
 /// <para>
+/// A system soft delete writes no per-row row (<see cref="BuildDeleteAuditEntries{T}"/>) but always the
+/// one summary row, under the system actor: it is the only record of why the system removed a person's
+/// data, and one row per call keeps its cost to the calls, not the rows.
+/// </para>
+/// <para>
 /// A soft delete of a type that takes part in deduplication either moves the primary of every group
 /// whose primary it deleted onto a live copy, or deletes every copy in the groups it touches
 /// (<see cref="DuplicateDelete"/>), in the same transaction, so no delete path leaves the other
@@ -186,10 +191,11 @@ public static class AuditedBulkDeleteExtensions
     /// </summary>
     /// <param name="context">The tenant-scoped context the audit row is written on.</param>
     /// <param name="query">The rows to soft-delete.</param>
-    /// <param name="auditContext">Actor/request metadata; system or null writes no audit row.</param>
+    /// <param name="auditContext">Actor/request metadata; system or null writes the summary row under the system actor.</param>
     /// <param name="scope">
-    /// The key the delete was issued against (e.g. <c>data_source=dexcom-connector</c>), recorded on
-    /// the summary row — without it the row cannot say which records it covered.
+    /// The key the delete was issued against (e.g. <c>data_source=dexcom-connector</c>), or for a system
+    /// delete the reason, recorded on the summary row: without it the row cannot say which records it
+    /// covered or why.
     /// </param>
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -242,10 +248,10 @@ public static class AuditedBulkDeleteExtensions
     /// </summary>
     /// <remarks>
     /// Materializes at most <see cref="BroadcastMaterializationCap"/> entities. Under the cap the
-    /// entities are loaded anyway, so each gets its own <c>delete</c> audit row, as does each copy the
-    /// caller's history clamp hides (<see cref="HiddenDeleteAuditEntriesAsync{T}"/>); over it nothing is
-    /// returned and the operation records a single <c>bulk_delete</c> summary row for
-    /// <paramref name="scope"/>, as <see cref="AuditedSoftDeleteAsync{T}"/> does.
+    /// entities are loaded anyway, so for a person each gets its own <c>delete</c> audit row, as does each
+    /// copy the caller's history clamp hides (<see cref="HiddenDeleteAuditEntriesAsync{T}"/>); over it
+    /// nothing is returned. Over the cap, and for a system delete under it, the operation records a single
+    /// <c>bulk_delete</c> summary row for <paramref name="scope"/>, as <see cref="AuditedSoftDeleteAsync{T}"/> does.
     /// </remarks>
     public static async Task<AuditedSoftDeleteResult<T>> AuditedSoftDeleteWithEntitiesAsync<T>(
         this NocturneDbContext context,
@@ -285,7 +291,7 @@ public static class AuditedBulkDeleteExtensions
 
             var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, token);
 
-            if (collapsed)
+            if (collapsed || auditContext.IsSystemMutation())
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
             return new AuditedSoftDeleteResult<T>(
@@ -481,20 +487,33 @@ public static class AuditedBulkDeleteExtensions
         CancellationToken ct = default) where T : class
         => WriteBulkSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
 
+    /// <summary>The <c>bulk_delete</c> summary row of a soft delete, written for a system actor too.</summary>
     private static Task WriteBulkDeleteSummaryAsync<T>(
         NocturneDbContext context,
         int count,
         string scope,
         IAuditContext? auditContext,
         CancellationToken ct)
-        => WriteBulkSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+        => AppendSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
+    private static Task WriteBulkSummaryAsync<T>(
+        NocturneDbContext context,
+        string action,
+        int count,
+        string scope,
+        IAuditContext? auditContext,
+        CancellationToken ct)
+        => auditContext.IsSystemMutation()
+            ? Task.CompletedTask
+            : AppendSummaryAsync<T>(context, action, count, scope, auditContext, ct);
 
     /// <summary>
     /// Appends the one summary row a bulk operation records: the entity type, how many rows it
     /// covered, the scope it was issued against, and the actor. <c>EntityId</c> is null — the row
-    /// describes a set, not a record.
+    /// describes a set, not a record. A system actor's row always says so
+    /// (<see cref="SystemAuditContext.SystemAuthType"/>), which <see cref="IDeletionAttribution"/> reads.
     /// </summary>
-    private static async Task WriteBulkSummaryAsync<T>(
+    private static async Task AppendSummaryAsync<T>(
         NocturneDbContext context,
         string action,
         int count,
@@ -502,18 +521,21 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         CancellationToken ct)
     {
-        if (count == 0 || auditContext.IsSystemMutation())
+        if (count == 0)
             return;
 
-        context.Set<MutationAuditLogEntity>().Add(MutationAuditLogEntity.Create(
+        var summary = MutationAuditLogEntity.Create(
             context.TenantId,
             auditContext,
             MutationAuditInterceptor.EntityName(typeof(T)),
             null,
             action,
             JsonSerializer.Serialize(new BulkSummary(count, scope), MutationAuditInterceptor.JsonOptions),
-            context.NowAtStoredPrecision()));
+            context.NowAtStoredPrecision());
+        if (auditContext.IsSystemMutation())
+            summary.AuthType = SystemAuditContext.SystemAuthType;
 
+        context.Set<MutationAuditLogEntity>().Add(summary);
         await context.SaveChangesAsync(ct);
     }
 

@@ -211,6 +211,12 @@ public class StateSpanService : IStateSpanService
         => _repository.ResolveDeletedAsync(ids, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
+        CancellationToken cancellationToken = default)
+        => _repository.GetDeletedStatusOverridesAsync(snapshots, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<StateSpan> RestoreStateSpanAsync(
         Guid id,
         WriteOrigin origin,

@@ -209,8 +209,8 @@ public record CollectionProgress
 
     /// <summary>
     /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/>,
-    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedInsulinNotTaken"/> and
-    /// <see cref="DocumentsSkippedDeleted"/>.
+    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedInsulinNotTaken"/>,
+    /// <see cref="DocumentsSkippedDeleted"/> and <see cref="DocumentsSkippedUndated"/>.
     /// </summary>
     public long DocumentsMigrated { get; init; }
 
@@ -247,12 +247,18 @@ public record CollectionProgress
     public long DocumentsSkippedDeleted { get; init; }
 
     /// <summary>
+    /// Documents that carry no time of their own, so nothing was written for them: an import does not
+    /// date a record by when it arrived.
+    /// </summary>
+    public long DocumentsSkippedUndated { get; init; }
+
+    /// <summary>
     /// Documents that need no further work: migrated or skipped. What the collection's progress is
     /// measured by.
     /// </summary>
     public long DocumentsProcessed =>
         DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken
-        + DocumentsSkippedDeleted;
+        + DocumentsSkippedDeleted + DocumentsSkippedUndated;
 
     /// <summary>
     /// <see cref="DocumentsProcessed"/> as a share of <see cref="TotalDocuments"/>; a finished

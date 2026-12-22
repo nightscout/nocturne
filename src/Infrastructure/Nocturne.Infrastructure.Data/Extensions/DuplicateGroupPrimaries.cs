@@ -365,14 +365,18 @@ internal static class DuplicateGroupPrimaries
     /// The groups are read in one statement and their links in the next, so no statement joins the links to
     /// themselves. PostgreSQL plans that join, on tables not yet analysed (after a first import, a restore or
     /// a seed), as a nested loop over every link the tenant holds for every link it holds, which runs past
-    /// the statement timeout. Every request read of a duplicate group goes through here.
+    /// the statement timeout. Every request read of a duplicate group goes through here. A long list is planned
+    /// for its values (<see cref="ArrayFilterPlans.LookUpPlannedForAsync"/>).
     /// </remarks>
     internal static async Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? []
+            : await ctx.LookUpPlannedForAsync(ids.Length, token => ReadGroupLinksAsync(ctx, recordTypes, ids, token), ct);
+
+    private static async Task<List<GroupLink>> ReadGroupLinksAsync(
         NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct)
     {
-        if (ids.Length == 0)
-            return [];
-
         var ofTypes = OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]);
         var groups = await ctx.LinkedRecords.AsNoTracking()
             .Where(ofTypes)

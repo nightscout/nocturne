@@ -268,6 +268,38 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         await RowIsTheSumAsync(s);
     }
 
+    [Theory]
+    [InlineData(Held.Direct)]
+    [InlineData(Held.EndedDirect)]
+    [InlineData(Held.DirectAndTeam)]
+    [InlineData(Held.EndedDirectAndTeam)]
+    public async Task Every_part_of_one_change_is_made_on_the_direct_access_only(Held held)
+    {
+        var s = await SeedAsync("every-part", held);
+        var end = Now.UtcDateTime.AddDays(5);
+
+        (await Membership(s).ChangeAsync(
+            s.Tenant, await MemberIdAsync(s),
+            new MemberChange
+            {
+                RemovedRoleIds = [s.Caretaker],
+                AddedRoleIds = [s.Viewer],
+                DirectPermissions = new MemberPermissionsChange([Scope.ReportsRead], [Scope.GlucoseRead]),
+                LimitTo24Hours = false,
+                AccessEnd = new MemberAccessEnd(end),
+            },
+            at: null, allows: null, Ct)).Should().Be(OwnerGuardedChange.Changed);
+
+        var member = (await PersonAsync(s))!;
+        var direct = member.DirectReason!;
+        direct.Roles.Select(r => r.RoleId).Should().Equal(s.Viewer);
+        direct.DirectPermissions.Should().Equal(Scope.GlucoseRead);
+        direct.LimitTo24Hours.Should().BeFalse();
+        direct.AccessEndsAt.Should().Be(end);
+        TeamReasons(member).Should().HaveCount(HasTeam(held) ? 1 : 0);
+        await RowIsTheSumAsync(s);
+    }
+
     private async Task<Guid> MemberIdAsync(Site s) => (await PersonAsync(s))?.Id ?? Guid.CreateVersion7();
 
     [Fact]

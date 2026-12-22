@@ -1,6 +1,5 @@
 using Nocturne.Core.Clinical.Devices;
-using Nocturne.Core.Clinical.LoopAnalysis;
-using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Wrapped;
@@ -15,18 +14,14 @@ public static class WrappedKit
     public const int MinimumSensors = 1;
 
     /// <summary>
-    /// A sensor is a run of sensor renewals (<see cref="DeviceRenewals.Sensor"/>, through <see cref="SensorSessionInference.DistinctSessions"/>, which includes the
-    /// starts the inference wrote) merged as <see cref="EventAnchors.SensorStarts"/> merges them; a site is a change
-    /// merged as <see cref="EventAnchors.Merged"/> merges them. Each is counted where its first record falls in
-    /// <c>[from, to)</c>. Null with fewer than <see cref="MinimumSensors"/> sensors.
+    /// Sensors and sites are the changes <see cref="DeviceChanges.Of"/> finds, the sensor starts the inference wrote
+    /// included. Each is counted where its first record falls in <c>[from, to)</c>. Null with fewer than <see cref="MinimumSensors"/> sensors.
     /// </summary>
     public static WrappedKitResult? Calculate(IEnumerable<DeviceEvent> events, long from, long to)
     {
         var list = events.ToList();
-        var sensors = EventAnchors.SensorStarts(SensorSessionInference.DistinctSessions(list.Where(e => DeviceRenewals.Sensor.Contains(e.EventType))).Select(e => e.Mills))
-            .Count(a => a.Mills >= from && a.Mills < to);
-        var sites = EventAnchors.Merged(list.Where(e => DeviceRenewals.Site.Contains(e.EventType)).Select(e => e.Mills), EventAnchorKind.SiteChange)
-            .Count(a => a.Mills >= from && a.Mills < to);
+        var sensors = DeviceChanges.Of(LegacyConsumableKind.Sensor, list).Count(m => m >= from && m < to);
+        var sites = DeviceChanges.Of(LegacyConsumableKind.Site, list).Count(m => m >= from && m < to);
         return sensors >= MinimumSensors ? new WrappedKitResult(sensors, sites) : null;
     }
 }

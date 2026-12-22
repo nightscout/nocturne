@@ -173,6 +173,16 @@ describe("renderClockElementValue", () => {
     );
   });
 
+  it.each([
+    [0.8, "0.8 U/h"],
+    [0.025, "0.025 U/h"],
+    [1.125, "1.125 U/h"],
+  ])("renders a basal rate of %s with every digit it has and no trailing zeros", (rate, text) => {
+    expect(
+      render(el({ type: "basal" }), mgdl12, glucose, { basal: { rate } } as ClockFaceData)
+    ).toBe(text);
+  });
+
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
       "150 mg/dL"

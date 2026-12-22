@@ -211,21 +211,7 @@ public partial class TenantRoleService(
         if (roleIds.Count == 0)
             return RoleGrantValidation.Valid;
 
-        var permissionSets = await members.ListRolePermissionsAsync(tenantId, roleIds, ct);
-
-        // Counted rather than compared by id: a duplicate id would otherwise pass a set comparison
-        // while resolving fewer rows than requested.
-        if (permissionSets.Count != roleIds.Distinct().Count())
-        {
-            return RoleGrantValidation.Refused(
-                RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant.");
-        }
-
-        var exceeded = Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes);
-
-        return exceeded is null
-            ? RoleGrantValidation.Valid
-            : RoleGrantValidation.Refused(exceeded.Code, exceeded.Description);
+        return RoleGrantValidation.Of(roleIds, await members.ListRolePermissionsAsync(tenantId, roleIds, ct), granterScopes);
     }
 
     /// <inheritdoc />

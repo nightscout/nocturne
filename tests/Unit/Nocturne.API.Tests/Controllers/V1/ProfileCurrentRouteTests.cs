@@ -49,13 +49,21 @@ public class ProfileCurrentRouteTests
 
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 5, 400, TimeSpan.Zero);
 
-    /// <summary>A current-profile read at <see cref="Now"/>, of a profile whose collection last changed at <paramref name="changedAt"/>.</summary>
+    private static readonly Profile Day = new() { Id = "5f8d0c1e8a7b4c3d9e5f0001", DefaultProfile = "Day" };
+
+    /// <summary>A profile read at <see cref="Now"/>, of a profile whose collection last changed at <paramref name="changedAt"/>.</summary>
     private static ProfileController Changed(DateTimeOffset changedAt, DateTimeOffset ifModifiedSince)
     {
         var projection = new Mock<IProfileProjectionService>();
         projection
             .Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = "5f8d0c1e8a7b4c3d9e5f0001", DefaultProfile = "Day" });
+            .ReturnsAsync(Day);
+        projection
+            .Setup(p => p.GetProfileByIdAsync(Day.Id!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Day);
+        projection
+            .Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Day]);
         var collections = new Mock<ICollectionLastModifiedReader>();
         collections
             .Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -73,9 +81,19 @@ public class ProfileCurrentRouteTests
 
         var result = await controller.GetCurrentProfile();
 
-        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
         controller.Response.Headers.LastModified.ToString().Should().Be("Tue, 01 Dec 2026 12:00:03 GMT");
     }
+
+    [Fact]
+    public async Task GetProfiles_ConditionalOnTheLastModifiedItSent_AnswersNotModified() =>
+        (await Changed(Now.AddSeconds(-2), ifModifiedSince: Now.AddSeconds(-2)).GetProfiles())
+            .Result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+
+    [Fact]
+    public async Task GetProfile_ConditionalOnTheLastModifiedItSent_AnswersNotModified() =>
+        (await Changed(Now.AddSeconds(-2), ifModifiedSince: Now.AddSeconds(-2)).GetProfile(Day.Id!))
+            .Result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
     [Fact]
     public async Task GetCurrentProfile_InTheSecondOfItsLastChange_SendsNoLastModified_AndAnswersInFull()
@@ -169,7 +187,7 @@ public class ProfileCurrentRouteTests
             .ReturnsAsync(stamp.UtcDateTime);
         var seen = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
         seen.Request.Headers.IfModifiedSince = stamp.ToString("R", CultureInfo.InvariantCulture);
-        (await seen.GetCurrentProfile()).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        (await seen.GetCurrentProfile()).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
         collections.Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stamp.AddSeconds(10).UtcDateTime);

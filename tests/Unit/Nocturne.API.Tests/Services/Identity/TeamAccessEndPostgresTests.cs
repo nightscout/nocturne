@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -80,15 +81,16 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
     private static DateTime WholeMicroseconds(DateTime instant) =>
         new(instant.Ticks - instant.Ticks % TimeSpan.TicksPerMicrosecond, DateTimeKind.Utc);
 
-    private NocturneDbContext Context(Guid tenant, Guid? actor)
+    private NocturneDbContext Context(Guid tenant, Guid? actor, params IInterceptor[] interceptors)
     {
-        var context = TestContexts.Context(database.AppConnectionString)
+        var context = TestContexts.Context(database.AppConnectionString, interceptors: interceptors)
             .ActingAs(actor is { } subject ? new TestAuditActor { SubjectId = subject } : null);
         context.TenantId = tenant;
         return context;
     }
 
-    private SuppliedContextFactory Contexts(Guid tenant, Guid? actor = null) => new(() => Context(tenant, actor));
+    private SuppliedContextFactory Contexts(Guid tenant, Guid? actor = null, params IInterceptor[] interceptors) =>
+        new(() => Context(tenant, actor, interceptors));
 
     private TeamRepository Teams(Guid? actor = null) => new(Contexts(Guid.Empty, actor));
 
@@ -96,9 +98,10 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
 
     private static GuestSessionCacheService NewSessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
-    private TeamAccessService Service(Guid tenant, Guid actor, GuestSessionCacheService? sessions = null)
+    private TeamAccessService Service(
+        Guid tenant, Guid actor, GuestSessionCacheService? sessions = null, params IInterceptor[] interceptors)
     {
-        var contexts = Contexts(tenant, actor);
+        var contexts = Contexts(tenant, actor, interceptors);
         return new TeamAccessService(
             new TeamRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),

@@ -79,8 +79,6 @@ public interface IPasskeyService
 
     Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId);
 
-    Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId);
-
     /// <summary>Returns the number of passkey credentials registered to the specified subject.</summary>
     Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId);
 }

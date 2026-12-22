@@ -635,7 +635,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             (!o.EndTimestamp.HasValue || o.EndTimestamp.Value > timestamp));
     }
 
-    private static T? DeserializeOrNull<T>(string? json, ILogger? logger = null) where T : class
+    internal static T? DeserializeOrNull<T>(string? json, ILogger? logger = null) where T : class
     {
         if (string.IsNullOrEmpty(json))
             return null;

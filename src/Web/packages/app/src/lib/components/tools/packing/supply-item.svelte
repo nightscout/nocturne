@@ -35,9 +35,11 @@
   let containerSize = $state(config.defaultContainerSize ?? 300);
   let flatQuantity = $state(1);
 
+  const hintDays = $derived(hintInterval == null ? null : Math.round(hintInterval * 10) / 10);
+
   $effect(() => {
-    if (hintInterval != null && config.mode === "interval") {
-      interval = Math.round(hintInterval * 10) / 10;
+    if (hintDays != null && config.mode === "interval") {
+      interval = hintDays;
     }
   });
 
@@ -110,9 +112,9 @@
             <span class="text-muted-foreground text-xs">spare</span>
           </div>
         </div>
-        {#if hintInterval != null}
+        {#if hintDays != null}
           <p class="text-xs text-muted-foreground">
-            {plural(hintInterval, [
+            {plural(hintDays, [
               "Your average change interval is # day",
               "Your average change interval is # days",
             ])}

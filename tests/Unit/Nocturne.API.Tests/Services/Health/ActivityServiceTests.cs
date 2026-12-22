@@ -324,6 +324,17 @@ public class ActivityServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithEveryOneDeletedByTheUser_AnswersNoneAndIsNotRefused()
+    {
+        _mockStateSpanService
+            .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Activity>([], 1));
+
+        Assert.Empty(await _activityService.CreateActivitiesAsync([new Activity { Id = "deleted", Type = "exercise", Mills = 1 }], WriteOrigin.Live));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task CreateActivitiesAsync_WithEveryOneRefused_AnswersTheRefusal()
     {
         var refused = new Activity { Id = "hidden", Type = "exercise", Mills = 1 };

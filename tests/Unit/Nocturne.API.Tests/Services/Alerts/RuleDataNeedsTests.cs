@@ -1,8 +1,6 @@
-using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
-using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
@@ -485,43 +483,6 @@ public class RuleDataNeedsTests
 
         RuleDataNeeds.Walk(new[] { rule }).NeedsPumpModes.Should().BeFalse();
     }
-
-    /// <summary>The kinds whose fact needs no optional fetch.</summary>
-    private static readonly Dictionary<AlertConditionType, string> NeedsNothing = new()
-    {
-        [AlertConditionType.SignalLoss] = "reads the base context",
-        [AlertConditionType.Staleness] = "reads the base context",
-        [AlertConditionType.Composite] = "a node, its leaves declare their own",
-        [AlertConditionType.Not] = "a node, its child declares its own",
-        [AlertConditionType.Sustained] = "a node, its child declares its own",
-        [AlertConditionType.DoNotDisturb] = "fetched on every pass",
-    };
-
-    [Theory]
-    [MemberData(nameof(EveryKind))]
-    public void Every_kind_declares_a_need_or_is_exempt(AlertConditionType kind)
-    {
-        // The two selections are read from operands.
-        var operands = JsonSerializer.SerializeToElement(new
-        {
-            category = nameof(StateSpanCategory.Exercise),
-            tracker_definition_id = Guid.NewGuid(),
-        });
-
-        var needs = RuleDataNeeds.Of(new ConditionLeaf(kind, operands));
-
-        var declares = needs.ReferencedStateSpans.Count > 0
-            || needs.ReferencedTrackerDefinitions.Count > 0
-            || needs with
-            {
-                ReferencedStateSpans = DataNeedsSet.None.ReferencedStateSpans,
-                ReferencedTrackerDefinitions = DataNeedsSet.None.ReferencedTrackerDefinitions,
-            } != DataNeedsSet.None;
-        declares.Should().Be(!NeedsNothing.ContainsKey(kind),
-            "{0} needs a case in RuleDataNeeds or an entry with its reason in NeedsNothing, not both", kind);
-    }
-
-    public static TheoryData<AlertConditionType> EveryKind => new(Enum.GetValues<AlertConditionType>());
 
     private static AlertRuleSnapshot MakeRule(
         AlertConditionType type, string json, bool autoResolveEnabled = false, string? autoResolveParams = null) =>

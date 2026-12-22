@@ -171,6 +171,123 @@ public class LiveSummaryReadTests
     }
 
     [Fact]
+    public async Task The_end_of_the_basal_is_a_cue()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var end = h.Clock.GetUtcNow().AddSeconds(60);
+        h.Source.Basal = new() { Rate = 1.2, HoldsUntilMills = end.ToUnixTimeMilliseconds() };
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the basal", () => h.Live.LastRead?.Latest?.HeldBasal is not null);
+        var before = h.Source.Starts.Count;
+        h.Source.Basal = null;
+
+        await h.AdvanceUntilAsync("a read", () => h.Source.Starts.Count > before);
+
+        // The clock may step while the summary is served, which makes the summary look that much older.
+        h.Source.Starts.ElementAt(before).Should().BeOnOrAfter(end.AddSeconds(-2));
+        await h.AdvanceUntilAsync(
+            "the summary without it", () => h.Live.LastRead is { Succeeded: true, Latest.Summary.Basal: null });
+    }
+
+    [Fact]
+    public async Task An_answer_from_just_before_the_end_of_the_basal_is_asked_for_again()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        h.Source.Basal = EndsAt(h.Clock.GetUtcNow().AddMilliseconds(100));
+        var early = h.Source.Body();
+        h.Source.Basal = null;
+        var before = h.Source.Starts.Count;
+        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Source.Answer = () =>
+            h.Source.Starts.Count == before + 1 ? answer.Task : Task.FromResult(h.Source.Body());
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the read to start", () => h.Source.Starts.Count == before + 1);
+        h.Reads.Clear();
+
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        answer.SetResult(early);
+
+        await h.AdvanceUntilAsync("one more read", () => h.Reads.Count == 2);
+        h.Reads.First().Latest!.Summary.Basal.Should().NotBeNull();
+        h.Reads.First().Latest!.HeldBasal.Should().BeNull();
+        h.Reads.Last().Latest!.Summary.Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_server_that_repeats_an_ended_basal_is_asked_until_its_clock_passes_the_end()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var end = h.Clock.GetUtcNow().AddMilliseconds(100);
+        h.Source.Basal = EndsAt(end);
+        var early = h.Source.Body();
+        h.Source.Answer = () => Task.FromResult(early);
+        var before = h.Source.Starts.Count;
+
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("repeated reads", () => h.Source.Starts.Count >= before + 5);
+
+        // A step of the clock may fall between the spacing and the start the source sees.
+        var starts = h.Source.Starts.Skip(before).ToList();
+        starts.Zip(starts.Skip(1), (a, b) => b - a).Should()
+            .OnlyContain(gap => gap >= LiveSummary.ReadSpacing - TimeSpan.FromSeconds(1));
+
+        h.Source.Answer = null;
+        await h.AdvanceUntilAsync(
+            "an answer from after the end",
+            () => h.Live.LastRead?.Latest?.Summary.ServerMills > end.ToUnixTimeMilliseconds());
+        var asked = h.Source.Starts.Count;
+        await h.SettleAsync();
+        h.Source.Starts.Should().HaveCount(asked);
+    }
+
+    [Fact]
+    public async Task An_ended_basal_does_not_shorten_the_waits_after_failures()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        h.Source.Basal = EndsAt(h.Clock.GetUtcNow().AddMilliseconds(100));
+        var early = h.Source.Body();
+        h.Source.Answer = () => Task.FromResult(early);
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the basal", () => h.Live.LastRead?.Latest?.Summary.Basal is not null);
+        var before = h.Source.Starts.Count;
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException(ServerDown));
+
+        await h.AdvanceUntilAsync("five failures", () => h.Source.Starts.Count >= before + 5);
+
+        // The fourth wait is at least 15 seconds, less a step of the clock on either side.
+        var starts = h.Source.Starts.Skip(before).ToList();
+        (starts[4] - starts[3]).Should().BeGreaterThan(TimeSpan.FromSeconds(12));
+    }
+
+    private static V4BasalStatus EndsAt(DateTimeOffset end) =>
+        new() { Rate = 1.2, HoldsUntilMills = end.ToUnixTimeMilliseconds() };
+
+    [Fact]
+    public async Task A_kept_basal_is_held_until_its_end_and_not_after()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Source.Basal = new()
+        {
+            Rate = 1.2,
+            HoldsUntilMills = h.Clock.GetUtcNow().AddSeconds(60).ToUnixTimeMilliseconds(),
+        };
+        h.Live.Start();
+        await Eventually.UntilAsync("the read", () => h.Live.LastRead is not null);
+        var kept = h.Live.LastRead!.Latest!;
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException(ServerDown));
+
+        h.Clock.Advance(TimeSpan.FromSeconds(60));
+        kept.HeldBasal.Should().BeSameAs(kept.Summary.Basal);
+
+        h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        kept.HeldBasal.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_first_read_that_fails_has_no_summary()
     {
         await using var h = new LiveSummaryHarness();

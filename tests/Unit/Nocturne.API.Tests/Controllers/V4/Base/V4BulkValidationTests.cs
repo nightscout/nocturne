@@ -412,6 +412,24 @@ public class V4BulkValidationTests
     }
 
     [Fact]
+    public async Task SleepBulk_NamesTheSessionThatEndsBeforeItStarts_AndSavesNone()
+    {
+        var start = T0.UtcDateTime;
+        var service = new Mock<ISleepService>();
+
+        var result = await RegisteredValidators.On(Sleep(service)).CreateSessionsBulk(
+        [
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8) },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(-1) },
+        ]);
+
+        Rejected(result.Result, "Sleep session at index 1 is invalid: EndTime: EndTime must not be before StartTime");
+        service.Verify(
+            s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task SleepBulk_LeavesOutASessionTheUserDeleted()
     {
         var deleted = new SleepSession { OriginalId = "sleep-deleted" };

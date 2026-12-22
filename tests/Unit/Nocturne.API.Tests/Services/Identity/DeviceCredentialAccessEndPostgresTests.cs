@@ -1103,7 +1103,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     /// <summary>
     /// Lowers the end of <paramref name="subject"/>, the maker unless named, to <paramref name="lowered"/> and caps
-    /// what they made, as <see cref="TenantService.SetMemberAccessEndAsync"/> does, on a unit whose transaction is
+    /// what they made, as <see cref="TenantService.ChangeMemberAsync"/> does, on a unit whose transaction is
     /// left open: a cap that has read what they made and not yet committed (<see cref="CommitHeldAsync"/>). The
     /// tenant's device subject is made first, so a mint that waits waits on the cap's locks.
     /// </summary>

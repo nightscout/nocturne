@@ -32,7 +32,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 [Trait("Category", "Unit")]
-public class SensorContextEnricherTests
+public partial class SensorContextEnricherTests
 {
     private readonly Mock<IIobCalculator> _iobCalculator = new();
     private readonly Mock<ICobCalculator> _cobCalculator = new();

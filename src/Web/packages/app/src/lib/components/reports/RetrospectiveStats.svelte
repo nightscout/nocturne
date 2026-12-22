@@ -142,7 +142,9 @@
           {:else}
             <span class="text-lg font-semibold text-muted-foreground">—</span>
             <span class="text-xs text-muted-foreground">
-              {data?.noInsulinActionTime ? "No insulin action time" : "No data"}
+              {data?.noInsulinActionTime
+                ? missingSettingLabels(["insulin_action_time"])
+                : "No data"}
             </span>
           {/if}
         </div>

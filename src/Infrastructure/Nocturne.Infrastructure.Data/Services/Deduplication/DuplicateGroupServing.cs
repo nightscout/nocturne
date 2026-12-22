@@ -411,7 +411,16 @@ public static class DuplicateGroupServing
     /// the identity it is served under and its primary when that is live, keyed by every live member. A row
     /// v1 and v3 never serve (<see cref="DeduplicatedTable{T}.NeverServed"/>) is not a member here.
     /// </summary>
-    private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
+    /// <remarks>
+    /// A long list is planned for its values (<see cref="ArrayFilterPlans.LookUpPlannedForAsync"/>). The members
+    /// can be long enough where <paramref name="ids"/> are not, since every group has two or more.
+    /// </remarks>
+    private static Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
+        NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
+        ctx.LookUpPlannedForAsync(ids.Length, token => ReadLiveMembersAsync(ctx, table, ids, token), ct);
+
+    private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> ReadLiveMembersAsync<TEntity>(
         NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
@@ -422,9 +431,9 @@ public static class DuplicateGroupServing
             return byId;
 
         Guid[] memberIds = [.. groups.SelectMany(g => g.Select(l => l.RecordId)).Distinct()];
-        var live = await ctx.Set<TEntity>().AsNoTracking()
+        var live = await ctx.LookUpPlannedForAsync(memberIds.Length, token => ctx.Set<TEntity>().AsNoTracking()
             .Where(e => memberIds.Contains(e.Id))
-            .ToDictionaryAsync(e => e.Id, ct);
+            .ToDictionaryAsync(e => e.Id, token), ct);
         if (table.NeverServed is { } neverServed)
             live = live.Where(row => !neverServed(row.Value)).ToDictionary();
 

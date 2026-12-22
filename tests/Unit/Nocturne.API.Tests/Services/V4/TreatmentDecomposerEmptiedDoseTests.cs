@@ -230,6 +230,7 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         var result = await ImportAsync(dose);
 
         (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("Skipped 1 treatments from Nightscout whose insulin could not be read");
         (await _context.Boluses.CountAsync()).Should().Be(0);
         (await _context.CarbIntakes.CountAsync()).Should().Be(0);
     }
@@ -261,6 +262,7 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
             result = await Decomposer().DecomposeBatchAsync([dose], WriteOrigin.Live);
 
         (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((0, emptyDoses, unsupported));
+        _log.Messages.Should().NotContain(m => m.Contains("insulin could not be read"));
     }
 
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>
@@ -460,13 +462,13 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         carbs[otherCarbs].DeletedAt.Should().BeNull();
         (await PrimaryOfAsync(group)).Should().Be(otherCarbs);
         (await _context.Boluses.SingleAsync()).Insulin.Should().Be(2);
-        Logged(LogLevel.Debug).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "CarbIntake"))
+        Logged(LogLevel.Information).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "CarbIntake"))
             .Which["Reason"].Should().Be("treatment_reclassified", "a dose the edit kept is not an emptied one");
     }
 
     /// <summary>
-    /// Every drop is system-attributed, so its reason is recorded only for an actor that is not the system, as
-    /// the bulk summary of a span drop. An upstream edit that leaves a dose is recorded as a reclassification.
+    /// Every drop is system-attributed, even for a person's upload, so it is recorded as one summary row under the
+    /// system actor that names the cause of the drop. An upstream edit that leaves a dose is a reclassification.
     /// </summary>
     [Theory]
     [InlineData(true, null, "treatment_emptied_upstream")]
@@ -489,7 +491,12 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
-        var decomposer = Decomposer(new TestAuditActor());
+        var decomposer = Decomposer(new AuditContext
+        {
+            SubjectId = Guid.CreateVersion7(),
+            SubjectName = "owner",
+            AuthType = "SessionCookie",
+        });
 
         if (upstreamEdit)
         {
@@ -500,9 +507,8 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
             await decomposer.DecomposeBatchAsync([Dose("Correction Bolus", insulin)], WriteOrigin.Live);
 
         (await _context.StateSpans.IgnoreQueryFilters().SingleAsync()).DeletedAt.Should().NotBeNull();
-        (await _context.MutationAuditLog.AsNoTracking().SingleAsync(a => a.Action == "bulk_delete"))
-            .ChangesJson.Should().Contain(reason);
-        Logged(LogLevel.Debug).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "StateSpan"))
+        await ShouldRecordOneSystemDropAsync("StateSpan", reason);
+        Logged(LogLevel.Information).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "StateSpan"))
             .Which["Reason"].Should().Be(reason);
     }
 
@@ -582,9 +588,22 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
 
         await PullAsync(Dose("Correction Bolus", insulin: null));
 
-        var dropped = Logged(LogLevel.Debug).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "Bolus")).Subject;
+        var dropped = Logged(LogLevel.Information).Should().ContainSingle(p => Equals(p.GetValueOrDefault("RecordType"), "Bolus")).Subject;
         dropped["Reason"].Should().Be("treatment_emptied_upstream");
         dropped["Count"].Should().Be(1);
+        await ShouldRecordOneSystemDropAsync("Bolus", "treatment_emptied_upstream");
+    }
+
+    /// <summary>The one audit row a drop writes: a summary under the system actor, never a row per record.</summary>
+    private async Task ShouldRecordOneSystemDropAsync(string entityType, string reason)
+    {
+        var row = (await _context.MutationAuditLog.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        row.Action.Should().Be("bulk_delete");
+        row.EntityType.Should().Be(entityType);
+        row.EntityId.Should().BeNull();
+        row.ActorSubjectId.Should().BeNull("the drop is system-attributed");
+        row.AuthType.Should().Be(SystemAuditContext.SystemAuthType);
+        row.ChangesJson.Should().Contain($"\"scope\":\"{reason}\"").And.Contain("\"count\":1");
     }
 
     [Theory]

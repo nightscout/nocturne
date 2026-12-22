@@ -114,6 +114,12 @@ public class SetupControllerTests : IDisposable
             new Mock<ILogger<SetupController>>().Object);
     }
 
+    private TenantMemberService Members() =>
+        new(new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
+
+    private SignInCompletion SignIn() =>
+        new(_totpService.Object, Members(), _sessionService.Object, _subjectService.Object, _auditService.Object);
+
     private SetupController BuildController(
         OperatorConfiguration operatorConfig,
         IHttpClientFactory httpClientFactory,
@@ -122,15 +128,16 @@ public class SetupControllerTests : IDisposable
         new(
             _tenantService.Object,
             _passkeyService.Object,
-            _recoveryCodeService.Object,
-            new SignInCompletion(
-                _totpService.Object,
-                new TenantMemberService(
-                    new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-                    TimeProvider.System),
-                _sessionService.Object,
-                _subjectService.Object,
-                _auditService.Object),
+            new PasskeyEnrolment(
+                _passkeyService.Object,
+                Mock.Of<IPasskeyCredentialRepository>(),
+                new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+                Members(),
+                SignIn(),
+                _recoveryCodeService.Object,
+                _auditService.Object,
+                NullLogger<PasskeyEnrolment>.Instance),
+            SignIn(),
             _subjectService.Object,
             new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantRepository(_dbFactory.Object.AsNocturneFactory()),
@@ -1791,12 +1798,9 @@ public class SetupControllerTests : IDisposable
         VerifyNoLoginRow();
     }
 
-    /// <summary>
-    /// The session cookies are already on the response when the codes fail; the exception handler
-    /// clears the response before it writes the 500, so none is delivered.
-    /// </summary>
+    /// <summary>The cookies are written only once the codes are made.</summary>
     [Fact]
-    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_LeavesAnUndeliveredSessionAndAnOwnerWhoSignsInWithThePasskey()
+    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_SetsNoCookieAndLeavesAnOwnerWhoSignsInWithThePasskey()
     {
         var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
         StubStoredPasskey(subjectId);
@@ -1809,7 +1813,29 @@ public class SetupControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
         await AssertOwnerCanSignInAsync(tenantId, subjectId);
+    }
+
+    [Fact]
+    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_LeavesAHandedOffSessionLive()
+    {
+        var (_, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
+        StubStoredPasskey(subjectId);
+        var refreshTokens = PresentHandedOffSession(_controller, Guid.CreateVersion7());
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
+            .ThrowsAsync(new DbUpdateException("the codes were not stored"));
+
+        var act = () => CompleteOwnerSetupAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        refreshTokens.Verify(
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _auditService.Verify(
+            a => a.LogAsync(
+                AuthAuditEventType.Logout, It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()),
+            Times.Never);
     }
 
     [Fact]

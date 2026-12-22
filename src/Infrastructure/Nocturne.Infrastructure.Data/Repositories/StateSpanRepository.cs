@@ -765,8 +765,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         void RefuseMovedIntoWindow()
         {
-            var windowStart = db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window;
-            if (hidden.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= windowStart)))
+            if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
                 throw new HistoryClampRefusalException();
         }
 
@@ -949,6 +948,13 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
+    /// Whether the history clamp shows any of <paramref name="rows"/> at <paramref name="now"/>, by the rule of its
+    /// policy: a live span still open, or ended at or after the window's start.
+    /// </summary>
+    internal static bool AnyInWindow(IEnumerable<StateSpanEntity> rows, DateTime now) =>
+        rows.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= now - HistoryClamp.Window));
+
+    /// <summary>
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
     /// was sent, since nothing the row holds is the writer's to read.
     /// </summary>
@@ -962,12 +968,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated state span, or null if not found.</returns>
+    /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
     public Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => EditByIdAsync(id, stateSpan, spans => spans, keepRecordId: false, origin, cancellationToken);
+    ) => EditByIdAsync(
+        id, stateSpan, spans => spans, keepRecordId: false, refuseEndBeforeStart: true, origin, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -996,6 +1004,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// carries no record id (V4) or only the id it was addressed by (V1). The stored
     /// <see cref="StateSpanEntity.Source"/> is kept either way (<see cref="StoredDataSourceExtensions"/>).
     /// </param>
+    /// <param name="refuseEndBeforeStart">
+    /// Throws <see cref="StateSpanEndsBeforeStartException"/>, before anything is written, for a span the edit
+    /// leaves ending before it starts. An activity edit sends a length, stored only when it is positive, and is not refused.
+    /// </param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The edited span, or null if none of <paramref name="scope"/> has the id.</returns>
@@ -1004,6 +1016,7 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpan stateSpan,
         Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         bool keepRecordId,
+        bool refuseEndBeforeStart,
         WriteOrigin origin,
         CancellationToken cancellationToken)
     {
@@ -1019,6 +1032,8 @@ public class StateSpanRepository : IStateSpanRepository
         var vacated = VacatedBy(entity, stateSpan.Category);
         entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         settlement.Take(entity, stateSpan, SpanEndBy.Person);
+        if (refuseEndBeforeStart && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
+            throw new StateSpanEndsBeforeStartException(entity.StartTimestamp, end);
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var changed = ChangedOf(db, [entity]);
@@ -1528,6 +1543,65 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
+        CancellationToken cancellationToken = default)
+    {
+        if (snapshots.Count == 0)
+            return [];
+
+        Guid[] ids = [.. snapshots.Select(t => t.Id)];
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        List<StatusSnapshotRow> rows =
+        [
+            .. await db.ApsSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, e.OverrideJson))
+                .ToListAsync(cancellationToken),
+            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
+                .ToListAsync(cancellationToken),
+            .. await db.UploaderSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
+                .ToListAsync(cancellationToken),
+        ];
+        if (rows.Count == 0)
+            return [];
+
+        const string category = nameof(StateSpanCategory.Override);
+        var forms = LegacyIdCase.LookupForms(rows.Select(r => r.Key).Distinct());
+        var spans = await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == category && s.LegacyId != null && forms.Contains(s.LegacyId))
+            .Select(s => new { Row = s, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
+            .ToListAsync(cancellationToken);
+
+        var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
+        var found = new List<DeletedStatusOverride>();
+        foreach (var deleted in spans)
+        {
+            var span = StateSpanMapper.ToDomainModel(deleted.Row);
+            var openers = rows
+                .Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(deleted.Row.LegacyId)
+                    && r.Device == span.Source && r.Timestamp == span.StartTimestamp)
+                .ToList();
+            if (openers.Count > 0 && !span.Metadata.IsFromTreatment())
+                found.Add(new DeletedStatusOverride(
+                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser),
+                    span,
+                    openers.OrderByDescending(r => r.Id).Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
+        }
+
+        return found;
+    }
+
+    private sealed record StatusSnapshotRow(Guid Id, string? LegacyId, string? Device, DateTime Timestamp, string? OverrideJson)
+    {
+        public string Key => LegacyId ?? MongoObjectId.FromGuid(Id);
+    }
+
+    /// <inheritdoc />
     public async Task<StateSpan> RestoreAsync(
         Guid id, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
@@ -1949,7 +2023,7 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, Activities, keepRecordId: true, origin, cancellationToken);
+        id, stateSpan, Activities, keepRecordId: true, refuseEndBeforeStart: false, origin, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID

@@ -74,10 +74,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,
         CancellationToken ct)
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        return EnrichInternalAsync(baseContext, rules, now, isReplay: false, ct);
-    }
+        => EnrichForAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), ct);
+
+    /// <summary><see cref="EnrichAsync"/> for needs already read from the rules.</summary>
+    internal Task<SensorContext> EnrichForAsync(SensorContext baseContext, DataNeedsSet needs, CancellationToken ct)
+        => EnrichInternalAsync(baseContext, needs, _timeProvider.GetUtcNow().UtcDateTime, isReplay: false, ct);
 
     /// <inheritdoc/>
     public Task<SensorContext> EnrichAsOfAsync(
@@ -85,7 +86,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         IEnumerable<AlertRuleSnapshot> rules,
         DateTime asOf,
         CancellationToken ct)
-        => EnrichInternalAsync(baseContext, rules, asOf, isReplay: true, ct);
+        => EnrichInternalAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), asOf, isReplay: true, ct);
 
     /// <summary>
     /// Single dispatch path used by both <see cref="EnrichAsync"/> and <see cref="EnrichAsOfAsync"/>.
@@ -95,12 +96,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// </summary>
     private async Task<SensorContext> EnrichInternalAsync(
         SensorContext baseContext,
-        IEnumerable<AlertRuleSnapshot> rules,
+        DataNeedsSet needs,
         DateTime now,
         bool isReplay,
         CancellationToken ct)
     {
-        var needs = RuleDataNeeds.Walk(rules, _logger);
         var enriched = baseContext;
 
         // Read uncached and calculated here, not through IIobCobReader.ReadTotalAsync: its live

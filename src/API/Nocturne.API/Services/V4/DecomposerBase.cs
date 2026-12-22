@@ -211,7 +211,7 @@ public abstract class DecomposerBase
     /// </summary>
     protected static KeyedTable Table(StateSpanLegacyKeys spans, WireForms forms)
         => new(
-            spans.GetHeldLegacyIdsAsync,
+            async (ids, ct) => (await spans.GetHeldLegacyIdsAsync(ids, ct)).Held,
             Resolvers(
                 forms,
                 spans.ResolveUuidLegacyIdsAsync,
@@ -342,6 +342,13 @@ public abstract class DecomposerBase
     /// (<see cref="Treatment.InsulinNotTaken"/>) and stores no zero dose in its place, as an import does.
     /// </summary>
     protected static bool CountsInsulinNotTaken => NightscoutImport.IsUnderWay;
+
+    /// <summary>
+    /// Whether the write under way leaves out and counts a record that carries no time of its own
+    /// (<see cref="DecompositionResult.SkippedUndated"/>), as an import does: the time it arrives is not the
+    /// record's. An upload or a connector's read is dated by its receipt.
+    /// </summary>
+    protected static bool SkipsUndated => NightscoutImport.IsUnderWay;
 
     /// <summary>
     /// Points each incoming document at the stored record it came from, before the legacy-id

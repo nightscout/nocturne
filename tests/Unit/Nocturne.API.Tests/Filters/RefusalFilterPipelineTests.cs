@@ -2,7 +2,9 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.SetupHub;
@@ -78,6 +80,18 @@ public class RefusalFilterPipelineTests : IClassFixture<GoldenFileWebAppFactory>
         problem.Detail.Should().Be(V4Problems.SecretEncryptionNotConfiguredDetail);
         Convert.ToString(problem.Extensions[ProblemCodeExtensions.CodeExtension]).Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
         body.Should().NotContain("instance key");
+    }
+
+    [Fact]
+    public async Task AContendedTeamWrite_IsTheCoded409WithoutTheNameOfTheWrite()
+    {
+        var (response, body) = await ConfirmThrowing(new TeamWriteContendedException("probe", 5));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, "the body was: {0}", body);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem!.Status.Should().Be(409);
+        Convert.ToString(problem.Extensions[ProblemCodeExtensions.CodeExtension]).Should().Be("team_changed_meanwhile");
+        body.Should().NotContain("probe");
     }
 
     [Theory]

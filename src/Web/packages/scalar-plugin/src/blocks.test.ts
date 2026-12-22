@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeHref, pairBlocks, parseBlocks, parseInline } from './blocks';
+import { BLOCK_NAMES, isSafeHref, pairBlocks, parseBlocks, parseInline } from './blocks';
 import { type Spec, documentsFrom, firstRows, resourcesOf, scopesOf, tagHref } from './spec';
 
 const lines = (...text: string[]) => text.join('\n');
@@ -27,8 +27,12 @@ describe('parseBlocks', () => {
     ]);
   });
 
-  it('does not read a longer language name as a block', () => {
-    expect(parseBlocks(lines('```callouts', 'x', '```'))).toEqual([]);
+  it.each(BLOCK_NAMES)('reads a %s block', (name) => {
+    expect(parseBlocks(lines(`\`\`\`${name} \t an argument `, 'x', '```'))).toEqual([{ name, argument: 'an argument', body: 'x' }]);
+  });
+
+  it.each(['callouts', 'callout-tip', 'callout{tip}'])('does not read the longer language name %s as a block', (language) => {
+    expect(parseBlocks(lines(`\`\`\`${language}`, 'x', '```'))).toEqual([]);
   });
 
   it('reads a longer or indented fence, and ends it where markdown does', () => {

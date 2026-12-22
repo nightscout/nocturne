@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import type { HTMLAttributes } from "svelte/elements";
   import {
     missingTherapySettingCopy,
@@ -13,12 +14,14 @@
     setting: MissingTherapySettingValue;
   } & HTMLAttributes<HTMLParagraphElement> = $props();
 
-  const copy = $derived(missingTherapySettingCopy(setting));
+  const copy = $derived(missingTherapySettingCopy(setting, page.data.effectivePermissions));
 </script>
 
 <p data-testid="forecast-off" {...rest}>
   Forecast off: {copy.phrase} set.
-  <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.href is resolved in missing-therapy-setting.svelte.ts -->
-  <a href={copy.href} class="font-medium underline underline-offset-4">{copy.help}</a>
-  <!-- eslint-enable svelte/no-navigation-without-resolve -->
+  {#if copy.fix}
+    <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.fix.href is resolved in missing-therapy-setting.svelte.ts -->
+    <a href={copy.fix.href} class="font-medium underline underline-offset-4">{copy.fix.help}</a>
+    <!-- eslint-enable svelte/no-navigation-without-resolve -->
+  {/if}
 </p>
