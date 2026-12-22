@@ -455,7 +455,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 3.25)).Should().BeEmpty("nothing more of a rejected treatment is written");
         (await ColumnAsync<double>(LiveGroupCarbs, acceptedGroup)).Should().Equal([30.0]);
         (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 4.25)).Should().ContainSingle();
-        broadcasts.Sent.Should().Contain(s => s.Contains(accepted));
+        TreatmentAnnouncements(broadcasts).Should().Contain(s => s.Contains(accepted));
         NeitherHolds("[]", broadcasts, Key(refused));
     }
 
@@ -1037,6 +1037,10 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>The treatment events of <paramref name="broadcasts"/>, without the record changes the repositories publish.</summary>
+    private static List<string> TreatmentAnnouncements(BroadcastLog broadcasts) =>
+        [.. broadcasts.Sent.Where(body => !body.StartsWith("{" + AnnouncedType, StringComparison.Ordinal))];
+
     /// <summary>
     /// Asserts that none of <paramref name="hidden"/> is in the answer or a treatment announcement (what write-back
     /// and the socket are sent), and that the write announced a treatment. The record changes a repository
@@ -1044,7 +1048,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     /// </summary>
     private static void NeitherAnswersNorAnnounces(string answer, BroadcastLog broadcasts, params Hidden[] hidden)
     {
-        var announced = broadcasts.Sent.Where(body => !body.StartsWith("{" + AnnouncedType, StringComparison.Ordinal)).ToList();
+        var announced = TreatmentAnnouncements(broadcasts);
         announced.Should().NotBeEmpty("the write announces the treatment it stored");
         foreach (var value in hidden)
         {
