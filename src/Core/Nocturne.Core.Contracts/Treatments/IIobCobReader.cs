@@ -29,6 +29,13 @@ public interface IIobCobReader
     /// <param name="at">The instant the totals are read at, in Unix milliseconds.</param>
     /// <param name="ct">Cancels the read.</param>
     Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
+    /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
+    /// so the readers of the cache are no further behind than this caller.
+    /// </summary>
+    Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
 }
 
 /// <summary>The treatments the totals are calculated from.</summary>

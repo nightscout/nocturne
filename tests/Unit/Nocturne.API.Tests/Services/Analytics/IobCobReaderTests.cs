@@ -221,6 +221,19 @@ public class IobCobReaderTests
     }
 
     [Fact]
+    public async Task SnapshotOlderThanTenMinutes_KeepsItsIobAndLosesItsCob()
+    {
+        Snapshot(AidAlgorithm.Trio, 11, iob: 1.5, cob: 99);
+
+        var current = await Live(NewReader());
+
+        current.Iob.ReportedByDevice.Should().BeTrue();
+        current.Iob.Iob.Should().Be(1.5);
+        current.Cob!.ReportedByDevice.Should().BeFalse();
+        current.Cob.Cob.Should().Be(0);
+    }
+
+    [Fact]
     public async Task NoSnapshotAndNoTreatments_IsZero()
     {
         var current = await Live(NewReader());
@@ -320,6 +333,49 @@ public class IobCobReaderTests
         await Live(reader);
 
         VerifyBolusReads(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task AFreshRead_SeesASnapshotTheCacheDoesNot_AndTheNextCachedReadIsNoOlder()
+    {
+        var reader = NewReader();
+        Snapshot(AidAlgorithm.Trio, 5, iob: 1.5, cob: 10);
+        await Live(reader);
+        Snapshot(AidAlgorithm.Trio, 0, iob: 2.5, cob: 20);
+
+        var fresh = await reader.ReadFreshTotalAsync(NowMills);
+        var cached = await Live(reader);
+
+        fresh.Iob.Iob.Should().Be(2.5);
+        fresh.Cob!.Cob.Should().Be(20);
+        cached.Should().BeSameAs(fresh);
+        VerifyBolusReads(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task AFreshReadWithoutAPartition_LeavesNothingInTheCache()
+    {
+        var reader = NewReader(partition: null);
+
+        var fresh = await reader.ReadFreshTotalAsync(NowMills);
+
+        (await Live(reader)).Should().NotBeSameAs(fresh);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop)]
+    [InlineData(AidAlgorithm.Trio)]
+    public async Task ADeviceTotal_NamesItsAlgorithmAndHowLongItHolds(AidAlgorithm algorithm)
+    {
+        Snapshot(algorithm, 5, iob: 1.5, cob: 10);
+
+        var current = await Live(NewReader());
+
+        var status = _snapshots[0].Mills;
+        current.Iob.DeviceAlgorithm.Should().Be(algorithm);
+        current.Iob.DeviceHoldsUntil.Should().Be(status + 30 * Minute);
+        current.Cob!.DeviceAlgorithm.Should().Be(algorithm);
+        current.Cob.DeviceHoldsUntil.Should().Be(status + 10 * Minute);
     }
 
     [Fact]

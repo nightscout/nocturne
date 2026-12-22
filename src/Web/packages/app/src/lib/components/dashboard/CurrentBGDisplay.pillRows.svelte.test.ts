@@ -11,10 +11,10 @@ import type {
   COBPillData,
   IOBPillData,
   LoopPillData,
-  PillInfoItem,
 } from "#lib/types/status-pills.js";
 
 const now = Date.UTC(2026, 5, 14, 9, 30, 0);
+const NO_PILLS = { cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] };
 const store = reactiveFields({
   currentBG: 123,
   currentEntry: { mills: now, sgv: 123 },
@@ -27,7 +27,7 @@ const store = reactiveFields({
   trackerInstances: [] as unknown[],
   trackerDefinitions: [] as unknown[],
   legacyFallbacks: [] as unknown[],
-  pillsData: { cob: null, basal: null, iob: null, loop: null } as Record<string, unknown>,
+  pills: { ...NO_PILLS } as Record<string, unknown>,
   currentReservoir: null as number | null,
   currentLinkBatteryVoltage: null as number | null,
   isReady: false,
@@ -38,6 +38,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
 }));
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({ statusPills: () => store.pills }));
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => ({ features: { trackerPills: { enabled: false } } })),
 }));
@@ -58,24 +59,12 @@ const serverRows = (value: string | null) => {
   appPage.data.pillRows = parsePillRows(value);
 };
 
-const pill = { info: [] as PillInfoItem[], level: "none" as const };
 const arrived = {
-  cob: { ...pill, cob: 12, display: "12g" } satisfies COBPillData,
-  basal: {
-    ...pill,
-    totalBasal: 0.9,
-    scheduledBasal: 0.9,
-    isTempBasal: false,
-    isComboActive: false,
-    display: "0.90U/h",
-  } satisfies BasalPillData,
-  iob: { ...pill, iob: 1.25, display: "1.25U" } satisfies IOBPillData,
-  loop: {
-    ...pill,
-    status: "enacted",
-    symbol: "⌁",
-    display: "Enacted",
-  } satisfies LoopPillData,
+  ...NO_PILLS,
+  cob: { display: "12g" } satisfies COBPillData,
+  basal: { display: "0.90U/h", scheduledBasal: 0.9 } satisfies BasalPillData,
+  iob: { display: "1.25U" } satisfies IOBPillData,
+  loop: { status: "enacted", level: "none" } satisfies LoopPillData,
 };
 
 const pillsHeight = () => page.getByTestId("status-pills").element().getBoundingClientRect().height;
@@ -83,7 +72,7 @@ const pillsHeight = () => page.getByTestId("status-pills").element().getBounding
 const arrive = async () => {
   store.isReady = true;
   store.currentReservoir = 120;
-  store.pillsData = arrived;
+  store.pills = arrived;
   await expect.element(page.getByTestId("status-pills").getByText("Reservoir")).toBeVisible();
 };
 
@@ -94,7 +83,7 @@ describe("CurrentBGDisplay pill rows", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     clearStoredRows();
     serverRows(null);
-    store.pillsData = { cob: null, basal: null, iob: null, loop: null };
+    store.pills = NO_PILLS;
     store.currentReservoir = null;
     store.isReady = false;
   });

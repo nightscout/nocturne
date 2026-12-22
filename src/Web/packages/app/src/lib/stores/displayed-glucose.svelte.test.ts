@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
-import {
-  PAIR_HOLD_MS,
-  displayedGlucose,
-  refreshSummaryOnNewReading,
-} from "./current-glucose-status.svelte";
+import { PAIR_HOLD_MS, displayedGlucose, keepSummaryFresh } from "./current-glucose-status.svelte";
 
 interface Summary {
   current?: { mills: number; sgv: number; status?: GlucoseStatus; delta?: number };
@@ -30,6 +26,7 @@ const source = $state({
   currentEntry: null as { mills: number; sgv: number } | null,
   currentBG: 0,
   direction: "",
+  statusRevision: 0,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
 });
@@ -40,10 +37,7 @@ function mount() {
   let pair!: ReturnType<typeof displayedGlucose>;
   roots.push(
     $effect.root(() => {
-      refreshSummaryOnNewReading(
-        () => source.currentEntry,
-        () => true
-      );
+      keepSummaryFresh(source, () => true);
       pair = displayedGlucose(source as never);
     })
   );

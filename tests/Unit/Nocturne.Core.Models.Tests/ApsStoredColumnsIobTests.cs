@@ -39,6 +39,16 @@ public class ApsStoredColumnsIobTests
     }
 
     [Theory]
+    [InlineData("""{"failureReason":"pump did not answer"}""", "pump did not answer")]
+    [InlineData("""{"failureReason":null}""", null)]
+    [InlineData("""{"failureReason":" "}""", null)]
+    [InlineData("""{"version":"3.0"}""", null)]
+    [InlineData("not json", null)]
+    [InlineData(null, null)]
+    public void A_loop_status_gives_the_reason_its_cycle_failed(string? loopJson, string? reason) =>
+        ApsStoredColumns.LoopFailureReason(loopJson).Should().Be(reason);
+
+    [Theory]
     [InlineData("""{"iob":"x"}""")]
     [InlineData("""{"iob":{"timestamp":1718000000000}}""")]
     [InlineData("not json")]

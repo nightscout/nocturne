@@ -415,6 +415,8 @@ public class CobCalculator(
             Device = reading.Device,
             Mills = reading.CobTime,
             ReportedByDevice = true,
+            DeviceAlgorithm = reading.Algorithm,
+            DeviceHoldsUntil = reading.CobHoldsUntil,
         };
     }
 

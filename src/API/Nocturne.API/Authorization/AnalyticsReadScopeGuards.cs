@@ -251,7 +251,9 @@ internal static class CorrelationReadScopeGuard
 
 /// <summary>
 /// Per-category read scopes for the widget summary, which packs the current and historical glucose,
-/// the IOB/COB state, the tracker statuses and the firing alarm into one small payload.
+/// the IOB/COB state, the basal, the loop's newest cycle, the tracker statuses and the firing alarm into
+/// one small payload. The insulin and carbs the loop reported are treatments as the summary's own are, and
+/// the schedule behind the basal is therapy data.
 /// </summary>
 /// <remarks>
 /// Trackers carry no <see cref="ShareDataCategories"/> category; the controller drops them by
@@ -277,6 +279,8 @@ internal static class WidgetSummaryReadScopeGuard
             data.History = [];
             data.Predictions = null;
             data.Thresholds = null;
+            if (data.Loop is { } cycle)
+                cycle.EventualBg = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -287,8 +291,25 @@ internal static class WidgetSummaryReadScopeGuard
             data.Cob = 0;
             data.CobKnown = false;
             data.CobMissingSettings = null;
+            data.IobDetail = null;
+            data.CobDetail = null;
+            data.Basal = null;
             data.BasalInjection = null;
+            if (data.Loop is { } loop)
+            {
+                loop.Iob = null;
+                loop.Cob = null;
+            }
         }
+
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead) && data.Basal is { } basal)
+        {
+            basal.ScheduledRate = null;
+            basal.ProfileName = null;
+        }
+
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
+            data.Loop = null;
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead))
             data.Alarm = null;

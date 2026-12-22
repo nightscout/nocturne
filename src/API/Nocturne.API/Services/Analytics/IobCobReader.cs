@@ -72,6 +72,14 @@ public sealed class IobCobReader(
             ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeAsync(at, live: true, ct), LiveCacheDuration, ct)
             : ComputeAsync(at, live: false, ct);
 
+    /// <inheritdoc />
+    public async Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default)
+    {
+        var reading = await ComputeAsync(now, live: true, ct);
+        cache.SetLocal(LiveCacheKey, reading, LiveCacheDuration);
+        return reading;
+    }
+
     private async Task<IobCobReading> ComputeAsync(long at, bool live, CancellationToken ct)
     {
         var inputs = await ReadInputsAsync(at, ct);

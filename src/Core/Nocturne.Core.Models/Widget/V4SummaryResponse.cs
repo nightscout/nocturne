@@ -64,6 +64,32 @@ public class V4SummaryResponse
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
 
     /// <summary>
+    /// Where <see cref="Iob"/> came from and how long it holds. Null when <see cref="IobKnown"/> is false.
+    /// </summary>
+    [JsonPropertyName("iobDetail")]
+    public V4OnBoardDetail? IobDetail { get; set; }
+
+    /// <summary>
+    /// Where <see cref="Cob"/> came from and how long it holds. Null when <see cref="CobKnown"/> is false.
+    /// </summary>
+    [JsonPropertyName("cobDetail")]
+    public V4OnBoardDetail? CobDetail { get; set; }
+
+    /// <summary>
+    /// The basal rate now, from the pump's records or the schedule. Null when neither gives one, the
+    /// read failed, or the caller may not read treatments: that is unknown, not zero.
+    /// </summary>
+    [JsonPropertyName("basal")]
+    public V4BasalStatus? Basal { get; set; }
+
+    /// <summary>
+    /// The newest cycle of the automated insulin delivery system. Null when there was none in the last
+    /// 6 hours, the read failed, or the caller may not read devices.
+    /// </summary>
+    [JsonPropertyName("loop")]
+    public V4LoopStatus? Loop { get; set; }
+
+    /// <summary>
     /// The last long-acting dose, present when the tenant records basal injections and no temp
     /// basals in the last 24 hours. Null otherwise.
     /// </summary>

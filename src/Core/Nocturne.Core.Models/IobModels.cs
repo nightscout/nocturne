@@ -67,6 +67,14 @@ public class IobResult
     [JsonIgnore]
     public bool ReportedByDevice { get; set; }
 
+    /// <summary>The algorithm behind a device's own total; null for a calculation and for a pump's total.</summary>
+    [JsonIgnore]
+    public AidAlgorithm? DeviceAlgorithm { get; set; }
+
+    /// <summary>The last instant a device's own total holds, in Unix milliseconds; null for a calculation.</summary>
+    [JsonIgnore]
+    public long? DeviceHoldsUntil { get; set; }
+
     /// <summary>Timestamp of the IOB calculation (Unix milliseconds).</summary>
     public long? Mills { get; set; }
 

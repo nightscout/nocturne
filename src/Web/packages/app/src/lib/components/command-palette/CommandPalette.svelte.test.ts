@@ -12,7 +12,7 @@ const { goto, NOW } = vi.hoisted(() => ({
 
 // Reactive, so a live value changing while the palette is open reaches it.
 const store = $state({
-  pillsData: {} as { iob?: { display: string }; cob?: { display: string } },
+  pills: {} as { iob?: { display: string }; cob?: { display: string } },
   nowMinute: NOW,
   legacyFallbacks: [] as unknown[],
   legacyCoverage: [] as unknown[],
@@ -27,6 +27,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
 }));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({ statusPills: () => store.pills }));
 
 vi.mock("./command-palette-items.svelte.js", async (importOriginal) => {
   const items = await importOriginal<typeof import("./command-palette-items.svelte.js")>();
@@ -51,7 +53,7 @@ describe("CommandPalette", () => {
     pinnedItemIds.current = [];
     recentItemIds.current = [];
     pageState.data = { effectivePermissions: [], isPlatformAdmin: false };
-    store.pillsData = {};
+    store.pills = {};
     store.legacyFallbacks = [];
     store.legacyCoverage = [];
     store.trackerInstances = [];
@@ -238,14 +240,14 @@ describe("CommandPalette", () => {
     vi.mocked(paletteItemsFor).mockClear();
 
     store.nowMinute += 60_000;
-    store.pillsData = { iob: { display: "1.3 U" } };
+    store.pills = { iob: { display: "1.3 U" } };
     await new Promise((settle) => setTimeout(settle, 50));
 
     expect(paletteItemsFor).not.toHaveBeenCalled();
   });
 
   it("gives a stat one label for its text, its search value and its pin, and finds it by its value", async () => {
-    store.pillsData = { iob: { display: "1.2 U" } };
+    store.pills = { iob: { display: "1.2 U" } };
     render(CommandPalette, { open: true });
 
     const option = () => page.getByRole("option", { name: /^IOB/ });
@@ -269,7 +271,7 @@ describe("CommandPalette", () => {
   });
 
   it("keeps the keyboard highlight where it is when a stat's value changes", async () => {
-    store.pillsData = { iob: { display: "1.2 U" } };
+    store.pills = { iob: { display: "1.2 U" } };
     pinnedItemIds.current = ["stat-iob"];
     recentItemIds.current = ["qs-chart-lookback"];
     render(CommandPalette, { open: true });
@@ -281,7 +283,7 @@ describe("CommandPalette", () => {
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" } };
+    store.pills = { iob: { display: "1.3 U" } };
 
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
@@ -291,7 +293,7 @@ describe("CommandPalette", () => {
   });
 
   it("keeps the highlight on a stat whose own value changes", async () => {
-    store.pillsData = { iob: { display: "1.2 U" }, cob: { display: "5 g" } };
+    store.pills = { iob: { display: "1.2 U" }, cob: { display: "5 g" } };
     pinnedItemIds.current = ["stat-cob", "stat-iob"];
     render(CommandPalette, { open: true });
 
@@ -302,7 +304,7 @@ describe("CommandPalette", () => {
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" }, cob: { display: "5 g" } };
+    store.pills = { iob: { display: "1.3 U" }, cob: { display: "5 g" } };
 
     await expect.element(iob).toHaveTextContent(/^IOB: 1\.3 U/);
     await new Promise((settle) => setTimeout(settle, 150));
@@ -310,7 +312,7 @@ describe("CommandPalette", () => {
   });
 
   it("moves the highlight to a rendered item when a stat's new value no longer matches the search", async () => {
-    store.pillsData = { iob: { display: "1.2 U" }, cob: { display: "25 g" } };
+    store.pills = { iob: { display: "1.2 U" }, cob: { display: "25 g" } };
     render(CommandPalette, { open: true });
 
     const iob = page.getByRole("option", { name: /^IOB/ });
@@ -319,7 +321,7 @@ describe("CommandPalette", () => {
     await userEvent.hover(iob);
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" }, cob: { display: "25 g" } };
+    store.pills = { iob: { display: "1.3 U" }, cob: { display: "25 g" } };
 
     await expect.element(iob).not.toBeInTheDocument();
     await new Promise((settle) => setTimeout(settle, 150));

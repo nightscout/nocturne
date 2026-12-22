@@ -264,16 +264,18 @@ describe("stat labels", () => {
     expect(labelOf("stat-sage", { iob: "1.2 U" })).toBe("SAGE");
   });
 
-  it("read the pills and the consumable ages off the realtime store", () => {
-    const values = paletteStatValues({
-      pillsData: { iob: { display: "1.2 U" } },
-      nowMinute: NOW,
-      legacyFallbacks: [
-        { kind: "Site", latestEventAt: new Date(NOW - 50 * 3600_000).toISOString(), ageHours: 1 },
-      ],
-      legacyCoverage: [],
-      trackerInstances: [],
-    } as unknown as Parameters<typeof paletteStatValues>[0]);
+  it("take the pills' figures and the consumable ages of the realtime store", () => {
+    const values = paletteStatValues(
+      {
+        nowMinute: NOW,
+        legacyFallbacks: [
+          { kind: "Site", latestEventAt: new Date(NOW - 50 * 3600_000).toISOString(), ageHours: 1 },
+        ],
+        legacyCoverage: [],
+        trackerInstances: [],
+      } as unknown as Parameters<typeof paletteStatValues>[0],
+      { iob: { display: "1.2 U" }, cob: null }
+    );
 
     expect(values).toEqual({ iob: "1.2 U", cob: undefined, cage: "2d 2h", sage: undefined });
   });

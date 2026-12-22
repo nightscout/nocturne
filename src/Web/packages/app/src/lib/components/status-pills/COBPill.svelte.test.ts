@@ -5,12 +5,7 @@ import { MissingTherapySetting } from "@nocturne/charts";
 import type { COBPillData } from "#lib/types/status-pills.js";
 import COBPill from "./COBPill.svelte";
 
-const withCarbs = (): COBPillData => ({
-  cob: 12,
-  display: "12g",
-  info: [],
-  level: "none",
-});
+const withCarbs = (): COBPillData => ({ display: "12g" });
 
 const SETTINGS = [
   [

@@ -3,13 +3,8 @@
   import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
   import {
-    calculatedBasalInjection,
-    calculatedCob,
-    calculatedIob,
-    noInsulinActionTime,
-    cobMissingSettings,
     displayedGlucose,
-    refreshSummaryOnNewReading,
+    keepSummaryFresh,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -92,22 +87,7 @@
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally
   if (browser && data.canViewRealtimeData) realtimeStore.initialize();
-  refreshSummaryOnNewReading(
-    () => realtimeStore.currentEntry,
-    () => data.canViewRealtimeData
-  );
-  $effect(() => {
-    const canViewTreatments =
-      data.canViewRealtimeData &&
-      satisfiesScope(data.effectivePermissions ?? [], "treatments.read");
-    realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
-    realtimeStore.noInsulinActionTime = canViewTreatments && noInsulinActionTime();
-    realtimeStore.cobMissingSettings = canViewTreatments ? cobMissingSettings() : [];
-    realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
-    realtimeStore.calculatedBasalInjection = canViewTreatments
-      ? calculatedBasalInjection()
-      : undefined;
-  });
+  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData);
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(

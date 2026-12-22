@@ -40,12 +40,15 @@
         lead = "Temp basal canceled";
       } else if (enacted.rate != null) {
         lead = "Temp basal started";
-        // @wc-include
-        value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+        if (enacted.duration != null) {
+          // @wc-include
+          value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+        } else {
+          value = `${enacted.rate.toFixed(2)}U/h`;
+        }
       }
 
       items.push({ label: relativeAge(enacted.time), lead, value });
-      if (enacted.reason) items.push({ label: "Reason", value: enacted.reason });
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
       if (data.eventualBG != null)
@@ -70,10 +73,6 @@
         // @wc-include
         // @wc-context: loop-status
         return "enacted";
-      case LoopStatus.Recommendation:
-        // @wc-include
-        // @wc-context: loop-status
-        return "suggested";
       case LoopStatus.Looping:
         // @wc-include
         // @wc-context: loop-status
@@ -94,8 +93,6 @@
     switch (data?.status) {
       case LoopStatus.Enacted:
         return "⌁";
-      case LoopStatus.Recommendation:
-        return "⏀";
       case LoopStatus.Looping:
         return "↻";
       case LoopStatus.Warning:
@@ -132,7 +129,7 @@
   });
 
   const level = $derived<AlertLevel>(data?.level ?? "none");
-  const isStale = $derived(data?.isStale ?? !data?.lastLoopTime);
+  const isStale = $derived(!data?.lastLoopTime);
 </script>
 
 <StatusPill

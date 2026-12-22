@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GlucoseStatus } from "@nocturne/api-client";
 import {
-  calculatedCob,
-  calculatedIob,
   currentGlucoseChange,
   currentGlucoseStatus,
   isCurrentReadingStale,
@@ -14,10 +12,6 @@ const summary = vi.hoisted(() => ({
     | {
         current?: { mills: number; sgv: number; status?: GlucoseStatus; delta?: number };
         staleAfterMills?: number;
-        iob?: number;
-        iobKnown?: boolean;
-        cob?: number;
-        cobKnown?: boolean;
       }
     | undefined,
 }));
@@ -136,30 +130,5 @@ describe("isCurrentReadingStale", () => {
 
   it("is stale with no store", () => {
     expect(isCurrentReadingStale(null)).toBe(true);
-  });
-});
-
-describe("calculatedIob and calculatedCob", () => {
-  beforeEach(() => {
-    summary.current = undefined;
-  });
-
-  it("are the server values when the summary marks them known, including a real zero", () => {
-    summary.current = { iob: 0, iobKnown: true, cob: 12, cobKnown: true };
-
-    expect(calculatedIob()).toBe(0);
-    expect(calculatedCob()).toBe(12);
-  });
-
-  it("are undefined when the summary marks them unknown, so a sent 0 is not shown", () => {
-    summary.current = { iob: 0, iobKnown: false, cob: 0, cobKnown: false };
-
-    expect(calculatedIob()).toBeUndefined();
-    expect(calculatedCob()).toBeUndefined();
-  });
-
-  it("are undefined before the summary has loaded", () => {
-    expect(calculatedIob()).toBeUndefined();
-    expect(calculatedCob()).toBeUndefined();
   });
 });

@@ -1,7 +1,15 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { refreshSummaryOnNewReading } from "./current-glucose-status.svelte";
+import {
+  CHANGE_SETTLE_MS,
+  SUMMARY_CHECK_MS,
+  SUMMARY_DEADLINE_MS,
+  SUMMARY_MAX_AGE_MS,
+  keepSummaryFresh,
+  keptSummary,
+  serverTime,
+} from "./current-glucose-status.svelte";
 
 const queries = vi.hoisted(() => ({ created: 0 }));
 
@@ -20,8 +28,15 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
 const summary = $state({
   ready: true,
   loading: false,
-  current: undefined as { current?: { mills: number; sgv: number } } | undefined,
+  current: undefined as
+    | { current?: { mills: number; sgv: number }; serverMills?: number }
+    | undefined,
   refresh: vi.fn(() => Promise.resolve()),
+});
+
+const source = $state({
+  currentEntry: { mills: undefined as number | undefined, sgv: 120 },
+  statusRevision: 0,
 });
 
 const roots: Array<() => void> = [];
@@ -31,37 +46,56 @@ const roots: Array<() => void> = [];
  * check instead of being absorbed by `$state` equality.
  */
 function startWithReading(initial: number | undefined, enabled = true) {
-  let reading = $state({ mills: initial, sgv: 120 });
+  source.currentEntry = { mills: initial, sgv: 120 };
   roots.push(
     $effect.root(() => {
-      refreshSummaryOnNewReading(
-        () => reading,
-        () => enabled
-      );
+      keepSummaryFresh(source, () => enabled);
     })
   );
   flushSync();
   return (mills: number | undefined, sgv = 120) => {
-    reading = { mills, sgv };
+    source.currentEntry = { mills, sgv };
     flushSync();
   };
+}
+
+function changeRecord() {
+  source.statusRevision++;
+  flushSync();
+}
+
+/** Lets a read that has answered end. */
+const answered = () => vi.advanceTimersByTimeAsync(0);
+
+function setHidden(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  document.dispatchEvent(new Event("visibilitychange"));
 }
 
 function landRefreshFor(mills: number) {
   summary.current = { current: { mills, sgv: 120 } };
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+});
+
 afterEach(() => {
   while (roots.length) roots.pop()!();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   summary.ready = true;
   summary.loading = false;
   summary.current = undefined;
-  summary.refresh.mockClear();
+  summary.refresh.mockReset();
+  summary.refresh.mockImplementation(() => Promise.resolve());
   queries.created = 0;
 });
 
-describe("refreshSummaryOnNewReading", () => {
-  it("refreshes once per new reading and never without one", () => {
+describe("keepSummaryFresh on a reading", () => {
+  it("refreshes once per new reading and never without one", async () => {
     landRefreshFor(500);
     const setMills = startWithReading(undefined);
     expect(summary.refresh).toHaveBeenCalledTimes(0);
@@ -70,6 +104,7 @@ describe("refreshSummaryOnNewReading", () => {
     expect(summary.refresh).toHaveBeenCalledTimes(1);
 
     landRefreshFor(1000);
+    await answered();
     setMills(1000);
     expect(summary.refresh).toHaveBeenCalledTimes(1);
 
@@ -108,14 +143,19 @@ describe("refreshSummaryOnNewReading", () => {
     expect(summary.refresh).not.toHaveBeenCalled();
   });
 
-  it("refreshes for a new reading while an earlier refresh is in flight", () => {
-    landRefreshFor(1000);
+  it("refreshes once more for the readings that arrive while a refresh is in flight", async () => {
+    let answer!: () => void;
+    summary.refresh.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    landRefreshFor(500);
     const setMills = startWithReading(1000);
-    summary.loading = true;
 
     setMills(2000);
-
+    setMills(3000);
     expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    answer();
+    await answered();
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
   });
 
   it("starts the first load before the store has a reading", () => {
@@ -165,5 +205,123 @@ describe("refreshSummaryOnNewReading", () => {
     startWithReading(1000);
 
     expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("keepSummaryFresh on other records", () => {
+  beforeEach(() => landRefreshFor(1000));
+
+  it("refreshes once for changes close together, though none is a reading", async () => {
+    startWithReading(1000);
+
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS / 2);
+    changeRecord();
+    expect(summary.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS / 2);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("covers a change with the refresh a reading starts right after it", async () => {
+    const setMills = startWithReading(1000);
+
+    changeRecord();
+    setMills(2000);
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes nothing after it is torn down", async () => {
+    startWithReading(1000);
+
+    changeRecord();
+    roots.pop()!();
+    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS + SUMMARY_CHECK_MS);
+
+    expect(summary.refresh).not.toHaveBeenCalled();
+  });
+
+  it("waits for the return to a hidden page", async () => {
+    startWithReading(1000);
+    setHidden(true);
+
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS + SUMMARY_CHECK_MS);
+    expect(summary.refresh).not.toHaveBeenCalled();
+
+    setHidden(false);
+    await answered();
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("keepSummaryFresh with no event", () => {
+  beforeEach(() => landRefreshFor(1000));
+
+  it("refreshes a summary that has reached its largest age", async () => {
+    startWithReading(1000);
+
+    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS - 1);
+    expect(summary.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries again at the next check after a refresh that failed", async () => {
+    startWithReading(1000);
+    summary.refresh.mockRejectedValueOnce(new Error("offline"));
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries again at the next check after a first load that failed", async () => {
+    summary.ready = false;
+    summary.current = undefined;
+    startWithReading(undefined);
+
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up on a refresh that never answers, so the next one runs", async () => {
+    const setMills = startWithReading(1000);
+    summary.refresh.mockReturnValueOnce(new Promise<void>(() => {}));
+
+    setMills(2000);
+    setMills(3000);
+    await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("keptSummary and serverTime", () => {
+  it("give the summary, and the server's time on a device whose clock is wrong", () => {
+    const HOUR = 3_600_000;
+    summary.current = { serverMills: Date.now() + 2 * HOUR };
+    startWithReading(undefined);
+
+    expect(keptSummary()).toEqual(summary.current);
+    expect(serverTime(Date.now())).toBe(Date.now() + 2 * HOUR);
+  });
+
+  it("asks for no summary for a viewer it is off for", () => {
+    startWithReading(1000, false);
+
+    expect(keptSummary()).toBeUndefined();
+    expect(queries.created).toBe(0);
   });
 });

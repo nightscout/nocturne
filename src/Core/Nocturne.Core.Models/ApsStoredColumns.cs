@@ -134,6 +134,21 @@ public static class ApsStoredColumns
         }
     }
 
+    /// <summary>The <c>failureReason</c> of a Loop status: why its cycle failed, in Loop's own words. Null when it did not.</summary>
+    public static string? LoopFailureReason(string? json)
+    {
+        if (ParseObject(json) is not { } loop)
+            return null;
+
+        using (loop)
+        {
+            return loop.RootElement.TryGetProperty("failureReason", out var reason)
+                && TextOf(reason) is { } text && !string.IsNullOrWhiteSpace(text)
+                    ? text
+                    : null;
+        }
+    }
+
     private static JsonDocument? ParseObject(string? json)
     {
         if (string.IsNullOrEmpty(json))

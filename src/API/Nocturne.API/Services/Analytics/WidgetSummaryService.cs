@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -49,6 +50,21 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// How far back a temp basal still marks the tenant as a pump user.
     /// </summary>
     private static readonly TimeSpan PumpLookback = TimeSpan.FromHours(24);
+
+    private const long MinuteMills = 60_000;
+
+    /// <summary>How old the newest cycle may be before the tenant is read as having no loop.</summary>
+    private const long LoopRecentMills = 6 * 60 * MinuteMills;
+
+    private const long LoopEnactedMills = 15 * MinuteMills;
+    private const long LoopWarnMills = 30 * MinuteMills;
+    private const long LoopUrgentMills = 60 * MinuteMills;
+
+    /// <summary>The longest temp basal a loop enacts.</summary>
+    private static readonly TimeSpan LongestEnactedTemp = TimeSpan.FromHours(2);
+
+    /// <summary>Every cycle of <see cref="LongestEnactedTemp"/> for a loop that runs each minute.</summary>
+    private const int MaxCyclesOfEnactedTemp = 120;
 
     public WidgetSummaryService(
         IEntryService entryService,
@@ -111,7 +127,14 @@ public class WidgetSummaryService : IWidgetSummaryService
         await FillCurrentDeltaAsync(response, cancellationToken);
 
         // Calculate IOB and COB using v4 types
-        await CalculateIobCobAsync(response, cancellationToken);
+        var onBoard = await CalculateIobCobAsync(response, cancellationToken);
+
+        var newestCycle = await ReadNewestCycleAsync(currentTime, cancellationToken);
+        response.Loop = LoopStatusOf(newestCycle, currentTime);
+        if (onBoard is not null)
+        {
+            response.Basal = await ReadBasalAsync(onBoard.Inputs, newestCycle, currentTime, cancellationToken);
+        }
 
         await ReadBasalInjectionAsync(response, currentTime, cancellationToken);
 
@@ -124,7 +147,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Include predictions if requested
         if (includePredictions)
         {
-            await ProcessPredictionsAsync(response, cancellationToken);
+            ProcessPredictions(response, newestCycle);
         }
 
         return response;
@@ -244,9 +267,9 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// Calculate IOB and COB values from v4 repositories
+    /// Fills the IOB and COB of <paramref name="response"/> and returns the reading behind them; null when it failed.
     /// </summary>
-    private async Task CalculateIobCobAsync(
+    private async Task<IobCobReading?> CalculateIobCobAsync(
         V4SummaryResponse response,
         CancellationToken cancellationToken
     )
@@ -255,7 +278,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
 
-            var reading = await _iobCobReader.ReadTotalAsync(now, live: true, cancellationToken);
+            var reading = await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
             response.NoInsulinActionTime = reading.NoInsulinActionTime;
@@ -263,16 +286,182 @@ public class WidgetSummaryService : IWidgetSummaryService
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
             response.CobMissingSettings = reading.CobMissingSettings;
+
+            if (response.IobKnown)
+            {
+                response.IobDetail = DetailOf(
+                    reading.Iob.ReportedByDevice, reading.Iob.DeviceAlgorithm, reading.Iob.Device,
+                    reading.Iob.DeviceHoldsUntil ?? now + DeviceReportedValues.RecencyThresholdMs);
+                response.IobDetail.BasalIob = reading.Iob.BasalIob is { } basalIob ? OnBoardRounding.Iob(basalIob) : null;
+            }
+
+            if (response.CobKnown)
+            {
+                response.CobDetail = DetailOf(
+                    reading.Cob!.ReportedByDevice, reading.Cob.DeviceAlgorithm, reading.Cob.Device,
+                    reading.Cob.DeviceHoldsUntil ?? now + DeviceReportedValues.CobRecencyThresholdMs);
+            }
+
+            return reading;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Error calculating IOB/COB for widget summary");
             response.Iob = 0;
             response.IobKnown = false;
             response.Cob = 0;
             response.CobKnown = false;
+            return null;
         }
     }
+
+    private static V4OnBoardDetail DetailOf(bool reportedByDevice, AidAlgorithm? algorithm, string? device, long holdsUntil) =>
+        new()
+        {
+            Source = !reportedByDevice ? OnBoardSource.Calculated
+                : algorithm is null ? OnBoardSource.Pump
+                : OnBoardSource.Algorithm,
+            Algorithm = algorithm,
+            Device = reportedByDevice ? device : null,
+            HoldsUntilMills = holdsUntil,
+        };
+
+    private async Task<ApsSnapshot?> ReadNewestCycleAsync(long now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await _apsSnapshots.GetAsync(
+                from: null, to: DeviceClockSkew.LatestCredible(now.ToUtcDateTime()), device: null, source: null,
+                limit: 1, offset: 0, descending: true, ct: cancellationToken)).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the newest loop cycle for widget summary");
+            return null;
+        }
+    }
+
+    private static V4LoopStatus? LoopStatusOf(ApsSnapshot? cycle, long now)
+    {
+        if (cycle is null || cycle.Mills < now - LoopRecentMills)
+        {
+            return null;
+        }
+
+        return new V4LoopStatus
+        {
+            Algorithm = cycle.AidAlgorithm,
+            DataSource = cycle.DataSource,
+            CycleMills = cycle.Mills,
+            FailureReason = ApsStoredColumns.LoopFailureReason(cycle.LoopJson),
+            EnactedUntilMills = cycle.Enacted ? cycle.Mills + LoopEnactedMills : null,
+            WarnFromMills = cycle.Mills + LoopWarnMills,
+            UrgentFromMills = cycle.Mills + LoopUrgentMills,
+            EventualBg = cycle.EventualBg,
+            Iob = cycle.Iob is { } iob ? OnBoardRounding.Iob(iob) : null,
+            Cob = cycle.Cob is { } cob ? OnBoardRounding.Cob(cob) : null,
+            Enacted = cycle is { Enacted: true, EnactedRate: { } rate }
+                ? new V4LoopEnacted
+                {
+                    Rate = rate,
+                    Duration = cycle.EnactedDuration,
+                    BolusVolume = cycle.EnactedBolusVolume,
+                }
+                : null,
+        };
+    }
+
+    /// <summary>
+    /// The basal that runs at <paramref name="now"/>: the delivered piece that covers it
+    /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), else a temp basal the loop enacted when it
+    /// uploads no temp basal records, else the schedule. Null when none of them gives a rate.
+    /// </summary>
+    private async Task<V4BasalStatus?> ReadBasalAsync(
+        IobCobInputs inputs,
+        ApsSnapshot? newestCycle,
+        long now,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var schedule = await _insulinDelivery.ReadBasalScheduleAsync(
+                now.ToUtcDateTime(), (now + 1).ToUtcDateTime(), cancellationToken);
+            var scheduled = new ScheduledBasal(schedule.Segments, schedule.Overrides);
+
+            var piece = StatisticsService
+                .ClipOverlappingTempBasals(inputs.TempBasals, inputs.Suspensions, now + 1)
+                .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
+            var pumpRate = piece?.Origin == TempBasalOrigin.Suspended ? 0 : piece?.Rate;
+
+            var basal = pumpRate is { } delivered
+                ? new V4BasalStatus
+                {
+                    Rate = delivered,
+                    Origin = piece!.Origin.ToDeliveryOrigin(),
+                    ScheduledRate = scheduled.Under(piece, now),
+                    StartMills = piece.RecordStartMills,
+                    EndMills = inputs.TempBasals
+                        .Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills)?.EndMills,
+                }
+                : await ReadEnactedTempAsync(inputs, newestCycle, now, cancellationToken) is { } enacted
+                    ? new V4BasalStatus
+                    {
+                        Rate = enacted.EnactedRate!.Value,
+                        Origin = BasalDeliveryOrigin.Algorithm,
+                        ScheduledRate = scheduled.At(now),
+                        StartMills = enacted.Mills,
+                        EndMills = EnactedTempEnd(enacted),
+                    }
+                    : scheduled.At(now) is { } rate
+                        ? new V4BasalStatus { Rate = rate, Origin = BasalDeliveryOrigin.Inferred, ScheduledRate = rate }
+                        : null;
+            if (basal is null)
+            {
+                return null;
+            }
+
+            basal.Rate = ScaledRounding.Round(basal.Rate, 3);
+            basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, 3) : null;
+            basal.ProfileName = schedule.Segments.FirstOrDefault(s => s.StartMills <= now && s.EndMills > now).ProfileName;
+            basal.HoldsUntilMills = Math.Min(basal.EndMills ?? long.MaxValue, now + DeviceReportedValues.RecencyThresholdMs);
+            return basal;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the current basal for widget summary");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The newest cycle that commanded a temp basal, while that temp basal runs, for a loop that uploads its
+    /// cycles and no treatments. Null for a tenant with temp basal records in <see cref="PumpLookback"/>.
+    /// </summary>
+    private async Task<ApsSnapshot?> ReadEnactedTempAsync(
+        IobCobInputs inputs, ApsSnapshot? newestCycle, long now, CancellationToken cancellationToken)
+    {
+        var from = now.ToUtcDateTime() - LongestEnactedTemp;
+        if (newestCycle is null || newestCycle.Timestamp < from || HasRecentTempBasals(inputs.TempBasals, now))
+        {
+            return null;
+        }
+
+        var newest = CommandsTemp(newestCycle)
+            ? newestCycle
+            : (await _apsSnapshots.GetAsync(
+                from: from, to: newestCycle.Timestamp, device: null, source: null,
+                limit: MaxCyclesOfEnactedTemp, offset: 0, descending: true, ct: cancellationToken))
+                .FirstOrDefault(CommandsTemp);
+        return newest is not null && EnactedTempEnd(newest) > now ? newest : null;
+    }
+
+    private static bool CommandsTemp(ApsSnapshot cycle) =>
+        cycle is { Enacted: true, EnactedRate: not null, EnactedDuration: not null };
+
+    private static long EnactedTempEnd(ApsSnapshot cycle) => cycle.Mills + cycle.EnactedDuration!.Value * MinuteMills;
+
+    private static bool HasRecentTempBasals(IEnumerable<TempBasal> temps, long now) =>
+        StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
 
     /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
@@ -295,9 +484,8 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
-        var pumpFrom = nowUtc - PumpLookback;
-        var temps = await _insulinDelivery.ReadTempBasalsAsync(pumpFrom, nowUtc, cancellationToken);
-        if (StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, pumpFrom, now).Count > 0)
+        var temps = await _insulinDelivery.ReadTempBasalsAsync(nowUtc - PumpLookback, nowUtc, cancellationToken);
+        if (HasRecentTempBasals(temps, now))
         {
             return;
         }
@@ -367,41 +555,20 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// <summary>
     /// Extract predictions from the most recent APS snapshot
     /// </summary>
-    private async Task ProcessPredictionsAsync(
-        V4SummaryResponse response,
-        CancellationToken cancellationToken
-    )
+    private static void ProcessPredictions(V4SummaryResponse response, ApsSnapshot? latest)
     {
-        try
+        if (latest is null)
         {
-            var snapshots = await _apsSnapshots.GetAsync(
-                from: null,
-                to: null,
-                device: null,
-                source: null,
-                limit: 1,
-                offset: 0,
-                descending: true,
-                ct: cancellationToken);
-
-            var latest = snapshots.FirstOrDefault();
-            if (latest == null)
-            {
-                return;
-            }
-
-            if (latest.AidAlgorithm == AidAlgorithm.Loop)
-            {
-                ExtractLoopPredictions(response, latest);
-            }
-            else
-            {
-                ExtractOpenApsPredictions(response, latest);
-            }
+            return;
         }
-        catch (Exception ex)
+
+        if (latest.AidAlgorithm == AidAlgorithm.Loop)
         {
-            _logger.LogWarning(ex, "Error processing predictions for widget summary");
+            ExtractLoopPredictions(response, latest);
+        }
+        else
+        {
+            ExtractOpenApsPredictions(response, latest);
         }
     }
 

@@ -11,11 +11,8 @@ function loop(lastEnacted: Partial<LastEnacted>): LoopPillData {
   const now = Date.now();
   return {
     status: "enacted",
-    symbol: "",
     loopName: "AAPS",
     lastLoopTime: now,
-    display: "",
-    info: [],
     level: "none",
     lastEnacted: { time: now, type: "temp_basal", ...lastEnacted },
   };
@@ -48,10 +45,10 @@ describe("LoopPill last enacted action", () => {
     await expect.element(page.getByText("0.3U (temp basal canceled)")).toBeVisible();
   });
 
-  it("gives the reason, IOB, COB and eventual glucose as items of their own", async () => {
+  it("gives the IOB, COB and eventual glucose as items of their own", async () => {
     render(LoopPill, {
       data: {
-        ...loop({ type: "temp_basal", rate: 1, duration: 30, reason: "Low predicted" }),
+        ...loop({ type: "temp_basal", rate: 1, duration: 30 }),
         iob: 1.234,
         cob: 20.4,
         eventualBG: 108,
@@ -59,8 +56,6 @@ describe("LoopPill last enacted action", () => {
     });
 
     await openPopover();
-    await expect.element(page.getByText("Reason", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("Low predicted", { exact: true })).toBeVisible();
     await expect.element(page.getByText("IOB", { exact: true })).toBeVisible();
     await expect.element(page.getByText("1.23U", { exact: true })).toBeVisible();
     await expect.element(page.getByText("COB", { exact: true })).toBeVisible();
@@ -74,6 +69,24 @@ describe("LoopPill last enacted action", () => {
     await openPopover();
     await expect.element(page.getByText("Temp basal started")).toBeVisible();
     await expect.element(page.getByText("1.50U/h for 30 mins")).toBeVisible();
+  });
+
+  it("states the rate alone when the duration is not known", async () => {
+    render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5 }) });
+
+    await openPopover();
+    await expect.element(page.getByText("1.50U/h", { exact: true })).toBeVisible();
+  });
+});
+
+describe("LoopPill failed cycle", () => {
+  it("shows the loop's own reason", async () => {
+    render(LoopPill, {
+      data: { ...loop({}), status: "error", level: "urgent", failureReason: "Missing glucose" },
+    });
+
+    await page.getByRole("button", { name: /AAPS · error/ }).click();
+    await expect.element(page.getByText("Missing glucose")).toBeVisible();
   });
 });
 
