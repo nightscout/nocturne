@@ -67,8 +67,8 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
                 continue;
             }
 
-            // It ran for no time, and stored with no end it would hide the known span that starts with it.
-            if (rate is null && end == start)
+            // It ran for no time, and stored with no end it would hide the span of the next event, which starts with it.
+            if (rate is null && i < ordered.Count - 1 && end == start)
                 continue;
 
             records.Add(new TempBasal

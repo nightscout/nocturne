@@ -150,10 +150,16 @@ public class StateSpanMapperTests
 
     [Theory]
     [InlineData("""{"Percentage": 50, "Minutes": 30}""", null)]
+    [InlineData("""{"Percentage": 100, "Minutes": 30}""", null)]
+    [InlineData("""{"Percentage": 0, "Minutes": 30}""", 0.0)]
+    [InlineData("""{"Percentage": "0", "Minutes": 30}""", 0.0)]
+    [InlineData("""{"Percentage": "none", "Minutes": 30}""", null)]
+    [InlineData("""{"Minutes": 30}""", null)]
+    [InlineData("""{"ValueInUperH": 0.5, "Percentage": 0, "Minutes": 30}""", 0.5)]
     [InlineData("""{"ValueInUperH": "none", "Minutes": 30}""", null)]
     [InlineData("""{"ValueInUperH": -1, "Minutes": 30}""", null)]
     [InlineData("""{"ValueInUperH": 0, "Minutes": 30}""", 0.0)]
-    public void MapTempBasals_TempBasalProgramWithoutAReadableRate_IsUnknownAndNotZero(string info, double? expected)
+    public void MapTempBasals_TempBasalProgram_IsZeroOnlyWhenItSaysSo(string info, double? expected)
     {
         var start = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
         var ev = new MyLifeEvent

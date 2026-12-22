@@ -22,7 +22,8 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
-        // A program can be set as a percentage with no absolute rate, and its rate is then unknown.
+        // A program can be set as a percentage with no absolute rate. What the percentage is relative to is not
+        // known, so only 0 % gives a rate.
         double? rate = null;
         if (
             MyLifeMapperHelpers.TryGetInfoDouble(
@@ -32,6 +33,15 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
             )
         )
             rate = ReportedBasalRate.Known(absoluteRate);
+        else if (
+            MyLifeMapperHelpers.TryGetInfoDouble(
+                info,
+                MyLifeJsonKeys.Percentage,
+                out var percentage
+            )
+            && percentage == 0
+        )
+            rate = 0;
 
         // TempBasal events (event ID 4) are user-initiated temporary basal programs, so the origin is
         // Manual whatever the rate. A 0 U/h or 0 % program is still a temp basal the user set, not a

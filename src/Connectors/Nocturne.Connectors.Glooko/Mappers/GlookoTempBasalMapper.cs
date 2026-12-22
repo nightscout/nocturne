@@ -150,7 +150,7 @@ public class GlookoTempBasalMapper
                 );
             }
 
-        tempBasals = WithoutUnknownsOverKnown(tempBasals, ref skipped);
+        (tempBasals, var leftOutIds) = WithoutUnknownsAtAKnownStart(tempBasals);
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} temp basals from v3 data",
@@ -158,7 +158,7 @@ public class GlookoTempBasalMapper
             tempBasals.Count
         );
 
-        return new GlookoTempBasals(tempBasals, skipped);
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
     }
 
     public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
@@ -253,7 +253,7 @@ public class GlookoTempBasalMapper
                 );
             }
 
-        tempBasals = WithoutUnknownsOverKnown(tempBasals, ref skipped);
+        (tempBasals, var leftOutIds) = WithoutUnknownsAtAKnownStart(tempBasals);
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} temp basals from v2 data (ScheduledBasals={ScheduledBasalCount}, TempBasals={TempBasalCount}, Suspends={SuspendCount})",
@@ -264,30 +264,28 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped);
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
     }
 
     /// <summary>
-    ///     Leaves out a span with no rate and no length where a known one starts with it or is running. It says
-    ///     nothing of its own, and stored it would end the known span and show the rest of its time as unknown.
+    ///     Splits off the ids of the spans with no rate and no length that start with a known one. Such a span says
+    ///     nothing of its own, and stored it could take the time of the known one. One that starts later is kept.
     /// </summary>
-    private List<TempBasal> WithoutUnknownsOverKnown(List<TempBasal> spans, ref int skipped)
+    private (List<TempBasal> Spans, HashSet<string> LeftOutIds) WithoutUnknownsAtAKnownStart(List<TempBasal> spans)
     {
-        var known = spans.Where(span => span.Rate is not null).ToList();
-        var kept = spans
-            .Where(span => span is not { Rate: null, EndTimestamp: null }
-                || !known.Any(other => other.StartTimestamp == span.StartTimestamp
-                    || (other.StartTimestamp < span.StartTimestamp && other.EndTimestamp > span.StartTimestamp)))
-            .ToList();
+        var knownStarts = spans.Where(span => span.Rate is not null).Select(span => span.StartTimestamp).ToHashSet();
+        var leftOut = spans
+            .Where(span => span is { Rate: null, EndTimestamp: null } && knownStarts.Contains(span.StartTimestamp))
+            .ToHashSet();
+        if (leftOut.Count == 0)
+            return (spans, []);
 
-        var dropped = spans.Count - kept.Count;
-        if (dropped > 0)
-            _logger.LogInformation(
-                "[{ConnectorSource}] Skipped {Count} basal records with no rate and no duration in the time of a known one",
-                _connectorSource, dropped);
-
-        skipped += dropped;
-        return kept;
+        _logger.LogInformation(
+            "[{ConnectorSource}] Left out {Count} basal records with no rate and no duration at the start of a known one",
+            _connectorSource, leftOut.Count);
+        return (
+            spans.Where(span => !leftOut.Contains(span)).ToList(),
+            leftOut.Select(span => span.LegacyId!).ToHashSet());
     }
 
     private IReadOnlyList<T> Readable<T>(T?[] records, string recordType, ref int skipped)

@@ -96,7 +96,7 @@ public sealed class BasalRecords
         var (onInjections, unknown) = BasalRoute(window, untilMills);
         var gaps = window.Subtract(TimeOf(recorded));
         var uncounted = gaps.Intersect(unknown)
-            .Union(TimeOf(recorded.Where(p => p.Rate is null && p.Origin != TempBasalOrigin.Suspended)));
+            .Union(TimeOf(recorded.Where(p => p.DeliveredRate() is null)));
 
         var leftToSchedule = gaps.Subtract(onInjections).Subtract(unknown);
         var profile = leftToSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);

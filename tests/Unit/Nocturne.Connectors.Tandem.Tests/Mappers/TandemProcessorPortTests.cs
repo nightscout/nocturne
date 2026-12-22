@@ -133,6 +133,19 @@ public static class TandemProcessorPortTests
         }
 
         [Fact]
+        public void A_last_event_without_a_rate_at_the_end_of_the_read_is_unknown_with_no_end()
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441336, "2026-05-14T00:06:00")],
+                Utc(2026, 5, 14, 4, 6, 0), ignoreZeroUnitBasal: false).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, null);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].StartTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].EndTimestamp.Should().BeNull();
+        }
+
+        [Fact]
         public void Last_event_extends_to_window_end_beyond_one_day()
         {
             // Upstream asserts a 25h gap yields a 1500-minute duration (total_seconds fix).

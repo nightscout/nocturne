@@ -394,7 +394,7 @@ public class IobCalculator(
     {
         // A percent temp's Rate was resolved against the schedule at its start, so one that crosses a
         // schedule boundary keeps that rate after it.
-        if ((piece.Origin == TempBasalOrigin.Suspended ? 0 : piece.Rate) is not { } rate)
+        if (piece.DeliveredRate() is not { } rate)
             return new IobContribution { IobContrib = 0, ActivityContrib = 0 };
 
         var iob = 0.0;
