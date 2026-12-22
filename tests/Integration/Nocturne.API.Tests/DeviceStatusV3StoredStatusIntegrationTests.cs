@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -113,7 +115,10 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         var drop = await client.PutAsJsonAsync($"/api/v3/devicestatus/{id}", new
         {
-            app = "e2e", device, created_at = createdAt, uploader = new { battery = 42 },
+            app = "e2e",
+            device,
+            created_at = createdAt,
+            uploader = new { battery = 42 },
         });
         drop.StatusCode.Should().Be(HttpStatusCode.OK, await drop.Content.ReadAsStringAsync());
 
@@ -126,7 +131,9 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         var restore = await client.PutAsJsonAsync($"/api/v3/devicestatus/{id}", new
         {
-            app = "e2e", device, created_at = createdAt,
+            app = "e2e",
+            device,
+            created_at = createdAt,
             pump = new { reservoir = 30.0, clock = createdAt },
             uploader = new { battery = 41 },
         });
@@ -154,8 +161,14 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         var before = DateTime.UtcNow.AddMinutes(-1);
         var pump = new
         {
-            timestamp, device, correlationId, dataSource = "tandem-connector", syncIdentifier = $"pump-{correlationId}",
-            manufacturer = "Tandem", model = "t:slim X2", reservoir = 120.0,
+            timestamp,
+            device,
+            correlationId,
+            dataSource = "tandem-connector",
+            syncIdentifier = $"pump-{correlationId}",
+            manufacturer = "Tandem",
+            model = "t:slim X2",
+            reservoir = 120.0,
         };
 
         var pumpResponse = await client.PostAsJsonAsync("/api/v4/device-status/pump", new[] { pump });
@@ -195,6 +208,55 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
+    /// A plain DELETE keeps the status's snapshot, extras and sensor state report as deleted rows; a
+    /// permanent one erases all three.
+    /// </summary>
+    [Fact]
+    public async Task Delete_keeps_the_sensor_state_report_as_deleted_and_a_permanent_delete_erases_it()
+    {
+        var client = CreateAuthenticatedClient();
+        var id = MongoObjectId.NewObjectId();
+        var createdAt = Now(6);
+
+        var post = await client.PostAsJsonAsync("/api/v1/devicestatus", new
+        {
+            _id = id,
+            device = $"xdripjs://delete-{Guid.NewGuid():N}",
+            created_at = createdAt,
+            uploader = new { battery = 70 },
+            xdripjs = new { state = 6, stateString = "OK" },
+        });
+        post.StatusCode.Should().Be(HttpStatusCode.OK, await post.Content.ReadAsStringAsync());
+        var correlationId = await WithDbAsync(db => db.UploaderSnapshots.Where(u => u.LegacyId == id).Select(u => u.CorrelationId).SingleAsync());
+        correlationId.Should().NotBeNull();
+        (await StoredRowsAsync(correlationId!.Value)).Should().Be((Live: 3, Deleted: 0));
+
+        (await client.DeleteAsync($"/api/v3/devicestatus/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StoredRowsAsync(correlationId.Value)).Should().Be((Live: 0, Deleted: 3));
+
+        (await client.DeleteAsync($"/api/v3/devicestatus/{id}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StoredRowsAsync(correlationId.Value)).Should().Be((Live: 0, Deleted: 0));
+    }
+
+    /// <summary>The snapshot, extras and sensor state rows stored under <paramref name="correlationId"/>.</summary>
+    private Task<(int Live, int Deleted)> StoredRowsAsync(Guid correlationId) => WithDbAsync(async db =>
+    {
+        List<DateTime?> deletedAt =
+        [
+            .. await db.UploaderSnapshots.IncludingDeleted().Where(e => e.CorrelationId == correlationId).Select(e => e.DeletedAt).ToListAsync(),
+            .. await db.DeviceStatusExtras.IncludingDeleted().Where(e => e.CorrelationId == correlationId).Select(e => e.DeletedAt).ToListAsync(),
+            .. await db.SensorStateReports.IncludingDeleted().Where(e => e.CorrelationId == correlationId).Select(e => e.DeletedAt).ToListAsync(),
+        ];
+        return (deletedAt.Count(d => d is null), deletedAt.Count(d => d is not null));
+    });
+
+    private Task<T> WithDbAsync<T>(Func<NocturneDbContext, Task<T>> read) => WithScopeAsync(async sp =>
+    {
+        await using var db = await sp.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        return await read(db);
+    });
+
+    /// <summary>
     /// An override uploaded with a status that has no id is stored under the key the status is
     /// addressed by, so a PUT that leaves it out removes it.
     /// </summary>
@@ -232,7 +294,10 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         var put = await client.PutAsJsonAsync($"/api/v3/devicestatus/{identifier}", new
         {
-            app = "e2e", device, created_at = createdAt, openaps = new { iob = new { iob = 2.0 } },
+            app = "e2e",
+            device,
+            created_at = createdAt,
+            openaps = new { iob = new { iob = 2.0 } },
         });
 
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());

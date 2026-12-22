@@ -31,23 +31,29 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
         if (!live && found.Count == 0)
             return false;
 
+        var storage = V3CollectionTables.Collections[collection];
         if (permanent)
             await EraseAsync(
-                await WithCorrelatedAsync(collection, found, ct),
-                V3CollectionTables.Collections[collection].ErasureLeavesBlock,
+                await WithCorrelatedAsync([.. storage.Entities, .. storage.PurgeableParts], found, ct),
+                storage.ErasureLeavesBlock,
                 ct);
         else if (!live)
-            await TouchAsync(await WithCorrelatedAsync(collection, found, ct), ct);
+            await TouchAsync(await WithCorrelatedAsync(storage.Entities, found, ct), ct);
 
         return true;
     }
 
     /// <summary>
-    /// <paramref name="found"/> with every other tombstone of <paramref name="collection"/>'s tables that
+    /// <paramref name="found"/> with every other tombstone of the tables of <paramref name="entities"/> that
     /// shares a correlation with one of them.
     /// </summary>
+    /// <remarks>
+    /// Reads under the caller's history clamp, never lifted: statuses once stored in one batch can share a
+    /// correlation, so a row the clamp hides can be of a document the caller cannot read. The rows of one device
+    /// status carry one time, so a clamp that shows one shows them all.
+    /// </remarks>
     private async Task<IReadOnlyList<StoredTombstone>> WithCorrelatedAsync(
-        V3Collection collection, IReadOnlyCollection<StoredTombstone> found, CancellationToken ct)
+        IReadOnlyCollection<Type> entities, IReadOnlyCollection<StoredTombstone> found, CancellationToken ct)
     {
         var correlations = found.Select(t => t.CorrelationId).OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToList();
         if (correlations.Count == 0)
@@ -55,14 +61,14 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
 
         await using var db = await contexts.CreateAsync(ct);
         var all = found.ToDictionary(t => (t.Table, t.Id));
-        foreach (var type in V3CollectionTables.Collections[collection].Entities)
+        foreach (var type in entities)
         {
             var entityType = db.Model.FindEntityType(type)!;
             if (entityType.FindProperty("CorrelationId")?.GetColumnName() is not { } column)
                 continue;
 
-            var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(collection));
-            var correlation = SqlIdentifier.Require(column, nameof(collection));
+            var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(entities));
+            var correlation = SqlIdentifier.Require(column, nameof(entities));
             var rows = await db.Database.SqlQueryRaw<TombstoneRow>(
                     $$"""
                     SELECT id AS "Id", {{correlation}} AS "CorrelationId", deleted_by_user AS "DeletedByUser"
