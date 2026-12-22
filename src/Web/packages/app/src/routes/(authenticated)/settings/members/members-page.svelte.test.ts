@@ -171,13 +171,25 @@ describe("members page saving a member", () => {
     expectOneSave({ limitTo24Hours: true });
   });
 
-  it("saves roles and permissions together when the access changed", async () => {
+  it("sends the roles and nothing else when only a role changed", async () => {
     await expandMember();
     await browserPage.getByText("Viewer", { exact: true }).last().click();
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expectOneSave({ roleIds: [], directPermissions: [] });
+    expectOneSave({ roleIds: [] });
+  });
+
+  it("sends the direct permissions and nothing else when only a permission changed", async () => {
+    members = [{ ...member, roles: [], directPermissions: ["glucose.read"] }];
+    await expandMember();
+    await browserPage.getByRole("button", { name: "Direct permissions (advanced)" }).click();
+    await browserPage.getByRole("button", { name: "Read", exact: true }).click();
+    await browserPage.getByRole("option", { name: "Read & write", exact: true }).click();
+    await browserPage.getByRole("button", { name: "Save" }).click();
+
+    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
+    expectOneSave({ directPermissions: ["glucose.read", "glucose.readwrite"] });
   });
 
   it("sends the end and nothing else when only the end changed", async () => {
@@ -313,7 +325,6 @@ describe("members page saving several changes of a member at once", () => {
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
     expectOneSave({
       roleIds: [viewer.id!, owner.id!],
-      directPermissions: [],
       clearAccessEnd: true,
     });
   });
@@ -342,7 +353,6 @@ describe("members page saving several changes of a member at once", () => {
     expect(browserPage.getByText("Member updated successfully.").elements()).toHaveLength(0);
     expectOneSave({
       roleIds: [viewer.id!],
-      directPermissions: [],
       limitTo24Hours: true,
       accessEndsAt: accessEndInstant("2099-07-14"),
     });

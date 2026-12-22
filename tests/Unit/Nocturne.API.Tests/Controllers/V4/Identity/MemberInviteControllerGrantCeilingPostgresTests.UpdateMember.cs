@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -274,6 +275,43 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         result.Should().BeOfType<NoContentResult>();
         (await TargetUpdatedAtAsync()).Should().Be(updatedAt);
         (await TargetAuditAsync()).Should().BeEquivalentTo(audited);
+    }
+
+    /// <summary>Runs <paramref name="change"/> once the added roles' permissions are read, before the change is made.</summary>
+    private sealed class ChangedAfterRolesRead(INocturneDbContextFactory contexts, Func<Task> change)
+        : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override async Task<IReadOnlyList<IReadOnlyList<string>>> ListRolePermissionsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> roleIds, CancellationToken ct)
+        {
+            var read = await base.ListRolePermissionsAsync(tenantId, roleIds, ct);
+            await change();
+            return read;
+        }
+    }
+
+    [Fact]
+    public async Task UpdateMember_addingARoleWidenedAboveTheCallerAfterItWasRead_isRefusedOnWhatItGivesNow()
+    {
+        var before = await TargetWholeStateAsync();
+        var widened = 0;
+        var members = new ChangedAfterRolesRead(_dbContext.AsFactory(), async () =>
+        {
+            var role = await _dbContext.TenantRoles.FirstAsync(r => r.Id == _caretakerRoleId);
+            role.Permissions = [.. role.Permissions, Scope.AuditManage];
+            await _dbContext.SaveChangesAsync();
+            _dbContext.ChangeTracker.Clear();
+            widened++;
+        });
+
+        var result = await UpdateTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes),
+            new UpdateMemberRequest { RoleIds = [_caretakerRoleId] });
+
+        widened.Should().Be(1, "the first judge read the role before it was widened");
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        (await TargetWholeStateAsync()).Should().Be(before);
+        (await TargetAuditAsync()).Should().BeEmpty();
     }
 
     /// <summary>Both saves have read the member before either writes, so the second is judged on what the first left.</summary>

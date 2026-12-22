@@ -606,11 +606,13 @@ public class MemberInviteController : ControllerBase
         [FromServices] PublicAccessCacheService publicAccessCache,
         [FromServices] TimeProvider time,
         CancellationToken ct) =>
-        ApplyMemberUpdateAsync(id, request, publicAccessCache, time.GetUtcNow().UtcDateTime, ct);
+        ApplyMemberUpdateAsync(
+            id, request, publicAccessCache, request.ChangesAccessEnd ? time.GetUtcNow().UtcDateTime : null, ct);
 
     /// <summary>
     /// Set roles for a member, as the member update does with the roles alone. <c>RoleIds</c> is the member's whole
-    /// role set after the change.
+    /// role set after the change. A role the caller could not grant can be neither added nor removed, so one the
+    /// member already holds must stay in the set.
     /// </summary>
     [HttpPut("members/{id:guid}/roles")]
     [RequireScope(Scope.MembersManage)]
@@ -769,6 +771,8 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// Set direct permissions for a member, as the member update does with the permissions alone. Null means none.
+    /// A permission the caller could not grant can be neither added nor removed, so one the member already holds must
+    /// stay in the set.
     /// </summary>
     [HttpPut("members/{id:guid}/permissions")]
     [RequireScope(Scope.MembersManage)]
@@ -822,8 +826,14 @@ public class MemberInviteController : ControllerBase
         ApplyMemberUpdateAsync(id, new UpdateMemberRequest { LimitTo24Hours = request.LimitTo24Hours }, publicAccessCache, at: null, ct);
 
     /// <summary>
-    /// Set when a member's access ends, or clear it with null, as the member update does with the end alone.
+    /// Set when a member's access ends, or clear it with null, as the member update does with the end alone. From
+    /// that instant the membership grants nothing, and nothing is revoked, so a later date restores the same access.
     /// </summary>
+    /// <remarks>
+    /// To end access now, remove the member: an end at or before now is refused. A caller whose own access ends
+    /// cannot set a later end or clear one, nor change a member whose access outlasts theirs. An owner cannot be
+    /// given an end date.
+    /// </remarks>
     [HttpPut("members/{id:guid}/access-end")]
     [RequireScope(Scope.MembersManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
