@@ -435,6 +435,7 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         var at = DistinctTime();
         var id = await StoreMealAsync(MealOrigin.GlookoPair, at);
         var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var halfKey = PreBolusSplit.CarbsId("glooko_bolus_" + suffix);
         var split = Edited(id, at);
         split["preBolus"] = 15;
 
@@ -457,8 +458,8 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         {
             var carbs = await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
                 at.UtcDateTime, at.UtcDateTime.AddMinutes(16), device: null, source: null, limit: 100, offset: 0, descending: true));
-            var half = carbs.Should().ContainSingle(c => c.LegacyId == PreBolusSplit.CarbsId(id) || c.LegacyId == "glooko_carbs_" + suffix).Which;
-            (half.LegacyId, half.Timestamp, half.Carbs).Should().Be((PreBolusSplit.CarbsId(id), at.UtcDateTime.AddMinutes(15), 55.0));
+            var half = carbs.Should().ContainSingle(c => c.LegacyId == halfKey || c.LegacyId == "glooko_carbs_" + suffix).Which;
+            (half.LegacyId, half.Timestamp, half.Carbs).Should().Be((halfKey, at.UtcDateTime.AddMinutes(15), 55.0));
             (await TreatmentsAtAsync(at)).Should().ContainSingle(t => t.Id == id).Which.Carbs.GetValueOrDefault().Should().Be(0);
         }
     }
