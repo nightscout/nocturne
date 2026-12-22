@@ -175,6 +175,13 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IEnumerable<string>> GetKeysHiddenByHistoryClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _repository.GetKeysHiddenByHistoryClampAsync(category, originalIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         WriteOrigin origin,

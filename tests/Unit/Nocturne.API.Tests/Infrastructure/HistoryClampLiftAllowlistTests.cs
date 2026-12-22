@@ -63,6 +63,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
+        // The keys a fold asks for that a span the clamp hides holds only keep it from opening that span again.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetKeysHiddenByHistoryClampAsync",
         // A keyed upsert finds the row its key holds even when the clamp hides it, since the unique index spans
         // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and
         // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).

@@ -542,6 +542,26 @@ public class StateSpanRepository : IStateSpanRepository
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
 
+    /// <inheritdoc />
+    public async Task<IEnumerable<string>> GetKeysHiddenByHistoryClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (!db.HistoryClamped)
+            return [];
+
+        var keys = FoldRows(db, category)
+            .Where(s => s.LegacyId != null && originalIds.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!);
+        var held = await db.WriteWithHistoryClampLiftedAsync(token => keys.ToListAsync(token), cancellationToken);
+        return held.Except(await keys.ToListAsync(cancellationToken));
+    }
+
     /// <summary>
     /// The live spans of <paramref name="category"/> a fold reads, those <see cref="ReadVisibilityFilter"/> hides
     /// included. A duplicate-flagged span still holds its original id in <c>ix_state_spans_tenant_legacy_id</c>

@@ -408,6 +408,33 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
     }
 
+    /// <summary>
+    /// The shown copy ends inside the window, which would bring the hidden copy into it. The batch is refused,
+    /// and the shown copy's end is written when it is sent alone.
+    /// </summary>
+    [Fact]
+    public async Task ClampedWriterUpsert_EndingTheShownCopyInTheWindowAndOpeningTheHiddenCopy_IsRefused_AndTheShownCopyEndsAlone()
+    {
+        var (shown, hidden) = await SeedSuspensionEndedADayAgoAsync(shownOpen: true);
+        var resumedAt = DateTime.UtcNow.AddHours(-1);
+        var resumed = Resent(shown);
+        resumed.EndTimestamp = resumedAt;
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var write = () => ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)], WriteOrigin.Live);
+            await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        }
+
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeNull();
+
+        await using (var scope = _provider.CreateAsyncScope())
+            await ClampedRepository(scope).BulkUpsertAsync([resumed], WriteOrigin.Live);
+
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
+        (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(hidden.EndTimestamp!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     public enum Writer
     {
         Upsert,

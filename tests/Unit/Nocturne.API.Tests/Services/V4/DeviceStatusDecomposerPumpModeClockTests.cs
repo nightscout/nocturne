@@ -2223,6 +2223,55 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             .Which.Should().BeEquivalentTo(new[] { T.AddMinutes(10) });
     }
 
+    /// <summary>
+    /// A status whose span the caller's history clamp hides was folded before: folded again it opens nothing,
+    /// where the same status opens its span when nothing is hidden.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStatusWhoseSpanTheClampHides_OpensNothing(bool hidden)
+    {
+        var (decomposer, rows) = Hiding(_ => hidden);
+        _clock.AdjustTime(new DateTimeOffset(T));
+
+        await decomposer.DecomposeBatchAsync(
+            [Suspension("suspend", T.AddMinutes(-10), suspended: true), Mode("mode", T.AddMinutes(-5), PumpModeState.Automatic)],
+            null, WriteOrigin.Live);
+
+        rows.Select(s => s.State).Should().BeEquivalentTo(
+            hidden ? Array.Empty<string>() : [nameof(PumpModeState.Suspended), nameof(PumpModeState.Automatic)]);
+    }
+
+    /// <summary>A resume backfills no suspension whose span the caller's history clamp hides.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AResumeOfASuspensionTheClampHides_BackfillsNothing(bool hidden)
+    {
+        await StoreSnapshotAsync(T.AddHours(-1), "suspended", T.AddHours(-1), clock: null);
+        var suspended = await _context.PumpSnapshots.AsNoTracking().SingleAsync();
+        var (decomposer, rows) = Hiding(key => hidden && key.EndsWith(suspended.Id.ToString(), StringComparison.Ordinal));
+        _clock.AdjustTime(new DateTimeOffset(T));
+
+        await decomposer.DecomposeBatchAsync([Suspension("resume", T, suspended: false)], null, WriteOrigin.Live);
+
+        rows.Should().HaveCount(hidden ? 0 : 1);
+    }
+
+    /// <summary>A decomposer whose span store starts empty and hides the keys <paramref name="hides"/> names.</summary>
+    private (DeviceStatusDecomposer Decomposer, List<StateSpan> Rows) Hiding(Func<string, bool> hides)
+    {
+        var spans = new Mock<IStateSpanService>();
+        var rows = spans.BacksWith([]);
+        spans
+            .Setup(s => s.GetKeysHiddenByHistoryClampAsync(
+                StateSpanCategory.PumpMode, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory _, IReadOnlyCollection<string> keys, CancellationToken _) => keys.Where(hides));
+        return (DeviceStatusDecomposerDoubles.Stored(
+            new TestNocturneDbContextFactory(_context), _audit, stateSpans: spans.Object, time: _clock, pump: _pumps), rows);
+    }
+
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
     /// <summary>A status sent at <paramref name="sentAt"/>, whose pump reads <paramref name="clock"/> when one is given.</summary>

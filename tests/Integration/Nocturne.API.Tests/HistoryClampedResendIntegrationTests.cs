@@ -1154,27 +1154,48 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     public async Task A_resent_suspended_status_whose_suspension_ended_before_the_window_is_stored_and_leaves_it_ended()
     {
         var at = ThreeDaysAgo().AddDays(-2);
-        static Dictionary<string, object> PumpStatus(DateTime when, bool suspended)
-        {
-            var status = Status(when, withExtras: false);
-            status["device"] = "openaps://AndroidAPS";
-            status["pump"] = new { clock = Iso(when), status = new { status = suspended ? "suspended" : "normal", suspended } };
-            return status;
-        }
         var suspended = PumpStatus(at, suspended: true);
         await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", suspended);
         await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(20), suspended: false));
-        const string ends = """
-            SELECT s.end_timestamp FROM state_spans s JOIN pump_snapshots p ON s.original_id = 'pump-suspended:' || p.id
-            WHERE p.legacy_id = @key AND s.deleted_at IS NULL
-            """;
-        var stored = await ColumnAsync<DateTime?>(ends, Id(suspended));
+        var stored = await ColumnAsync<DateTime?>(SuspensionEnds, Id(suspended));
         stored.Should().ContainSingle().Which.Should().NotBeNull();
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
         await PostAsync(clamped, "/api/v1/devicestatus", suspended);
 
-        (await ColumnAsync<DateTime?>(ends, Id(suspended))).Should().Equal(stored);
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(suspended))).Should().Equal(stored);
+    }
+
+    [Fact]
+    public async Task A_batch_of_a_resent_suspension_from_before_the_window_and_one_running_now_opens_the_running_one()
+    {
+        var at = ThreeDaysAgo().AddDays(-3);
+        var old = PumpStatus(at, suspended: true);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", old);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(20), suspended: false));
+        var stored = await ColumnAsync<DateTime?>(SuspensionEnds, Id(old));
+        stored.Should().ContainSingle().Which.Should().NotBeNull();
+        var running = PumpStatus(DateTime.UtcNow.AddMinutes(-10), suspended: true);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/devicestatus", new[] { old, running });
+
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(running))).Should().ContainSingle().Which.Should().BeNull();
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(old))).Should().Equal(stored);
+    }
+
+    /// <summary>The ends of the suspensions the status stored under <c>@key</c> opened.</summary>
+    private const string SuspensionEnds = """
+        SELECT s.end_timestamp FROM state_spans s JOIN pump_snapshots p ON s.original_id = 'pump-suspended:' || p.id
+        WHERE p.legacy_id = @key AND s.deleted_at IS NULL
+        """;
+
+    private static Dictionary<string, object> PumpStatus(DateTime at, bool suspended)
+    {
+        var status = Status(at, withExtras: false);
+        status["device"] = "openaps://AndroidAPS";
+        status["pump"] = new { clock = Iso(at), status = new { status = suspended ? "suspended" : "normal", suspended } };
+        return status;
     }
 
     private static object MealBolus(string id, DateTime at, double carbs) => new

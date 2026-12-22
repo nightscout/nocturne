@@ -116,6 +116,12 @@ public interface IStateSpanService
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetKeysHiddenByHistoryClampAsync"/>
+    Task<IEnumerable<string>> GetKeysHiddenByHistoryClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
     /// <returns>The spans deleted: the one named and every copy of its duplicate group, none when nothing was deleted.</returns>
     Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
