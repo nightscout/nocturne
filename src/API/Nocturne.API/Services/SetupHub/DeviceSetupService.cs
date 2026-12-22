@@ -126,9 +126,9 @@ public partial class DeviceSetupService(
 
     /// <summary>
     /// Records a confirmed guess, or the catalogue entry it was swapped for, as the current device of
-    /// its category. A device that was current in that category stops being current and ends today,
-    /// and the new one starts today, so attribution can tell their readings apart. The AID
-    /// algorithm is only what the owner confirmed with the pump, never the guess itself.
+    /// its category. A device that was current in that category stops being current and ends today, or on
+    /// its start date when that is later, and the new one starts today, so attribution can tell their readings
+    /// apart. The AID algorithm is only what the owner confirmed with the pump, never the guess itself.
     /// </summary>
     /// <exception cref="InputRefusedException">The id is not a CGM or pump in the catalogue.</exception>
     public async Task ConfirmDeviceAsync(string catalogId, AidAlgorithm? algorithm, CancellationToken ct)
@@ -142,7 +142,7 @@ public partial class DeviceSetupService(
         foreach (var previous in replaced)
         {
             previous.IsCurrent = false;
-            previous.EndDate = today;
+            previous.EndDate = TimeBounds.Later(today, previous.StartDate);
             await devices.UpdateAsync(previous.Id, previous, WriteOrigin.Live, ct);
         }
 
