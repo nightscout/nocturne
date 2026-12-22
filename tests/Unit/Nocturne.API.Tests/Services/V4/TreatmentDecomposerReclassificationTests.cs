@@ -6,6 +6,7 @@ using Npgsql;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
@@ -352,7 +353,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.Boluses.AsNoTracking().Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
 
     /// <summary>The bolus of a meal whose carbs a connector stored under <paramref name="carbsKey"/>, in its group.</summary>
-    private async Task<Guid> SeedKeyedApartMealAsync(string bolusKey, string carbsKey, string? carbsSync = null, bool carbsSent = false)
+    private async Task<Guid> SeedKeyedApartMealAsync(
+        string bolusKey, string carbsKey, string? carbsSync = null, bool carbsSent = false, bool onlyFat = false)
     {
         var (group, carbsId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
@@ -364,7 +366,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
             Id = carbsId, TenantId = TenantId, LegacyId = carbsKey, DataSource = "loop", SyncIdentifier = carbsSync,
-            Timestamp = at, Carbs = 40, CorrelationId = group, WrittenLive = carbsSent,
+            Timestamp = at, Carbs = onlyFat ? 0 : 40, FatGrams = onlyFat ? 12 : null, CorrelationId = group,
+            WrittenLive = carbsSent,
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -493,6 +496,79 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
         _context.ChangeTracker.Clear();
         (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed-carbs");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Meal_carbs_keyed_apart_that_no_batch_document_names_stay_only_when_the_source_still_serves_them(bool served)
+    {
+        var carbsId = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        var asked = new List<StoredMealCarbs>();
+
+        using (ServedMealCarbs.Open((carbs, _) =>
+        {
+            asked.Add(carbs);
+            return Task.FromResult(served);
+        }))
+            await Decomposer().DecomposeBatchAsync([Dose("other", "loop"), InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        var question = asked.Should().ContainSingle().Subject;
+        (question.LegacyId, question.RecordId, question.Meal.Id).Should().Be(("meal-keyed-carbs", carbsId, "meal-keyed"));
+        new DateTimeOffset(DateTime.SpecifyKind(question.At, DateTimeKind.Utc)).ToUnixTimeMilliseconds().Should().Be(At);
+        _context.ChangeTracker.Clear();
+        Guid[] kept = served ? [carbsId] : [];
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).ToListAsync()).Should().Equal(kept);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_source_is_told_whether_the_stored_record_of_a_meal_has_carbs(bool onlyFat)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs", onlyFat: onlyFat);
+        var asked = new List<StoredMealCarbs>();
+
+        using (ServedMealCarbs.Open((carbs, _) =>
+        {
+            asked.Add(carbs);
+            return Task.FromResult(true);
+        }))
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        asked.Should().ContainSingle().Which.HasCarbs.Should().Be(!onlyFat);
+    }
+
+    [Fact]
+    public async Task A_batch_that_names_the_meal_carbs_keyed_apart_asks_the_source_nothing()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        using (ServedMealCarbs.Open((_, _) => throw new InvalidOperationException("The batch holds the answer.")))
+            await Decomposer().DecomposeBatchAsync(
+                [InsulinAlone("meal-keyed"), Carbs("meal-keyed-carbs", "loop")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed-carbs");
+    }
+
+    [Fact]
+    public async Task A_batch_whose_source_does_not_answer_for_meal_carbs_keyed_apart_writes_nothing()
+    {
+        var carbsId = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        var edited = InsulinAlone("meal-keyed");
+        edited.Insulin = 4;
+
+        using (ServedMealCarbs.Open((_, _) => throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
+        {
+            var write = () => Decomposer().DecomposeBatchAsync([Dose("other", "loop"), edited], WriteOrigin.Live);
+            await write.Should().ThrowAsync<MealCarbsUnansweredException>();
+        }
+
+        _context.ChangeTracker.Clear();
+        var bolus = await _context.Boluses.AsNoTracking().SingleAsync();
+        (bolus.LegacyId, bolus.Insulin).Should().Be(("meal-keyed", 3d));
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(carbsId);
     }
 
     [Fact]

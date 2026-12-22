@@ -238,8 +238,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// </param>
     /// <param name="recentRefused">Whether the store refuses the recent publish.</param>
     /// <param name="succeeds">Whether the sync is expected to succeed.</param>
+    /// <param name="recentOneAtATime">Whether the store refuses a recent publish of more than one record.</param>
     private async Task<Raised> SyncAsync(
-        HttpMessageHandler upstream, int maxCount = 1000, DateTime? from = null, bool recentRefused = false, bool succeeds = true)
+        HttpMessageHandler upstream, int maxCount = 1000, DateTime? from = null, bool recentRefused = false, bool succeeds = true,
+        bool recentOneAtATime = false)
     {
         await using var scope = OpenTenantScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -250,7 +252,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
-        publisher.Setup(p => p.Treatments).Returns(recentRefused ? RecentRefused.Over(treatments) : treatments);
+        publisher.Setup(p => p.Treatments).Returns(
+            recentRefused || recentOneAtATime ? RecentRefused.Over(treatments, takesOne: recentOneAtATime) : treatments);
         publisher.Setup(p => p.Device).Returns(store.Device);
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
         publisher.Setup(p => p.State).Returns(_connectorState);
@@ -275,20 +278,25 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         return raised;
     }
 
-    /// <summary>A treatments store whose recent publish is refused, as one that timed out.</summary>
+    /// <summary>
+    /// A treatments store whose recent publish is refused, as one that timed out, or refused only for more than one record.
+    /// </summary>
     public class RecentRefused : DispatchProxy
     {
         private ITreatmentPublisher _store = null!;
+        private bool _takesOne;
 
-        public static ITreatmentPublisher Over(ITreatmentPublisher store)
+        public static ITreatmentPublisher Over(ITreatmentPublisher store, bool takesOne)
         {
             var proxy = Create<ITreatmentPublisher, RecentRefused>();
             ((RecentRefused)(object)proxy)._store = store;
+            ((RecentRefused)(object)proxy)._takesOne = takesOne;
             return proxy;
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
             targetMethod!.Name == nameof(ITreatmentPublisher.PublishRecentTreatmentsAsync)
+            && !(_takesOne && ((IEnumerable<Treatment>)args![0]!).Count() == 1)
                 ? Task.FromResult<int?>(null)
                 : targetMethod.Invoke(_store, args);
     }
@@ -1049,9 +1057,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// The copies upstream holds, each under the ObjectId its half was sent as: the carbs as sent, the meal
     /// edited there since.
     /// </returns>
-    private async Task<(JsonObject EditedMeal, JsonObject Carbs)> SentApartMealAsync(string mealId, string carbsId)
+    private async Task<(JsonObject EditedMeal, JsonObject Carbs)> SentApartMealAsync(
+        string mealId, string carbsId, DateTimeOffset? at = null)
     {
-        var slot = UniqueSlot();
+        var slot = at ?? UniqueSlot();
         JsonObject Document(string id, string eventType, string dose, double amount) => new()
         {
             ["_id"] = MongoObjectId.Coerce(id),
@@ -1139,6 +1148,105 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
         (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
         (await CarbIntakesAsync(carbsId)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// 51 documents of one sync, years before the recent window: 49 newer doses, then the edited meal and its carbs at
+    /// one time, on both sides of the edge of a batch of 50 or of a crawled page of 50.
+    /// </summary>
+    /// <returns>The meal's id, the carbs' id, and the time the sync reads from.</returns>
+    private async Task<(string MealId, string CarbsId, DateTimeOffset Slot)> SeedMealAcrossABatchEdgeAsync(
+        FakeNightscoutTreatments upstream, bool mealFirst, bool carbsUpstream = true)
+    {
+        var (mealId, carbsId, slot) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId(), UniqueSlot());
+        for (var i = 1; i <= (carbsUpstream ? 49 : 50); i++)
+            upstream.Add(MongoObjectId.NewObjectId(), slot.AddSeconds(10 * i), d => Correction(d, i / 10.0));
+        var (meal, carbs) = await SentApartMealAsync(mealId, carbsId, slot);
+        JsonObject[] served = !carbsUpstream ? [meal] : mealFirst ? [meal, carbs] : [carbs, meal];
+        foreach (var document in served)
+            upstream.Seed(document, asObjectId: true);
+        return (mealId, carbsId, slot);
+    }
+
+    [Theory]
+    [InlineData(false, 1000)]
+    [InlineData(true, 1000)]
+    [InlineData(false, 50)]
+    [InlineData(true, 50)]
+    public async Task AMealSyncedWithoutCarbs_KeepsThoseStoredApart_WhenTheyAreInAnotherBatch(bool mealFirst, int maxCount)
+    {
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var (mealId, carbsId, slot) = await SeedMealAcrossABatchEdgeAsync(upstream, mealFirst);
+        var before = await StoredCarbsIdsAsync(carbsId);
+
+        await SyncAsync(upstream, maxCount, from: slot.UtcDateTime.AddMinutes(-5));
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        before.Should().ContainSingle();
+        (await StoredCarbsIdsAsync(carbsId)).Should().Equal(before, "the carbs are not deleted and stored again");
+        upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMealSyncedWithoutCarbs_LosesThoseStoredApart_WhenTheSourceNoLongerHoldsThem()
+    {
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var (mealId, carbsId, slot) = await SeedMealAcrossABatchEdgeAsync(upstream, mealFirst: true, carbsUpstream: false);
+
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddMinutes(-5));
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        (await CarbIntakesAsync(carbsId)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A source that fails the read for the carbs leaves the meal as it was. The page stays owed, so a later sync that
+    /// starts above it still writes the meal.
+    /// </summary>
+    [Fact]
+    public async Task AMealSyncedWithoutCarbs_IsWrittenByALaterSync_WhenTheSourceDoesNotAnswerForThem()
+    {
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var (mealId, carbsId, slot) = await SeedMealAcrossABatchEdgeAsync(upstream, mealFirst: false);
+        var before = await StoredCarbsIdsAsync(carbsId);
+        upstream.FailsWithBadGateway = query =>
+            Regex.Match(query, @"find\[created_at\]\[\$lte\]=([^&]+)") is { Success: true } lte
+            && DateTimeOffset.Parse(lte.Groups[1].Value, CultureInfo.InvariantCulture) < slot.AddDays(2);
+
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddMinutes(-5), succeeds: false);
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(2);
+        (await StoredCarbsIdsAsync(carbsId)).Should().Equal(before);
+
+        upstream.FailsWithBadGateway = null;
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddDays(1));
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        (await StoredCarbsIdsAsync(carbsId)).Should().ContainSingle().And.Equal(before);
+    }
+
+    /// <summary>The store refuses the page that holds both, so the recent publish sends the meal and the carbs alone.</summary>
+    [Fact]
+    public async Task AMealSyncedWithoutCarbs_KeepsThoseStoredApart_WhenTheRecentPublishSendsOneRecordAtATime()
+    {
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var slot = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-3).ToUnixTimeMilliseconds());
+        var (mealId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var (meal, carbs) = await SentApartMealAsync(mealId, carbsId, slot);
+        upstream.Seed(meal, asObjectId: true);
+        upstream.Seed(carbs, asObjectId: true);
+        var before = await StoredCarbsIdsAsync(carbsId);
+
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddHours(1), recentOneAtATime: true);
+
+        (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
+        (await StoredCarbsIdsAsync(carbsId)).Should().ContainSingle().And.Equal(before);
+    }
+
+    private async Task<List<Guid>> StoredCarbsIdsAsync(string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == legacyId).Select(c => c.Id).ToListAsync();
     }
 
     [Fact]
