@@ -142,6 +142,53 @@ public class IobCobReaderTests
     }
 
     [Fact]
+    public async Task DeviceTotals_AreThoseTheLiveTotalPrefers()
+    {
+        Snapshot(AidAlgorithm.Trio, 5, iob: 1.254, cob: 23);
+        _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
+        var reader = NewReader();
+
+        var device = await reader.ReadDeviceTotalsAsync(NowMills);
+        var live = await Live(reader);
+
+        device.Iob.Should().BeEquivalentTo(live.Iob, options => options.Excluding(iob => iob.TreatmentIob));
+        device.Iob.TreatmentIob.Should().BeNull("the boluses are not read");
+        device.Cob.Should().BeEquivalentTo(live.Cob);
+        device.HasIob.Should().BeTrue();
+        device.HasCob.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeviceTotals_WithNoDevice_AreUnknown_AndNothingIsCalculated()
+    {
+        _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
+        _storedCarbs.Add(new CarbIntake { Timestamp = DateTime.UtcNow.AddMinutes(-30), Carbs = 40 });
+        _storedTempBasals.Add(new TempBasal { StartTimestamp = DateTime.UtcNow.AddHours(-1), Rate = 2 });
+
+        var device = await NewReader().ReadDeviceTotalsAsync(NowMills);
+
+        device.HasIob.Should().BeFalse();
+        device.NoInsulinActionTime.Should().BeFalse();
+        device.HasCob.Should().BeFalse();
+        device.CobMissingSettings.Should().BeNull();
+        VerifyBolusReads(Times.Never());
+    }
+
+    [Fact]
+    public async Task DeviceTotals_HoldTheTempBasalsTheTotalsRead()
+    {
+        foreach (var hoursAgo in new[] { 1, 7, 20, 31, 40 })
+            _storedTempBasals.Add(new TempBasal { StartTimestamp = DateTime.UtcNow.AddHours(-hoursAgo), Rate = 1 });
+        var reader = NewReader();
+        var now = NowMills;
+
+        var device = await reader.ReadDeviceTotalsAsync(now);
+
+        device.Inputs.TempBasals.Should().Equal((await reader.ReadInputsAsync(now)).TempBasals);
+        device.Inputs.TempBasals.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task SnapshotReportingZero_HasIobAndCob()
     {
         Snapshot(AidAlgorithm.Loop, 3, iob: 0, cob: 0);

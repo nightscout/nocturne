@@ -13,6 +13,7 @@ public interface IWidgetSummaryService
 {
     /// <summary>
     /// Gets a widget-friendly summary containing current glucose, history, IOB, COB, trackers, alarm state, and optionally predictions.
+    /// For a public share it reads no trackers, alarm or predictions, no schedule, and only the IOB and COB a device reported.
     /// </summary>
     /// <param name="hours">Number of hours of history to include (0 for current reading only)</param>
     /// <param name="includePredictions">Whether to include predicted glucose values</param>

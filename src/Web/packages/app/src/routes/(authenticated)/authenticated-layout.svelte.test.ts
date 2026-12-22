@@ -355,14 +355,18 @@ describe("authenticated layout", () => {
   });
 
   it.each([
-    { host: "a tenant host", isShareHost: false, kept: true },
-    { host: "a share host, which the server refuses it", isShareHost: true, kept: false },
-  ])("keeps the summary fresh: $kept on $host", async ({ isShareHost, kept }) => {
+    { host: "a tenant host", isShareHost: false, scopes: [], kept: true },
+    { host: "a share of glucose", isShareHost: true, scopes: ["glucose.read"], kept: true },
+    { host: "a share of devices", isShareHost: true, scopes: ["devices.read"], kept: true },
+    { host: "a share of alerts alone", isShareHost: true, scopes: ["alerts.read"], kept: false },
+  ])("keeps the summary fresh: $kept on $host", async ({ isShareHost, scopes, kept }) => {
     vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
     vi.mocked(keepSummaryFresh).mockClear();
 
     render(AuthenticatedLayoutHarness, {
-      props: { data: layoutData({ canViewRealtimeData: true, isShareHost }) },
+      props: {
+        data: layoutData({ canViewRealtimeData: true, isShareHost, effectivePermissions: scopes }),
+      },
     });
 
     expect(keepSummaryFresh).toHaveBeenCalledTimes(1);

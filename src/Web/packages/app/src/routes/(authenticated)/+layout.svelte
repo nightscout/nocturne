@@ -87,8 +87,13 @@
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally
   if (browser && data.canViewRealtimeData) realtimeStore.initialize();
-  // The server refuses the summary to a public share, so asking again would only repeat the refusal.
-  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && !data.isShareHost);
+  // The server refuses the summary to a share with none of these, so asking would only repeat the refusal.
+  const shareSummaryScopes = ["glucose.read", "treatments.read", "devices.read"];
+  const summaryServed = $derived(
+    !data.isShareHost ||
+      shareSummaryScopes.some((scope) => satisfiesScope(data.effectivePermissions, scope))
+  );
+  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && summaryServed);
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(
