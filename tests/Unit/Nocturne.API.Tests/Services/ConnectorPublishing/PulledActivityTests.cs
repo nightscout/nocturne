@@ -233,6 +233,31 @@ public class PulledActivityTests : IDisposable
         (Minutes(sentAgain), sentAgain.Source).Should().Be((50, Source));
     }
 
+    /// <summary>
+    /// An edit or a second send replaces the whole document, as in Nightscout, so a name it leaves out is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWriteWithNoName_RemovesTheStoredName_AndIsServedAsUnsourced(bool update)
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        (await ServedAsync()).EnteredBy.Should().Be("xdrip");
+
+        var unnamed = Activity("act-1", 40, source: null);
+        if (update)
+            await _activities.UpdateActivityAsync("act-1", unnamed, WriteOrigin.Live);
+        else
+            await _activities.CreateActivitiesAsync([unnamed], WriteOrigin.Live);
+
+        var served = await ServedAsync();
+        (served.Duration, served.EnteredBy, served.DataSource)
+            .Should().Be((40, ActivityStateSpanMapper.UnsourcedEnteredBy, null));
+    }
+
+    private async Task<Activity> ServedAsync() =>
+        (await _activities.GetStoredActivitiesAsync("act-1")).Should().ContainSingle().Subject;
+
     private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];
 
     private static Activity Activity(string id, double minutes, string? source, string? enteredBy = null) => new()
