@@ -79,11 +79,11 @@ fn at(unit: i64) -> BoxedStrategy<Value> {
 }
 
 /// A reading's age: every half minute across the default freshness bound of
-/// 11 minutes, exactly at it and a second either side, and a little ahead.
+/// 12 minutes, exactly at it and a second either side, and a little ahead.
 fn reading_at() -> BoxedStrategy<Value> {
     prop_oneof![
         6 => (0..=50i64).prop_map(|n| n * 30),
-        3 => select(vec![659i64, 660, 661]),
+        3 => select(vec![719i64, 720, 721]),
         1 => select(vec![-1i64, -299, -300, -301]),
     ]
     .prop_map(instant)

@@ -370,14 +370,14 @@ fn freshness_leaves() -> Vec<(ConditionKind, Value, SensorContext)> {
 }
 
 #[test]
-fn a_glucose_fact_is_fresh_up_to_exactly_eleven_minutes_and_unknown_after() {
+fn a_glucose_fact_is_fresh_up_to_exactly_twelve_minutes_and_unknown_after() {
     for (kind, payload, ctx) in freshness_leaves() {
         let at = |age: TimeDelta| eval_payload_at(kind, &payload, &ctx, base() + age);
         assert_eq!(True, at(TimeDelta::zero()), "{kind:?} new");
-        assert_eq!(True, at(TimeDelta::minutes(11)), "{kind:?} at the bound");
+        assert_eq!(True, at(TimeDelta::minutes(12)), "{kind:?} at the bound");
         assert_eq!(
             Unknown,
-            at(TimeDelta::minutes(11) + TimeDelta::nanoseconds(1)),
+            at(TimeDelta::minutes(12) + TimeDelta::nanoseconds(1)),
             "{kind:?} past the bound"
         );
     }
@@ -421,10 +421,10 @@ fn a_late_reading_is_fresh_from_its_arrival() {
         };
         let at = |age: TimeDelta| eval_payload_at(kind, &payload, &late, arrived + age);
         assert_eq!(True, at(TimeDelta::zero()), "{kind:?} on arrival");
-        assert_eq!(True, at(TimeDelta::minutes(11)), "{kind:?} at the bound");
+        assert_eq!(True, at(TimeDelta::minutes(12)), "{kind:?} at the bound");
         assert_eq!(
             Unknown,
-            at(TimeDelta::minutes(11) + TimeDelta::nanoseconds(1)),
+            at(TimeDelta::minutes(12) + TimeDelta::nanoseconds(1)),
             "{kind:?} past the bound"
         );
     }

@@ -252,15 +252,15 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(noValue, [noValueFor15, error], CancellationToken.None);
 
         enriched.SensorState.Should().Be(new SensorStateSnapshot(
-            SensorState.Error, Since: null, now.AddMinutes(7), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
+            SensorState.Error, Since: null, now.AddMinutes(8), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
         var whileReported = await EvaluatedAsync(error, enriched);
-        _timeProvider.Advance(TimeSpan.FromMinutes(8));
+        _timeProvider.Advance(TimeSpan.FromMinutes(9));
         var noValueRead = await EvaluatedAsync(noValueFor15, enriched);
         var errorRead = await EvaluatedAsync(error, enriched);
 
-        whileReported.ConditionMet.Should().BeTrue("the report counts for 7 more minutes");
+        whileReported.ConditionMet.Should().BeTrue("the report counts for 8 more minutes");
         noValueRead.ConditionUnknown.Should().BeFalse("the lapsed report falls back to the reading's no_value");
-        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 18");
+        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 19");
         errorRead.ConditionUnknown.Should().BeFalse();
         errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
     }

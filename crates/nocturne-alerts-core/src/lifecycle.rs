@@ -322,7 +322,7 @@ pub const TREND_SLOT_TOLERANCE: TimeDelta = TimeDelta::seconds(150);
 /// slots of a newest reading as old as it accepts:
 /// [`DEFAULT_GLUCOSE_FRESHNESS`] + [`TREND_LONG_LOOKBACK`] +
 /// [`TREND_SLOT_TOLERANCE`].
-pub const TREND_HISTORY: TimeDelta = TimeDelta::seconds(1410);
+pub const TREND_HISTORY: TimeDelta = TimeDelta::seconds(1470);
 
 /// What the trend gate found; only `Recovering` extends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

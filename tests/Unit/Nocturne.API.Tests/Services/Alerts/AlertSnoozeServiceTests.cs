@@ -509,6 +509,8 @@ public class AlertSnoozeServiceTests
     /// </summary>
     [Theory]
     [InlineData(2, true)]
+    [InlineData(12, true)]
+    [InlineData(12.1, false)]
     [InlineData(30, false)]
     public async Task Resume_names_the_fresh_reading_its_recent_readings_are_read_from(double minutesAgo, bool named)
     {

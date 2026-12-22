@@ -452,13 +452,13 @@ public class AlertReplayServiceTests
     /// <summary>
     /// A backfilled day (dated before its stream first sent anything) is aged from each reading's
     /// timestamp, so the hour-long gap in it reads stale as it would have live. Readings at 00:00,
-    /// 00:05, 01:05 and 01:10 against a below-70 rule with the 11-minute bound: under <c>met</c>
+    /// 00:05, 01:05 and 01:10 against a below-70 rule with the 12-minute bound: under <c>met</c>
     /// the stale gap fires; under <c>not_met</c> it ends the excursion, and the low after it fires
     /// again; under <c>hold</c> the excursion is held across the gap. Under <c>met</c> the last
-    /// reading goes stale again 11 minutes after it.
+    /// reading goes stale again 12 minutes after it.
     /// </summary>
     [NativeTheory]
-    [InlineData("met", 100, 100, "16+ 81+")]
+    [InlineData("met", 100, 100, "17+ 82+")]
     [InlineData("not_met", 60, 60, "0 65")]
     [InlineData("hold", 60, 60, "0")]
     public async Task A_backfilled_day_goes_stale_across_its_gaps(
@@ -481,7 +481,7 @@ public class AlertReplayServiceTests
 
         var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(2), CancellationToken.None);
 
-        // "16+" is the first instant past minute 16, where a stale reading turns unknown.
+        // "17+" is the first instant past minute 17, where a stale reading turns unknown.
         var expected = fires.Split(' ').Select(f => f.EndsWith('+')
             ? dayStart.AddMinutes(int.Parse(f.TrimEnd('+'), CultureInfo.InvariantCulture)).AddTicks(1)
             : dayStart.AddMinutes(int.Parse(f, CultureInfo.InvariantCulture)));
@@ -1021,10 +1021,10 @@ public class AlertReplayServiceTests
     /// <summary>
     /// Under <c>met</c> a stale reading fires (docs/alerts/engine-semantics.md §3), so the rule
     /// fires again after a false reading the first instant past its freshness bound: the
-    /// override's own, else the stored rule's, else 11 minutes.
+    /// override's own, else the stored rule's, else 12 minutes.
     /// </summary>
     [NativeTheory]
-    [InlineData(null, null, 11)]
+    [InlineData(null, null, 12)]
     [InlineData(null, 30, 30)]
     [InlineData(20, 30, 20)]
     public async Task DryRunOverride_reads_a_stale_reading_through_its_bound_or_the_stored_rules(
@@ -1061,7 +1061,7 @@ public class AlertReplayServiceTests
     /// <summary>
     /// Replay ages a reading that arrived live from when it was stored, as live does
     /// (docs/alerts/engine-semantics.md §3, §8): under <c>met</c>, one uploaded 10 or 40 minutes
-    /// late fires again only once 11 minutes have passed since its arrival. One stored 3 minutes
+    /// late fires again only once 12 minutes have passed since its arrival. One stored 3 minutes
     /// before its timestamp, within the clock tolerance, is a live arrival aged from that arrival;
     /// one stored 10 minutes before it is past the tolerance, so it is aged from its timestamp.
     /// </summary>
@@ -1094,7 +1094,7 @@ public class AlertReplayServiceTests
             null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
 
         result.Events.Where(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired && e.At > reading)
-            .Select(e => e.At).Should().Equal(reading.AddMinutes(agedFromMinutes + 11).AddTicks(1));
+            .Select(e => e.At).Should().Equal(reading.AddMinutes(agedFromMinutes + 12).AddTicks(1));
     }
 
     // ── firing search ────────────────────────────────────────────────────────────────────────

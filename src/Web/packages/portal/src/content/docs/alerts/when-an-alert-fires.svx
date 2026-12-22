@@ -119,7 +119,7 @@ while glucose is climbing back.
 <Screenshot id="alert-rule-smart-snooze" />
 
 - Each extension counts towards the snooze limit, the same as snoozing by hand.
-- The conditions only use a glucose reading from the last 11 minutes. With no
+- The conditions only use a glucose reading from the last 12 minutes. With no
   reading that recent, glucose conditions are not true, the snooze is not
   extended, and the alert is sent again.
 - With smart snooze on and **no** conditions, Nocturne only extends snoozes on

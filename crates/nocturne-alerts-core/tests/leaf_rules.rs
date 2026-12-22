@@ -51,7 +51,7 @@ use nocturne_alerts_core::truth::Truth;
 use full_context::{ALERT_IDS, TRACKER_IDS, age_in, full_context, pump_modes, quantity};
 use generators::{base, object, rooted, word, word_value, words};
 
-const FRESHNESS_MINUTES: i64 = 11;
+const FRESHNESS_MINUTES: i64 = 12;
 const TOLERANCE_SECONDS: i64 = 300;
 const SAMPLES: usize = 2000;
 const MIN_REACH: usize = SAMPLES / 100;
@@ -701,7 +701,7 @@ fn determination_model(c: &Case, value: &str) -> Verdict {
 fn determination_case() -> BoxedStrategy<Case> {
     let at = prop_oneof![
         6 => (0..=50i64).prop_map(|n| n * 30),
-        3 => select(vec![659i64, 660, 661]),
+        3 => select(vec![719i64, 720, 721]),
         2 => select(vec![-1i64, -299, -300, -301, -3600]),
     ];
     let determination = (
@@ -2228,7 +2228,7 @@ fn a_true_leaf_under_not_names_nothing() {
 fn window_case(payload: BoxedStrategy<Value>) -> BoxedStrategy<Case> {
     let newest = prop_oneof![
         6 => (0..=10i64).prop_map(|n| n * 60),
-        1 => select(vec![659i64, 660, 661, 900]),
+        1 => select(vec![719i64, 720, 721, 900]),
     ];
     let steps = vec(
         select(vec![300i64, 300, 300, 300, 600, 900, 1200, 2400]),

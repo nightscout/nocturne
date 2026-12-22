@@ -495,8 +495,8 @@ that arrives late, from a connector that delivers readings 20 minutes after they
 fresh when it arrives and goes stale one bound later, and a real outage reads unknown one bound
 after the last arrival. A stale reading's facts are unknown to these leaves, as an absent
 one is. `bound` is the rule's `glucose_freshness_minutes`, a whole number of minutes from 1 to
-1440, or **11 minutes** when the rule has none; any other value is an error in the `evaluate`
-and `replay` envelopes. An evaluation with no rule (`evaluate_node`, the snooze) uses 11
+1440, or **12 minutes** when the rule has none; any other value is an error in the `evaluate`
+and `replay` envelopes. An evaluation with no rule (`evaluate_node`, the snooze) uses 12
 minutes. With neither time the reading has no age and is not judged: the leaves read the facts
 as they are, which a host sends only with a reading time. An arrival after `now` is fresh. A
 timestamp the age runs from follows §5.4: more than 5 minutes after `now`, the reading is not
@@ -841,12 +841,12 @@ in §3 plus:
   report of **the newest reading's own source**: the report's device and data source are both
   present, the newest reading's are both present, and each equals the other. A report of another
   device, or one that lacks either member on either side, is no state, so a pump's sensor error
-  never holds a low read from a different CGM. A report counts while it arrived at most 11
+  never holds a low read from a different CGM. A report counts while it arrived at most 12
   minutes (the default glucose freshness bound) before `now`, its arrival being the earlier of its
   timestamp and when the host stored it, so a report dated ahead of the instant it is stored counts
   from that instant, however far ahead it is dated;
-  reports are ordered by that arrival, and `until` is that arrival plus 11 minutes. So a report
-  dated ahead lasts 11 minutes from when it came, and an old report backfilled now never counts.
+  reports are ordered by that arrival, and `until` is that arrival plus 12 minutes. So a report
+  dated ahead lasts 12 minutes from when it came, and an old report backfilled now never counts.
   Of reports that arrived at the same instant, a state that is not ok is the newest, then a report
   with no state, then an ok one, then the lower id, so the choice never depends on the order rows
   are read in. Only a state that is not ok holds a glucose leaf, so a report that flagged the sensor
@@ -1867,7 +1867,7 @@ the excursion is active and unacknowledged, and `snooze_ended` with its reason a
 The snooze conditions are evaluated as one `composite{and, conditions}` node through the normal
 node dispatch with `CurrentPath = "snooze"`, against a context whose glucose facts (`LatestValue`,
 `LatestTimestamp`, `TrendRate`) come from the newest canonical reading only when it is at most the
-default glucose freshness (§3, 11 minutes) old. Otherwise they are null, so `threshold`, `trend` and
+default glucose freshness (§3, 12 minutes) old. Otherwise they are null, so `threshold`, `trend` and
 `glucose_bucket` leaves read unknown and the snooze ends. Assembling that context is the host's
 (§9).
 
@@ -1886,7 +1886,7 @@ higher below, the lower above). In mg/dL, exactly and
 strictly greater, it is recovering when below: a rise over 5 minutes > 4 or over 10 minutes > 10;
 above: a fall over 5 minutes > 1 or over 10 minutes > 2 (xDrip's `trendingToAlertEnd`, on
 wall-clock spans rather than reading counts). A host fetches the readings since
-`now - snooze_trend_history` (`nocturne_alerts_snooze_trend_history_ms`, 23.5 minutes: the
+`now - snooze_trend_history` (`nocturne_alerts_snooze_trend_history_ms`, 24.5 minutes: the
 freshness bound, the long slot and its tolerance) and sends them in any order.
 
 #### 6.5.5 A lapse's re-notification
@@ -2390,7 +2390,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - Fact timelines, and mapping the driver's output to the API's events and leaf log.
 - A dry-run rule (the editor's unsaved rule) carries its own `OnUnknown` and
   `glucose_freshness_minutes`; without one it takes the stored rule's when it names one, else
-  `hold` and the 11-minute default, so it replays as the live engine evaluates.
+  `hold` and the 12-minute default, so it replays as the live engine evaluates.
 - An excursion closes at the first step after the evaluation that found the condition false
   (§6.1).
 
