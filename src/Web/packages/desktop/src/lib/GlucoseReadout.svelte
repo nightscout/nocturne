@@ -6,6 +6,7 @@
     deltaColorClass,
     getUnitLabel,
     glucoseTileVariant,
+    isReadingStale,
     type GlucoseUnits,
   } from "@nocturne/ui/glucose";
   import { relativeAge } from "@nocturne/ui/relative-time";
@@ -18,10 +19,7 @@
     now,
   }: { reading: Reading; units: GlucoseUnits; now: number } = $props();
 
-  // Match the web app's staleness threshold so both surfaces agree on "old".
-  const STALE_THRESHOLD_MS = 10 * 60 * 1000;
-
-  const isStale = $derived(now - reading.mills > STALE_THRESHOLD_MS);
+  const isStale = $derived(isReadingStale(reading.mills, now, reading.staleAfterMills));
   const displayBG = $derived(formatGlucoseValue(reading.sgvMgdl, units));
   const direction = $derived(reading.direction);
   const displayDelta = $derived(formatGlucoseDelta(reading.deltaMgdl, units, "en"));

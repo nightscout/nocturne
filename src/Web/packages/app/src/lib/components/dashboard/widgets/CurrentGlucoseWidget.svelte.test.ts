@@ -48,7 +48,6 @@ vi.mock(
 const store = $state({
   currentBG: 123,
   currentEntry: { mills: 0 },
-  bgDelta: 4,
   lastUpdated: 0,
   now: 0,
   connectionStatus: "connected",
@@ -63,7 +62,7 @@ const store = $state({
 mocked.store = store;
 
 // No current status keeps the tile neutral, so it paints no wash.
-const summary = $state<{ current?: { mills: number; status: GlucoseStatus } }>({});
+const summary = $state<{ current?: { mills: number; status: GlucoseStatus; delta?: number } }>({});
 mocked.summary = summary;
 
 import { setGlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -133,7 +132,7 @@ describe("CurrentGlucoseWidget", () => {
   });
 
   it("shows the reading with its unit, trend, change and age, and no range text", async () => {
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Low };
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Low, delta: 4 };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
@@ -143,6 +142,7 @@ describe("CurrentGlucoseWidget", () => {
 
   it("shows no reading, with no trend or change, when the newest reading has no value", async () => {
     store.currentBG = 0;
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Unknown, delta: 4 };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^No glucose reading\s*—$/);
@@ -160,7 +160,26 @@ describe("CurrentGlucoseWidget", () => {
     expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
   });
 
+  it("shows no change while the server has none for the reading", async () => {
+    const { container } = render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
+    expect(container.textContent).not.toMatch(/[+-]\d|mg\/dL.*mg\/dL/s);
+  });
+
+  it.each([
+    [12 * 60_000, 0],
+    [12 * 60_000 + 1, 1],
+  ])("marks a reading %d ms old as stale %d times", async (age, marks) => {
+    store.lastUpdated = now - age;
+    render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toHaveTextContent(/123/);
+    expect(page.getByText("Stale reading").elements()).toHaveLength(marks);
+  });
+
   it("drops the trend and change of a stale reading but keeps its age", async () => {
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High, delta: 4 };
     store.lastUpdated = now - 30 * 60_000;
     render(CurrentGlucoseWidget);
 

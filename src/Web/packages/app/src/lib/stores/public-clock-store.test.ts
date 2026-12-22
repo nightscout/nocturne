@@ -59,11 +59,8 @@ describe("PublicClockStore", () => {
     expect(store.bgDelta).toBeNull();
   });
 
-  it("takes the range from the newest reading the server classified", async () => {
-    const store = await storeOf([
-      { mgdl: 200, mills: MILLS, status: "High" },
-      { mgdl: 120, mills: MILLS - 5 * 60_000 },
-    ]);
+  it("takes the range the server classified the reading in", async () => {
+    const store = await storeOf([{ mgdl: 200, mills: MILLS, status: "High" }]);
     expect(store.status).toBe("High");
   });
 
@@ -71,26 +68,15 @@ describe("PublicClockStore", () => {
     expect((await storeOf([])).status).toBeUndefined();
   });
 
-  it("claims no change from a lone reading", async () => {
+  it("shows no change when the server serves none", async () => {
     const store = await storeOf([{ mgdl: 120, mills: MILLS }]);
     expect(store.currentBG).toBe(120);
     expect(store.lastUpdated).toBe(MILLS);
     expect(store.bgDelta).toBeNull();
   });
 
-  it("measures the change against the previous reading", async () => {
-    const store = await storeOf([
-      { mgdl: 120, mills: MILLS },
-      { mgdl: 113, mills: MILLS - 5 * 60_000 },
-    ]);
-    expect(store.bgDelta).toBe(7);
-  });
-
-  it("prefers the delta the reading carried", async () => {
-    const store = await storeOf([
-      { mgdl: 120, mills: MILLS, delta: 4 },
-      { mgdl: 113, mills: MILLS - 5 * 60_000 },
-    ]);
+  it("shows the change the server serves", async () => {
+    const store = await storeOf([{ mgdl: 120, mills: MILLS, delta: 4 }]);
     expect(store.bgDelta).toBe(4);
   });
 

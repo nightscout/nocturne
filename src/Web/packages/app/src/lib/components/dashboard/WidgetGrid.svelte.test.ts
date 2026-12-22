@@ -9,7 +9,6 @@ const { store } = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     store: {
-      bgDelta: 4,
       lastUpdated: now,
       now,
       connectionPresentation: "pending",

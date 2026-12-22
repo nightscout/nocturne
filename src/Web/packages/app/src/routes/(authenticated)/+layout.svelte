@@ -10,6 +10,7 @@
     cobMissingSettings,
     displayedGlucose,
     refreshSummaryOnNewReading,
+    isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -64,7 +65,6 @@
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
   import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
 
   interface Props {
@@ -227,15 +227,11 @@
     ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded,
   });
 
-  // Track current time for stale calculation - use shared store
-  const now = $derived(realtimeStore.now);
-
   // Reactive updates when glucose changes or settings change
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
   const timeSinceReading = $derived(realtimeStore.timeSinceReading);
 
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const glucose = displayedGlucose(realtimeStore);
 
   $effect(() => {

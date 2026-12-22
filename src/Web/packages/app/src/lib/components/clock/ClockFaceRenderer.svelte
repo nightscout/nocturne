@@ -50,7 +50,7 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
-  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   interface Props {
@@ -81,7 +81,7 @@
 
   // Live glucose source: the realtime store in authenticated previews, or the
   // polling PublicClockStore on an anonymous public clock link.
-  const glucose = getClockGlucoseSource(currentGlucoseStatus);
+  const glucose = getClockGlucoseSource(summaryReads);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
   // What an element draws for a setting it does not name; none until the API has served them.

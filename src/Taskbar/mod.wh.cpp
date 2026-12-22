@@ -60,9 +60,9 @@ two coexist. Windows 11 only.
 - pollSeconds: 15
   $name: Poll interval (seconds)
   $description: How often the mod re-reads the summary JSON.
-- staleAfterSeconds: 600
+- staleAfterSeconds: 0
   $name: Stale after (seconds)
-  $description: Dim the sparkline when the latest reading (current.mills) is older than this many seconds.
+  $description: Dim the tile when the latest reading (current.mills) is older than this many seconds. 0 = use the age that the server sends.
 - unit: mmol
   $name: Display unit
   $options:
@@ -177,6 +177,9 @@ constexpr COLORREF kDefaultColorPredicted = RGB(0x8A, 0xA0, 0xB4);
 constexpr COLORREF kDefaultTextColor = RGB(0xFF, 0xFF, 0xFF);
 // ==/SettingsDefaults==
 
+// For a summary from a server that does not send staleAfterMills.
+constexpr int kStaleAfterMinutes = 12;
+
 // The display-unit setting is an $options key ("mmol" or "mgdl"); this is the label it renders as.
 static PCWSTR UnitLabel(PCWSTR key) {
     return (key && wcscmp(key, L"mgdl") == 0) ? L"mg/dL" : L"mmol/L";
@@ -185,7 +188,7 @@ static PCWSTR UnitLabel(PCWSTR key) {
 struct Settings {
     std::vector<std::wstring> dataPaths;  // candidate summary JSON paths, tried freshest-wins
     int pollSeconds = 15;
-    int staleAfterSeconds = 600;
+    int staleAfterSeconds = 0;  // 0 = the age the summary carries
     std::wstring unit = UnitLabel(kDefaultUnit);
     double rangeLow = kDefaultRangeLow, rangeHigh = kDefaultRangeHigh;  // in the display unit
     COLORREF colorInRange = kDefaultColorInRange, colorHigh = kDefaultColorHigh,
@@ -211,6 +214,7 @@ struct GlucoseSnapshot {
     double current = 0; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
     double currentMills = 0;          // current.mills (latest reading time), drives staleness
+    double staleAfterMills = 0;       // the server's stale age; 0 when the summary has none
     double iob = 0, cob = 0;          // loop status (units / grams)
     bool hasIob = false, hasCob = false;
     bool hasAlarmField = false;       // whether the summary carried an "alarm" object at all
@@ -504,6 +508,7 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
     JsonValue d = JsonParse(raw, &ok);
     if (!ok || d.type != JsonValue::Obj) { Wh_Log(L"[read] parse error"); return s; }
 
+    if (auto* p = d.get("staleAfterMills"); p && p->isNum()) s.staleAfterMills = p->num;
     if (auto* p = d.get("iob"); p && p->isNum()) { s.iob = p->num; s.hasIob = true; }
     if (auto* p = d.get("cob"); p && p->isNum()) { s.cob = p->num; s.hasCob = true; }
 
@@ -795,6 +800,7 @@ constexpr PCWSTR kUnknownTrendGlyph = L"?";
 // element when the trend is absent, so anything reaching here that has no arrow ("None",
 // "NotComputable", an unrecognised vendor value) gets kUnknownTrendGlyph.
 static std::wstring TrendArrow(const std::wstring& t) {
+    if (t == L"TripleUp") return L"\x290A";
     if (t == L"DoubleUp") return L"\x21C8";
     if (t == L"SingleUp") return L"\x2191";
     if (t == L"FortyFiveUp") return L"\x2197";
@@ -802,6 +808,7 @@ static std::wstring TrendArrow(const std::wstring& t) {
     if (t == L"FortyFiveDown") return L"\x2198";
     if (t == L"SingleDown") return L"\x2193";
     if (t == L"DoubleDown") return L"\x21CA";
+    if (t == L"TripleDown") return L"\x290B";
     return kUnknownTrendGlyph;
 }
 
@@ -902,6 +909,13 @@ static double MapY(const Scale& sc, double v) {
 }
 
 // UI-thread: push one snapshot's values into the live widget.
+// The age past which a reading is stale: the person's setting, else the server's, else the default.
+static double StaleAfterMs(const GlucoseSnapshot& s) {
+    if (g_settings.staleAfterSeconds > 0) return g_settings.staleAfterSeconds * 1000.0;
+    if (s.staleAfterMills > 0) return s.staleAfterMills;
+    return kStaleAfterMinutes * 60.0 * 1000.0;
+}
+
 static void ApplyWidget(const GlucoseSnapshot& s) {
     FrameworkElement root{nullptr};
     {
@@ -914,7 +928,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
 
         // Dim the whole card when the latest reading is old or unread.
         double ageMs = s.currentMills > 0 ? (double)NowMsEpoch() - s.currentMills : 1e18;
-        bool stale = !s.ok || ageMs > (double)g_settings.staleAfterSeconds * 1000.0;
+        bool stale = !s.ok || ageMs > StaleAfterMs(s);
         root.Opacity(stale ? 0.45 : 1.0);
 
         COLORREF tc = EffectiveTextColor();
@@ -928,7 +942,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
         if (auto ta = root.FindName(L"TrendArrow").try_as<Controls::TextBlock>()) {
             bool show = g_settings.showTrendArrow && s.ok && !s.trend.empty();
             ta.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-            // Arrow + signed delta since the previous reading (e.g. "→  -0.2"). The summary
+            // Arrow + signed five-minute change (e.g. "→  -0.2"). The summary
             // sometimes omits delta (null) — show only the arrow then, not a misleading "+0.0".
             std::wstring at = show ? TrendArrow(s.trend) : L"";
             if (show && s.hasDelta) at += L"  " + FormatDelta(s.delta);
@@ -1244,7 +1258,7 @@ void LoadSettings() {
     int poll = Wh_GetIntSetting(L"pollSeconds");
     g_settings.pollSeconds = poll < 1 ? 1 : poll;
     int stale = Wh_GetIntSetting(L"staleAfterSeconds");
-    g_settings.staleAfterSeconds = stale < 1 ? 1 : stale;
+    g_settings.staleAfterSeconds = stale < 0 ? 0 : stale;
 
     PCWSTR unit = Wh_GetStringSetting(L"unit");
     g_settings.unit = UnitLabel(unit && *unit ? unit : kDefaultUnit);

@@ -100,6 +100,7 @@ const UNKNOWN_DIRECTION_GLYPH: &str = "?";
 /// gets [`UNKNOWN_DIRECTION_GLYPH`].
 fn direction_arrow(direction: Option<&str>) -> &'static str {
     match direction.unwrap_or("") {
+        "TripleUp" => "\u{290A}",
         "DoubleUp" => "\u{2191}\u{2191}",
         "SingleUp" => "\u{2191}",
         "FortyFiveUp" => "\u{2197}",
@@ -107,6 +108,7 @@ fn direction_arrow(direction: Option<&str>) -> &'static str {
         "FortyFiveDown" => "\u{2198}",
         "SingleDown" => "\u{2193}",
         "DoubleDown" => "\u{2193}\u{2193}",
+        "TripleDown" => "\u{290B}",
         "" => "",
         _ => UNKNOWN_DIRECTION_GLYPH,
     }
@@ -534,6 +536,8 @@ mod tests {
     fn direction_maps_to_arrow() {
         assert_eq!(direction_arrow(Some("Flat")), "\u{2192}");
         assert_eq!(direction_arrow(Some("SingleUp")), "\u{2191}");
+        assert_eq!(direction_arrow(Some("TripleUp")), "\u{290A}");
+        assert_eq!(direction_arrow(Some("TripleDown")), "\u{290B}");
         assert_eq!(direction_arrow(None), "");
     }
 
@@ -626,6 +630,7 @@ mod tests {
             direction: Some("FortyFiveUp".to_string()),
             mills: 0,
             status: None,
+            stale_after_mills: None,
         };
         let t = tooltip_text(Some(&bg));
         assert!(t.starts_with("5.5 mmol/L"));
@@ -695,6 +700,7 @@ mod tests {
             direction: None,
             mills: 0,
             status: None,
+            stale_after_mills: None,
         }
     }
 

@@ -7,7 +7,6 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 const store = vi.hoisted(() => ({
   currentBG: 0,
   currentEntry: null as { mills: number; sgv?: number } | null,
-  bgDelta: null as number | null,
   direction: "",
   lastUpdated: Date.now(),
   now: Date.now(),
@@ -27,7 +26,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status: string } | undefined,
+  current: undefined as { mills: number; status?: string; delta?: number } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -59,7 +58,7 @@ describe("SidebarGlucoseWidget", () => {
     store.glucoseFailed = false;
     store.currentEntry = null;
     store.currentBG = 0;
-    store.bgDelta = null;
+    store.direction = "";
     store.entries = [];
     store.currentReadingLoaded = true;
     summary.current = undefined;
@@ -112,8 +111,7 @@ describe("SidebarGlucoseWidget", () => {
     GlucoseStatus.UrgentHigh,
   ])("shows no range text for a %s reading, expanded or collapsed", async (status) => {
     reading(141);
-    store.bgDelta = 5;
-    summary.current = { mills: store.currentEntry!.mills, status };
+    summary.current = { mills: store.currentEntry!.mills, status, delta: 5 };
 
     const expanded = render(SidebarGlucoseWidget);
     const collapsed = render(CollapsedHarness);
@@ -124,6 +122,67 @@ describe("SidebarGlucoseWidget", () => {
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     expect(expanded.container.textContent).not.toMatch(/range|low|high/i);
     expect(collapsed.container.textContent).not.toMatch(/range|low|high/i);
+  });
+
+  const arrows = (container: HTMLElement) => container.querySelectorAll(".lucide-arrow-up").length;
+
+  it.each([
+    ["TripleUp", 3],
+    ["DoubleUp", 2],
+    ["Flat", 1],
+    ["SingleDown", 1],
+    ["TripleDown", 3],
+  ])("draws the %s arrow with or without a change, expanded and collapsed", async (name, count) => {
+    reading(141);
+    store.direction = name;
+
+    for (const Component of [SidebarGlucoseWidget, CollapsedHarness]) {
+      for (const delta of [undefined, 5]) {
+        summary.current = { mills: store.currentEntry!.mills, delta };
+        const { container, unmount } = render(Component);
+        await expect.element(page.getByText("141").first()).toBeInTheDocument();
+        const states = container.querySelectorAll("[data-slot='glucose-value-indicator']").length;
+        expect(states).toBeGreaterThan(0);
+        expect(arrows(container)).toBe(count * states);
+        unmount();
+      }
+    }
+  });
+
+  it("shows an unknown direction as unknown, not as a flat arrow", async () => {
+    reading(141);
+    summary.current = { mills: store.currentEntry!.mills, delta: 0 };
+
+    const { container } = render(SidebarGlucoseWidget);
+
+    await expect.element(page.getByText("?", { exact: true }).first()).toBeInTheDocument();
+    expect(arrows(container)).toBe(0);
+  });
+
+  it("shows no change, not 0, when the server serves none", async () => {
+    reading(141);
+    store.direction = "Flat";
+    summary.current = { mills: store.currentEntry!.mills };
+
+    const { container } = render(SidebarGlucoseWidget);
+
+    await expect.element(page.getByText("141").first()).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/[+-]\d/);
+    expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    [12 * 60_000, true],
+    [12 * 60_000 + 1, false],
+  ])("a reading %d ms old keeps its arrow: %s", async (age, kept) => {
+    reading(141);
+    store.direction = "Flat";
+    store.now = store.lastUpdated + age;
+
+    const { container } = render(SidebarGlucoseWidget);
+
+    await expect.element(page.getByText("141").first()).toBeInTheDocument();
+    expect(arrows(container) > 0).toBe(kept);
   });
 
   it("colours the tile by the server's range while naming none", async () => {

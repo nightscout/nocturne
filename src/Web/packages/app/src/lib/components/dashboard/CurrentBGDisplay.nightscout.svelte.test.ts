@@ -12,7 +12,6 @@ const { now, store, settings, summary } = vi.hoisted(() => {
     store: {
       currentBG: 160,
       currentEntry: { mills: now, sgv: 160 },
-      bgDelta: -4,
       lastUpdated: now - 2 * 60 * 1000,
       now,
       isConnected: true,
@@ -55,7 +54,9 @@ const { now, store, settings, summary } = vi.hoisted(() => {
       refreshTrackers: () => {},
     },
     settings: { features: { trackerPills: { enabled: false } } },
-    summary: { current: undefined as { mills: number; status: string } | undefined },
+    summary: {
+      current: undefined as { mills: number; status: string; delta?: number } | undefined,
+    },
   };
 });
 
@@ -91,7 +92,7 @@ const pills = () =>
 describe("CurrentBGDisplay layout=nightscout", () => {
   beforeEach(() => {
     glucoseChartLookback.current = 4;
-    summary.current = { mills: now, status: GlucoseStatus.InRange };
+    summary.current = { mills: now, status: GlucoseStatus.InRange, delta: -4 };
   });
 
   afterEach(() => {

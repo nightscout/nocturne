@@ -9,8 +9,8 @@ var Key = wire.Key;
 var GlucoseUnit = models.GlucoseUnit;
 
 var SLOT_MILLS = 5 * 60 * 1000;
-// What a server from before `staleAfterMills` classifies with (Overview:StaleAfterMinutes).
-var DEFAULT_STALE_AFTER_MILLS = 25 * 60 * 1000;
+// For a server from before `staleAfterMills`.
+var DEFAULT_STALE_AFTER_MILLS = 12 * 60 * 1000;
 
 function isNumber(value) {
   return typeof value === 'number' && isFinite(value);

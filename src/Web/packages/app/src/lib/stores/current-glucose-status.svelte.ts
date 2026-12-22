@@ -2,7 +2,7 @@ import { untrack } from "svelte";
 import type { MissingTherapySetting } from "@nocturne/charts";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import type { GlucoseStatus, V4BasalInjectionStatus } from "@nocturne/api-client";
-import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
+import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -51,6 +51,36 @@ export function currentGlucoseStatus(mills: number | undefined): GlucoseStatus |
   if (!mills) return undefined;
   const current = getSummary().current?.current;
   return current?.mills === mills ? current.status : undefined;
+}
+
+/**
+ * The server's change for the reading at `mills`, in mg/dL over 5 minutes. Null while the summary
+ * still describes another reading, and when the server has none to give.
+ */
+export function currentGlucoseChange(mills: number | undefined): number | null {
+  if (!mills) return null;
+  const current = getSummary().current?.current;
+  return current?.mills === mills ? (current.delta ?? null) : null;
+}
+
+/** What the server says of the reading at a time, for a source built over the realtime store. */
+export const summaryReads = {
+  statusOf: currentGlucoseStatus,
+  changeOf: currentGlucoseChange,
+};
+
+interface ReadingAgeSource {
+  readonly currentEntry: { readonly mills?: number } | null | undefined;
+  readonly lastUpdated: number;
+  readonly now: number;
+}
+
+/** Whether the store's newest reading is too old to show as current. True for an absent store. */
+export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
+  if (!store) return true;
+  // With no reading there is nothing the summary could describe, so it is not asked for.
+  const served = store.currentEntry?.mills ? getSummary().current?.staleAfterMills : undefined;
+  return isReadingStale(store.lastUpdated, store.now, served);
 }
 
 /**
@@ -121,7 +151,6 @@ export interface DisplayedGlucose {
 interface GlucoseSource {
   readonly currentEntry: { readonly mills?: number } | null | undefined;
   readonly currentBG: number;
-  readonly bgDelta: number | null;
   readonly direction: string;
   readFailed(list: "glucose"): boolean;
 }
@@ -184,7 +213,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
       lastPaired = {
         mills,
         currentBG: store!.currentBG,
-        bgDelta: store!.bgDelta,
+        bgDelta: currentGlucoseChange(mills),
         direction: store!.direction,
         status,
       };
@@ -212,7 +241,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     if (currentGlucoseStatus(mills) !== undefined) return undefined;
     if (holdExpiredFor === mills || failedRefreshMills === mills) return undefined;
     const gap = mills - lastPaired.mills;
-    if (gap < 0 || gap > STALE_THRESHOLD_MS) return undefined;
+    if (gap < 0 || gap > staleAfterMs(getSummary().current?.staleAfterMills)) return undefined;
     return lastPaired;
   }
 
@@ -229,7 +258,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     },
     get bgDelta() {
       const pair = held();
-      return pair ? pair.bgDelta : (store?.bgDelta ?? null);
+      return pair ? pair.bgDelta : currentGlucoseChange(store?.currentEntry?.mills);
     },
     get direction() {
       return held()?.direction ?? store?.direction ?? "";

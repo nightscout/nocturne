@@ -12,7 +12,7 @@ import {
 } from "../enums.js";
 import type { ProfileActivationDto } from "../dto.js";
 import type { ForecastLinePoint, PredictionData } from "../predictions.js";
-import { STALE_THRESHOLD_MS } from "../staleness.js";
+import { PUMP_SYNC_STALE_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
 import { lineHeightAt } from "./line-height.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
@@ -142,10 +142,11 @@ export interface DisplaySpan extends StateSpan {
 }
 
 /** A temporary target with display-clipped start/end times; bounds in mg/dL */
-export type DisplayTemporaryTargetSpan = TransformedChartData["temporaryTargetSpans"][number] & {
-  displayStart: Date;
-  displayEnd: Date;
-};
+export type DisplayTemporaryTargetSpan =
+  TransformedChartData["temporaryTargetSpans"][number] & {
+    displayStart: Date;
+    displayEnd: Date;
+  };
 
 /** A temp basal span with extracted rate/percent */
 export interface DisplayTempBasalSpan extends DisplaySpan {
@@ -191,8 +192,14 @@ export interface ScheduledBasalPoint {
 
 /** All lookup functions for tooltip and inspection consumers */
 export interface SeriesFinders {
-  findSeriesValue: <T extends { time: Date }>(series: T[], time: Date) => T | undefined;
-  findBasalValue: <T extends { timestamp?: number }>(series: T[], time: Date) => T | undefined;
+  findSeriesValue: <T extends { time: Date }>(
+    series: T[],
+    time: Date,
+  ) => T | undefined;
+  findBasalValue: <T extends { timestamp?: number }>(
+    series: T[],
+    time: Date,
+  ) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
@@ -204,7 +211,9 @@ export interface SeriesFinders {
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
-  findActiveTemporaryTarget: (time: Date) => DisplayTemporaryTargetSpan | undefined;
+  findActiveTemporaryTarget: (
+    time: Date,
+  ) => DisplayTemporaryTargetSpan | undefined;
   findActiveProfile: (time: Date) => DisplaySpan | undefined;
   findActiveActivities: (time: Date) => DisplaySpan[];
   findActiveTempBasal: (time: Date) => DisplayTempBasalSpan | undefined;
@@ -292,7 +301,7 @@ export interface ChartDataView {
    */
   readonly glucoseAxisMaxOver: (
     window: { from: Date; to: Date },
-    forecast?: readonly ForecastLinePoint[][]
+    forecast?: readonly ForecastLinePoint[][],
   ) => number;
   readonly medianGlucose: number;
 
@@ -337,7 +346,7 @@ function dateRange(fromMs: number, toMs: number): { from: Date; to: Date } {
 function processSpans<T extends { startTime: Date; endTime?: Date | null }>(
   spans: T[],
   rangeStart: number,
-  rangeEnd: number
+  rangeEnd: number,
 ) {
   if (!spans) return [];
   return spans
@@ -349,7 +358,9 @@ function processSpans<T extends { startTime: Date; endTime?: Date | null }>(
     .map((span) => ({
       ...span,
       displayStart: new Date(Math.max(span.startTime.getTime(), rangeStart)),
-      displayEnd: new Date(Math.min(span.endTime?.getTime() ?? rangeEnd, rangeEnd)),
+      displayEnd: new Date(
+        Math.min(span.endTime?.getTime() ?? rangeEnd, rangeEnd),
+      ),
     }));
 }
 
@@ -385,7 +396,7 @@ export type ChartDataViewSource = {
  */
 export function createChartDataView(
   source: ChartDataViewSource,
-  onSettled?: () => void
+  onSettled?: () => void,
 ): ChartDataView {
   const serverChartData = $derived(source.serverChartData);
 
@@ -405,13 +416,17 @@ export function createChartDataView(
     serverChartData !== null ||
       source.chartDataError !== null ||
       glucoseData.length > 0 ||
-      source.dataLoaded === true
+      source.dataLoaded === true,
   );
-  const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
+  const invalidGlucoseData = $derived(
+    serverChartData?.invalidGlucoseData ?? [],
+  );
   const hoverGlucoseData = $derived(
     invalidGlucoseData.length === 0
       ? glucoseData
-      : [...glucoseData, ...invalidGlucoseData].sort((a, b) => a.time.getTime() - b.time.getTime())
+      : [...glucoseData, ...invalidGlucoseData].sort(
+          (a, b) => a.time.getTime() - b.time.getTime(),
+        ),
   );
   const fullDataRange = $derived(source.fullDataRange);
   const displayDateRange = $derived(source.displayDateRange);
@@ -419,8 +434,12 @@ export function createChartDataView(
   // ---- Series derivations ----
   const bolusMarkers = $derived(serverChartData?.bolusMarkers ?? []);
   const carbMarkers = $derived(serverChartData?.carbMarkers ?? []);
-  const deviceEventMarkers = $derived(serverChartData?.deviceEventMarkers ?? []);
-  const basalInjectionMarkers = $derived(serverChartData?.basalInjectionMarkers ?? []);
+  const deviceEventMarkers = $derived(
+    serverChartData?.deviceEventMarkers ?? [],
+  );
+  const basalInjectionMarkers = $derived(
+    serverChartData?.basalInjectionMarkers ?? [],
+  );
   const bgCheckMarkers = $derived(serverChartData?.bgCheckMarkers ?? []);
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
@@ -430,8 +449,12 @@ export function createChartDataView(
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate);
-  const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
-  const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
+  const noInsulinActionTime = $derived(
+    serverChartData?.noInsulinActionTime === true,
+  );
+  const cobMissingSettings = $derived(
+    serverChartData?.cobMissingSettings ?? [],
+  );
 
   // A run that ends where no schedule covers the next point gets a closing point at
   // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
@@ -447,27 +470,36 @@ export function createChartDataView(
     }
     return points;
   });
-  const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
+  const hasScheduledBasal = $derived(
+    scheduledBasalData.some((d) => d.rate != null),
+  );
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
-    source.thresholdsOverride ?? resolveChartThresholds(serverChartData?.thresholds)
+    source.thresholdsOverride ??
+      resolveChartThresholds(serverChartData?.thresholds),
   );
 
   function glucoseAxisMaxOver(
     window: { from: Date; to: Date },
-    forecast: readonly ForecastLinePoint[][] = []
+    forecast: readonly ForecastLinePoint[][] = [],
   ): number {
     const from = window.from.getTime();
     const to = window.to.getTime();
-    const inWindow = (p: { time: Date }) => p.time.getTime() >= from && p.time.getTime() <= to;
+    const inWindow = (p: { time: Date }) =>
+      p.time.getTime() >= from && p.time.getTime() <= to;
     const lines = [glucoseData, ...forecast];
     return glucoseAxisMaxOrFloor(
       highestGlucose([
-        ...[...lines.flat(), ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv),
+        ...[...lines.flat(), ...invalidGlucoseData]
+          .filter(inWindow)
+          .map((p) => p.sgv),
         ...bgCheckMarkers.filter(inWindow).map((p) => p.glucose),
-        ...lines.flatMap((line) => [lineHeightAt(line, from), lineHeightAt(line, to)]),
-      ])
+        ...lines.flatMap((line) => [
+          lineHeightAt(line, from),
+          lineHeightAt(line, to),
+        ]),
+      ]),
     );
   }
 
@@ -475,18 +507,26 @@ export function createChartDataView(
     if (glucoseData.length === 0) return 100;
     const sorted = [...glucoseData].sort((a, b) => a.sgv - b.sgv);
     const mid = Math.floor(sorted.length / 2);
-    return sorted.length % 2 !== 0 ? sorted[mid].sgv : (sorted[mid - 1].sgv + sorted[mid].sgv) / 2;
+    return sorted.length % 2 !== 0
+      ? sorted[mid].sgv
+      : (sorted[mid - 1].sgv + sorted[mid].sgv) / 2;
   });
 
   // ---- State spans ----
   const pumpModeSpans = $derived(serverChartData?.pumpModeSpans ?? []);
   const overrideSpans = $derived(serverChartData?.overrideSpans ?? []);
-  const temporaryTargetSpans = $derived(serverChartData?.temporaryTargetSpans ?? []);
+  const temporaryTargetSpans = $derived(
+    serverChartData?.temporaryTargetSpans ?? [],
+  );
   const profileSpans = $derived(serverChartData?.profileSpans ?? []);
   const activitySpans = $derived(serverChartData?.activitySpans ?? []);
-  const dataExclusionSpans = $derived(serverChartData?.dataExclusionSpans ?? []);
+  const dataExclusionSpans = $derived(
+    serverChartData?.dataExclusionSpans ?? [],
+  );
   const tempBasalSpans = $derived(serverChartData?.tempBasalSpans ?? []);
-  const basalDeliverySpans = $derived(serverChartData?.basalDeliverySpans ?? []);
+  const basalDeliverySpans = $derived(
+    serverChartData?.basalDeliverySpans ?? [],
+  );
   const systemEvents = $derived(serverChartData?.systemEventMarkers ?? []);
   const trackerMarkers = $derived(serverChartData?.trackerMarkers ?? []);
 
@@ -498,21 +538,38 @@ export function createChartDataView(
 
     const override = processSpans(overrideSpans, rangeStart, rangeEnd);
 
-    const temporaryTarget = processSpans(temporaryTargetSpans, rangeStart, rangeEnd);
+    const temporaryTarget = processSpans(
+      temporaryTargetSpans,
+      rangeStart,
+      rangeEnd,
+    );
 
     const profile = processSpans(profileSpans, rangeStart, rangeEnd);
 
     const activity = processSpans(activitySpans, rangeStart, rangeEnd);
 
-    const dataExclusion = processSpans(dataExclusionSpans, rangeStart, rangeEnd);
+    const dataExclusion = processSpans(
+      dataExclusionSpans,
+      rangeStart,
+      rangeEnd,
+    );
 
-    const tempBasal = processSpans(tempBasalSpans, rangeStart, rangeEnd).map((span) => ({
-      ...span,
-      rate: metadataNumber(span.metadata?.rate) ?? metadataNumber(span.metadata?.absolute) ?? null,
-      percent: metadataNumber(span.metadata?.percent) ?? null,
-    }));
+    const tempBasal = processSpans(tempBasalSpans, rangeStart, rangeEnd).map(
+      (span) => ({
+        ...span,
+        rate:
+          metadataNumber(span.metadata?.rate) ??
+          metadataNumber(span.metadata?.absolute) ??
+          null,
+        percent: metadataNumber(span.metadata?.percent) ?? null,
+      }),
+    );
 
-    const basalDelivery = processSpans(basalDeliverySpans, rangeStart, rangeEnd);
+    const basalDelivery = processSpans(
+      basalDeliverySpans,
+      rangeStart,
+      rangeEnd,
+    );
 
     const events = systemEvents.filter((event) => {
       const eventTime = event.time.getTime();
@@ -534,7 +591,9 @@ export function createChartDataView(
 
   const displayPumpModeSpans = $derived(processedStateSpans.pumpMode);
   const displayOverrideSpans = $derived(processedStateSpans.override);
-  const displayTemporaryTargetSpans = $derived(processedStateSpans.temporaryTarget);
+  const displayTemporaryTargetSpans = $derived(
+    processedStateSpans.temporaryTarget,
+  );
   const displayProfileSpans = $derived(processedStateSpans.profile);
   const displayActivitySpans = $derived(processedStateSpans.activity);
   const displayDataExclusionSpans = $derived(processedStateSpans.dataExclusion);
@@ -564,7 +623,10 @@ export function createChartDataView(
     const rangeEndTime = displayDateRange.to.getTime();
     const timeSinceLastUpdate = rangeEndTime - lastPumpSyncTime;
     const rangeStartTime = displayDateRange.from.getTime();
-    if (timeSinceLastUpdate > STALE_THRESHOLD_MS && lastPumpSyncTime >= rangeStartTime) {
+    if (
+      timeSinceLastUpdate > PUMP_SYNC_STALE_MS &&
+      lastPumpSyncTime >= rangeStartTime
+    ) {
       return dateSpan(lastPumpSyncTime, rangeEndTime);
     }
     return null;
@@ -580,7 +642,7 @@ export function createChartDataView(
     });
     if (activeSpan) return activeSpan.state ?? PumpModeState.Automatic;
     const sorted = [...displayPumpModeSpans].sort(
-      (a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now)
+      (a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now),
     );
     return sorted[0]?.state ?? PumpModeState.Automatic;
   });
@@ -588,25 +650,33 @@ export function createChartDataView(
   const uniquePumpModes = $derived(
     displayPumpModeSpans
       .map((s) => s.state ?? "")
-      .filter((state, i, states) => states.indexOf(state) === i)
+      .filter((state, i, states) => states.indexOf(state) === i),
   );
 
   // ---- Series finders ----
   const bisectDate = bisector((d: { time: Date }) => d.time).left;
-  const bisectTimestamp = bisector((d: { timestamp?: number }) => d.timestamp ?? 0).left;
+  const bisectTimestamp = bisector(
+    (d: { timestamp?: number }) => d.timestamp ?? 0,
+  ).left;
 
-  function findSeriesValue<T extends { time: Date }>(series: T[], time: Date): T | undefined {
+  function findSeriesValue<T extends { time: Date }>(
+    series: T[],
+    time: Date,
+  ): T | undefined {
     const i = bisectDate(series, time, 1);
     const d0 = series[i - 1];
     const d1 = series[i];
     if (!d0) return d1;
     if (!d1) return d0;
-    return time.getTime() - d0.time.getTime() > d1.time.getTime() - time.getTime() ? d1 : d0;
+    return time.getTime() - d0.time.getTime() >
+      d1.time.getTime() - time.getTime()
+      ? d1
+      : d0;
   }
 
   function findBasalValue<T extends { timestamp?: number }>(
     series: T[],
-    time: Date
+    time: Date,
   ): T | undefined {
     if (!series || series.length === 0) return undefined;
     const timeMs = time.getTime();
@@ -625,7 +695,9 @@ export function createChartDataView(
       const gap = Math.abs(marker.time.getTime() - time.getTime());
       if (
         gap < nearestGap ||
-        (gap === nearestGap && nearest && marker.time.getTime() < nearest.time.getTime())
+        (gap === nearestGap &&
+          nearest &&
+          marker.time.getTime() < nearest.time.getTime())
       ) {
         nearest = marker;
         nearestGap = gap;
@@ -638,26 +710,28 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyFluid = (time: Date) => nearestTo(fluidMarkers, time);
-  const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
+  const findNearbyInvalidGlucose = (time: Date) =>
+    nearestTo(invalidGlucoseData, time);
   const findNearbyGlucose = (time: Date) => nearestTo(hoverGlucoseData, time);
   const isInvalidReading = (point: GlucosePoint) =>
     invalidGlucoseData.some((reading) => reading === point);
-  const findNearbyDeviceEvent = (time: Date) => nearestTo(deviceEventMarkers, time);
+  const findNearbyDeviceEvent = (time: Date) =>
+    nearestTo(deviceEventMarkers, time);
 
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
     time: Date,
-    findAll: false
+    findAll: false,
   ): T | undefined;
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
     time: Date,
-    findAll: true
+    findAll: true,
   ): T[];
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
     time: Date,
-    findAll: boolean
+    findAll: boolean,
   ): T | T[] | undefined {
     const timeMs = time.getTime();
     const predicate = (span: T) => {
@@ -668,17 +742,23 @@ export function createChartDataView(
     return findAll ? spans.filter(predicate) : spans.find(predicate);
   }
 
-  const findActivePumpMode = (time: Date) => findActiveSpan(displayPumpModeSpans, time, false);
-  const findActiveOverride = (time: Date) => findActiveSpan(displayOverrideSpans, time, false);
+  const findActivePumpMode = (time: Date) =>
+    findActiveSpan(displayPumpModeSpans, time, false);
+  const findActiveOverride = (time: Date) =>
+    findActiveSpan(displayOverrideSpans, time, false);
   const findActiveTemporaryTarget = (time: Date) =>
     findActiveSpan(displayTemporaryTargetSpans, time, false);
-  const findActiveProfile = (time: Date) => findActiveSpan(displayProfileSpans, time, false);
-  const findActiveActivities = (time: Date) => findActiveSpan(displayActivitySpans, time, true);
-  const findActiveTempBasal = (time: Date) => findActiveSpan(displayTempBasalSpans, time, false);
+  const findActiveProfile = (time: Date) =>
+    findActiveSpan(displayProfileSpans, time, false);
+  const findActiveActivities = (time: Date) =>
+    findActiveSpan(displayActivitySpans, time, true);
+  const findActiveTempBasal = (time: Date) =>
+    findActiveSpan(displayTempBasalSpans, time, false);
   const findActiveBasalDelivery = (time: Date) =>
     findActiveSpan(displayBasalDeliverySpans, time, false);
 
-  const findNearbySystemEvent = (time: Date) => nearestTo(displaySystemEvents, time);
+  const findNearbySystemEvent = (time: Date) =>
+    nearestTo(displaySystemEvents, time);
 
   function isStaleBasalTime(time: Date): boolean {
     if (!staleBasalData) return false;
@@ -909,7 +989,10 @@ export function createStaticChartView(options: {
         return options.now ?? options.range.to.getTime();
       },
       get lookbackHours() {
-        return (options.range.to.getTime() - options.range.from.getTime()) / 3_600_000;
+        return (
+          (options.range.to.getTime() - options.range.from.getTime()) /
+          3_600_000
+        );
       },
       get fullDataRange() {
         return options.range;
@@ -924,6 +1007,6 @@ export function createStaticChartView(options: {
         return rangeWithPredictions;
       },
     },
-    options.onSettled
+    options.onSettled,
   );
 }

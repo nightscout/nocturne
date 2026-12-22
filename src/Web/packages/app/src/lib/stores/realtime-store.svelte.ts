@@ -525,8 +525,8 @@ export class RealtimeStore {
   );
 
   /**
-   * Meter and calibration entries share the entries collection, but the current reading, its delta
-   * and its trend are the CGM's, matching the summary's `current` on `mills`.
+   * Meter and calibration entries share the entries collection, but the current reading and its
+   * trend are the CGM's, matching the summary's `current` on `mills`.
    */
   private sensorReadingsNewestFirst = $derived(
     this.entries.filter((e) => e.type === "sgv").sort((a, b) => (b.mills || 0) - (a.mills || 0))
@@ -536,19 +536,8 @@ export class RealtimeStore {
 
   demoMode = $derived(this.entries.some((e) => e.data_source === "demo-service"));
 
-  previousEntry = $derived(this.sensorReadingsNewestFirst[1] ?? null);
-
   /** Current glucose values */
   currentBG = $derived(this.currentEntry?.sgv ?? this.currentEntry?.mgdl ?? 0);
-  previousBG = $derived(this.previousEntry?.sgv ?? this.previousEntry?.mgdl ?? null);
-
-  bgDelta = $derived(
-    glucoseDelta(
-      this.currentEntry?.delta,
-      this.currentEntry?.sgv ?? this.currentEntry?.mgdl ?? null,
-      this.previousBG
-    )
-  );
 
   /**
    * Trend direction exactly as the reading carried it, empty when it carried none. Consumers render
@@ -1656,18 +1645,10 @@ export interface ClockGlucoseSource {
   readonly status?: GlucoseStatus;
 }
 
-/**
- * The change a surface may show: the reading's own delta, else the gap to the previous reading.
- * Null when there is neither, since a lone reading is not a rise from zero.
- */
-export function glucoseDelta(
-  carried: number | null | undefined,
-  currentBG: number | null | undefined,
-  previousBG: number | null | undefined
-): number | null {
-  if (carried != null) return carried;
-  if (currentBG == null || previousBG == null) return null;
-  return currentBG - previousBG;
+/** What the server says of the reading at a time. */
+interface SummaryReads {
+  statusOf(mills: number | undefined): GlucoseStatus | undefined;
+  changeOf(mills: number | undefined): number | null;
 }
 
 /**
@@ -1675,8 +1656,8 @@ export function glucoseDelta(
  * tiles, which cannot tell an absent reading from a real one.
  */
 export function clockGlucoseSourceOf(
-  store: Pick<RealtimeStore, "currentEntry" | "previousEntry" | "direction" | "demoMode">,
-  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
+  store: Pick<RealtimeStore, "currentEntry" | "direction" | "demoMode">,
+  reads?: SummaryReads
 ): ClockGlucoseSource {
   const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
@@ -1684,11 +1665,7 @@ export function clockGlucoseSourceOf(
       return mgdlOf(store.currentEntry);
     },
     get bgDelta() {
-      return glucoseDelta(
-        store.currentEntry?.delta,
-        mgdlOf(store.currentEntry),
-        mgdlOf(store.previousEntry)
-      );
+      return reads?.changeOf(store.currentEntry?.mills) ?? null;
     },
     get direction() {
       return store.direction;
@@ -1700,7 +1677,7 @@ export function clockGlucoseSourceOf(
       return store.demoMode;
     },
     get status() {
-      return statusOf?.(store.currentEntry?.mills);
+      return reads?.statusOf(store.currentEntry?.mills);
     },
   };
 }
@@ -1715,14 +1692,12 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 /**
  * Get the clock's glucose source. Prefers an explicitly-provided {@link ClockGlucoseSource} (public
  * clock); falls back to the realtime store so authenticated clock previews keep working unchanged.
- * `statusOf` gives the fallback source the server's range for a reading; a provided source carries
- * its own.
+ * `reads` gives the fallback source the server's range and change for a reading; a provided source
+ * carries its own.
  */
-export function getClockGlucoseSource(
-  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
-): ClockGlucoseSource {
+export function getClockGlucoseSource(reads?: SummaryReads): ClockGlucoseSource {
   return (
     getContext<ClockGlucoseSource>(CLOCK_GLUCOSE_SOURCE_KEY) ??
-    clockGlucoseSourceOf(getRealtimeStore(), statusOf)
+    clockGlucoseSourceOf(getRealtimeStore(), reads)
   );
 }

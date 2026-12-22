@@ -25,7 +25,6 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { getGlucoseStatusClass } from "#lib/utils/glucose-status.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import {
     formatGlucoseDelta,
     bgLabel,
@@ -35,7 +34,10 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import Clock from "@lucide/svelte/icons/clock";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -89,7 +91,7 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(currentTime.getTime() - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
