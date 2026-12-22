@@ -1,0 +1,170 @@
+using System.Text.Json;
+using Nocturne.API.Configuration;
+using Nocturne.API.Services.V4;
+using Nocturne.Infrastructure.Data.Mappers;
+using V4Models = Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Tests.Services.V4;
+
+/// <summary>
+/// What a temp basal delivers when its upload or edit sends a rate or length that is there and cannot be read, or
+/// none at all: unknown is stored as unknown, never as 0 U/h.
+/// </summary>
+[Trait("Category", "Unit")]
+public class TreatmentDecomposerUnreadableTempBasalTests
+{
+    private const long Start = 1_780_000_000_000;
+
+    private static Treatment Sent(string fields, long at = Start) =>
+        JsonSerializer.Deserialize<Treatment>(
+            $$"""{"eventType":"Temp Basal","mills":{{at}},{{fields}}}""", NightscoutJsonBody.Options)!;
+
+    private static V4Models.TempBasal Written(Treatment treatment, V4Models.TempBasal? stored = null)
+    {
+        var written = TreatmentDecomposer.MapToTempBasal(treatment, correlationId: null, stored);
+        TreatmentDecomposer.SettleAgainstStored(written, treatment, stored);
+        return written;
+    }
+
+    private static V4Models.TempBasal Row(
+        double? rate, double? minutes, double? percent = null, double? scheduled = null, bool fromSchedule = false) => new()
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
+            EndTimestamp = minutes is { } length ? DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime.AddMinutes(length) : null,
+            Rate = rate,
+            Percent = percent,
+            ScheduledRate = scheduled,
+            RateFromSchedule = fromSchedule,
+            Origin = V4Models.TempBasalOrigin.Manual,
+            OriginEvidence = V4Models.TempBasalOriginEvidence.Uploader,
+        };
+
+    private static double? Minutes(V4Models.TempBasal temp) => (temp.EndTimestamp - temp.StartTimestamp)?.TotalMinutes;
+
+    [Theory]
+    [InlineData("\"rate\":\"0,8\",\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":{},\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":true,\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":\"0,8\",\"insulin\":0.4,\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":\"0,8\",\"absolute\":0.8,\"duration\":30", 0.8, 30d)]
+    [InlineData("\"rate\":\"0,8\"", null, 0d)]
+    [InlineData("\"rate\":\"0.8\",\"duration\":\"30\"", 0.8, 30d)]
+    [InlineData("\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":null,\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":\"\",\"duration\":30", null, 30d)]
+    [InlineData("\"rate\":0,\"duration\":30", 0d, 30d)]
+    [InlineData("\"duration\":0", 0d, 0d)]
+    [InlineData("\"notes\":\"cancel\"", 0d, 0d)]
+    [InlineData("\"reason\":\"suspend\",\"duration\":30", 0d, 30d)]
+    [InlineData("\"reason\":\"suspend\",\"rate\":\"0,8\",\"duration\":30", 0d, 30d)]
+    [InlineData("\"absolute\":0.8,\"duration\":\"30 min\"", null, null)]
+    [InlineData("\"percent\":-50,\"duration\":\"30 min\"", null, null)]
+    [InlineData("\"absolute\":0.8,\"duration\":\"30 min\",\"durationInMilliseconds\":1800000", 0.8, 30d)]
+    public void A_new_temp_stores_what_it_was_sent_with_and_no_zero_for_what_is_unknown(
+        string fields, double? rate, double? minutes)
+    {
+        var written = Written(Sent(fields));
+
+        (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
+    [Fact]
+    public void A_percent_beside_an_unreadable_rate_decides()
+    {
+        var written = Written(Sent("\"percent\":-50,\"rate\":\"0,8\",\"duration\":30"));
+
+        (written.Percent, written.Rate, Minutes(written)).Should().Be((-50d, null, 30d));
+    }
+
+    [Fact]
+    public void An_unreadable_rate_over_a_percent_temp_keeps_its_percent_and_uploaded_rate()
+    {
+        var stored = Row(0.7, 30, percent: -30, scheduled: 1.0);
+
+        foreach (var fields in new[] { "\"rate\":\"0,7\",\"duration\":30", "\"percent\":-30,\"rate\":\"0,7\",\"duration\":30" })
+        {
+            var written = Written(Sent(fields), stored);
+            (written.Percent, written.Rate, written.ScheduledRate).Should().Be((-30d, 0.7, 1.0), fields);
+        }
+    }
+
+    [Fact]
+    public void An_unreadable_rate_over_a_temp_resolved_from_the_schedule_leaves_it_to_be_resolved_again()
+    {
+        var written = Written(Sent("\"rate\":\"0,8\",\"duration\":30"), Row(0.4, 30, percent: -50, scheduled: 0.8, fromSchedule: true));
+
+        (written.Percent, written.Rate).Should().Be((-50d, null));
+    }
+
+    [Fact]
+    public void A_changed_percent_beside_an_unreadable_rate_does_not_keep_the_old_rate()
+    {
+        var written = Written(Sent("\"percent\":-10,\"rate\":\"0,9\",\"duration\":30"), Row(0.7, 30, percent: -30, scheduled: 1.0));
+
+        (written.Percent, written.Rate).Should().Be((-10d, null));
+    }
+
+    [Fact]
+    public void An_unreadable_rate_does_not_make_a_stored_suspend_a_temp_of_zero()
+    {
+        var stored = Written(Sent("\"reason\":\"suspend\",\"duration\":30"));
+
+        Written(Sent("\"rate\":\"0,8\",\"duration\":30,\"automatic\":false"), stored).Rate.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_replacement_with_no_rate_drops_the_stored_one_as_unknown()
+    {
+        Written(Sent("\"duration\":30"), Row(0.8, 30)).Rate.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_unreadable_duration_keeps_the_stored_length_from_a_moved_start()
+    {
+        var written = Written(Sent("\"absolute\":0.8,\"duration\":\"30 min\"", at: Start + 60_000), Row(0.8, 30));
+
+        written.StartMills.Should().Be(Start + 60_000);
+        (written.Rate, Minutes(written)).Should().Be((0.8, 30d));
+    }
+
+    [Fact]
+    public void A_resend_of_an_unreadable_duration_leaves_the_temp_open_and_unknown()
+    {
+        var resend = () => Sent("\"absolute\":0.8,\"duration\":\"30 min\"");
+
+        var written = Written(resend(), Written(resend()));
+
+        (written.Rate, written.EndTimestamp).Should().Be((null, (DateTime?)null));
+    }
+
+    /// <summary>A temp with no end is served as <c>duration</c> 0, so its read sent back is no statement of a length.</summary>
+    [Fact]
+    public void The_served_document_of_an_unknown_temp_sent_back_whole_leaves_it_open_and_unknown()
+    {
+        var served = JsonSerializer.Serialize(TempBasalToTreatmentMapper.ToTreatment(Row(null, null)));
+
+        var written = Written(JsonSerializer.Deserialize<Treatment>(served, NightscoutJsonBody.Options)!, Row(null, null));
+
+        (written.Rate, written.EndTimestamp).Should().Be((null, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData("\"absolute\":0.8,\"duration\":30", 0.8, 30d)]
+    [InlineData("\"duration\":30", null, 30d)]
+    [InlineData("\"absolute\":0,\"duration\":0", 0d, 0d)]
+    [InlineData("\"absolute\":0.8,\"duration\":0", 0.8, 0d)]
+    public void An_edit_that_states_a_length_or_a_rate_beside_one_closes_an_unknown_temp(string fields, double? rate, double minutes)
+    {
+        var written = Written(Sent(fields), Row(null, null));
+
+        (written.Rate, Minutes(written)).Should().Be((rate, (double?)minutes));
+    }
+
+    [Fact]
+    public void The_duration_zero_and_rate_of_an_open_temp_sent_back_close_it_as_sent()
+    {
+        var written = Written(Sent("\"absolute\":0.8,\"duration\":0"), Row(0.8, null));
+
+        (written.Rate, Minutes(written)).Should().Be((0.8, (double?)0));
+    }
+}

@@ -206,10 +206,10 @@ public class SummaryService : ISummaryService
 
         var profileBasals = profileData.Basal;
         // NIGHTSCOUT-COMPAT: Nightscout reads only absolute here and reports a percent temp as 0 U/h, a
-        // suspension. A percent temp reports the rate it delivers, and one whose rate is unknown is
+        // suspension. A percent temp reports the rate it delivers, and any temp whose rate is unknown is
         // left out so the profile basal shows through.
         var temps = tempBasals
-            .Where(temp => temp.Percent is null || (temp.Absolute ?? temp.DeliveredRate) is not null)
+            .Where(temp => (temp.Absolute ?? temp.DeliveredRate) is not null)
             .Select(temp => new SummaryTempBasal
             {
                 Start =

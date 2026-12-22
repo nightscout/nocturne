@@ -2547,7 +2547,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// pump accepts a temp longer than <see cref="TempBasal.MaxDuration"/>, so no record with no end
     /// delivers past it, even where its own stream's next record comes days later after an upload
     /// gap. A mirror whose earlier records are not in the input reads
-    /// as a successor, so a reader fetches with lookback before the window.
+    /// as a successor, so a reader fetches with lookback before the window. A record with no end and no
+    /// rate also ends where the pump next suspends or resumes: past that its unknown delivery would hide a known one.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2609,6 +2610,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var bound = tb.EndMills is null
                     ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
                     : untilMills;
+                if (tb is { EndMills: null, Rate: null, Origin: not TempBasalOrigin.Suspended })
+                    bound = Math.Min(bound, suspensions.NextRecordedChange(tb.StartMills));
                 var declaredEnd = tb.EndMills ?? Math.Max(bound, tb.StartMills);
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
                 covered.ForEachGap(tb.StartMills, end, (start, stop) => result.Add(tb.WithSpan(start, stop)));

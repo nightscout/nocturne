@@ -45,6 +45,10 @@ public sealed class PumpSuspensions
     /// </summary>
     public IReadOnlyList<long> RecordedChanges { get; }
 
+    /// <summary>The first of <see cref="RecordedChanges"/> after <paramref name="mills"/>, or <see cref="long.MaxValue"/>.</summary>
+    public long NextRecordedChange(long mills) =>
+        RecordedChanges.Where(at => at > mills).DefaultIfEmpty(long.MaxValue).Min();
+
     /// <summary>
     /// For each suspension still open, the time in which a delivery ends it (<see cref="ResumedBy"/>):
     /// after its start and before <see cref="TempBasal.MaxDuration"/> has passed.

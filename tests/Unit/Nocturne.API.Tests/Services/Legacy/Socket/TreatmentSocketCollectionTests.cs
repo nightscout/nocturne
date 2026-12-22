@@ -4,9 +4,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Mappers;
+using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -489,6 +492,53 @@ public class TreatmentSocketCollectionTests
 
         _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
         _saved!.Notes.Should().BeNull();
+    }
+
+    private static V4Models.TempBasal Written(Treatment treatment, V4Models.TempBasal? stored = null)
+    {
+        var written = TreatmentDecomposer.MapToTempBasal(treatment, correlationId: null, stored);
+        TreatmentDecomposer.SettleAgainstStored(written, treatment, stored);
+        return written;
+    }
+
+    [Theory]
+    [InlineData("""{"rate":"0,8","duration":30}""", null, 30d)]
+    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", null, null)]
+    [InlineData("""{"rate":0,"duration":30}""", 0d, 30d)]
+    public async Task A_dbAdd_of_a_temp_basal_stores_what_cannot_be_read_as_unknown(string fields, double? rate, double? minutes)
+    {
+        var document = JsonNode.Parse(fields)!.AsObject();
+        document["created_at"] = At;
+        document["eventType"] = "Temp Basal";
+
+        await _collection.AddAsync(document, CancellationToken.None);
+
+        var written = Written(_created.Single());
+        (written.Rate, (written.EndTimestamp - written.StartTimestamp)?.TotalMinutes).Should().Be((rate, minutes));
+    }
+
+    [Theory]
+    [InlineData("""{"rate":"1,2"}""", 0.8, 30d)]
+    [InlineData("""{"rate":"1,2","duration":45}""", 0.8, 45d)]
+    [InlineData("""{"duration":"45 min"}""", 0.8, 30d)]
+    [InlineData("""{"absolute":1.2,"duration":"45 min"}""", 1.2, 30d)]
+    public async Task A_dbUpdate_of_a_temp_basal_keeps_what_is_stored_of_a_value_that_cannot_be_read(
+        string set, double rate, double minutes)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(T0).UtcDateTime;
+        var stored = new V4Models.TempBasal
+        {
+            LegacyId = StoredId,
+            StartTimestamp = start,
+            EndTimestamp = start.AddMinutes(30),
+            Rate = 0.8,
+            Origin = V4Models.TempBasalOrigin.Manual,
+        };
+
+        (await Change(TempBasalToTreatmentMapper.ToTreatment(stored), set)).Should().BeTrue();
+
+        var written = Written(_saved!, stored);
+        (written.Rate, (written.EndTimestamp - written.StartTimestamp)?.TotalMinutes).Should().Be((rate, minutes));
     }
 
     [Fact]
