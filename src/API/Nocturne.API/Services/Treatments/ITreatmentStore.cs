@@ -167,7 +167,7 @@ internal abstract record StoredTreatment(Treatment Created)
     public string? Source { get; init; }
 
     /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
-    public StoredRow? NamedBy { get; init; }
+    public StoredTreatmentRow? NamedBy { get; init; }
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];

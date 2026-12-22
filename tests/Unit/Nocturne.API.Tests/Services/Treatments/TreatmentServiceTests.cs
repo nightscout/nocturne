@@ -569,7 +569,7 @@ public class TreatmentServiceTests
         var copy = new Treatment { Id = "1" };
         var row = Guid.CreateVersion7();
         var hiddenCopies = new HiddenTreatmentCopies();
-        Stores(hiddenCopies, new StoredTreatment.Unnamed(copy) { NamedBy = new StoredRow(typeof(Bolus), row), InsertedRows = [row] }, row);
+        Stores(hiddenCopies, new StoredTreatment.Unnamed(copy) { NamedBy = new StoredTreatmentRow(typeof(Bolus), row), InsertedRows = [row] }, row);
         ReadsCopies(readFails);
 
         await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
@@ -596,7 +596,7 @@ public class TreatmentServiceTests
             hiddenCopies,
             new StoredTreatment.Unnamed(meal)
             {
-                NamedBy = new StoredRow(typeof(Bolus), bolus.Id),
+                NamedBy = new StoredTreatmentRow(typeof(Bolus), bolus.Id),
                 Records = [bolus, carbs],
                 InsertedRows = [bolus.Id, carbs.Id],
             },
@@ -624,7 +624,7 @@ public class TreatmentServiceTests
             hiddenCopies,
             new StoredTreatment.Named(new Treatment { Id = row.ToString() }, 0)
             {
-                NamedBy = new StoredRow(typeof(Bolus), row),
+                NamedBy = new StoredTreatmentRow(typeof(Bolus), row),
                 InsertedRows = [row],
             },
             held);
@@ -643,7 +643,7 @@ public class TreatmentServiceTests
     public async Task CreateTreatmentsAsync_ATreatmentThatDoesNotReadBackAndIsInNoGroup_IsToldAsWritten()
     {
         var dose = new Treatment { Id = "1" };
-        var row = new StoredRow(typeof(Bolus), Guid.CreateVersion7());
+        var row = new StoredTreatmentRow(typeof(Bolus), Guid.CreateVersion7());
         Stores(new HiddenTreatmentCopies(), new StoredTreatment.Unnamed(dose) { NamedBy = row, InsertedRows = [row.Id] });
         ReadsCopies(fails: false);
 
@@ -660,7 +660,7 @@ public class TreatmentServiceTests
     [Fact]
     public async Task CreateTreatmentsAsync_WhenEveryTreatmentReadsBack_ReadsNoDuplicateGroup()
     {
-        var row = new StoredRow(typeof(Bolus), Guid.CreateVersion7());
+        var row = new StoredTreatmentRow(typeof(Bolus), Guid.CreateVersion7());
         var dose = new Treatment { Id = row.Id.ToString(), RecordId = row.Id };
         Stores(new HiddenTreatmentCopies(), new StoredTreatment.Named(dose, 0) { NamedBy = row, InsertedRows = [row.Id] });
         ReadsBack(dose);

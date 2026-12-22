@@ -14,7 +14,7 @@ internal sealed record CopyWrite(
     ILookup<Type, Guid> Hidden, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown);
 
 /// <summary>A stored row and the model it holds.</summary>
-internal readonly record struct StoredRow(Type Model, Guid Id);
+internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
 internal sealed record ServedChange(Treatment Served, bool Created);

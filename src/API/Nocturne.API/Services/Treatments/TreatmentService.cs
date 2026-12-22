@@ -413,7 +413,7 @@ internal class TreatmentService : ITreatmentService
     /// Whether <paramref name="read"/>, the read-back of a treatment <paramref name="row"/> names, shows that row or
     /// the meal it is half of. A row whose id its duplicate group is served under is named by a read that shows another.
     /// </summary>
-    private static bool IsShownBy(StoredRow row, Treatment? read) =>
+    private static bool IsShownBy(StoredTreatmentRow row, Treatment? read) =>
         read is not null && (read.RecordId is not { } shown || shown == row.Id || read.Id != row.Id.ToString());
 
     /// <summary>
@@ -428,7 +428,7 @@ internal class TreatmentService : ITreatmentService
     /// </remarks>
     private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
         IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, ILookup<Type, Guid> hidden,
-        IReadOnlySet<StoredRow> unshown)
+        IReadOnlySet<StoredTreatmentRow> unshown)
     {
         var insertedRows = stored.SelectMany(s => s.InsertedRows).ToHashSet();
         var updatedRows = stored.SelectMany(s => s.UpdatedRows).ToHashSet();
@@ -477,7 +477,7 @@ internal class TreatmentService : ITreatmentService
         }
 
         // A row that took its group over is served under the id of the copy clients hold.
-        bool IsHeld(StoredTreatment treatment, StoredRow row, ServedChange change) =>
+        bool IsHeld(StoredTreatment treatment, StoredTreatmentRow row, ServedChange change) =>
             treatment is StoredTreatment.Named
             && (row.Model == typeof(StateSpan)
                 ? hidden[row.Model].Any(span => !insertedRows.Contains(span) && !updatedRows.Contains(span))
