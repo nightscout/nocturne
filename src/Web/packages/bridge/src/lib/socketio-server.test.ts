@@ -2129,14 +2129,14 @@ describe('SocketIOServer storage category fan-out', () => {
       const glucoseOnly = await browser(port, grant(true, { categories: ['entries', 'glucose'] }));
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
 
-      await latestIs(glucoseOnly, 'status', status);
-      expect(glucoseOnly).toEqual([{ event: 'status', payload: status }]);
-      await latestIs(treatmentsReader, 'status', status);
+      await latestIs(glucoseOnly, 'configChanged', status);
+      expect(glucoseOnly).toEqual([{ event: 'configChanged', payload: status }]);
+      await latestIs(treatmentsReader, 'configChanged', status);
       expect(treatmentsReader).toEqual([
         { event: 'create', payload: bolus },
-        { event: 'status', payload: status },
+        { event: 'configChanged', payload: status },
       ]);
     } finally {
       await server.stop();
@@ -2172,7 +2172,6 @@ describe('SocketIOServer storage category fan-out', () => {
     server.broadcastDataUpdate({ data: [{ sgv: 120 }] }, 'rhys');
     server.broadcastTrackerUpdate({ id: 'tr1' }, 'rhys');
     server.broadcastTrackerDefinitionUpdate({ id: 'td1' }, 'rhys');
-    server.broadcastStatusUpdate({ status: 'ok' }, 'rhys');
     server.broadcastAnnouncement({ title: 'hi' }, 'rhys');
     server.broadcastAlarm('alarm', { level: 1 } as never, 'rhys');
     server.broadcastNotification({ title: 'n' }, 'rhys');
@@ -2211,7 +2210,7 @@ describe('SocketIOServer storage category fan-out', () => {
       const closing = { colName: 'care', recordType: 'bolus', doc: { id: 'b2', insulin: 1 } };
       server.broadcastStorageEvent('create', closing, 'rhys');
 
-      const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'status', 'announcement',
+      const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'announcement',
         'alarm', 'notification', 'syncProgress', 'configChanged'];
       await latestIs(member, 'create', closing);
       await latestIs(guest, 'create', closing);
@@ -2235,12 +2234,12 @@ describe('SocketIOServer storage category fan-out', () => {
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
       server.broadcastStorageEvent('create', { colName: 'entries', doc: { sgv: 120 } }, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
       guestSocket.emit('sentinel', status);
 
-      await latestIs(clamped, 'status', status);
+      await latestIs(clamped, 'configChanged', status);
       await latestIs(clampedGuest, 'sentinel', status);
-      expect(clamped).toEqual([{ event: 'status', payload: status }]);
+      expect(clamped).toEqual([{ event: 'configChanged', payload: status }]);
       expect(clampedGuest).toEqual([{ event: 'sentinel', payload: status }]);
     } finally {
       await server.stop();
@@ -2270,10 +2269,10 @@ describe('SocketIOServer storage category fan-out', () => {
       const member = await browser(port, grant(true, { categories: ['entries', 'care'] }));
 
       server.broadcastStorageEvent('create', { doc: { id: 'x' } }, 'rhys');
-      server.broadcastStatusUpdate(status, 'rhys');
+      server.broadcastConfigChanged(status, 'rhys');
 
-      await latestIs(member, 'status', status);
-      expect(member).toEqual([{ event: 'status', payload: status }]);
+      await latestIs(member, 'configChanged', status);
+      expect(member).toEqual([{ event: 'configChanged', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2347,11 +2346,11 @@ describe('SocketIOServer storage category fan-out', () => {
       relay.handleStorageUpdate({ colName: 'entries', doc: { _id: 'e1', sgv: 121 } });
       relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
       relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
-      relay.handleStatusUpdate({ status: 'ok' });
+      relay.handleConfigChanged(status);
       server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
       await latestIs(overview, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
-      await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('status'));
+      await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('configChanged'));
       const pings = overview.slice(0, -1);
       expect(pings.every(({ event, payload }) =>
         event === 'overviewUpdate' && JSON.stringify(payload) === JSON.stringify({ tenantId: TENANT_ID }))).toBe(true);

@@ -1232,14 +1232,6 @@ class SocketIOServer {
     this.alarmNsp?.to(alarmRoom(tenantSlug)).emit(event, payload);
   }
 
-  broadcastStatusUpdate(status: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
-
-    logger.debug(`Broadcasting status update${tenantSlug ? ` to tenant ${tenantSlug}` : ''}`);
-    target.emit('status', status);
-  }
-
   /** Emit a storage event to the sockets granted its category, read from `colName`. An event naming
    *  no category reaches no default-namespace socket: the tenant room holds members whose scopes
    *  do not cover every category. An event flagged {@link BEYOND_CLOCK_SKEW_FIELD} skips those
@@ -1317,14 +1309,6 @@ class SocketIOServer {
     if (!target) return;
     logger.debug(`Broadcasting configChanged${tenantSlug ? ` to tenant ${tenantSlug}` : ''}`);
     target.emit('configChanged', data);
-  }
-
-  // Send message to specific room
-  sendToRoom(room: string, event: string, data: unknown): void {
-    if (!this.io) return;
-
-    logger.debug(`Sending ${event} to room: ${room}`);
-    this.io.to(room).emit(event, data);
   }
 
   // Get server statistics

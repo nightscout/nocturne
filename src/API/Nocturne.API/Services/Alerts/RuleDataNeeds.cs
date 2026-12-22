@@ -93,6 +93,14 @@ public static class RuleDataNeeds
         return b.Build();
     }
 
+    /// <summary>What one leaf alone declares.</summary>
+    internal static DataNeedsSet Of(ConditionLeaf leaf)
+    {
+        var b = new NeedsBuilder();
+        VisitLeaf(leaf, b);
+        return b.Build();
+    }
+
     private static void VisitLeaf(ConditionLeaf leaf, NeedsBuilder b)
     {
         if (leaf.Kind is not { } kind) return;
