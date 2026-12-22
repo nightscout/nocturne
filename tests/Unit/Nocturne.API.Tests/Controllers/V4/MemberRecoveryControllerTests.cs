@@ -52,10 +52,14 @@ public sealed class MemberRecoveryControllerTests : IDisposable
         _roles.Setup(r => r.GetEffectivePermissionsAsync(_orphanMemberId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([Scope.GlucoseRead]);
         _loginCodes
-            .Setup(l => l.IssueAsync(
+            .Setup(l => l.IssueJudgedAsync(
                 It.IsAny<NocturneDbContext>(), It.IsAny<Guid>(), It.IsAny<LoginCodePurpose>(),
+                It.IsAny<Func<CancellationToken, Task<bool>>>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LoginCode("issued", DateTime.UtcNow.AddHours(24)));
+            .Returns(async (
+                    NocturneDbContext _, Guid _, LoginCodePurpose _, Func<CancellationToken, Task<bool>> allows,
+                    string? _, string? _, AuthAuditActor _, CancellationToken ct) =>
+                await allows(ct) ? new LoginCode("issued", DateTime.UtcNow.AddHours(24)) : null);
 
         _controller = Controller(AccountLinkRoutes.Off, new ControllerContext { HttpContext = new DefaultHttpContext() });
         SignIn(AuthType.SessionCookie, Scope.MembersManage, Scope.GlucoseRead);
@@ -96,8 +100,9 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     }
 
     private void NoCodeIssued() =>
-        _loginCodes.Verify(l => l.IssueAsync(
+        _loginCodes.Verify(l => l.IssueJudgedAsync(
             It.IsAny<NocturneDbContext>(), It.IsAny<Guid>(), It.IsAny<LoginCodePurpose>(),
+            It.IsAny<Func<CancellationToken, Task<bool>>>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
@@ -115,8 +120,9 @@ public sealed class MemberRecoveryControllerTests : IDisposable
         var result = await _controller.IssueRecoveryCode(_orphanId, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<LoginCode>();
-        _loginCodes.Verify(l => l.IssueAsync(
+        _loginCodes.Verify(l => l.IssueJudgedAsync(
             It.IsAny<NocturneDbContext>(), _orphanId, LoginCodePurpose.Recovery,
+            It.IsAny<Func<CancellationToken, Task<bool>>>(),
             It.IsAny<string?>(), It.IsAny<string?>(),
             It.Is<AuthAuditActor>(a => a.SubjectId == _adminId), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -208,6 +214,15 @@ public sealed class MemberRecoveryControllerTests : IDisposable
                 new MembershipFacts(Guid.CreateVersion7(), new TenantMemberAccess(new HashSet<string> { Scope.MembersManage }, false, accessEndsAt), new TenantMemberAccess(new HashSet<string> { Scope.MembersManage }, false, accessEndsAt), null))
             .StoreOn(_controller.ControllerContext.HttpContext);
 
+    /// <summary>The membership the issue reads again under its locks.</summary>
+    private void CallerIsStoredWithAccessUntil(DateTime accessEndsAt)
+    {
+        var caller = _context.TenantMembers.Single(m => m.SubjectId == _adminId);
+        caller.DirectPermissions = [Scope.MembersManage, Scope.GlucoseRead];
+        caller.AccessEndsAt = accessEndsAt;
+        _context.SaveChanges();
+    }
+
     private void OrphanAccessEndsAt(DateTime? accessEndsAt)
     {
         _context.TenantMembers.Single(m => m.Id == _orphanMemberId).AccessEndsAt = accessEndsAt;
@@ -236,6 +251,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     {
         var now = DateTime.UtcNow;
         CallerAccessEndsAt(now.AddDays(10));
+        CallerIsStoredWithAccessUntil(now.AddDays(10));
         OrphanAccessEndsAt(now.AddDays(10));
 
         (await _controller.IssueRecoveryCode(_orphanId, CancellationToken.None)).Should().BeOfType<OkObjectResult>();

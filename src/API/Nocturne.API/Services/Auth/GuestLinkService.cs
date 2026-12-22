@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -53,7 +54,7 @@ public class GuestLinkService : IGuestLinkService
     private readonly TimeProvider _time;
     private readonly ILogger<GuestLinkService> _logger;
 
-    /// <param name="contexts">Opens the unit of work a revoke runs on.</param>
+    /// <param name="contexts">Opens the unit of work a create or a revoke runs on.</param>
     /// <param name="grants">The stored grants.</param>
     /// <param name="sessionCache">Evicts a dismissed link's cached guest session.</param>
     /// <param name="grantRevocation">Stages a revoke and evicts the revoked grant's sessions.</param>
@@ -82,6 +83,7 @@ public class GuestLinkService : IGuestLinkService
         string label,
         string baseUrl,
         IReadOnlySet<string> creatorScopes,
+        CallerStanding? caller,
         IEnumerable<string>? scopes = null,
         bool limitTo24Hours = false,
         CancellationToken ct = default)
@@ -90,29 +92,40 @@ public class GuestLinkService : IGuestLinkService
 
         var scopeList = Scope.ValidateGrantScopes(requestedScopes, OAuthGrantTypes.Guest);
 
-        var activeCount = await GetActiveCountAsync(dataOwnerSubjectId, ct);
-        if (activeCount >= MaxActiveLinks)
-        {
-            throw new InputRefusedException(
-                $"Maximum of {MaxActiveLinks} active guest links reached for this data owner.");
-        }
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var grants = new OAuthGrantRepository(unit);
+        var (grantId, code) = await unit.CommitAsync(
+            async token =>
+            {
+                // The insert takes the same locks. They come first here, so the caller and the count are read under them.
+                await MemberCreations.LockMakerAsync(unit, creator, token);
+                await TenantMembershipRepository.RequireCallerAsync(unit, unit.Context.TenantId, caller, token);
 
-        var code = GenerateCode();
-        var hash = CredentialHash.GuestCode(code);
+                if (await grants.CountLiveGuestLinksAsync(dataOwnerSubjectId, Now(), token) >= MaxActiveLinks)
+                {
+                    throw new InputRefusedException(
+                        $"Maximum of {MaxActiveLinks} active guest links reached for this data owner.");
+                }
 
-        var grantId = await _grants.CreateMadeAsync(
-            new NewOAuthGrant(
-                ClientEntityId: null,
-                dataOwnerSubjectId,
-                OAuthGrantTypes.Guest,
-                scopeList,
-                label,
-                TokenHash: hash,
-                LegacySecretHash: null,
-                ExpiresAt: Now() + LinkLifetime,
-                limitTo24Hours),
-            creator,
-            ct);
+                var minted = GenerateCode();
+                var id = await grants.CreateMadeAsync(
+                    new NewOAuthGrant(
+                        ClientEntityId: null,
+                        dataOwnerSubjectId,
+                        OAuthGrantTypes.Guest,
+                        scopeList,
+                        label,
+                        TokenHash: CredentialHash.GuestCode(minted),
+                        LegacySecretHash: null,
+                        ExpiresAt: Now() + LinkLifetime,
+                        limitTo24Hours),
+                    creator,
+                    token);
+                await unit.Context.SaveChangesAsync(token);
+                return (Id: id, Code: minted);
+            },
+            verifySucceeded: (made, token) => grants.LandedAsync(made.Id, token),
+            ct: ct);
         var grant = await _grants.GetAsync(grantId, ct)
             ?? throw new InvalidOperationException($"Guest link {grantId} is not readable after its save.");
 
