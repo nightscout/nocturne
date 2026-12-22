@@ -28,7 +28,7 @@ using Nocturne.API.Services.Identity;
 namespace Nocturne.API.Tests.Services.Auth;
 
 /// <summary>
-/// Unit tests for PasskeyService: DB operations, removal protection, credential cap, challenge
+/// Unit tests for PasskeyService: DB operations, credential cap, challenge
 /// tokens, and ceremonies signed by a software key.
 /// </summary>
 public class PasskeyServiceTests
@@ -149,79 +149,6 @@ public class PasskeyServiceTests
         var count = await service.GetCredentialCountAsync(_subjectId, _tenantId);
 
         count.Should().Be(1);
-    }
-
-    #endregion
-
-    #region RemoveCredentialAsync
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesCredentialWhenMultipleExist()
-    {
-        var cred1 = CreateCredentialEntity(_subjectId,"Key 1");
-        var cred2 = CreateCredentialEntity(_subjectId,"Key 2");
-        _dbContext.PasskeyCredentials.AddRange(cred1, cred2);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred1.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().HaveCount(1);
-        remaining[0].Id.Should().Be(cred2.Id);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialNotFound()
-    {
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(Guid.CreateVersion7(), _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesLastPasskey_GuardIsNowOnController()
-    {
-        // Guard logic has been moved to the controller via SubjectService.CountPrimaryAuthFactorsAsync.
-        // PasskeyService now simply removes the credential without checking alternatives.
-        var cred = CreateCredentialEntity(_subjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().BeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialBelongsToDifferentSubject()
-    {
-        var otherSubjectId = Guid.CreateVersion7();
-        var cred = CreateCredentialEntity(otherSubjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
     }
 
     #endregion

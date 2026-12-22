@@ -1079,9 +1079,9 @@ public class PasskeyController : ControllerBase
         var tenantId = _tenantAccessor.TenantId;
 
         var username = UsernameRules.Normalize(request.Username);
+        var match = new EnrolmentMatch.Invite(username);
         var enrolling = await _enrolment.FindEnrollingAsync(
-            request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite, new EnrolmentMatch.Invite(username),
-            HttpContext.RequestAborted);
+            request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite, match, HttpContext.RequestAborted);
 
         if (enrolling is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
@@ -1091,7 +1091,7 @@ public class PasskeyController : ControllerBase
                 enrolling, request.AttestationResponseJson, tenantId,
                 HttpContext.SignInForEnrolment(
                     SignInEnrolment.Invite, "Invite Passkey", _oidcOptions, showsCodesWhenACodeIsOwed: true),
-                RemovalReason: "invite_rollback"),
+                Removal: new EnrolmentRemoval(match, "invite_rollback")),
             async stored =>
             {
                 try
@@ -1125,13 +1125,13 @@ public class PasskeyController : ControllerBase
                 return Ok(new PasskeyRegistrationResponse
                 {
                     Success = true,
-                    RecoveryCodes = completed.RecoveryCodes,
+                    RecoveryCodes = completed.Codes,
                     AccessToken = signedIn.Session.AccessToken,
                     RefreshToken = signedIn.Session.RefreshToken,
                     ExpiresIn = signedIn.Session.ExpiresInSeconds,
                 });
             case EnrolmentOutcome<AcceptMemberInviteResult>.Completed { SignIn: SignInOutcome.SecondFactorRequired } completed:
-                return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = completed.RecoveryCodes });
+                return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = completed.Codes });
             case EnrolmentOutcome<AcceptMemberInviteResult>.Completed { SignIn: SignInOutcome.Refused }:
                 return Problem(
                     detail: "The invite was accepted, but the account is no longer a member.",
@@ -1257,9 +1257,9 @@ public class PasskeyController : ControllerBase
             return Problem(detail: "Username and challenge token are required", statusCode: 400, title: "Bad Request");
 
         var username = UsernameRules.Normalize(request.Username);
+        var match = new EnrolmentMatch.Invite(username);
         var enrolling = await _enrolment.FindEnrollingAsync(
-            request.ChallengeToken, PasskeyRegistrationFlow.CreationLink, new EnrolmentMatch.Invite(username),
-            HttpContext.RequestAborted);
+            request.ChallengeToken, PasskeyRegistrationFlow.CreationLink, match, HttpContext.RequestAborted);
         if (enrolling is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
 
@@ -1277,7 +1277,7 @@ public class PasskeyController : ControllerBase
                 HttpContext.SignInForEnrolment(
                     SignInEnrolment.TenantInvite, "Invite Passkey", _oidcOptions, showsCodesWhenACodeIsOwed: true),
                 NotStored: () => tenantInvites.ReleaseAsync(claim.Value),
-                RemovalReason: "creation_link_rollback"),
+                Removal: new EnrolmentRemoval(match, "creation_link_rollback")),
             async stored =>
             {
                 TenantInviteOutcome<TenantCreationInviteRedeemed> created;
@@ -1293,6 +1293,7 @@ public class PasskeyController : ControllerBase
                         TenantInviteRefusalCode.InvalidRequest, "We could not make your site.");
                 }
 
+                // The owner membership is made with the tenant, so a created tenant is checked for it.
                 return new(
                     created.Value is { } tenant
                         ? new EnrolmentStanding.Member(tenant.TenantId)
@@ -1320,7 +1321,7 @@ public class PasskeyController : ControllerBase
                 return Ok(new TenantInviteRegistrationResponse
                 {
                     Success = true,
-                    RecoveryCodes = completed.RecoveryCodes,
+                    RecoveryCodes = completed.Codes,
                     AccessToken = signedIn.Session.AccessToken,
                     RefreshToken = signedIn.Session.RefreshToken,
                     ExpiresIn = signedIn.Session.ExpiresInSeconds,
@@ -1332,7 +1333,7 @@ public class PasskeyController : ControllerBase
                 return Ok(new TenantInviteRegistrationResponse
                 {
                     Success = true,
-                    RecoveryCodes = completed.RecoveryCodes,
+                    RecoveryCodes = completed.Codes,
                     Tenant = completed.Answer?.Value,
                     TenantRefusal = completed.Answer?.Refusal?.Message,
                 });

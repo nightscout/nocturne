@@ -114,10 +114,10 @@ public class SignInCompletionAllowlistTests
         },
         source => !SessionCookieNames.Any(name => source.Text.Contains(name, StringComparison.Ordinal)) ? [] :
             SourceMentions.Where(source, node => node is InvocationExpressionSyntax
-            {
-                Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Append" },
-                ArgumentList.Arguments: [var name, ..],
-            } && name.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+        {
+            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Append" },
+            ArgumentList.Arguments: [var name, ..],
+        } && name.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Any(id => SessionCookieNames.Contains(id.Identifier.ValueText))));
 
     private static readonly AllowlistFence TrustedClaimBuilders = new(

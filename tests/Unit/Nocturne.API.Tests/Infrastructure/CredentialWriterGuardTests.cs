@@ -580,7 +580,7 @@ public class CredentialWriterGuardTests
     {
         ObjectCreationExpressionSyntax { Type: var type } => TypeName(type),
         ImplicitObjectCreationExpressionSyntax
-        { Parent: EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } } } =>
+            { Parent: EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } } } =>
             TypeName(declaration.Type),
         _ => null,
     };

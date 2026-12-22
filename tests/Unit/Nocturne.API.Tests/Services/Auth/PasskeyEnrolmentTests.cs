@@ -77,14 +77,14 @@ public class PasskeyEnrolmentTests
 
     private PasskeyCeremony Ceremony(Func<Task>? notStored = null, bool showsCodesWhenACodeIsOwed = true) =>
         new(
-            new EnrollingSubject(_subjectId, "challenge", PasskeyRegistrationFlow.MemberInvite, _match),
+            new EnrollingSubject(_subjectId, "challenge", PasskeyRegistrationFlow.MemberInvite),
             "attestation",
             Tenant,
             new EnrolmentSignIn(
                 SignInEnrolment.Invite, new SessionContext(DeviceDescription: "Invite Passkey"), null, _delivery,
                 showsCodesWhenACodeIsOwed),
             notStored,
-            "rollback");
+            new EnrolmentRemoval(_match, "rollback"));
 
     private Task<EnrolmentOutcome<string>> CompleteAsync(
         EnrolmentStanding standing, Exception? failure = null, PasskeyCeremony? ceremony = null) =>
@@ -133,7 +133,7 @@ public class PasskeyEnrolmentTests
 
         var completed = outcome.Should().BeOfType<EnrolmentOutcome<string>.Completed>().Subject;
         completed.Answer.Should().Be("answer");
-        completed.RecoveryCodes.Should().Equal("code-1");
+        completed.Codes.Should().Equal("code-1");
         completed.SignIn.Should().BeOfType<SignInOutcome.SignedIn>();
         _steps.Should().Equal("store", "join", "session", "codes", "cookies");
     }
@@ -148,7 +148,7 @@ public class PasskeyEnrolmentTests
 
         var refused = member.Should().BeOfType<EnrolmentOutcome<string>.Completed>().Subject;
         refused.SignIn.Should().BeOfType<SignInOutcome.Refused>();
-        refused.RecoveryCodes.Should().BeEmpty();
+        refused.Codes.Should().BeEmpty();
         withoutTenant.Should().BeOfType<EnrolmentOutcome<string>.Completed>()
             .Which.SignIn.Should().BeOfType<SignInOutcome.SignedIn>();
         _steps.Should().NotContain(new[] { Removed, PasskeyRemoved });
@@ -167,7 +167,7 @@ public class PasskeyEnrolmentTests
 
         var completed = outcome.Should().BeOfType<EnrolmentOutcome<string>.Completed>().Subject;
         completed.SignIn.Should().BeOfType<SignInOutcome.SecondFactorRequired>();
-        completed.RecoveryCodes.Should().HaveCount(shows ? 1 : 0);
+        completed.Codes.Should().HaveCount(shows ? 1 : 0);
         _codes.Verify(c => c.GenerateFirstCodesAsync(_subjectId), shows ? Times.Once() : Times.Never());
     }
 
@@ -243,6 +243,33 @@ public class PasskeyEnrolmentTests
 
         (await act.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
         _log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception == undoFailure);
+    }
+
+    [Theory]
+    [InlineData(nameof(EnrolmentStanding.Refused))]
+    [InlineData(nameof(EnrolmentStanding.Unknown))]
+    public async Task A_failed_join_whose_ceremony_names_no_removal_is_logged_and_its_failure_is_rethrown(string standing)
+    {
+        var failure = new DbUpdateException("the join");
+
+        var act = () => CompleteAsync(Standing(standing), failure, Ceremony() with { Removal = null });
+
+        (await act.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
+        _log.Errors.Should().ContainSingle().Which.Should().Contain("names no removal");
+        _steps.Should().Equal("store", "join");
+    }
+
+    [Fact]
+    public async Task A_failed_sign_in_without_a_tenant_whose_ceremony_names_no_removal_is_logged_and_its_failure_is_rethrown()
+    {
+        var defect = new InvalidOperationException("a defect in the sign-in");
+        FailAt("codes", defect);
+
+        var act = () => CompleteAsync(new EnrolmentStanding.WithoutTenant(), ceremony: Ceremony() with { Removal = null });
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+        _log.Errors.Should().ContainSingle().Which.Should().Contain("names no removal");
+        _steps.Should().Equal("store", "join", "session", Withdrawn);
     }
 
     [Fact]
@@ -378,7 +405,7 @@ public class PasskeyEnrolmentTests
             "challenge", PasskeyRegistrationFlow.MemberInvite, _match, CancellationToken.None);
 
         enrolling.Should().Be(
-            found ? new EnrollingSubject(_subjectId, "challenge", PasskeyRegistrationFlow.MemberInvite, _match) : null);
+            found ? new EnrollingSubject(_subjectId, "challenge", PasskeyRegistrationFlow.MemberInvite) : null);
     }
 
     private Task GiveBack()

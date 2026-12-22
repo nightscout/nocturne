@@ -95,7 +95,7 @@ public sealed class PasskeyEnrolment
         }
 
         var memberships = await _members.GetTenantIdsForSubjectAsync(subjectId);
-        return memberships.Count == 0 ? new EnrollingSubject(subjectId, challengeToken, flow, match) : null;
+        return memberships.Count == 0 ? new EnrollingSubject(subjectId, challengeToken, flow) : null;
     }
 
     /// <summary>
@@ -230,11 +230,19 @@ public sealed class PasskeyEnrolment
     }
 
     /// <summary>
-    /// <see cref="UndoAsync"/> for an enrolment that is already failing: a store failure of the undo is
-    /// logged, so it cannot replace the failure being handled.
+    /// <see cref="UndoAsync"/> for an enrolment that is already failing: a store failure of the undo, or a
+    /// ceremony that names no removal, is logged, so it cannot replace the failure being handled.
     /// </summary>
     private async Task TryUndoAsync(PasskeyCeremony ceremony, PasskeyCredentialResult stored, EnrolmentStanding standing)
     {
+        if (ceremony.Removal is null
+            && standing is EnrolmentStanding.Refused or EnrolmentStanding.Unknown or EnrolmentStanding.WithoutTenant)
+        {
+            _logger.LogError(
+                "Enrolment: the ceremony names no removal, so subject {SubjectId} was kept", stored.SubjectId);
+            return;
+        }
+
         try
         {
             await UndoAsync(ceremony, stored, standing);
@@ -275,8 +283,8 @@ public sealed class PasskeyEnrolment
     /// </summary>
     private async Task<bool> TryRemoveAccountAsync(PasskeyCeremony ceremony, PasskeyCredentialResult stored)
     {
-        if (ceremony.Subject.Match is not { } match || ceremony.RemovalReason is not { } reason)
-            throw new InvalidOperationException("An enrolment whose account can be removed names its match and its reason.");
+        var (match, reason) = ceremony.Removal
+            ?? throw new InvalidOperationException("An enrolment whose account can be removed names its removal.");
 
         if (await _subjects.DeleteAbandonedEnrolmentAsync(
                 stored.SubjectId, match, stored.CredentialId, CancellationToken.None))
@@ -299,10 +307,13 @@ public sealed record StartedEnrolment(Guid SubjectId, PasskeyRegistrationOptions
 /// <param name="SubjectId">Resolved by the server, never taken from the request.</param>
 /// <param name="ChallengeToken">The challenge the ceremony answers.</param>
 /// <param name="Flow">The flow the challenge must have been minted for.</param>
-/// <param name="Match">What the options step left, checked again before the account is removed; null for
-/// setup, whose account is never removed.</param>
 public sealed record EnrollingSubject(
-    Guid SubjectId, string ChallengeToken, PasskeyRegistrationFlow Flow, EnrolmentMatch? Match = null);
+    Guid SubjectId, string ChallengeToken, PasskeyRegistrationFlow Flow);
+
+/// <summary>What removing the account an enrolment made needs.</summary>
+/// <param name="Match">What the options step left, checked again before the account is removed.</param>
+/// <param name="Reason">The reason the audit row gives. It decides nothing.</param>
+public sealed record EnrolmentRemoval(EnrolmentMatch Match, string Reason);
 
 /// <summary>What the complete step of an enrolment hands over.</summary>
 /// <param name="Subject">Who enrols.</param>
@@ -311,14 +322,15 @@ public sealed record EnrollingSubject(
 /// <param name="SignIn">The sign-in that ends the enrolment; null for one that signs no one in.</param>
 /// <param name="NotStored">Gives back what the flow took before the ceremony. Runs only when no passkey
 /// was stored, whether the ceremony was refused or threw.</param>
-/// <param name="RemovalReason">The reason the audit row gives when the account is removed. It decides nothing.</param>
+/// <param name="Removal">Null for a flow whose join never answers <see cref="EnrolmentStanding.Refused"/>,
+/// <see cref="EnrolmentStanding.Unknown"/> or <see cref="EnrolmentStanding.WithoutTenant"/>.</param>
 public sealed record PasskeyCeremony(
     EnrollingSubject Subject,
     string AttestationResponseJson,
     Guid TenantId,
     EnrolmentSignIn? SignIn = null,
     Func<Task>? NotStored = null,
-    string? RemovalReason = null);
+    EnrolmentRemoval? Removal = null);
 
 /// <summary>The sign-in an enrolment ends with.</summary>
 /// <param name="Enrolment">The enrolment the audit rows name.</param>
@@ -369,16 +381,23 @@ public abstract record EnrolmentStanding
     /// <summary>No request to join is stored. The pending account stays, so its options need not be asked again.</summary>
     public sealed record Unrequested : EnrolmentStanding;
 
-    /// <summary>The join took no one, so the account and its passkey would sign in nowhere.</summary>
+    /// <summary>
+    /// The join took no one, so the account and its passkey would sign in nowhere.
+    /// Needs <see cref="PasskeyCeremony.Removal"/>.
+    /// </summary>
     public sealed record Refused : EnrolmentStanding;
 
     /// <summary>
     /// A member nowhere, signed in all the same because this session is the account's only way in. No
     /// membership is checked for it, so <c>SignInCompletionAllowlistTests</c> pins who builds one.
+    /// Needs <see cref="PasskeyCeremony.Removal"/>.
     /// </summary>
     public sealed record WithoutTenant : EnrolmentStanding;
 
-    /// <summary>The join failed and may have landed: an account that did join keeps its passkey as its way in.</summary>
+    /// <summary>
+    /// The join failed and may have landed: an account that did join keeps its passkey as its way in.
+    /// Needs <see cref="PasskeyCeremony.Removal"/>.
+    /// </summary>
     public sealed record Unknown : EnrolmentStanding;
 }
 
@@ -396,8 +415,8 @@ public abstract record EnrolmentOutcome<T>
     /// <summary>A request to join is stored and waits for an owner. No one is signed in.</summary>
     public sealed record Waiting(T? Answer) : EnrolmentOutcome<T>;
 
-    /// <summary>The sign-in ran, whatever its outcome.</summary>
-    public sealed record Completed(T? Answer, SignInOutcome SignIn, List<string> RecoveryCodes) : EnrolmentOutcome<T>;
+    /// <summary>The sign-in ran, whatever its outcome. <paramref name="Codes"/> are the first recovery codes, if any were made.</summary>
+    public sealed record Completed(T? Answer, SignInOutcome SignIn, List<string> Codes) : EnrolmentOutcome<T>;
 
     /// <summary>The store failed while an account without a tenant was signed in, and the account is undone.</summary>
     public sealed record Undone(T? Answer, Exception Failure) : EnrolmentOutcome<T>;
