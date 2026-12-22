@@ -705,6 +705,66 @@ describe("RealtimeStore entry create batching", () => {
   });
 });
 
+describe("RealtimeStore current reading of two with one time", () => {
+  const NOW = Date.parse("2026-10-20T12:00:00Z");
+  const older = {
+    _id: "f0000000000000000000000f",
+    recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
+    type: "sgv",
+    sgv: 100,
+    mills: NOW,
+  };
+  const newer = {
+    _id: "0a000000000000000000000a",
+    recordId: "0198c2a4-1f3c-7c2d-9e55-6a1b2c3d4e5f",
+    type: "sgv",
+    sgv: 140,
+    mills: NOW,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["last", [older, newer]],
+    ["first", [newer, older]],
+  ])("is the newer record when it arrives %s", async (_, arrival) => {
+    const store = makeStore();
+
+    for (const doc of arrival) {
+      store.handleDataUpdate({ data: [doc] });
+      store.handleCreate({ colName: "entries", doc });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(store.currentEntry?.sgv).toBe(140);
+    store.destroy();
+  });
+
+  it("is the newer record when the other one was loaded by a read", () => {
+    const store = makeStore();
+    store.entries = [
+      sensorGlucoseToEntry({
+        id: older.recordId,
+        legacyApiId: older._id,
+        mgdl: older.sgv,
+        mills: NOW,
+      } as SensorGlucose),
+    ];
+
+    store.handleDataUpdate({ data: [newer] });
+
+    expect(store.currentEntry?.sgv).toBe(140);
+    store.destroy();
+  });
+});
+
 describe("RealtimeStore events for a REST-backfilled reading", () => {
   // The store keys a backfilled reading on the id the API serves it under, which is the
   // id the socket names it by.
