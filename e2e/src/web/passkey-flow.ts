@@ -3,9 +3,14 @@ import { expect } from "./fixtures.ts";
 
 const SESSION_COOKIE = ".Nocturne.AccessToken";
 
-/** Whether the browser holds a session for the host of `origin`. */
+/** Whether the browser holds a session that it sends to the host of `origin`. */
 export async function hasSession(page: Page, origin: string): Promise<boolean> {
-  return (await page.context().cookies(origin)).some((c) => c.name === SESSION_COOKIE && c.value !== "");
+  const host = new URL(origin).hostname;
+  // Playwright also lists a parent host's cookies for `origin`. A browser sends those only when they
+  // name a domain, which Playwright marks with a leading dot.
+  return (await page.context().cookies(origin)).some(
+    (c) => c.name === SESSION_COOKIE && c.value !== "" && (c.domain === host || c.domain.startsWith(".")),
+  );
 }
 
 /** Whether the web server's next answer to the remote function `name` sets the session cookie. */
