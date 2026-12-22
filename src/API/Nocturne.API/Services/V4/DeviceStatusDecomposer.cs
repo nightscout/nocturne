@@ -1224,7 +1224,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var suspends = priors.Where((p, i) => p.Suspended == true && i > 0 && priors[i - 1].Suspended != true)
             .Select(p => TransitionOf(p).At)
             .ToList();
-        var suspensions = folds.Select(f => SuspensionOf(f.Pump, f.Prior)).ToList();
+        var suspensions = folds.Select(f => SuspensionOf(f.Pump, f.Prior, successors.ContainsKey(f.Pump.Id))).ToList();
         var reported = new Dictionary<PumpTransition, V4Models.PumpSnapshot>();
         foreach (var (suspension, fold) in suspensions.Zip(folds))
         {
@@ -1260,22 +1260,23 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// It assumes one insulin pump a tenant, as alerting does: a second pump's resume can end the first one's
     /// suspension.
     /// </remarks>
-    private static PumpTransition? SuspensionOf(V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior)
+    private static PumpTransition? SuspensionOf(V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, bool foldedAgain)
     {
         if ((snapshot.Suspended == true) == (prior?.Suspended == true))
             return null;
         return snapshot.Suspended == true
-            ? SuspendOf(snapshot, snapshot.Device)
+            ? SuspendOf(snapshot, snapshot.Device, foldedAgain)
             : new PumpTransition.Resume(TransitionOf(snapshot)) { Prior = SuspendOf(prior!, snapshot.Device) };
     }
 
-    private static PumpTransition.Suspend SuspendOf(V4Models.PumpSnapshot snapshot, string? source) =>
+    private static PumpTransition.Suspend SuspendOf(V4Models.PumpSnapshot snapshot, string? source, bool foldedAgain = false) =>
         new(TransitionOf(snapshot))
         {
             Key = PumpSuspensionSpanKeys.OfStatus(snapshot.Id),
             Source = source,
             ArrivedAt = snapshot.CreatedAt,
             RepeatsAState = true,
+            FoldedAgain = foldedAgain,
         };
 
     /// <summary>The stored snapshots around those a fold reads.</summary>
@@ -1310,9 +1311,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         /// <remarks>
         /// The snapshot after a resume is folded again as its successor, and those after that one repeat its state.
         /// </remarks>
-        public Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
-            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyCollection<PumpTransition.Suspend>>([]);
+        public Task<SuspendsInsideCuts> SuspendsInsideAsync(
+            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+            IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct) =>
+            Task.FromResult(SuspendsInsideCuts.None);
+
+        /// <remarks>
+        /// None is named. The suspension a deleted span reported covers the suspended status after it: without it, that
+        /// status, folded again, opens a suspension that runs past a stored resume no fold reads again.
+        /// </remarks>
+        public Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
+            IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct) =>
+            Task.FromResult<IReadOnlySet<PumpTransition.Suspend>>(new HashSet<PumpTransition.Suspend>());
     }
 
     /// <summary>
