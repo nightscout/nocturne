@@ -22,23 +22,23 @@ function storeWith(entries: Entry[]): ClockSourceStore {
 }
 
 describe("clockGlucoseSourceOf server reads", () => {
-  it("asks for the range and change of the newest reading's time", () => {
+  it("asks for the range and change of the newest reading", () => {
     const store = storeWith([{ mills: MILLS, sgv: 120 } as Entry]);
-    const asked: (number | undefined)[] = [];
+    const asked: (Entry | null)[] = [];
     const source = clockGlucoseSourceOf(store, {
-      statusOf: (mills) => {
-        asked.push(mills);
+      statusOf: (reading) => {
+        asked.push(reading);
         return GlucoseStatus.High;
       },
-      changeOf: (mills) => {
-        asked.push(mills);
+      changeOf: (reading) => {
+        asked.push(reading);
         return 7;
       },
     });
 
     expect(source.status).toBe(GlucoseStatus.High);
     expect(source.bgDelta).toBe(7);
-    expect(asked).toEqual([MILLS, MILLS]);
+    expect(asked).toEqual([store.currentEntry, store.currentEntry]);
   });
 
   it("has no status and no change when nothing gives one", () => {

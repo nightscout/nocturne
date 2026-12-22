@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -15,6 +16,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -112,6 +114,25 @@ public class WidgetSummaryServiceStatusTests
         var summary = await NewService(Reading(40, minutesAgo)).GetSummaryAsync();
 
         summary.Current!.Status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(118.4)]
+    [InlineData(99.10010000000001)]
+    public async Task Current_carriesTheNumberAndTimeTheLiveEntryCarries(double mgdl)
+    {
+        var live = EntryProjection.FromSensorGlucose(new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Mgdl = mgdl, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+        });
+
+        var current = (await NewService(live).GetSummaryAsync()).Current!;
+
+        JsonSerializer.Serialize(current.Sgv).Should().Be(
+            JsonSerializer.SerializeToElement(live).GetProperty("sgv").GetRawText(),
+            "the web app matches the summary to the live reading by both");
+        current.Mills.Should().Be(live.Mills);
     }
 
     [Fact]

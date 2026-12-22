@@ -7,63 +7,85 @@ import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
 
-/** Newest reading whose summary refresh failed; its predecessor is no longer held. */
-let failedRefreshMills = $state<number | undefined>();
+/** What tells one reading from another in the store: a corrected reading keeps its time. */
+export interface ReadingIdentity {
+  readonly mills?: number;
+  readonly sgv?: number | null;
+  readonly mgdl?: number | null;
+}
+
+type Reading = ReadingIdentity | null | undefined;
 
 /**
- * Re-reads the shared summary once per new reading, so its server classification follows the
- * realtime store's newest entry. Call exactly once, from the layout that creates the store: every
- * reader of {@link currentGlucoseStatus} sees the refreshed query.
+ * The reading's time and value as one key, undefined with no reading. The store's entry and the
+ * summary's `sgv` both carry the stored mg/dL number unrounded, so they compare exactly.
+ */
+function readingKey(reading: Reading): string | undefined {
+  return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
+}
+
+/** The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. */
+function servedReading(reading: Reading) {
+  const key = readingKey(reading);
+  if (!key) return undefined;
+  const current = getSummary().current?.current;
+  return readingKey(current) === key ? current : undefined;
+}
+
+/** Newest reading whose summary refresh failed; its predecessor is no longer held. */
+let failedRefreshKey = $state<string | undefined>();
+
+/**
+ * Re-reads the shared summary once per new or corrected reading, so its server classification
+ * follows the realtime store's newest entry. Call exactly once, from the layout that creates the
+ * store: every reader of {@link currentGlucoseStatus} sees the refreshed query.
  *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.
  */
 export function refreshSummaryOnNewReading(
-  currentMills: () => number | undefined,
+  currentReading: () => Reading,
   enabled: () => boolean
 ): void {
   $effect(() => {
     if (!enabled()) return;
-    const mills = currentMills();
+    const key = readingKey(currentReading());
     const summary = untrack(() => getSummary());
     // Tracked so the effect runs once more when the first load lands: started before the
     // store had a reading, it may describe an older one than the store now shows.
     const firstLoadSettled = summary.ready;
-    if (!mills) return;
+    if (!key) return;
     untrack(() => {
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
       const firstLoadInFlight = !firstLoadSettled && summary.loading;
-      if (firstLoadInFlight || summary.current?.current?.mills === mills) return;
+      if (firstLoadInFlight || readingKey(summary.current?.current) === key) return;
       // The tile falls back to neutral until a later reading retries; there is nothing to report.
       summary.refresh().catch(() => {
-        failedRefreshMills = mills;
+        failedRefreshKey = key;
       });
     });
   });
 }
 
 /**
- * The server's status for the reading at `mills`. Undefined while the summary still describes
- * another reading, so a new value never wears the previous one's colour.
+ * The server's status for `reading`. Undefined while the summary still describes another reading,
+ * or this one before a correction, so a new value never wears the previous one's colour.
  */
-export function currentGlucoseStatus(mills: number | undefined): GlucoseStatus | undefined {
-  if (!mills) return undefined;
-  const current = getSummary().current?.current;
-  return current?.mills === mills ? current.status : undefined;
+export function currentGlucoseStatus(reading: Reading): GlucoseStatus | undefined {
+  return servedReading(reading)?.status;
 }
 
 /**
- * The server's change for the reading at `mills`, in mg/dL over 5 minutes. Null while the summary
- * still describes another reading, and when the server has none to give.
+ * The server's change for `reading`, in mg/dL over 5 minutes. Null while the summary still
+ * describes another reading, or this one before a correction, and when the server has none to
+ * give.
  */
-export function currentGlucoseChange(mills: number | undefined): number | null {
-  if (!mills) return null;
-  const current = getSummary().current?.current;
-  return current?.mills === mills ? (current.delta ?? null) : null;
+export function currentGlucoseChange(reading: Reading): number | null {
+  return servedReading(reading)?.delta ?? null;
 }
 
-/** What the server says of the reading at a time, for a source built over the realtime store. */
+/** What the server says of a reading, for a source built over the realtime store. */
 export const summaryReads = {
   statusOf: currentGlucoseStatus,
   changeOf: currentGlucoseChange,
@@ -149,7 +171,7 @@ export interface DisplayedGlucose {
 }
 
 interface GlucoseSource {
-  readonly currentEntry: { readonly mills?: number } | null | undefined;
+  readonly currentEntry: Reading;
   readonly currentBG: number;
   readonly direction: string;
   readFailed(list: "glucose"): boolean;
@@ -157,32 +179,34 @@ interface GlucoseSource {
 
 /**
  * A reading's value, trend and server status as one unit, so a tile never shows a new number in
- * another reading's colour. While the summary refresh for a newer reading is in flight the reading
- * displayed just before it stays up, for at most {@link PAIR_HOLD_MS} (a hidden tab throttles the
- * timer, so the wall clock is re-checked on visibilitychange and focus). A hold that expires or
- * whose refresh fails discards the pair for good, so an older reading can never come back after the
- * tile has moved on. Accepts an absent store. Call during component initialisation.
+ * another reading's colour. While the summary refresh for a newer reading, or for a corrected value
+ * of this one, is in flight the reading displayed just before it stays up, for at most
+ * {@link PAIR_HOLD_MS} (a hidden tab throttles the timer, so the wall clock is re-checked on
+ * visibilitychange and focus). A hold that expires or whose refresh fails discards the pair for
+ * good, so an older reading can never come back after the tile has moved on. Accepts an absent
+ * store. Call during component initialisation.
  */
 export function displayedGlucose(store: GlucoseSource | null | undefined): DisplayedGlucose {
   let lastPaired = $state.raw<
     Omit<DisplayedGlucose, "status" | "value" | "readFailed"> & {
+      key: string;
       mills: number;
       status: GlucoseStatus;
     }
   >();
-  let holdExpiredFor = $state<number | undefined>();
-  let arrivedMills: number | undefined;
-  let previousMills: number | undefined;
+  let holdExpiredFor = $state<string | undefined>();
+  let arrived: Reading;
+  let previousKey: string | undefined;
   let arrivedAt = 0;
 
   function expireIfElapsed() {
     if (
-      arrivedMills !== undefined &&
+      arrived &&
       Date.now() - arrivedAt >= PAIR_HOLD_MS &&
-      currentGlucoseStatus(arrivedMills) === undefined
+      currentGlucoseStatus(arrived) === undefined
     ) {
       lastPaired = undefined;
-      holdExpiredFor = arrivedMills;
+      holdExpiredFor = readingKey(arrived);
     }
   }
 
@@ -200,47 +224,52 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
   });
 
   $effect(() => {
-    const mills = store?.currentEntry?.mills;
-    if (!mills) return;
-    if (mills !== arrivedMills) {
-      previousMills = arrivedMills;
-      arrivedMills = mills;
+    const reading = store?.currentEntry;
+    const key = readingKey(reading);
+    if (!reading?.mills || !key) return;
+    const arrivedKey = readingKey(arrived);
+    if (key !== arrivedKey) {
+      previousKey = arrivedKey;
+      arrived = reading;
       arrivedAt = Date.now();
     }
-    const status = currentGlucoseStatus(mills);
+    const status = currentGlucoseStatus(reading);
     if (status !== undefined) {
-      if (failedRefreshMills === mills) failedRefreshMills = undefined;
+      if (failedRefreshKey === key) failedRefreshKey = undefined;
       lastPaired = {
-        mills,
+        key,
+        mills: reading.mills,
         currentBG: store!.currentBG,
-        bgDelta: currentGlucoseChange(mills),
+        bgDelta: currentGlucoseChange(reading),
         direction: store!.direction,
         status,
       };
       return;
     }
-    if (failedRefreshMills === mills) {
+    if (failedRefreshKey === key) {
       lastPaired = undefined;
       return;
     }
     const remaining = Math.max(0, PAIR_HOLD_MS - (Date.now() - arrivedAt));
     const timer = setTimeout(() => {
       lastPaired = undefined;
-      holdExpiredFor = mills;
+      holdExpiredFor = key;
     }, remaining);
     return () => clearTimeout(timer);
   });
 
   // Reads tracked state only, so every derived sees value and status flip together at expiry.
   function held() {
-    const mills = store?.currentEntry?.mills;
-    if (!mills || !lastPaired || lastPaired.mills === mills) return undefined;
+    const reading = store?.currentEntry;
+    const key = readingKey(reading);
+    if (!reading?.mills || !lastPaired || lastPaired.key === key) return undefined;
     // Until the effect has seen this reading, the last one it saw is the predecessor.
-    const previous = mills === arrivedMills ? previousMills : arrivedMills;
-    if (lastPaired.mills !== previous) return undefined;
-    if (currentGlucoseStatus(mills) !== undefined) return undefined;
-    if (holdExpiredFor === mills || failedRefreshMills === mills) return undefined;
-    const gap = mills - lastPaired.mills;
+    const arrivedKey = readingKey(arrived);
+    const previous = key === arrivedKey ? previousKey : arrivedKey;
+    if (lastPaired.key !== previous) return undefined;
+    if (currentGlucoseStatus(reading) !== undefined) return undefined;
+    if (holdExpiredFor === key || failedRefreshKey === key) return undefined;
+    const gap = reading.mills - lastPaired.mills;
     if (gap < 0 || gap > staleAfterMs(getSummary().current?.staleAfterMills)) return undefined;
     return lastPaired;
   }
@@ -258,13 +287,13 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     },
     get bgDelta() {
       const pair = held();
-      return pair ? pair.bgDelta : currentGlucoseChange(store?.currentEntry?.mills);
+      return pair ? pair.bgDelta : currentGlucoseChange(store?.currentEntry);
     },
     get direction() {
       return held()?.direction ?? store?.direction ?? "";
     },
     get status() {
-      return held()?.status ?? currentGlucoseStatus(store?.currentEntry?.mills);
+      return held()?.status ?? currentGlucoseStatus(store?.currentEntry);
     },
     // Stryker disable next-line BlockStatement: only browser tests mount displayedGlucose; displayed-glucose.svelte.test.ts "says the readings did not load while the store's glucose read is failed" fails on it
     get readFailed() {

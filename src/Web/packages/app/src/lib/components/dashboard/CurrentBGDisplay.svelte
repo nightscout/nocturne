@@ -199,9 +199,11 @@
           >{announcement}</span
         >
         <div class="ns-major-pills">
-          <span data-pill-flip class="contents">
-            <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
-          </span>
+          {#if displayBgDelta}
+            <span data-pill-flip class="contents">
+              <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
+            </span>
+          {/if}
           {#if railItems.includes(RailItemId.Iob)}
             <IOBPill
               data={realtimeStore.pillsData.iob}

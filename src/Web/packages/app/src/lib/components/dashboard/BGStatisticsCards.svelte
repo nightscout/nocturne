@@ -27,7 +27,7 @@
   const realtimeStore = getRealtimeStore();
 
   // Use realtime store values as fallback when props not provided
-  const rawBgDelta = $derived(bgDelta ?? currentGlucoseChange(realtimeStore.currentEntry?.mills));
+  const rawBgDelta = $derived(bgDelta ?? currentGlucoseChange(realtimeStore.currentEntry));
   const units = $derived(glucoseUnits.current);
   const displayBgDelta = $derived(formatGlucoseDelta(rawBgDelta, units));
   const unitLabel = $derived(getUnitLabel(units));

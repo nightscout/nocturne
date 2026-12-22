@@ -26,7 +26,9 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status?: string; delta?: number } | undefined,
+  current: undefined as
+    | { mills: number; sgv?: number; status?: string; delta?: number }
+    | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -111,7 +113,7 @@ describe("SidebarGlucoseWidget", () => {
     GlucoseStatus.UrgentHigh,
   ])("shows no range text for a %s reading, expanded or collapsed", async (status) => {
     reading(141);
-    summary.current = { mills: store.currentEntry!.mills, status, delta: 5 };
+    summary.current = { ...store.currentEntry!, status, delta: 5 };
 
     const expanded = render(SidebarGlucoseWidget);
     const collapsed = render(CollapsedHarness);
@@ -136,10 +138,10 @@ describe("SidebarGlucoseWidget", () => {
     reading(141);
     store.direction = name;
 
-    for (const Component of [SidebarGlucoseWidget, CollapsedHarness]) {
+    for (const mount of [() => render(SidebarGlucoseWidget), () => render(CollapsedHarness)]) {
       for (const delta of [undefined, 5]) {
-        summary.current = { mills: store.currentEntry!.mills, delta };
-        const { container, unmount } = render(Component);
+        summary.current = { ...store.currentEntry!, delta };
+        const { container, unmount } = mount();
         await expect.element(page.getByText("141").first()).toBeInTheDocument();
         const states = container.querySelectorAll("[data-slot='glucose-value-indicator']").length;
         expect(states).toBeGreaterThan(0);
@@ -151,7 +153,7 @@ describe("SidebarGlucoseWidget", () => {
 
   it("shows an unknown direction as unknown, not as a flat arrow", async () => {
     reading(141);
-    summary.current = { mills: store.currentEntry!.mills, delta: 0 };
+    summary.current = { ...store.currentEntry!, delta: 0 };
 
     const { container } = render(SidebarGlucoseWidget);
 
@@ -162,7 +164,7 @@ describe("SidebarGlucoseWidget", () => {
   it("shows no change, not 0, when the server serves none", async () => {
     reading(141);
     store.direction = "Flat";
-    summary.current = { mills: store.currentEntry!.mills };
+    summary.current = { ...store.currentEntry! };
 
     const { container } = render(SidebarGlucoseWidget);
 
@@ -197,7 +199,7 @@ describe("SidebarGlucoseWidget", () => {
     const neutral = await tileClass();
     unclassified.unmount();
 
-    summary.current = { mills: store.currentEntry!.mills, status: GlucoseStatus.High };
+    summary.current = { ...store.currentEntry!, status: GlucoseStatus.High };
     render(SidebarGlucoseWidget);
 
     expect(neutral).toBeDefined();

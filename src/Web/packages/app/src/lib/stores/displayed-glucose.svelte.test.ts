@@ -8,7 +8,7 @@ import {
 } from "./current-glucose-status.svelte";
 
 interface Summary {
-  current?: { mills: number; status?: GlucoseStatus; delta?: number };
+  current?: { mills: number; sgv: number; status?: GlucoseStatus; delta?: number };
 }
 
 const holder = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ const summaryState = $state<{ current?: Summary }>({});
 holder.state = summaryState;
 
 const source = $state({
-  currentEntry: null as { mills: number } | null,
+  currentEntry: null as { mills: number; sgv: number } | null,
   currentBG: 0,
   direction: "",
   glucoseFailed: false,
@@ -41,7 +41,7 @@ function mount() {
   roots.push(
     $effect.root(() => {
       refreshSummaryOnNewReading(
-        () => source.currentEntry?.mills,
+        () => source.currentEntry,
         () => true
       );
       pair = displayedGlucose(source as never);
@@ -52,14 +52,20 @@ function mount() {
 }
 
 function reading(mills: number, bg: number) {
-  source.currentEntry = { mills };
+  source.currentEntry = { mills, sgv: bg };
   source.currentBG = bg;
   source.direction = "Flat";
   flushSync();
 }
 
-function summaryLands(mills: number, status: GlucoseStatus, delta?: number) {
-  summaryState.current = { current: { mills, status, delta } };
+/** The summary read for the store's reading at `mills`, or for `sgv` when it differs. */
+function summaryLands(
+  mills: number,
+  status: GlucoseStatus,
+  delta?: number,
+  sgv = source.currentBG
+) {
+  summaryState.current = { current: { mills, sgv, status, delta } };
   flushSync();
 }
 
@@ -143,6 +149,40 @@ describe("displayedGlucose", () => {
     flushSync();
 
     expect([pair.currentBG, pair.bgDelta]).toEqual([250, null]);
+  });
+
+  it("reads the summary again for a corrected value, and never gives it the old change", () => {
+    const pair = mount();
+    reading(1_000_000, 100);
+    summaryLands(1_000_000, GlucoseStatus.InRange, 2);
+    holder.refresh.mockClear();
+
+    reading(1_000_000, 150);
+    expect(holder.refresh).toHaveBeenCalledTimes(1);
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([100, 2, GlucoseStatus.InRange]);
+
+    summaryLands(1_000_000, GlucoseStatus.High, 52);
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([150, 52, GlucoseStatus.High]);
+  });
+
+  it("shows a corrected value with no change or status once the hold expires", () => {
+    const pair = mount();
+    reading(1_000_000, 100);
+    summaryLands(1_000_000, GlucoseStatus.InRange, 2);
+
+    reading(1_000_000, 150);
+    vi.advanceTimersByTime(PAIR_HOLD_MS);
+    flushSync();
+
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([150, null, undefined]);
+  });
+
+  it("shows no change or status while the summary describes the value before a correction", () => {
+    const pair = mount();
+    reading(1_000_000, 150);
+    summaryLands(1_000_000, GlucoseStatus.InRange, 2, 100);
+
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([150, null, undefined]);
   });
 
   it("reports no delta for a held reading that had none, not the new reading's", () => {

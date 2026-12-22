@@ -55,7 +55,9 @@ const { now, store, settings, summary } = vi.hoisted(() => {
     },
     settings: { features: { trackerPills: { enabled: false } } },
     summary: {
-      current: undefined as { mills: number; status: string; delta?: number } | undefined,
+      current: undefined as
+        | { mills: number; sgv: number; status: string; delta?: number }
+        | undefined,
     },
   };
 });
@@ -92,7 +94,7 @@ const pills = () =>
 describe("CurrentBGDisplay layout=nightscout", () => {
   beforeEach(() => {
     glucoseChartLookback.current = 4;
-    summary.current = { mills: now, status: GlucoseStatus.InRange, delta: -4 };
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange, delta: -4 };
   });
 
   afterEach(() => {
@@ -117,7 +119,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("colours the reading by its status and names no range", async () => {
-    summary.current = { mills: now, status: GlucoseStatus.High };
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.High };
     render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
@@ -145,6 +147,15 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     });
     const flipped = document.querySelectorAll("[data-pill-flip] [data-pill]");
     expect(flipped).toHaveLength(2);
+  });
+
+  it("leaves out the delta pill when the server has no change", async () => {
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange };
+    render(CurrentBGDisplay, { layout: "nightscout" });
+
+    await expect.element(header()).toBeInTheDocument();
+    await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("IOB"));
+    expect(pills().map((p) => p.label)).not.toContain("mg/dL");
   });
 
   it("words the loop pill as Nightscout does", async () => {

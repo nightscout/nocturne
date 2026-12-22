@@ -908,7 +908,6 @@ static double MapY(const Scale& sc, double v) {
     return sc.h - (v - sc.vMin) / sc.vSpan * sc.h;
 }
 
-// UI-thread: push one snapshot's values into the live widget.
 // The age past which a reading is stale: the person's setting, else the server's, else the default.
 static double StaleAfterMs(const GlucoseSnapshot& s) {
     if (g_settings.staleAfterSeconds > 0) return g_settings.staleAfterSeconds * 1000.0;
@@ -916,6 +915,7 @@ static double StaleAfterMs(const GlucoseSnapshot& s) {
     return kStaleAfterMinutes * 60.0 * 1000.0;
 }
 
+// UI-thread: push one snapshot's values into the live widget.
 static void ApplyWidget(const GlucoseSnapshot& s) {
     FrameworkElement root{nullptr};
     {

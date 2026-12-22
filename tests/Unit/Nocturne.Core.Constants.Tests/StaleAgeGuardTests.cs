@@ -47,6 +47,8 @@ public partial class StaleAgeGuardTests
             "The time since the pump last synced, not the age of a glucose reading."),
         ("src/Core/Nocturne.Core.Models/ClockFaceModels.cs", "StaleMinutes", ClockSetting),
         ("src/Web/packages/app/src/lib/components/clock-builder/DisplaySettings.svelte", "staleMinutes", ClockSetting),
+        ("src/API/Nocturne.API/Services/BolusWizard/BwpSandbox.cs", "CurrentForMills",
+            "The bolus wizard preview mirrors Nightscout."),
         ("src/Core/Nocturne.Core.Clinical/Sleep/SleepReportCalculator.cs", "GlucoseStalenessLimit", Sleep),
         ("src/Web/packages/app/src/lib/components/reports/sleep/single-night/Hypnogram.svelte", "GLUCOSE_STALENESS_MS", Sleep),
         ("src/API/Nocturne.API/Services/Alerts/AlertChannelNotice.cs", "Freshness", Notice),

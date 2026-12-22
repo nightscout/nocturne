@@ -1645,10 +1645,10 @@ export interface ClockGlucoseSource {
   readonly status?: GlucoseStatus;
 }
 
-/** What the server says of the reading at a time. */
+/** What the server says of a reading. */
 interface SummaryReads {
-  statusOf(mills: number | undefined): GlucoseStatus | undefined;
-  changeOf(mills: number | undefined): number | null;
+  statusOf(reading: Entry | null): GlucoseStatus | undefined;
+  changeOf(reading: Entry | null): number | null;
 }
 
 /**
@@ -1665,7 +1665,7 @@ export function clockGlucoseSourceOf(
       return mgdlOf(store.currentEntry);
     },
     get bgDelta() {
-      return reads?.changeOf(store.currentEntry?.mills) ?? null;
+      return reads?.changeOf(store.currentEntry) ?? null;
     },
     get direction() {
       return store.direction;
@@ -1677,7 +1677,7 @@ export function clockGlucoseSourceOf(
       return store.demoMode;
     },
     get status() {
-      return reads?.statusOf(store.currentEntry?.mills);
+      return reads?.statusOf(store.currentEntry);
     },
   };
 }

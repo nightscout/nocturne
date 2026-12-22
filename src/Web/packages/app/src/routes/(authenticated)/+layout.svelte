@@ -93,7 +93,7 @@
   // svelte-ignore state_referenced_locally
   if (browser && data.canViewRealtimeData) realtimeStore.initialize();
   refreshSummaryOnNewReading(
-    () => realtimeStore.currentEntry?.mills,
+    () => realtimeStore.currentEntry,
     () => data.canViewRealtimeData
   );
   $effect(() => {
