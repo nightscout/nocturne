@@ -265,13 +265,17 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     public async Task<ApsSnapshotMark?> GetNextMarkAsync(
-        string? device, DateTime after, DateTime? before, RecordSelector? leaving,
+        string? spanSource, DateTime after, DateTime? before, RecordSelector? leaving,
         IReadOnlyCollection<Guid> excluded, CancellationToken ct = default)
     {
         var skipped = excluded.ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.ApsSnapshots.AsNoTracking()
-            .Where(e => e.Device == device && e.Timestamp > after && !skipped.Contains(e.Id));
+            .Where(e => e.Timestamp > after && !skipped.Contains(e.Id));
+        // A source as long as its column may be the start of a longer device name.
+        snapshots = spanSource?.Length == ColumnLengths.StateSpan.Source
+            ? snapshots.Where(e => e.Device != null && e.Device.StartsWith(spanSource))
+            : snapshots.Where(e => e.Device == spanSource);
         if (before is { } end)
             snapshots = snapshots.Where(e => e.Timestamp < end);
         if (leaving is not null)

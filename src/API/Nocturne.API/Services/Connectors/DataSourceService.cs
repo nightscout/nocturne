@@ -171,11 +171,16 @@ public class DataSourceService : IDataSourceService
     /// identifier the row carries. The bucket key is <c>DataSource ?? Device</c>, the same key the
     /// discovery merge resolves an entry under, and each bucket records which handle produced it
     /// (<see cref="SourceHandle"/>) so an entry surfaced from a bucket alone can say so — or records
-    /// that no contributing table could tell.
+    /// that no contributing table could tell. A state span holds a long device name cut
+    /// (<see cref="StateSpan.StoredSource"/>), so its bucket is keyed by the one of <paramref name="devices"/>
+    /// that is stored so, the shortest of several.
     /// </summary>
     private async Task<Dictionary<string, TableStats>> GetNonGlucoseStatsAsync(
-        DateTime windowStart, DateTime last24HoursDate, CancellationToken ct)
+        DateTime windowStart, DateTime last24HoursDate, IEnumerable<string> devices, CancellationToken ct)
     {
+        var deviceBySpanSource = devices
+            .GroupBy(d => StateSpan.StoredSource(d), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.MinBy(d => d.Length)!, StringComparer.Ordinal);
         var result = new Dictionary<string, TableStats>(StringComparer.OrdinalIgnoreCase);
 
         // A table that stores the two handles in separate columns can say which one the key came
@@ -207,7 +212,7 @@ public class DataSourceService : IDataSourceService
         }
 
         foreach (var bucket in await _sourceData.BucketsAsync(windowStart, last24HoursDate, ct))
-            Merge(bucket.Key, new TableStats(
+            Merge(KeyOf(bucket), new TableStats(
                 bucket.Count, bucket.CountLast24Hours, bucket.Latest, bucket.Oldest, bucket.Handle));
 
         foreach (var purge in _dataPurges)
@@ -220,6 +225,11 @@ public class DataSourceService : IDataSourceService
         }
 
         return result;
+
+        string? KeyOf(SourceBucket bucket) =>
+            bucket is { DataType: SourceDataTypes.StateSpans, Key: { } source }
+                ? deviceBySpanSource.GetValueOrDefault(source, source)
+                : bucket.Key;
     }
 
     /// <inheritdoc />
@@ -248,7 +258,10 @@ public class DataSourceService : IDataSourceService
             .ToList();
 
         // Batch-aggregate non-glucose tables
-        var nonGlucoseStats = await GetNonGlucoseStatsAsync(windowStart, last24HoursDate, cancellationToken);
+        var nonGlucoseStats = await GetNonGlucoseStatsAsync(
+            windowStart, last24HoursDate,
+            [.. entryDevices.Select(d => d.Device), .. deviceStatusDevices.Select(d => d.Device)],
+            cancellationToken);
 
         // Load user threshold overrides and connector configs for LastSuccessfulSync
         var connectorConfigs = await _configurations.ListAsync(cancellationToken);

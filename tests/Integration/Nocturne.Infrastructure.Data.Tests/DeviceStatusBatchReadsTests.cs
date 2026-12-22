@@ -70,6 +70,19 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         (await aps.GetNextMarkAsync("phone", At(1), null, RecordSelector.ForWriters([Guid.CreateVersion7()]), []))!
             .Timestamp.Should().Be(At(2), "a row with no writer is not one of a writer's");
         (await aps.GetNextMarkAsync(null, At(0), null, null, [])).Should().BeNull("no device is not every device");
+        (await aps.GetNextMarkAsync("pho", At(0), null, null, [])).Should().BeNull("a short source is a whole name");
+    }
+
+    [Fact]
+    public async Task GetNextMarkAsync_FindsADeviceWhoseNameASpanKeepsCut()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(80, 'x');
+        await SeedApsAsync(store.Aps, device, [2]);
+
+        var next = await store.Aps.GetNextMarkAsync(StateSpan.StoredSource(device), At(1), before: null, leaving: null, excluded: []);
+
+        next!.Device.Should().Be(device);
     }
 
     [Fact]

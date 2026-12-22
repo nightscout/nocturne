@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models;
 
@@ -30,10 +32,16 @@ public class StateSpan
     public StateSpanCategory Category { get; set; }
 
     /// <summary>
-    /// State value within the category
+    /// State value within the category, cut to what the store holds: an activity's is the type its uploader wrote.
     /// </summary>
     [JsonPropertyName("state")]
-    public string? State { get; set; }
+    public string? State
+    {
+        get => _state;
+        set => _state = value is null ? null : ColumnText.Fit(value, ColumnLengths.StateSpan.State);
+    }
+
+    private string? _state;
 
     /// <summary>
     /// When this state began as UTC DateTime
@@ -59,8 +67,22 @@ public class StateSpan
     [JsonPropertyName("endMills")]
     public long? EndMills => EndTimestamp.HasValue ? EndTimestamp.Value.ToMills() : null;
 
+    /// <summary>
+    /// What wrote the span: a data source, or the name of a device or a person, as <see cref="StoredSource"/> keeps it.
+    /// </summary>
     [JsonPropertyName("source")]
-    public string? Source { get; set; }
+    public string? Source { get => _source; set => _source = StoredSource(value); }
+
+    private string? _source;
+
+    /// <summary>
+    /// <paramref name="source"/> as a span stores it, cut to the length of its column. A device name can be longer, and
+    /// its records keep more of it, so a name is compared with a span's source only in this form. Two names that are
+    /// equal up to the cut are one source.
+    /// </summary>
+    [return: NotNullIfNotNull(nameof(source))]
+    public static string? StoredSource(string? source) =>
+        source is null ? null : ColumnText.Fit(source, ColumnLengths.StateSpan.Source);
 
     /// <summary>
     /// Category-specific metadata (stored as JSON)

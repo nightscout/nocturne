@@ -88,7 +88,7 @@ internal static class V4RecordTables
         TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
-                source => s => s.Source == source, source => [s => s.Source == source], s => s.Source,
+                SpansFrom, source => [SpansFrom(source)], s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
@@ -533,6 +533,12 @@ internal static class V4RecordTables
             .Select(s => new WriterBucket(
                 type, s.WriterGrantId, null, s.Source, s.Count, s.Count24H, s.Latest, s.Oldest))
             .ToList();
+    }
+
+    private static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
+    {
+        var stored = StateSpan.StoredSource(source);
+        return s => s.Source == stored;
     }
 
     // StateSpan records one undifferentiated origin: its writers populate Source from the

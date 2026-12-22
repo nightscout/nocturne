@@ -270,7 +270,10 @@ public class StateSpanRepository : IStateSpanRepository
             query = query.Where(s => s.State == state);
 
         if (!string.IsNullOrEmpty(source))
-            query = query.Where(s => s.Source == source);
+        {
+            var stored = StateSpan.StoredSource(source);
+            query = query.Where(s => s.Source == stored);
+        }
 
         query = query.OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to);
 
@@ -459,7 +462,7 @@ public class StateSpanRepository : IStateSpanRepository
         var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
-        foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : s).Distinct())
+        foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : StateSpan.StoredSource(s)).Distinct())
         {
             var after = spans.Where(s => s.StartTimestamp > through);
             if (source is not null)

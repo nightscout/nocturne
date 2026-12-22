@@ -109,6 +109,7 @@ public static class RecreationBlockStore
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch
         {
+            RecordSelector.BySource s when typeof(TEntity) == typeof(StateSpanEntity) => FromSpanSource(s.Source),
             RecordSelector.BySource s => blocks.Where(b => b.DataSource == s.Source || b.Device == s.Source),
             RecordSelector.ByWriters w => blocks.Where(b => b.WriterGrantId != null && w.GrantIds.Contains(b.WriterGrantId.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(selector)),
@@ -120,6 +121,12 @@ public static class RecreationBlockStore
             .Where(b => b.RecordTable == extras && b.KeyKind == RecreationBlockKind.CorrelationId && correlations.Contains(b.Key))
             .ExecuteDeleteAsync(ct);
         await released.ExecuteDeleteAsync(ct);
+
+        IQueryable<RecreationBlockEntity> FromSpanSource(string source)
+        {
+            var stored = StateSpan.StoredSource(source);
+            return blocks.Where(b => b.DataSource == stored);
+        }
     }
 
     private static string TableOf<TEntity>(NocturneDbContext db) =>
