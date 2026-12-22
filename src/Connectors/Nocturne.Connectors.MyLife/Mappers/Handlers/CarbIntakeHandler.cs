@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -18,7 +19,7 @@ internal sealed class CarbIntakeHandler : IMyLifeHandler
 
     public IEnumerable<IV4Record> Handle(MyLifeEvent ev, MyLifeContext context)
     {
-        if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var carbs))
+        if (!SourceNumber.TryParse(ev.Value, out var carbs))
             return [];
 
         // If meal carb consolidation is enabled and this carb event was
