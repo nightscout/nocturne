@@ -542,8 +542,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     {
         var unit = _unit ?? throw new InvalidOperationException(
             "An owner-guarded change runs on a repository over a unit, whose owner syncs the member's team reasons in its commit.");
-        await unit.Context.LockTenantOwnersAsync(tenantId, ct);
-        await unit.Context.LockTeamAccessAsync(tenantId, ct);
+        await LockSiteAccessAsync(unit, tenantId, ct);
         return await change(unit.Context, ct);
     }
 
@@ -558,6 +557,17 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     public static async Task LockOwnerChangeAsync(DbUnitOfWork unit, Guid tenantId, Guid subjectId, CancellationToken ct)
     {
         await unit.Context.LockSubjectRowSharedAsync(subjectId, ct);
+        await LockSiteAccessAsync(unit, tenantId, ct);
+    }
+
+    /// <summary>
+    /// Takes, on <paramref name="unit"/>, the site's owners lock and its team access lock, in the order
+    /// <see cref="MembershipLock"/> states: what holds every member's access to the commit, for a write that
+    /// reads its caller again (<see cref="RequireCallerAsync"/>) and cannot change who owns the site.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    public static async Task LockSiteAccessAsync(DbUnitOfWork unit, Guid tenantId, CancellationToken ct)
+    {
         await unit.Context.LockTenantOwnersAsync(tenantId, ct);
         await unit.Context.LockTeamAccessAsync(tenantId, ct);
     }
@@ -1331,8 +1341,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     {
         if (_unit is not null)
         {
-            await _unit.Context.LockTenantOwnersAsync(tenantId, ct);
-            await _unit.Context.LockTeamAccessAsync(tenantId, ct);
+            await LockSiteAccessAsync(_unit, tenantId, ct);
             await RequireCallerAsync(_unit, tenantId, caller, ct);
             return await change(_unit.Context, ct);
         }
@@ -1341,8 +1350,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         return await unit.CommitAsync(
             async token =>
             {
-                await unit.Context.LockTenantOwnersAsync(tenantId, token);
-                await unit.Context.LockTeamAccessAsync(tenantId, token);
+                await LockSiteAccessAsync(unit, tenantId, token);
                 await RequireCallerAsync(unit, tenantId, caller, token);
                 var outcome = await change(unit.Context, token);
                 if (outcome == RoleChangeOutcome.Changed)
