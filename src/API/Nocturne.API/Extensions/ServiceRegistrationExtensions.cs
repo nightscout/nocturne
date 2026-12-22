@@ -152,6 +152,9 @@ public static class ServiceRegistrationExtensions
         // permits (options then complete), and a household or clinic behind one NAT or on one IPv6
         // network is a single partition, so the whole family signs in from one bucket.
         ("passkey-login", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
+        // Also bounds the other ways to enrol a sign-in factor or redeem a creation link. An
+        // authenticator spends one permit for each code tried at setup, and each refusal writes an
+        // audit row.
         ("passkey-register", ClientRateLimitKey.Resolve, 20, TimeSpan.FromMinutes(1)),
         // A recovery code is a one-time human-typed secret and the last way back into an account,
         // so the ceiling has to leave room to mistype ten characters under stress. The window,

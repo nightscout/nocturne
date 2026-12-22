@@ -4728,7 +4728,7 @@ public class PasskeyControllerTests : IDisposable
     {
         Authenticate();
         var credentialId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(_subjectId, credentialId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(_subjectId, credentialId, null))
             .ReturnsAsync(FactorRemovalResult.LastPrimaryFactor);
 
         var result = await _controller.RemoveCredential(credentialId);
@@ -4745,7 +4745,7 @@ public class PasskeyControllerTests : IDisposable
     {
         Authenticate();
         var credentialId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(_subjectId, credentialId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(_subjectId, credentialId, null))
             .ReturnsAsync(FactorRemovalResult.NotFound);
 
         var result = await _controller.RemoveCredential(credentialId);

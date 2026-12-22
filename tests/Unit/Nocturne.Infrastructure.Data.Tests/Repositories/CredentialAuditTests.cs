@@ -66,7 +66,7 @@ public class CredentialAuditTests : IDisposable
         await db.AuthAuditLog.ExecuteDeleteAsync();
     }
 
-    private async Task ShouldHoldOneRowAsync(string eventType, string details)
+    private async Task ShouldHoldOneRowAsync(string eventType, string details, Guid? tenant = null)
     {
         (await RowsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
@@ -74,7 +74,7 @@ public class CredentialAuditTests : IDisposable
             TargetSubjectId = (Guid?)_holder,
             ActorSubjectId = (Guid?)_holder,
             ActorCredential = (string?)null,
-            TenantId = (Guid?)_tenant,
+            TenantId = (Guid?)(tenant ?? _tenant),
             Success = true,
             ErrorMessage = (string?)null,
             DetailsJson = details,
@@ -223,12 +223,78 @@ public class CredentialAuditTests : IDisposable
     }
 
     [Fact]
-    public async Task ARemovalRunAgainAfterAFailedCommit_IsRecordedOnce()
+    public async Task APasskeyRemovedForAnotherTenant_IsRecordedOnThatTenant()
+    {
+        var otherTenant = Guid.CreateVersion7();
+        var removed = await Passkeys().CreateAsync(Passkey(_holder), Ct);
+        await Passkeys().CreateAsync(Passkey(_holder), Ct);
+        await ClearRowsAsync();
+
+        (await Subjects().TryRemoveFactorAsync(_holder, new SignInFactor.Passkey(removed), Ct, auditTenantId: otherTenant))
+            .Should().Be(FactorRemovalResult.Removed);
+
+        await ShouldHoldOneRowAsync("passkey_removed", Naming("passkey", removed), otherTenant);
+    }
+
+    private sealed record Credentials(IReadOnlyList<Guid> Passkeys, IReadOnlyList<Guid> Authenticators, IReadOnlyList<string> LiveCodes);
+
+    private async Task<Credentials> CredentialsAsync()
+    {
+        await using var db = _db.CreateContext();
+        return new Credentials(
+            await db.PasskeyCredentials.OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(),
+            await db.TotpCredentials.OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(),
+            await db.RecoveryCodes.Where(c => c.InvalidatedAt == null).OrderBy(c => c.CodeHash).Select(c => c.CodeHash).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("passkey added")]
+    [InlineData("passkey removed")]
+    [InlineData("passkey removed on the account page")]
+    [InlineData("authenticator added")]
+    [InlineData("authenticator removed")]
+    [InlineData("recovery codes replaced")]
+    [InlineData("recovery codes cancelled")]
+    public async Task AChangeWhoseRowIsRefused_DoesNotLand(string change)
+    {
+        var passkey = await Passkeys().CreateAsync(Passkey(_holder), Ct);
+        await Passkeys().CreateAsync(Passkey(_holder), Ct);
+        var authenticator = await Totp().CreateAsync(Authenticator(_holder), Ct);
+        await Codes().ReplaceAsync(_holder, ["hash-1", "hash-2"], Now, Ct);
+        await ClearRowsAsync();
+        var before = await CredentialsAsync();
+        var refusing = TestDbContextFactory.ForOptions(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options).AddInterceptors(new AuditRowRejector()).Options,
+            _tenant);
+
+        Func<Task> write = change switch
+        {
+            "passkey added" => () => new PasskeyCredentialRepository(refusing).CreateAsync(Passkey(_holder), Ct),
+            "passkey removed" => () => new PasskeyCredentialRepository(refusing).RemoveAsync(passkey, _holder, Ct),
+            "passkey removed on the account page" => () =>
+                new SubjectRepository(refusing, AccountLinkRoutes.Off, time: TimeProvider.System)
+                    .TryRemoveFactorAsync(_holder, new SignInFactor.Passkey(passkey), Ct),
+            "authenticator added" => () => new TotpCredentialRepository(refusing).CreateAsync(Authenticator(_holder), Ct),
+            "authenticator removed" => () => new TotpCredentialRepository(refusing).RemoveAsync(authenticator, _holder, Ct),
+            "recovery codes replaced" => () => new RecoveryCodeRepository(refusing).ReplaceAsync(_holder, ["hash-3"], Now, Ct),
+            "recovery codes cancelled" => () => new RecoveryCodeRepository(refusing).InvalidateLiveAsync(_holder, Now, Ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+        };
+
+        await write.Should().ThrowAsync<DbUpdateException>();
+        (await CredentialsAsync()).Should().BeEquivalentTo(before);
+        (await RowsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.SaveChanges)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task ARemovalRunAgainAfterAFailedAttempt_IsRecordedOnce(TransactionFault failure)
     {
         var removed = await Passkeys().CreateAsync(Passkey(_holder), Ct);
         await Passkeys().CreateAsync(Passkey(_holder), Ct);
         await ClearRowsAsync();
-        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
+        var fault = new FirstTransactionFault(failure);
         var retrying = new SubjectRepository(
             TestDbContextFactory.ForOptions(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)),
             AccountLinkRoutes.Off, time: TimeProvider.System);

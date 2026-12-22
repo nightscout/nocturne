@@ -116,13 +116,12 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
             + await db.SubjectOidcIdentities.CountAsync(i => i.SubjectId == subjectId);
     }
 
-    /// <summary>The details of the rows that record a passkey removed from <paramref name="subjectId"/>.</summary>
-    private async Task<List<string?>> RemovalRowsAsync(Guid subjectId)
+    /// <summary>The rows that record a passkey removed from <paramref name="subjectId"/>.</summary>
+    private async Task<List<AuthAuditLogEntity>> RemovalRowsAsync(Guid subjectId)
     {
         await using var db = database.CreateContext();
         return await db.AuthAuditLog.AsNoTracking()
             .Where(a => a.TargetSubjectId == subjectId && a.EventType == AuthAuditEventType.PasskeyRemoved)
-            .Select(a => a.DetailsJson)
             .ToListAsync();
     }
 
@@ -132,13 +131,16 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
         var subjectId = await SeedSubjectAsync();
         var passkeyId = await AddPasskeyAsync(subjectId);
         await AddIdentityAsync(subjectId);
+        var tenantId = Guid.CreateVersion7();
         await using var db = database.CreateContext();
 
-        var result = await CreateService(db).TryRemovePasskeyCredentialAsync(subjectId, passkeyId);
+        var result = await CreateService(db).TryRemovePasskeyCredentialAsync(subjectId, passkeyId, tenantId);
 
         result.Should().Be(FactorRemovalResult.Removed);
         (await CountFactorsAsync(subjectId)).Should().Be(1);
-        var details = JsonDocument.Parse((await RemovalRowsAsync(subjectId)).Should().ContainSingle().Subject!).RootElement;
+        var row = (await RemovalRowsAsync(subjectId)).Should().ContainSingle().Subject;
+        row.TenantId.Should().Be(tenantId);
+        var details = JsonDocument.Parse(row.DetailsJson!).RootElement;
         details.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()).Should().BeEquivalentTo(
             new Dictionary<string, string?> { ["credential_kind"] = "passkey", ["credential"] = passkeyId.ToString() });
     }

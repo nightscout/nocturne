@@ -17,8 +17,9 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <see cref="AuthAuditActor.FromCallerOtherThan"/> has it for the rows of a sign-in.
 /// </para>
 /// <para>
-/// The tenant is the one the request is pinned to, read from the scope when the write runs on a context
-/// pinned to a subject.
+/// The tenant is the one the writer names, for a change made for a tenant other than the request's; else
+/// the one the request is pinned to, read from the scope when the write runs on a context pinned to a
+/// subject; else null.
 /// </para>
 /// </remarks>
 internal static class CredentialAudit
@@ -34,12 +35,13 @@ internal static class CredentialAudit
     /// <param name="db">The context that stages the passkey.</param>
     /// <param name="subjectId">The subject who holds the passkey.</param>
     /// <param name="passkeyId">The passkey's row.</param>
-    /// <param name="setupTenantId">The tenant a first setup completes, whose request is pinned to none.</param>
-    public static void StagePasskeyAdded(NocturneDbContext db, Guid subjectId, Guid passkeyId, Guid? setupTenantId) =>
-        Stage(db, AuthAuditEventType.PasskeyAdded, subjectId, Naming(Passkey, passkeyId), setupTenantId);
+    /// <param name="auditTenantId">The tenant the change is made for, when it is not the request's.</param>
+    public static void StagePasskeyAdded(NocturneDbContext db, Guid subjectId, Guid passkeyId, Guid? auditTenantId) =>
+        Stage(db, AuthAuditEventType.PasskeyAdded, subjectId, Naming(Passkey, passkeyId), auditTenantId);
 
-    public static void StagePasskeyRemoved(NocturneDbContext db, Guid subjectId, Guid passkeyId) =>
-        Stage(db, AuthAuditEventType.PasskeyRemoved, subjectId, Naming(Passkey, passkeyId));
+    /// <inheritdoc cref="StagePasskeyAdded"/>
+    public static void StagePasskeyRemoved(NocturneDbContext db, Guid subjectId, Guid passkeyId, Guid? auditTenantId) =>
+        Stage(db, AuthAuditEventType.PasskeyRemoved, subjectId, Naming(Passkey, passkeyId), auditTenantId);
 
     public static void StageAuthenticatorAdded(NocturneDbContext db, Guid subjectId, Guid authenticatorId) =>
         Stage(db, AuthAuditEventType.AuthenticatorAdded, subjectId, Naming(Authenticator, authenticatorId));
