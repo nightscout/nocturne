@@ -80,22 +80,22 @@ describe("the app's and the bot's alert text", () => {
     }
   });
 
-  it("names the same missing therapy settings, with the app's phrase and help", () => {
+  it("names the same missing therapy settings, with the app's phrase and its help for an owner", () => {
     const settings = Object.values<MissingTherapySetting>(MissingTherapySetting);
     expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
     expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
     for (const setting of settings) {
-      const copy = missingTherapySettingCopy(setting);
+      const copy = missingTherapySettingCopy(setting, ["*"]);
       expect(MISSING_SETTING_PHRASES[setting], setting).toBe(copy.phrase);
-      expect(MISSING_SETTING_HELP[setting], setting).toBe(copy.help);
+      expect(MISSING_SETTING_HELP[setting], setting).toBe(copy.fix?.help);
     }
   });
 
-  it("words the forecast-off card as the app's notice for each missing setting", () => {
+  it("words the forecast-off card as the app's notice to an owner for each missing setting", () => {
     for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-      const copy = missingTherapySettingCopy(setting);
+      const copy = missingTherapySettingCopy(setting, ["*"]);
       expect(forecastOffText(setting), setting).toBe(
-        `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.help}`
+        `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.fix?.help}`
       );
     }
   });

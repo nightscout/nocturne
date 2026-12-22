@@ -1,7 +1,8 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { page as pageState } from "$app/state";
 
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
   getAll: vi.fn(() =>
@@ -269,12 +270,24 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
     vi.mocked(getApsSnapshots).mockReturnValueOnce(remoteQuery(() => ({ data: [] })) as never);
   });
 
-  it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
-    show({ noInsulinActionTime: true });
+  afterEach(() => {
+    pageState.data = {};
+  });
 
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("No insulin action time")).toBeVisible();
+  describe.each([
+    ["an owner", ["*"]],
+    ["a reader who cannot set it", ["glucose.read", "therapy.read"]],
+  ])("for %s", (_reader, effectivePermissions) => {
+    it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
+      pageState.data = { effectivePermissions };
+      show({ noInsulinActionTime: true });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText("No insulin action time")).toBeVisible();
+      expect(dialog.getByText(/Set a rapid-acting insulin/).elements()).toHaveLength(0);
+      expect(dialog.getByRole("link").elements()).toHaveLength(0);
+    });
   });
 
   it.each(dialogs)(
