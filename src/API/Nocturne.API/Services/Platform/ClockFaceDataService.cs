@@ -36,6 +36,7 @@ public class ClockFaceChart
 /// </summary>
 public sealed class ClockFaceDataService(
     IIobCobReader iobCob,
+    CurrentBasalReader currentBasal,
     IChartDataService charts,
     ISensorGlucoseRepository glucose,
     IStatisticsService statistics,
@@ -51,9 +52,6 @@ public sealed class ClockFaceDataService(
 
     /// <summary>Pumps step basal in hundredths of a unit per hour.</summary>
     private const int BasalRateDigits = 2;
-
-    /// <summary>How far back the basal series is read to find the rate in force now.</summary>
-    private const int BasalLookbackHours = 6;
 
     /// <summary>Readings in a day at one every five minutes, with room for a faster sensor.</summary>
     private const int MaxSummaryReadings = 24 * 60;
@@ -78,20 +76,16 @@ public sealed class ClockFaceDataService(
                 data.Cob = onBoard.Carbs;
         }
 
-        if (types.Contains("basal"))
+        if (types.Contains("basal") && await currentBasal.ReadAsync(nowMills, ct) is { } basal)
         {
-            var series = await charts.GetBasalSeriesAsync(nowMills - BasalLookbackHours * HourMs, nowMills, ct);
-            if (series.Where(p => p.Timestamp <= nowMills).MaxBy(p => p.Timestamp) is { } current)
+            data.Basal = new ClockBasalDto
             {
-                data.Basal = new ClockBasalDto
-                {
-                    Rate = ScaledRounding.Round(current.Rate, BasalRateDigits),
-                    ScheduledRate = current.ScheduledRate is { } scheduled
-                        ? ScaledRounding.Round(scheduled, BasalRateDigits)
-                        : null,
-                    Origin = current.Origin,
-                };
-            }
+                Rate = ScaledRounding.Round(basal.Rate, BasalRateDigits),
+                ScheduledRate = basal.ScheduledRate is { } scheduled
+                    ? ScaledRounding.Round(scheduled, BasalRateDigits)
+                    : null,
+                Origin = basal.Origin,
+            };
         }
 
         var minutesAhead = elements.Where(e => e.Type == "forecast")
