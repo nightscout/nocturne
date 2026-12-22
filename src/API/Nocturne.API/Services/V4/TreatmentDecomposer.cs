@@ -870,8 +870,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         KeepStoredScheduledRate(model, stored);
         KeepStoredDevice(model, treatment, stored);
         SettleEchoedTempBasalOrigin(model, treatment, stored);
-        // As in MapToTempBasal: the unknown length kept from the stored row is not the suspend's
-        if (stored is { EndTimestamp: null, Rate: null }
+        // As in MapToTempBasal: the open end kept from the stored row says how long the temp ran, not the suspend
+        if (stored is { EndTimestamp: null, Origin: not V4Models.TempBasalOrigin.Suspended }
             && model is { EndTimestamp: null, Origin: V4Models.TempBasalOrigin.Suspended })
             (model.EndTimestamp, model.Rate, model.Percent) = (model.StartTimestamp, 0, null);
         if (stored is not null
@@ -903,7 +903,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         // With the length still unknown, a sent rate would read as delivered until the next temp
         var delivery = stored is { EndTimestamp: null, Rate: null }
-            ? new TempBasalDelivery(null, stored.ScheduledRate, stored.Percent)
+            ? default
             : SentDelivery(treatment, model.Origin, isCancel: stored.EndTimestamp == stored.StartTimestamp);
         (model.Rate, model.ScheduledRate, model.Percent) = (delivery.Rate, delivery.ScheduledRate, delivery.Percent);
     }

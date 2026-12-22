@@ -91,12 +91,32 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         BasalIob("\"60 min\"").Should().BeNull();
     }
 
-    [Fact]
-    public void An_unreadable_length_that_makes_an_unknown_open_temp_a_suspend_ends_it_at_its_start()
+    [Theory]
+    [InlineData("\"reason\":\"suspend\",\"duration\":\"30 min\"", null)]
+    [InlineData("\"reason\":\"suspend\",\"duration\":\"30 min\"", 0.8)]
+    [InlineData("\"reason\":\"suspend\"", null)]
+    [InlineData("\"reason\":\"suspend\"", 0.8)]
+    public void An_edit_with_no_readable_length_that_makes_an_open_temp_a_suspend_ends_it_at_its_start(
+        string fields, double? storedRate)
     {
-        var written = Written(Sent("\"reason\":\"suspend\",\"duration\":\"30 min\""), Row(null, null));
+        var written = Written(Sent(fields), Row(storedRate, null));
 
-        (written.Rate, Minutes(written)).Should().Be((0d, 0d));
+        (written.Origin, written.Rate, Minutes(written)).Should().Be((V4Models.TempBasalOrigin.Suspended, 0d, 0d));
+    }
+
+    [Fact]
+    public void A_notes_edit_of_an_open_suspend_leaves_it_open()
+    {
+        var stored = Row(0, null);
+        stored.Origin = V4Models.TempBasalOrigin.Suspended;
+        stored.OriginEvidence = V4Models.TempBasalOriginEvidence.Reported;
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Notes = "edited";
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.EndTimestamp).Should()
+            .Be((V4Models.TempBasalOrigin.Suspended, 0d, (DateTime?)null));
     }
 
     [Fact]
@@ -189,14 +209,6 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         var written = Written(Sent(fields), Row(null, null));
 
         (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, null, (DateTime?)null));
-    }
-
-    [Fact]
-    public void An_edit_of_an_open_percent_temp_of_unknown_rate_keeps_its_percent()
-    {
-        var written = Written(Sent("\"notes\":\"edited\""), Row(null, null, percent: -50));
-
-        (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, -50d, (DateTime?)null));
     }
 
     [Theory]

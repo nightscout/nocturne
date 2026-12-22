@@ -124,16 +124,21 @@ public class PredictionServiceTests
         service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
     }
 
-    [Fact]
-    public async Task ATempBasalOfUnknownRate_EndsTheOneBeforeItAndDoesNotReachOref()
+    [Theory]
+    [InlineData(null, null, 10)]
+    [InlineData("loop", "loop", 10)]
+    [InlineData("loop", "mirror", 120)]
+    [InlineData("loop", null, 120)]
+    public async Task ATempBasalOfUnknownRate_EndsTheOneBeforeItOfItsUploaderAndDoesNotReachOref(
+        string? uploader, string? unknownUploader, int minutes)
     {
         const long minute = 60_000;
         SeedReading();
         IReadOnlyList<Treatment> treatments =
         [
             new() { EventType = TreatmentTypes.TempBasal, Rate = 0.5, Duration = 5, Mills = 0 },
-            new() { EventType = TreatmentTypes.TempBasal, Rate = 2, Duration = 120, Mills = 10 * minute },
-            new() { EventType = TreatmentTypes.TempBasal, Duration = 30, Mills = 20 * minute },
+            new() { EventType = TreatmentTypes.TempBasal, Rate = 2, Duration = 120, Mills = 10 * minute, EnteredBy = uploader },
+            new() { EventType = TreatmentTypes.TempBasal, Duration = 30, Mills = 20 * minute, EnteredBy = unknownUploader },
             new() { EventType = TreatmentTypes.TempBasal, Rate = 1, Duration = 30, Mills = 60 * minute },
         ];
         var service = Build(
@@ -150,7 +155,7 @@ public class PredictionServiceTests
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
 
         service.Treatments!.Select(t => (t.Mills, t.Rate, t.Duration)).Should().Equal(
-            (0, 0.5, 5), (10 * minute, 2, 10), (60 * minute, 1, 30));
+            (0, 0.5, 5), (10 * minute, 2, minutes), (60 * minute, 1, 30));
     }
 
     private void SeedReading()
