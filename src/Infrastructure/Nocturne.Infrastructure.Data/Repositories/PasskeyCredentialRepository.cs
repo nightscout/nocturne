@@ -40,11 +40,11 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
         _unit is null ? db.SaveChangesAsync(ct) : Task.CompletedTask;
 
     /// <inheritdoc/>
-    public virtual async Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct)
+    public virtual async Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct, Guid? auditTenantId = null)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var id = Stage(db, credential);
+        var id = Stage(db, credential, auditTenantId);
         await SaveAsync(db, ct);
         return id;
     }
@@ -56,11 +56,11 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
                 "A repository over a unit of work runs inside the unit's commit and cannot open a transaction of its own."),
             tenantId,
             credential.SubjectId,
-            db => Stage(db, credential),
+            db => Stage(db, credential, tenantId),
             (db, id, token) => db.PasskeyCredentials.AnyAsync(c => c.Id == id, token),
             ct);
 
-    private static Guid Stage(NocturneDbContext db, NewPasskeyCredential credential)
+    private static Guid Stage(NocturneDbContext db, NewPasskeyCredential credential, Guid? auditTenantId)
     {
         var entity = new PasskeyCredentialEntity
         {
@@ -75,6 +75,7 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
             CreatedAt = credential.CreatedAt,
         };
         db.PasskeyCredentials.Add(entity);
+        CredentialAudit.StagePasskeyAdded(db, entity.SubjectId, entity.Id, auditTenantId);
         return entity.Id;
     }
 
@@ -162,6 +163,7 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
             return false;
 
         db.PasskeyCredentials.Remove(entity);
+        CredentialAudit.StagePasskeyRemoved(db, subjectId, credentialId, auditTenantId: null);
         await SaveAsync(db, ct);
         return true;
     }

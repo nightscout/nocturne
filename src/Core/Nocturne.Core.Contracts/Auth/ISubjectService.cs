@@ -141,7 +141,12 @@ public interface ISubjectService
     /// (at least one factor counted by <see cref="CountPrimaryAuthFactorsAsync"/> must remain).
     /// The check and the delete run inside a serializable transaction to prevent TOCTOU races.
     /// </summary>
-    Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId);
+    /// <param name="subjectId">The subject who holds the passkey.</param>
+    /// <param name="credentialId">The passkey's row.</param>
+    /// <param name="auditTenantId">
+    /// The tenant the removal is recorded on. Defaults to the request's; pass one for a removal made for another tenant.
+    /// </param>
+    Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId, Guid? auditTenantId = null);
 
     /// <inheritdoc cref="ISubjectRepository.GetRelayPasskeyStandingAsync"/>
     Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId);

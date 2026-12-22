@@ -68,6 +68,20 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_owners_passkey_is_recorded_on_the_tenant_the_provision_makes()
+    {
+        var owner = Guid.CreateVersion7();
+
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        await using var db = _db.CreateContext();
+        var row = await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.PasskeyAdded);
+        row.TargetSubjectId.Should().Be(owner);
+        row.TenantId.Should().Be(result.TenantId);
+    }
+
+    [Fact]
     public async Task A_provision_whose_commit_landed_but_reported_failure_answers_with_the_tenant_it_made()
     {
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit);

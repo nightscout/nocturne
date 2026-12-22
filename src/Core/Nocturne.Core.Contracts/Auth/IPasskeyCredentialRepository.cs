@@ -9,7 +9,12 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IPasskeyCredentialRepository
 {
     /// <summary>Stores a passkey and returns its id.</summary>
-    Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct);
+    /// <param name="credential">The passkey to store.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="auditTenantId">
+    /// The tenant the new passkey is recorded on. Defaults to the request's; pass one for a passkey made for another tenant.
+    /// </param>
+    Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct, Guid? auditTenantId = null);
 
     /// <summary>
     /// Stores the first-run setup owner's passkey as the first credential store, which claims the

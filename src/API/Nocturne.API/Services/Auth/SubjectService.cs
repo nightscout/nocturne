@@ -490,8 +490,10 @@ public class SubjectService : ISubjectService
     }
 
     /// <inheritdoc />
-    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId) =>
-        _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None);
+    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(
+        Guid subjectId, Guid credentialId, Guid? auditTenantId = null) =>
+        _subjects.TryRemoveFactorAsync(
+            subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None, auditTenantId);
 
     /// <inheritdoc />
     public Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId) =>
