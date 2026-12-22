@@ -35,10 +35,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     private async Task<Served<T>> FetchDocumentsAsync<T>(
-        string url, string operation, CancellationToken cancellationToken, NightscoutDocumentReader<T>? reader = null)
+        string url, string operation, CancellationToken cancellationToken, NightscoutDocumentReader<T>? reader = null,
+        int? maxAttempts = null)
         where T : class =>
         ReadServed(
-            await FetchDataAsync<JsonElement[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation),
+            await FetchDataAsync<JsonElement[]>(url, operation, cancellationToken, maxAttempts) ?? throw FetchFailed(operation),
             operation, reader ?? new NightscoutDocumentReader<T>());
 
     private Served<T> ReadServed<T>(IReadOnlyList<JsonElement> documents, string operation, NightscoutDocumentReader<T> reader)

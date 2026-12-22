@@ -10,16 +10,23 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>The most documents a find of one treatment by an id asks for: the copies one id can have.</summary>
     private const int CopiesPerId = 10;
 
+    /// <summary>
+    ///     How long the finds of one meal's carbs by id may take together. Nightscout indexes none of the fields but
+    ///     <c>_id</c>, and the finds have no other bound, so on a long history they can be slow. They decide nothing
+    ///     when they fail, so they must not use up the time the sync has for what follows.
+    /// </summary>
+    private static readonly TimeSpan FindTimeLimit = TimeSpan.FromSeconds(10);
+
     /// <summary>What the source served of one stored record.</summary>
     private enum Holding
     {
         /// <summary>No document of it.</summary>
         None,
 
-        /// <summary>Only documents marked invalid.</summary>
-        Invalid,
+        /// <summary>Only documents marked invalid or without carbs.</summary>
+        Gone,
 
-        /// <summary>A valid document, or one that could not be read and may be it.</summary>
+        /// <summary>A valid document with carbs, or with some that could not be read, or one that may be it.</summary>
         Held,
     }
 
@@ -43,17 +50,19 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 (holding, answered) = await ReadCarbsAroundAsync(
                     carbs, TreatmentTime(carbs.Meal) ?? carbs.Meal.Mills.ToUtcDateTime(), cancellationToken);
             if (!answered)
-                throw FetchFailed("ReadMealCarbs", "Nightscout served no treatments around a meal it had just served");
+                throw new MealCarbsUnansweredException(
+                    FetchFailed("ReadMealCarbs", "Nightscout served no treatments around a meal it had just served"),
+                    sourceResponded: true);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
-            throw new MealCarbsUnansweredException(ex);
+            throw new MealCarbsUnansweredException(ex, sourceResponded: false);
         }
 
         return holding switch
         {
             Holding.Held => true,
-            Holding.Invalid => false,
+            Holding.Gone => false,
             _ => await FindMovedCarbsAsync(carbs, cancellationToken),
         };
     }
@@ -84,7 +93,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     Whether a find by an id write-back sends the carbs under serves them at any time. Releases differ in the
-    ///     shapes of id a find takes, so one that fails decides nothing.
+    ///     shapes of id a find takes, so one that fails decides nothing. Each is tried once, and the first that fails
+    ///     ends them.
     /// </summary>
     private async Task<bool> FindMovedCarbsAsync(StoredMealCarbs carbs, CancellationToken cancellationToken)
     {
@@ -96,27 +106,25 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             FindAny("id", LegacyIdCase.UpstreamForms(id)),
             FindAny("identifier", [.. LegacyIdCase.UpstreamForms(id).Append(objectId).Distinct(StringComparer.Ordinal)]),
         ];
-        var failed = 0;
-        foreach (var find in finds)
+        using var limit = new CancellationTokenSource(FindTimeLimit, Clock);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
         {
-            try
+            foreach (var find in finds)
             {
                 var served = await FetchDocumentsAsync<Treatment>(
                     BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                    "FindMealCarbs", cancellationToken);
+                    "FindMealCarbs", limited.Token, maxAttempts: 1);
                 if (HoldingOf(served, carbs) is not Holding.None and var holding)
                     return holding is Holding.Held;
             }
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
-            {
-                failed++;
-            }
+        }
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(
+                "[{ConnectorSource}] A find of a meal's carbs by id failed; the read by time found none", ConnectorSource);
         }
 
-        if (failed > 0)
-            _logger.LogWarning(
-                "[{ConnectorSource}] {Failed} of {Finds} finds of a meal's carbs by id failed; the read by time found none",
-                ConnectorSource, failed, finds.Length);
         return false;
     }
 
@@ -134,7 +142,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             .Where(t => keys.Any(key => Names(t, key)
                 || string.Equals(t.Id, key, StringComparison.OrdinalIgnoreCase)
                 || t.Id == MongoObjectId.Coerce(key)))
-            .Select(t => t.IsValid == false ? Holding.Invalid : Holding.Held)
+            .Select(t => t.IsValid != false && (t.Carbs > 0 || t.UnreadDoses.HasFlag(UnreadDoses.Carbs))
+                ? Holding.Held
+                : Holding.Gone)
             .Aggregate(Holding.None, Stronger);
     }
 

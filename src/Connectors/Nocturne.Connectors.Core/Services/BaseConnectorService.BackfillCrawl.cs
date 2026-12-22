@@ -174,17 +174,22 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         string collection, DateTime? to, DateTime? mark, Gap? gap, PageCrawl<T> crawl, bool reachesNow)
     {
         var progress = new CrawlProgress();
-        await PublishPagesAsync(crawl, null, to, progress, budgeted: true,
-            afterPage: () =>
-            {
-                var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
-                if (reachesNow && progress.Pages == 1 && progress.Newest is { } newest)
-                    changes[ThroughKey(collection)] = newest;
-                return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
-            });
-
-        if (progress.RefusedFirst is { } refused && (mark is null || refused > mark))
-            await WriteResumeStateAsync(new() { [collection] = refused }, CancellationToken.None);
+        try
+        {
+            await PublishPagesAsync(crawl, null, to, progress, budgeted: true,
+                afterPage: () =>
+                {
+                    var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
+                    if (reachesNow && progress.Pages == 1 && progress.Newest is { } newest)
+                        changes[ThroughKey(collection)] = newest;
+                    return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
+                });
+        }
+        finally
+        {
+            if (progress.FirstUnpublished is { } top && (mark is null || top > mark))
+                await WriteResumeStateAsync(new() { [collection] = top }, CancellationToken.None);
+        }
 
         if (progress.Exhausted)
         {
@@ -236,7 +241,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         }
 
         Task OweAsync() =>
-            (progress.Lowest ?? progress.RefusedFirst) is { } top
+            (progress.Lowest ?? progress.FirstUnpublished) is { } top
                 ? WriteAsync(AddGap([], collection, new Gap(from, top).Hull(owed)))
                 : Task.CompletedTask;
 
@@ -322,13 +327,15 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
                 await beforePage();
 
             progress.Count += page.Length;
+            if (progress.Lowest is null)
+                progress.FirstUnpublished = page.Select(crawl.TimeOf).Max();
             if (!await crawl.PublishAsync(page))
             {
                 progress.Refused = true;
-                if (progress.Lowest is null)
-                    progress.RefusedFirst = page.Select(crawl.TimeOf).Max();
                 return;
             }
+
+            progress.FirstUnpublished = null;
 
             progress.Pages++;
             progress.LastPageLength = page.Length;
@@ -367,11 +374,11 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         public bool Refused { get; set; }
 
         /// <summary>
-        ///     The newest time on a refused page that no published one came before, so the whole crawl from there down
-        ///     is owed. Its publish may have stored a part of the page, and the next catch-up resumes from the newest
-        ///     record stored.
+        ///     The newest time on a page being published, refused or stopped by an exception, that no published one
+        ///     came before, so the whole crawl from there down is owed. Its publish may have stored a part of the page,
+        ///     and the next catch-up resumes from the newest record stored.
         /// </summary>
-        public DateTime? RefusedFirst { get; set; }
+        public DateTime? FirstUnpublished { get; set; }
 
         public bool Stopped { get; set; }
         public bool Exhausted => !Refused && !Stopped;

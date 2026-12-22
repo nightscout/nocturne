@@ -10,8 +10,17 @@ namespace Nocturne.Connectors.Core.Services;
 public sealed record StoredMealCarbs(string LegacyId, Guid RecordId, DateTime At, Treatment Meal);
 
 /// <summary>The source did not say whether it still holds the carbs of a meal, so the meal cannot be written.</summary>
-public sealed class MealCarbsUnansweredException(Exception inner)
-    : Exception("The source did not say whether it still holds the carbs of a meal", inner);
+/// <param name="inner">What went wrong.</param>
+/// <param name="sourceResponded">
+/// Whether the source responded, with something that is no answer for these carbs. One that did not is not asked about
+/// other carbs either.
+/// </param>
+public sealed class MealCarbsUnansweredException(Exception inner, bool sourceResponded)
+    : Exception("The source did not say whether it still holds the carbs of a meal", inner)
+{
+    /// <summary>Whether the source responded, with something that is no answer for these carbs.</summary>
+    public bool SourceResponded { get; } = sourceResponded;
+}
 
 /// <summary>
 /// Whether the source of a pull still holds the carbs of a meal it serves without them, for a batch that holds no
@@ -20,7 +29,9 @@ public sealed class MealCarbsUnansweredException(Exception inner)
 /// <remarks>
 /// Ambient so that the publisher, the service and the store between the connector and the batch do not each pass it
 /// on. The connector's treatment sync opens it and disposes of it. What flows is the question to the source and the
-/// answers it gave, one for each stored record, so a retry asks nothing again. A scope inside another is an error. Work
+/// answers it gave, one for each stored record, so a retry asks nothing again. Once the source did not respond, every
+/// record it has not answered for is unanswered without a request: each would cost the whole of its retries, and a few
+/// use up the time a sync has. A scope inside another is an error. Work
 /// that outlives the scope reads none: disposing closes the scope itself, not only the flow that opened it.
 /// </remarks>
 public static class ServedMealCarbs
@@ -48,6 +59,7 @@ public static class ServedMealCarbs
     private sealed class Scope(Func<StoredMealCarbs, CancellationToken, Task<bool>> ask) : IDisposable
     {
         private readonly Dictionary<Guid, (bool Served, MealCarbsUnansweredException? Unanswered)> _answers = [];
+        private MealCarbsUnansweredException? _unresponsive;
 
         public bool Closed { get; private set; }
 
@@ -55,6 +67,9 @@ public static class ServedMealCarbs
         {
             if (!_answers.TryGetValue(carbs.RecordId, out var answer))
             {
+                if (_unresponsive is not null)
+                    throw Again(_unresponsive);
+
                 try
                 {
                     answer = (await ask(carbs, ct), null);
@@ -62,15 +77,20 @@ public static class ServedMealCarbs
                 catch (MealCarbsUnansweredException ex)
                 {
                     answer = (false, ex);
+                    if (!ex.SourceResponded)
+                        _unresponsive = ex;
                 }
 
                 _answers[carbs.RecordId] = answer;
             }
 
             return answer.Unanswered is { } unanswered
-                ? throw new MealCarbsUnansweredException(unanswered.InnerException!)
+                ? throw Again(unanswered)
                 : answer.Served;
         }
+
+        private static MealCarbsUnansweredException Again(MealCarbsUnansweredException unanswered) =>
+            new(unanswered.InnerException!, unanswered.SourceResponded);
 
         public void Dispose() => Closed = true;
     }

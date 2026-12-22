@@ -214,7 +214,7 @@ public class TreatmentPublisherTests
     {
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new MealCarbsUnansweredException(new HttpRequestException("bad gateway")));
+            .ThrowsAsync(new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false));
 
         var result = await _publisher.PublishTreatmentsAsync([new Treatment { Id = "1" }], "test-source", WriteOrigin.Live);
 

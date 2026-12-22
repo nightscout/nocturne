@@ -45,7 +45,7 @@ public class ServedMealCarbsTests
         using var scope = ServedMealCarbs.Open((_, _) =>
         {
             asked++;
-            throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"));
+            throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: true);
         });
         var ask = () => ServedMealCarbs.StillServedAsync(carbs, CancellationToken.None);
 
@@ -54,6 +54,33 @@ public class ServedMealCarbsTests
         again.Which.InnerException.Should().BeOfType<HttpRequestException>();
 
         asked.Should().Be(1);
+    }
+
+    /// <summary>What it answered before still stands.</summary>
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public async Task Only_a_source_that_did_not_respond_is_not_asked_about_other_records(bool responded, int expected)
+    {
+        var asked = 0;
+        var answered = Carbs();
+        using var scope = ServedMealCarbs.Open((carbs, _) =>
+        {
+            asked++;
+            return carbs == answered
+                ? Task.FromResult(true)
+                : throw new MealCarbsUnansweredException(new HttpRequestException("no answer"), responded);
+        });
+        (await ServedMealCarbs.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
+
+        for (var i = 0; i < 2; i++)
+        {
+            var other = () => ServedMealCarbs.StillServedAsync(Carbs(), CancellationToken.None);
+            (await other.Should().ThrowAsync<MealCarbsUnansweredException>()).Which.SourceResponded.Should().Be(responded);
+        }
+
+        asked.Should().Be(expected);
+        (await ServedMealCarbs.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]

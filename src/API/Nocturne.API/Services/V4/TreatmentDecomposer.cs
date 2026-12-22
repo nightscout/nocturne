@@ -1914,8 +1914,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // Carbs whose id the batch writes under are not dropped with their meal: the treatment sent under it decides
         // what becomes of them, even when it is refused. An echo keeps them too, in the batch or left out of it
         // (EchoedTreatments), since the source still serves them. A pull asks its source about the others
-        // (ServedMealCarbs), before any record of the batch is written. An upload that writes nothing, such as an
-        // unsupported type or an invalid one, keeps nothing.
+        // (ServedMealCarbs), before the batch's records are written; when it does not answer, only what
+        // SettleInvalidAsync did is stored, which the next write of the batch repeats. An upload that writes nothing,
+        // such as an unsupported type or an invalid one, keeps nothing.
         var sentCarbs = models.CarbIntakes.Select(c => c.LegacyId).ToHashSet();
         var echoed = echoes.Select(e => LegacyIdCase.Stored(e.Id)).ToHashSet();
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())

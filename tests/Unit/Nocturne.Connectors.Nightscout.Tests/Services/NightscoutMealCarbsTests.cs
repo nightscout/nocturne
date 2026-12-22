@@ -105,9 +105,10 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(HttpStatusCode.BadGateway)]
-    public async Task Carbs_the_read_by_time_does_not_have_are_gone_even_when_the_finds_by_id_fail(HttpStatusCode? idReads)
+    [InlineData(null, 3)]
+    [InlineData(HttpStatusCode.BadGateway, 1)]
+    public async Task Carbs_the_read_by_time_does_not_have_are_gone_even_when_the_finds_by_id_fail(
+        HttpStatusCode? idReads, int finds)
     {
         var harness = new Harness();
         harness.Upstream.IdReadAnswer = idReads;
@@ -115,7 +116,63 @@ public class NightscoutMealCarbsTests
         await harness.SyncAsync();
 
         harness.Answers.Should().Equal(false);
-        harness.Upstream.IdReads.Should().NotBeEmpty();
+        harness.Upstream.IdReads.Should().HaveCount(finds, "the first find that fails ends them");
+        harness.Delays.Verify(
+            d => d.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the waits between attempts would use up the sync");
+    }
+
+    [Fact]
+    public async Task Finds_by_id_that_do_not_end_are_cut_off_after_ten_seconds()
+    {
+        var harness = new Harness();
+        bool? cutOffEarly = null;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!query.Contains("find[_id]", StringComparison.Ordinal))
+                return;
+            harness.Clock.Advance(TimeSpan.FromSeconds(9));
+            cutOffEarly = ct.IsCancellationRequested;
+            harness.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(false);
+        harness.Upstream.IdReads.Should().ContainSingle();
+        cutOffEarly.Should().BeFalse();
+    }
+
+    /// <summary>The carbs' document was edited into one without carbs, at a time the sync does not read.</summary>
+    [Fact]
+    public async Task A_document_under_the_carbs_id_that_has_no_carbs_is_not_the_carbs()
+    {
+        var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
+        harness.Upstream.Add(ObjectIdKey, harness.CarbsAt, d =>
+        {
+            d["eventType"] = "Note";
+            d["notes"] = "synthetic text";
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(false);
+    }
+
+    [Fact]
+    public async Task A_document_whose_carbs_cannot_be_read_is_held()
+    {
+        var harness = new Harness();
+        harness.Upstream.Add(ObjectIdKey, MealAt, d =>
+        {
+            Carbs(d);
+            d["carbs"] = "synthetic text";
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
     }
 
     [Theory]
@@ -162,7 +219,7 @@ public class NightscoutMealCarbsTests
     [InlineData(false)]
     public async Task A_read_by_time_that_fails_or_does_not_serve_the_meal_refuses_the_page_and_is_not_repeated(bool fails)
     {
-        var harness = new Harness { AsksTwice = true };
+        var harness = new Harness { AsksAgainAndForOthers = true };
         harness.Upstream.Add(ObjectIdKey, MealAt, Carbs);
         if (fails)
             harness.Upstream.FailsWithBadGateway = IsReadAroundTheMeal;
@@ -171,9 +228,10 @@ public class NightscoutMealCarbsTests
 
         await harness.SyncAsync(succeeds: false);
 
-        harness.Answers.Should().Equal(new bool?[] { null, null });
+        harness.Answers.Should().Equal(new bool?[] { null, null, null });
         harness.ReadsOfEachAnswer[0].Should().BePositive();
         harness.ReadsOfEachAnswer[1].Should().Be(0);
+        (harness.ReadsOfEachAnswer[2] > 0).Should().Be(!fails, "a source that did not respond is not asked about other carbs");
     }
 
     /// <summary>The store refuses the recent page, and the connector sends each of its records alone.</summary>
@@ -203,8 +261,14 @@ public class NightscoutMealCarbsTests
         public DateTime MealTime { get; init; } = MealAt;
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
-        public bool AsksTwice { get; init; }
+
+        /// <summary>Whether the store asks about the carbs twice, then about those of another record.</summary>
+        public bool AsksAgainAndForOthers { get; init; }
+
         public bool RefusesRecentBatches { get; init; }
+
+        public FakeTimeProvider Clock { get; } = new(Now);
+        public Mock<IRetryDelayStrategy> Delays { get; } = new();
 
         /// <summary>Each answer the store got; null when the source did not answer.</summary>
         public List<bool?> Answers { get; } = [];
@@ -228,12 +292,13 @@ public class NightscoutMealCarbsTests
                 return true;
 
             var answered = true;
-            for (var i = 0; i < (AsksTwice ? 2 : 1); i++)
+            Guid[] records = AsksAgainAndForOthers ? [RecordId, RecordId, Guid.CreateVersion7()] : [RecordId];
+            foreach (var record in records)
             {
                 var before = Upstream.Reads.Count;
                 try
                 {
-                    Answers.Add(await ServedMealCarbs.StillServedAsync(new StoredMealCarbs(CarbsKey, RecordId, CarbsAt, meal), ct));
+                    Answers.Add(await ServedMealCarbs.StillServedAsync(new StoredMealCarbs(CarbsKey, record, CarbsAt, meal), ct));
                 }
                 catch (MealCarbsUnansweredException)
                 {
@@ -283,11 +348,11 @@ public class NightscoutMealCarbsTests
                 new HttpClient(Upstream),
                 Mock.Of<IConnectorServerResolver<NightscoutConnectorConfiguration>>(),
                 NullLogger<NightscoutConnectorService>.Instance,
-                Mock.Of<IRetryDelayStrategy>(),
+                Delays.Object,
                 registration.Object,
                 new NightscoutLookups(),
                 SettableTenantAccessor.Resolved(),
-                new FakeTimeProvider(Now),
+                Clock,
                 publisher.Object);
         }
     }

@@ -539,7 +539,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var edited = InsulinAlone("meal-keyed");
         edited.Insulin = 4;
 
-        using (ServedMealCarbs.Open((_, _) => throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"))))
+        using (ServedMealCarbs.Open((_, _) => throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
         {
             var write = () => Decomposer().DecomposeBatchAsync([Dose("other", "loop"), edited], WriteOrigin.Live);
             await write.Should().ThrowAsync<MealCarbsUnansweredException>();
