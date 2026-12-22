@@ -103,7 +103,7 @@ public sealed class MembershipRequestAccessEndTests
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<List<Guid>>(), It.IsAny<Guid>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<CallerStanding?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Callback(new InvocationAction(i => passed = (
-                (IReadOnlyCollection<string>)i.Arguments[4], (DateTime?)i.Arguments[5], (bool)i.Arguments[6])))
+                (IReadOnlyCollection<string>)i.Arguments[4], (DateTime?)i.Arguments[5], (bool)i.Arguments[7])))
             .ReturnsAsync(new DecideMembershipRequestResult(true, null));
         var accessor = SettableTenantAccessor.Resolved(_tenantId);
         var sum = new HashSet<string> { Scope.MembersManage, Scope.GlucoseRead, Scope.TreatmentsRead };
