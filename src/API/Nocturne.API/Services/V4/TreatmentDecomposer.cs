@@ -1766,6 +1766,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var storedCorrelations = stored.CorrelationIds();
         var correlationIds = new Dictionary<string, Guid>(storedCorrelations, StringComparer.Ordinal);
+        foreach (var half in treatments)
+        {
+            // A connector that sends the meal's carbs again writes the split half they are stored as into the
+            // bolus's group, where a read serves the two as one treatment (PreBolusSplit).
+            if (half is { Id: { } halfId } && LegacyIdCase.Stored(half.PreBolusMealId) is { } mealId
+                && correlationIds.TryGetValue(halfId, out var group)
+                && correlationIds.TryGetValue(mealId, out var mealGroup) && group == mealGroup)
+                correlationIds[halfId] = Guid.CreateVersion7();
+        }
         var batch = treatments
             .Select((t, i) => new BatchTreatment(i, t, ClassifyTreatment(t), CorrelationIdFor(t.Id, correlationIds)) { Edits = editing })
             .ToList();
@@ -2922,7 +2931,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (edit)
                     TakeKey(carbs, storedCarbs, id);
             }
-            else if (splitFrom is not null && mealCarbs.GetValueOrDefault(splitFrom) is { Hidden: false, Record: var replaced })
+            else if (splitFrom is not null && mealCarbs.GetValueOrDefault(splitFrom) is { Hidden: false, Record: { DataSource.Length: > 0 } replaced })
                 // The half replaces the meal's carbs, which a connector that keys them apart from the bolus sends
                 // again under their own key.
                 SetKey(carbs, KeyHeldBy(replaced));

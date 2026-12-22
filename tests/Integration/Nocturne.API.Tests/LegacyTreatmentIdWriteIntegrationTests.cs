@@ -289,27 +289,8 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
             var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
             await WithTenantScopeAsync(async sp =>
             {
-                await sp.GetRequiredService<IBolusRepository>().CreateAsync(new V4Models.Bolus
-                {
-                    Timestamp = at.UtcDateTime,
-                    LegacyId = "glooko_bolus_" + suffix,
-                    SyncIdentifier = "glooko_bolus_" + suffix,
-                    Device = "glooko-connector",
-                    DataSource = "glooko-connector",
-                    Insulin = 4.0,
-                    BolusType = V4Models.BolusType.Normal,
-                    CorrelationId = correlationId,
-                }, WriteOrigin.Live);
-                await sp.GetRequiredService<ICarbIntakeRepository>().CreateAsync(new V4Models.CarbIntake
-                {
-                    Timestamp = at.UtcDateTime,
-                    LegacyId = "glooko_carbs_" + suffix,
-                    SyncIdentifier = "glooko_carbs_" + suffix,
-                    Device = "glooko-connector",
-                    DataSource = "glooko-connector",
-                    Carbs = 40.0,
-                    CorrelationId = correlationId,
-                }, WriteOrigin.Live);
+                await sp.GetRequiredService<IBolusRepository>().CreateAsync(GlookoBolus(at, suffix, correlationId), WriteOrigin.Live);
+                await sp.GetRequiredService<ICarbIntakeRepository>().CreateAsync(GlookoCarbs(at, suffix, correlationId), WriteOrigin.Live);
                 return true;
             });
         }
@@ -319,6 +300,29 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         meal.Carbs.Should().Be(40);
         return meal.Id!;
     }
+
+    private static V4Models.Bolus GlookoBolus(DateTimeOffset at, string suffix, Guid correlationId) => new()
+    {
+        Timestamp = at.UtcDateTime,
+        LegacyId = "glooko_bolus_" + suffix,
+        SyncIdentifier = "glooko_bolus_" + suffix,
+        Device = "glooko-connector",
+        DataSource = "glooko-connector",
+        Insulin = 4.0,
+        BolusType = V4Models.BolusType.Normal,
+        CorrelationId = correlationId,
+    };
+
+    private static V4Models.CarbIntake GlookoCarbs(DateTimeOffset at, string suffix, Guid correlationId) => new()
+    {
+        Timestamp = at.UtcDateTime,
+        LegacyId = "glooko_carbs_" + suffix,
+        SyncIdentifier = "glooko_carbs_" + suffix,
+        Device = "glooko-connector",
+        DataSource = "glooko-connector",
+        Carbs = 40.0,
+        CorrelationId = correlationId,
+    };
 
     private static JsonObject Edited(string id, DateTimeOffset at) => new()
     {
@@ -440,21 +444,24 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         (half.Timestamp, half.Carbs).Should().Be((at.UtcDateTime.AddMinutes(15), 55.0));
         (half.DataSource, half.SyncIdentifier).Should().Be(("glooko-connector", carbsKey));
 
-        await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().BulkUpsertAsync(
-            [
-                new V4Models.CarbIntake
-                {
-                    Timestamp = at.UtcDateTime,
-                    LegacyId = carbsKey,
-                    SyncIdentifier = carbsKey,
-                    Device = "glooko-connector",
-                    DataSource = "glooko-connector",
-                    Carbs = 40.0,
-                },
-            ], WriteOrigin.Live));
+        var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var resentGroup = Guid.CreateVersion7();
+        await WithTenantScopeAsync(async sp =>
+        {
+            await sp.GetRequiredService<IBolusRepository>().BulkUpsertAsync([GlookoBolus(at, suffix, resentGroup)], WriteOrigin.Live);
+            return await sp.GetRequiredService<ICarbIntakeRepository>().BulkUpsertAsync([GlookoCarbs(at, suffix, resentGroup)], WriteOrigin.Live);
+        });
 
-        (await CarbsAroundAsync()).Should().ContainSingle("the connector finds the half by its key and stores no second one")
-            .Which.Id.Should().Be(half.Id);
+        var resent = (await CarbsAroundAsync()).Should().ContainSingle("the connector finds the half by its key and stores no second one").Which;
+        (resent.Id, resent.Timestamp, resent.Carbs).Should().Be(
+            (half.Id, at.UtcDateTime, 40.0), "the connector's record overwrites the edit, as it does that of a meal that is not split");
+
+        response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await TreatmentsAtAsync(at)).Should().ContainSingle().Which.Carbs.GetValueOrDefault().Should().Be(0);
+        (await TreatmentsAtAsync(at.AddMinutes(15))).Should().ContainSingle(t => t.Id == PreBolusSplit.CarbsId(id))
+            .Which.Carbs.Should().Be(55);
 
         async Task<IReadOnlyList<V4Models.CarbIntake>> CarbsAroundAsync() =>
             [.. (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
