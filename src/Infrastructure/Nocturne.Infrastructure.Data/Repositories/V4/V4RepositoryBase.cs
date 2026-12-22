@@ -1563,15 +1563,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
     }
 
-    /// <summary>The records linking an insert left hidden, and the stored ones it made reads show.</summary>
-    private readonly record struct CopyMoves(IReadOnlyCollection<Guid> Hidden, IReadOnlyCollection<Guid> Promoted)
-    {
-        public static CopyMoves None { get; } = new([], []);
-
-        /// <summary><see cref="Hidden"/> with <paramref name="copies"/>, whose flags were read before the linking.</summary>
-        public IReadOnlyCollection<Guid> HiddenWith(IEnumerable<Guid> copies) => [.. Hidden.Union(copies.Except(Promoted))];
-    }
-
     /// <summary>The rows of <paramref name="written"/> that reads hide as copies.</summary>
     protected static IReadOnlyCollection<Guid> HiddenCopies(IEnumerable<TEntity> written) =>
         [.. written.OfType<IDuplicateFlagged>().Where(e => e.IsDuplicate).Select(e => e.Id)];
