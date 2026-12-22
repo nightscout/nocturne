@@ -267,6 +267,7 @@ public sealed class RelaySocketSession(
                 {
                     logger.LogWarning(ex, "A frame could not be sent on the relay socket; it ends here");
                     AbortedForFailedSend = true;
+                    await EndRequestsAsync();
                     socket.Abort();
                 }
 
@@ -320,9 +321,7 @@ public sealed class RelaySocketSession(
         {
             await session.CancelAsync();
 
-            // Before the frames waiting on this socket fail, so that each sends again on the next socket.
-            chat?.Closed(this);
-            await _ended.CancelAsync();
+            await EndRequestsAsync();
             foreach (var pending in _requests.Values)
                 pending.TrySetException(new RelaySessionEndedException());
 
@@ -337,6 +336,16 @@ public sealed class RelaySocketSession(
             state.Closed();
             await CloseQuietlyAsync();
         }
+    }
+
+    /// <summary>
+    /// Takes no more frames, and fails those that wait, so that each goes again on the next socket: the
+    /// chat lets go of this session first, or it would hand the same one back.
+    /// </summary>
+    private async Task EndRequestsAsync()
+    {
+        chat?.Closed(this);
+        await _ended.CancelAsync();
     }
 
     private async Task<int?> ReceiveAsync(CancellationToken ct)
