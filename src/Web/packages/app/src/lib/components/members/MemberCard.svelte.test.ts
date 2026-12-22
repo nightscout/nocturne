@@ -51,9 +51,12 @@ const ownerMember: TenantMemberDto = {
   directPermissions: [],
 };
 
-async function openEditor(onSave: (changes: MemberChanges) => void = () => {}) {
+async function openEditor(
+  onSave: (changes: MemberChanges) => void = () => {},
+  member: TenantMemberDto = ownerMember
+) {
   const props = {
-    member: ownerMember,
+    member,
     roles: administratorRoles,
     canEditRoles: true,
     canManage: true,
@@ -91,18 +94,30 @@ describe("MemberCard", () => {
     await expect.element(page.getByText("All permissions")).toBeVisible();
   });
 
-  it("keeps a held role the editor cannot grant when it saves a change to another role", async () => {
+  it("saves only the roles, a held one the editor cannot grant included, when a role changed", async () => {
     const onSave = vi.fn();
-    await openEditor(onSave);
+    await openEditor(onSave, { ...ownerMember, directPermissions: ["glucose.read"] });
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        access: { roleIds: [ownerRoleId], permissions: [] },
-      })
-    );
+    expect(onSave.mock.calls).toEqual([[{ roleIds: [ownerRoleId] }]]);
+  });
+
+  it("saves only the direct permissions when a permission changed", async () => {
+    const onSave = vi.fn();
+    await openEditor(onSave, {
+      ...ownerMember,
+      roles: ownerMember.roles!.slice(0, 1),
+      directPermissions: ["glucose.read"],
+    });
+
+    await page.getByRole("button", { name: "Direct permissions (advanced)" }).click();
+    await page.getByRole("button", { name: "Read", exact: true }).click();
+    await page.getByRole("option", { name: "Read & write", exact: true }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls).toEqual([[{ permissions: ["glucose.read", "glucose.readwrite"] }]]);
   });
 });
 
@@ -738,11 +753,7 @@ describe("MemberCard reasons", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        access: { roleIds: [viewerRoleId, caretakerRoleId], permissions: [] },
-      })
-    );
+    expect(onSave.mock.calls).toEqual([[{ roleIds: [viewerRoleId, caretakerRoleId] }]]);
   });
 
   it("shows the end of a reason that has one", async () => {

@@ -24,6 +24,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import InsulinFormFields from "./InsulinFormFields.svelte";
+  import { endsBeforeStart } from "./usage-dates";
 
   interface Props {
     /** "inline" = wizard-style card forms, "dialog" = settings-style dialog CRUD */
@@ -501,7 +502,10 @@
           <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={dialogSaving}>
+          <Button
+            type="submit"
+            disabled={dialogSaving || endsBeforeStart(insulinStartDate, insulinEndDate)}
+          >
             {#if dialogSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             {:else}

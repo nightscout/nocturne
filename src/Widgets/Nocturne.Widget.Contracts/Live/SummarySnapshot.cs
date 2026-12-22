@@ -25,12 +25,29 @@ public sealed class SummarySnapshot
     /// <summary>How long ago the summary was asked for. A value with no time of its own is this old.</summary>
     public TimeSpan Age => _time.GetElapsedTime(_askedAt);
 
+    private long ServerNowMills => Summary.ServerMills + (long)Age.TotalMilliseconds;
+
     /// <summary>
     /// How old a reading of this summary is now, in milliseconds: the age the server's clock gives it plus
     /// <see cref="Age"/>. It keeps growing while reads fail, and does not need the local clock to be right.
     /// </summary>
     public long AgeMillsOf(V4GlucoseReading reading) =>
-        Summary.ServerMills - reading.Mills + (long)Age.TotalMilliseconds;
+        ServerNowMills - reading.Mills;
+
+    /// <summary>
+    /// The basal of this summary while it holds. Null after <see cref="V4BasalStatus.HoldsUntilMills"/>, and
+    /// when the server sent none: the basal now is then unknown, not zero.
+    /// </summary>
+    public V4BasalStatus? HeldBasal => BasalHoldsForMills >= 0 ? Summary.Basal : null;
+
+    /// <summary>How long the basal still holds, in milliseconds. Negative when it has ended, null when there is none.</summary>
+    internal long? BasalHoldsForMills => Summary.Basal?.HoldsUntilMills - ServerNowMills;
+
+    /// <summary>
+    /// Whether the server answered no later than the end of the basal it sent, so that it can have a newer one
+    /// after that end. A server that answered after the end has none.
+    /// </summary>
+    internal bool AnsweredBeforeBasalEnd => Summary.ServerMills <= Summary.Basal?.HoldsUntilMills;
 }
 
 /// <summary>The outcome of a read.</summary>

@@ -72,7 +72,7 @@ public class EntriesController : ControllerBase
     [NightscoutEndpoint("/api/v1/entries/current")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Entry[]), 200)]
-    [ProducesResponseType(typeof(Entry[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
     public async Task<ActionResult<Entry[]>> GetCurrentEntry(
@@ -119,7 +119,7 @@ public class EntriesController : ControllerBase
     [HttpGet("{spec}")]
     [NightscoutEndpoint("/api/v1/entries/{spec}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
-    [ProducesResponseType(typeof(Entry[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
     public async Task<ActionResult<Entry[]>> GetEntry(
@@ -209,7 +209,7 @@ public class EntriesController : ControllerBase
     [NightscoutEndpoint("/api/v1/entries")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Entry[]), 200)]
-    [ProducesResponseType(typeof(Entry[]), 304)] // Not Modified response
+    [ProducesResponseType(304)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
     public async Task<ActionResult> GetEntries(
@@ -337,15 +337,7 @@ public class EntriesController : ControllerBase
                 "Entries not modified since {IfModifiedSince}, returning 304",
                 ifModifiedSince
             );
-            return StatusCode(
-                304,
-                new
-                {
-                    status = 304,
-                    message = "Not modified",
-                    type = "internal",
-                }
-            );
+            return this.NotModified();
         }
 
         return null;

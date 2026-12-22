@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import type { Entry } from "#lib/websocket/types.js";
-import { GlucoseList, RecordList } from "./window-list.svelte";
+import { GlucoseList, RecordList, newestFirst } from "./window-list.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -517,7 +517,7 @@ describe("RecordList", () => {
 
     await readAt(at(1), [row("c", at(1)), row("c", at(1)), row("b", at(-2))]);
 
-    expect(ids(list)).toEqual(["c", "b", "edge"]);
+    expect(ids(list)).toEqual(["c", "edge", "b"]);
   });
 
   describe("a gap older than a day", () => {
@@ -573,6 +573,31 @@ describe("RecordList", () => {
     });
   });
 
+  describe("two records of one time", () => {
+    const [low, high] = [row("0198c2a4-0000", NOW, 1), row("0198c2a4-0001", NOW, 2)];
+    const newestIdFirst = [high.id, low.id];
+
+    it.each([
+      ["the later record last", [low, high]],
+      ["the later record first", [high, low]],
+    ])("lead with the later record, live with %s", (_, arrival) => {
+      const { list } = makeList();
+
+      for (const doc of arrival) list.apply("create", { doc });
+      expect(ids(list)).toEqual(newestIdFirst);
+
+      list.apply("update", { doc: { ...low, insulin: 3 } });
+      expect(ids(list)).toEqual(newestIdFirst);
+    });
+
+    it("keep that order after a reload", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [high, low]);
+
+      expect(ids(list)).toEqual(newestIdFirst);
+    });
+  });
+
   it("marks only a list no read has answered when the first load breaks off", async () => {
     const unread = makeList();
     const answered = makeList();
@@ -604,6 +629,112 @@ describe("GlucoseList", () => {
     const readAt = async (atMs: number) => (await list.read(atMs))();
     return { list, read, first, readAt };
   }
+
+  describe("two readings of one time", () => {
+    // The uploader's ids sort the other way from the ids of the records.
+    const older = { ...reading("f-uploaded", NOW, 100), recordId: "0198c2a4-0000" };
+    const newer = { ...reading("a-uploaded", NOW, 140), recordId: "0198c2a4-0001" };
+    const newestFirstNames = ["a-uploaded", "f-uploaded"];
+    const orders: [string, Entry[]][] = [
+      ["the newer last", [older, newer]],
+      ["the newer first", [newer, older]],
+    ];
+
+    describe.each(orders)("that arrive with %s", (_, [first, second]) => {
+      it("lead with the newer after add", () => {
+        const { list } = makeList();
+        list.add([first]);
+        list.add([second]);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after addCreated, in one batch or two", () => {
+        const batch = makeList().list;
+        batch.addCreated([first, second]);
+        expect(names(batch)).toEqual(newestFirstNames);
+
+        const { list } = makeList();
+        list.addCreated([first]);
+        list.addCreated([second]);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer when add brings a reading before its create", () => {
+        const { list } = makeList();
+        for (const entry of [first, second]) {
+          list.add([entry]);
+          list.addCreated([entry]);
+        }
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after either is replaced", () => {
+        const { list } = makeList();
+        list.add([first, second]);
+        list.replace({ ...first, sgv: 111 });
+        list.replace({ ...second, sgv: 122 });
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after a backfill brings the second", async () => {
+        const { list, first: firstRead, read, readAt } = makeList();
+        firstRead.mockResolvedValueOnce([first]);
+        await readAt(NOW);
+        read.mockResolvedValueOnce([newer, older]);
+        await readAt(NOW + MINUTE);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer when the second is live before a first read without it", async () => {
+        const { list, first: firstRead } = makeList();
+        firstRead.mockResolvedValueOnce([first]);
+        const pending = list.read(NOW);
+        list.add([second]);
+        (await pending)();
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+    });
+
+    it("lead with the newer after a reload", async () => {
+      const { list, first, readAt } = makeList();
+      first.mockResolvedValueOnce([newer, older]);
+      await readAt(NOW);
+      expect(names(list)).toEqual(newestFirstNames);
+    });
+
+    it("lose the older first at the cap", () => {
+      const { list } = makeList();
+      const later = [1, 2, 3, 4].map((i) => reading(`later-${i}`, NOW + i * MINUTE));
+      list.add([newer, ...later]);
+
+      list.addCreated([older]);
+
+      expect(list.rows).toHaveLength(5);
+      expect(names(list)).toContain("a-uploaded");
+      expect(names(list)).not.toContain("f-uploaded");
+    });
+
+    it("keep the order of arrival when one has no record id", () => {
+      const { list } = makeList();
+      const { recordId: _, ...unnamed } = older;
+      list.add([newer]);
+
+      list.addCreated([unnamed as Entry]);
+      expect(names(list)).toEqual(["f-uploaded", "a-uploaded"]);
+
+      list.replace({ ...newer, sgv: 141 });
+      expect(names(list)).toEqual(["f-uploaded", "a-uploaded"]);
+    });
+  });
+
+  it("moves an entry whose replacement has another time", () => {
+    const { list } = makeList();
+    list.add([reading("a", NOW), reading("b", NOW - MINUTE)]);
+
+    list.replace(reading("b", NOW + MINUTE));
+
+    expect(names(list)).toEqual(["b", "a"]);
+  });
 
   it("repeats its own first read until one answers, then reads what follows", async () => {
     const { list, read, first, readAt } = makeList();
@@ -707,4 +838,24 @@ describe("GlucoseList", () => {
 
     expect(list.rows).toEqual([reading("a", NOW, 110)]);
   });
+});
+
+// SensorGlucoseEntryReadTests holds the same ids and compares them with PostgreSQL's order.
+it("sorts record ids as the server does", () => {
+  const ids = [
+    "ffffffff-0000-7000-8000-000000000000",
+    "80000000-0000-7000-8000-000000000000",
+    "7fffffff-ffff-7fff-bfff-ffffffffffff",
+    "0198c2a4-ff00-7000-8000-000000000000",
+    "0198c2a4-00ff-7fff-8000-000000000000",
+    "0198c2a4-00ff-7001-8000-000000000000",
+    "0198c2a4-00ff-7000-bf00-000000000000",
+    "0198c2a4-00ff-7000-80ff-000000000000",
+    "0198c2a4-00ff-7000-8000-a00000000000",
+    "0198c2a4-00ff-7000-8000-900000000000",
+    "0198c2a4-00ff-7000-8000-000000000001",
+  ];
+  const rows = ids.map((id) => row(id, NOW)).reverse();
+
+  expect(newestFirst(rows, (held) => held.id).map((held) => held.id)).toEqual(ids);
 });

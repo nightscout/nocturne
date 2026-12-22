@@ -7,6 +7,7 @@ import {
   SUMMARY_CHECK_MS,
   SUMMARY_DEADLINE_MS,
   SUMMARY_MAX_AGE_MS,
+  currentGlucoseChange,
   currentGlucoseStatus,
   keepSummaryFresh,
   keptSummary,
@@ -27,7 +28,7 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
 }));
 
 interface Answer {
-  current?: { mills: number; sgv: number; status?: GlucoseStatus };
+  current?: { mills: number; sgv: number; status?: GlucoseStatus; delta?: number };
   serverMills?: number;
   basal?: { holdsUntilMills: number };
 }
@@ -41,7 +42,11 @@ const summary = $state({
 });
 
 const source = $state({
-  currentEntry: { mills: undefined as number | undefined, sgv: 120 },
+  currentEntry: { sgv: 120 } as {
+    mills?: number;
+    sgv: number;
+    served?: { status?: GlucoseStatus; delta?: number };
+  },
   statusRevision: 0,
 });
 
@@ -175,6 +180,16 @@ describe("keepSummaryFresh on a reading", () => {
     expect(summary.refresh).not.toHaveBeenCalled();
   });
 
+  it("leaves the first load as the only request when the store's copy replaces the document's reading", () => {
+    startLoading();
+    source.currentEntry = { mills: 1000, sgv: 120, served: { status: GlucoseStatus.InRange } };
+    flushSync();
+    source.currentEntry = { mills: 1000, sgv: 120 };
+    flushSync();
+
+    expect(summary.refresh).not.toHaveBeenCalled();
+  });
+
   it("refreshes once more for the readings that arrive while a refresh is in flight", async () => {
     let answer!: () => void;
     summary.refresh.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
@@ -237,6 +252,73 @@ describe("keepSummaryFresh on a reading", () => {
     startWithReading(1000);
 
     expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("keepSummaryFresh on a return to an earlier reading", () => {
+  const a = { mills: 1000, sgv: 120 };
+  const b = { mills: 1000, sgv: 250 };
+  const forA = { current: { ...a, status: GlucoseStatus.InRange, delta: 2 } };
+  const forB = { current: { ...b, status: GlucoseStatus.High, delta: 130 } };
+  const show = (reading: typeof a) => {
+    source.currentEntry = { ...reading };
+    flushSync();
+  };
+  const shown = () => [currentGlucoseStatus(a), currentGlucoseChange(a)];
+
+  /** Shows A with its answer, then B, then A again before B's answer. */
+  function returnToA() {
+    const answer = openRefreshes();
+    startLoading();
+    land(Date.now(), forA);
+    show(a);
+    show(b);
+    show(a);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
+    return answer;
+  }
+
+  it("reads once more when the late answer is for the other reading", async () => {
+    const answer = returnToA();
+
+    vi.setSystemTime(Date.now() + 10);
+    await answer(Date.now(), forB);
+    expect(shown()).toEqual([undefined, null]);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + 10);
+    await answer(Date.now(), forA);
+    expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts no more reads when the next answer is for the other reading too", async () => {
+    const answer = returnToA();
+
+    for (let i = 0; i < 4; i++) {
+      vi.setSystemTime(Date.now() + 10);
+      await answer(Date.now(), forB);
+    }
+
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(shown()).toEqual([undefined, null]);
+  });
+
+  it("reads once more for a burst of changes between the two", async () => {
+    const answer = returnToA();
+    for (let i = 0; i < 5; i++) {
+      show(b);
+      show(a);
+    }
+
+    vi.setSystemTime(Date.now() + 10);
+    await answer(Date.now(), forB);
+    vi.setSystemTime(Date.now() + 10);
+    await answer(Date.now(), forA);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
   });
 });
 

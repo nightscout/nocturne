@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -255,6 +256,232 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         await using var db = await sp.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         return await read(db);
     });
+
+    /// <summary>
+    /// A plain DELETE keeps the override span the status opened as a deleted row; a permanent one erases it, whether
+    /// the status was live or deleted before.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_permanent_delete_erases_the_override_the_status_opened(bool deletedBefore)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://erase-{Guid.NewGuid():N}";
+        var id = await PostOverrideStatusAsync(client, device, Now(21));
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().BeNull();
+
+        if (deletedBefore)
+        {
+            (await client.DeleteAsync($"/api/v3/devicestatus/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await SpansOfAsync(device)).Should().ContainSingle("a restore needs the span").Which.DeletedAt.Should().NotBeNull();
+        }
+
+        await EraseAsync(client, id);
+
+        (await SpansOfAsync(device)).Should().BeEmpty();
+        (await StatusIsStoredAsync(device)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_permanent_delete_keeps_an_override_another_status_of_the_same_time_holds(bool deletedBefore)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-{Guid.NewGuid():N}";
+        var createdAt = Now(23);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        await PostOverrideStatusAsync(client, device, createdAt);
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.LegacyId.Should().Be(id);
+
+        if (deletedBefore)
+            (await client.DeleteAsync($"/api/v3/devicestatus/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await EraseAsync(client, id);
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.Id.Should().Be(span.Id);
+        (await WithDbAsync(db => db.ApsSnapshots.IncludingDeleted().AnyAsync(a => a.LegacyId == id))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_permanent_delete_leaves_an_override_a_later_status_carries_on_live()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://carried-{Guid.NewGuid():N}";
+        var id = await PostOverrideStatusAsync(client, device, Now(27));
+        var next = await PostOverrideStatusAsync(client, device, Now(25));
+
+        await EraseAsync(client, id);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        span.LegacyId.Should().Be(next);
+    }
+
+    /// <summary>
+    /// A person's edit of what the override is keeps the span as a deleted row. An edit of only its end cannot be
+    /// told from an end a status gave, so that span is erased.
+    /// </summary>
+    [Theory]
+    [InlineData("name", true)]
+    [InlineData("multiplier", true)]
+    [InlineData("range", true)]
+    [InlineData("state", true)]
+    [InlineData("end", false)]
+    public async Task A_permanent_delete_keeps_an_override_a_person_changed(string edited, bool kept)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://edited-{Guid.NewGuid():N}";
+        var id = await PostOverrideStatusAsync(client, device, Now(29));
+        var metadata = new Dictionary<string, object>
+        {
+            ["collection"] = "devicestatus",
+            ["name"] = edited == "name" ? "Run" : "Exercise",
+            ["multiplier"] = edited == "multiplier" ? 0.5 : 0.6,
+            ["currentCorrectionRange.minValue"] = RangeMin,
+            ["currentCorrectionRange.maxValue"] = edited == "range" ? 160 : RangeMax,
+        };
+        object edit = edited switch
+        {
+            "state" => new { state = "Boost" },
+            "end" => new { endMills = DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeMilliseconds() },
+            _ => new { metadata },
+        };
+        var put = await client.PutAsJsonAsync($"/api/v4/state-spans/{id}", edit);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        await EraseAsync(client, id);
+
+        var spans = await SpansOfAsync(device);
+        if (kept)
+            spans.Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+        else
+            spans.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A status stored without a legacy id keys its override by the ObjectId form of its uuid, and is erased with it
+    /// whichever of the two names it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_permanent_delete_by_either_form_of_a_row_id_erases_the_override(bool byUuid)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://row-id-{Guid.NewGuid():N}";
+        var at = Now(41);
+        var apsId = await PostV4StatusAsync(client, device, at, SentOverride);
+        await PostV4OverrideAsync(client, device, at, MongoObjectId.FromGuid(apsId));
+
+        await EraseAsync(client, byUuid ? apsId.ToString() : MongoObjectId.FromGuid(apsId));
+
+        (await SpansOfAsync(device)).Should().BeEmpty();
+        (await StatusIsStoredAsync(device)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_permanent_delete_keeps_an_override_of_the_same_source_and_start_under_another_key()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://other-key-{Guid.NewGuid():N}";
+        var at = Now(43);
+        var apsId = await PostV4StatusAsync(client, device, at, SentOverride);
+        await PostV4OverrideAsync(client, device, at, MongoObjectId.NewObjectId());
+
+        await EraseAsync(client, apsId.ToString());
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+        (await StatusIsStoredAsync(device)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// With no override to compare the span with, a person's edit of it cannot be ruled out, so it is kept. The
+    /// status is erased all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{"multiplier":"most"}""")]
+    [InlineData("""{"active":true,"name":"Exercise","multiplier":1e29}""")]
+    [InlineData(null)]
+    public async Task A_permanent_delete_keeps_an_override_the_status_stored_no_readable_copy_of(string? overrideJson)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://unreadable-{Guid.NewGuid():N}";
+        var at = Now(45);
+        var apsId = await PostV4StatusAsync(client, device, at, overrideJson);
+        await PostV4OverrideAsync(client, device, at, MongoObjectId.FromGuid(apsId));
+
+        await EraseAsync(client, apsId.ToString());
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+        (await StatusIsStoredAsync(device)).Should().BeFalse();
+    }
+
+    private const string SentOverride = """{"active":true,"name":"Exercise","multiplier":0.6}""";
+
+    // 5.6 mmol/L as an uploader converts it: more digits than a decimal read of a double keeps.
+    private const double RangeMin = 100.90079999999999;
+    private const double RangeMax = 120;
+
+    private static async Task<Guid> PostV4StatusAsync(HttpClient client, string device, string timestamp, string? overrideJson)
+    {
+        var post = await client.PostAsJsonAsync("/api/v4/device-status/aps", new[]
+        {
+            new { timestamp, device, aidAlgorithm = "Loop", iob = 1.5, overrideJson },
+        });
+        post.StatusCode.Should().Be(HttpStatusCode.Created, await post.Content.ReadAsStringAsync());
+        return Guid.Parse((await ReadJsonAsync(post))![0]!["id"]!.GetValue<string>());
+    }
+
+    private static async Task PostV4OverrideAsync(HttpClient client, string device, string start, string originalId)
+    {
+        var post = await client.PostAsJsonAsync("/api/v4/state-spans", new
+        {
+            category = "Override",
+            state = "Custom",
+            startMills = DateTimeOffset.Parse(start).ToUnixTimeMilliseconds(),
+            source = device,
+            originalId,
+            metadata = new { name = "Exercise", multiplier = 0.6 },
+        });
+        post.StatusCode.Should().Be(HttpStatusCode.Created, await post.Content.ReadAsStringAsync());
+    }
+
+    private Task<bool> StatusIsStoredAsync(string device) =>
+        WithDbAsync(db => db.ApsSnapshots.IncludingDeleted().AnyAsync(a => a.Device == device));
+
+    private static async Task<string> PostOverrideStatusAsync(HttpClient client, string device, string createdAt)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var post = await client.PostAsJsonAsync("/api/v1/devicestatus", new
+        {
+            _id = id,
+            device,
+            created_at = createdAt,
+            loop = new { name = "Loop", timestamp = createdAt },
+            @override = new
+            {
+                active = true,
+                name = "Exercise",
+                multiplier = 0.6,
+                currentCorrectionRange = new { minValue = RangeMin, maxValue = RangeMax },
+                timestamp = createdAt,
+            },
+        });
+        post.StatusCode.Should().Be(HttpStatusCode.OK, await post.Content.ReadAsStringAsync());
+        return id;
+    }
+
+    private static async Task EraseAsync(HttpClient client, string id)
+    {
+        var erase = await client.DeleteAsync($"/api/v3/devicestatus/{id}?permanent=true");
+        erase.StatusCode.Should().Be(HttpStatusCode.OK, await erase.Content.ReadAsStringAsync());
+    }
+
+    private Task<List<StateSpanEntity>> SpansOfAsync(string device) =>
+        WithDbAsync(db => db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => s.Source == device).ToListAsync());
 
     /// <summary>
     /// An override uploaded with a status that has no id is stored under the key the status is

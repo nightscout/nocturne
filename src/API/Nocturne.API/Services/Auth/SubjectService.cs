@@ -313,7 +313,8 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null)
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null,
+        OidcLinkAudit? audit = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
@@ -325,7 +326,8 @@ public class SubjectService : ISubjectService
                 () => _subjects.AddOidcIdentityAsync(
                     new NewSubjectOidcIdentity(
                         subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName, upstreamProvider),
-                    CancellationToken.None));
+                    CancellationToken.None,
+                    audit));
             if (winner is null)
             {
                 await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
@@ -389,11 +391,12 @@ public class SubjectService : ISubjectService
 
     /// <inheritdoc />
     public async Task<Guid?> TakeUnclaimedOidcIdentityAsync(
-        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified)
+        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified,
+        OidcLinkAudit? audit = null)
     {
         var match = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (match is null
-            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None)
+            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None, audit)
                 is not { } identityId)
             return null;
 
@@ -476,12 +479,13 @@ public class SubjectService : ISubjectService
             .FirstOrDefault();
 
     /// <inheritdoc />
-    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId)
+    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(
+        Guid subjectId, Guid identityId, Guid? auditTenantId = null)
     {
         var providerGrants = await _providerGrants.CaptureAsync(subjectId, identityId);
 
         var result = await _subjects.TryRemoveFactorAsync(
-            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None);
+            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None, auditTenantId);
 
         if (result == FactorRemovalResult.Removed)
             await _providerGrants.RevokeAsync(providerGrants);

@@ -228,7 +228,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Fact]
-    public async Task Reclassified_spans_are_dropped_with_their_copies_and_supersession_and_reported_without_audit_rows()
+    public async Task Reclassified_spans_are_dropped_with_their_copies_and_supersession_and_recorded_in_one_system_summary()
     {
         var copyOfFirst = SeedSpan("copy-of-first", "other-source");
         var first = SeedSpan("span-1");
@@ -254,7 +254,10 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         spans[survivor.Id].DeletedAt.Should().BeNull();
         spans[pointsAtFirst.Id].DeletedAt.Should().BeNull();
         spans[pointsAtFirst.Id].SupersededById.Should().BeNull("a live span no longer points at a deleted one");
-        (await _context.MutationAuditLog.CountAsync()).Should().Be(0, "the drop is system-attributed");
+        var audit = (await _context.MutationAuditLog.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        audit.Action.Should().Be("bulk_delete", "the drop is system-attributed, so it writes no row per span");
+        audit.ActorSubjectId.Should().BeNull();
+        audit.ChangesJson.Should().Contain("\"count\":3").And.Contain("\"scope\":\"treatment_reclassified\"");
         _legacyReads.Models.Should().Contain(typeof(StateSpan));
     }
 

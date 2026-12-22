@@ -259,7 +259,7 @@
     {:else if noInsulinActionTime}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">No insulin action time</span>
+        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
       </div>
     {/if}
 

@@ -147,6 +147,27 @@ public sealed record RoleGrantValidation
 
     public static RoleGrantValidation Refused(string code, string description) =>
         new(new RoleGrantRefusal(code, description));
+
+    /// <summary>
+    /// The check of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/> on roles already read.
+    /// </summary>
+    /// <param name="roleIds">The roles being conferred.</param>
+    /// <param name="permissionSets">The permissions of each of them the tenant has, one set a role.</param>
+    /// <param name="granterScopes">As on <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>.</param>
+    public static RoleGrantValidation Of(
+        IReadOnlyCollection<Guid> roleIds,
+        IReadOnlyCollection<IReadOnlyList<string>> permissionSets,
+        IReadOnlyCollection<string> granterScopes)
+    {
+        // Counted rather than compared by id: a duplicate id would otherwise pass a set comparison
+        // while resolving fewer rows than requested.
+        if (permissionSets.Count != roleIds.Distinct().Count())
+            return Refused(ForeignRole, "One or more role IDs do not belong to this tenant.");
+
+        return Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes) is { } exceeded
+            ? Refused(exceeded.Code, exceeded.Description)
+            : Valid;
+    }
 }
 
 /// <summary>

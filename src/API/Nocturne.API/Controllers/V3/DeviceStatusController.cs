@@ -350,7 +350,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             V3Collection.DeviceStatus,
             permanent,
             ct => _deviceStatuses.DeleteDeviceStatusAsync(id, ct),
-            ct => _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
+            ct => IsPermanent(permanent)
+                ? _deviceStatuses.GetErasableRowsAsync(id, ct)
+                : _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
             "Device status not found",
             $"Device status with ID '{id}' was not found",
             cancellationToken);

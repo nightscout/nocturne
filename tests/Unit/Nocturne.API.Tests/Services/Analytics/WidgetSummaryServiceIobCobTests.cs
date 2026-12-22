@@ -200,7 +200,7 @@ public class WidgetSummaryServiceIobCobTests
             Mock.Of<ICanonicalGlucoseService>(),
             iobCobReader,
             InsulinDeliveryReaders.Over(),
-            Mock.Of<IApsSnapshotRepository>(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()),
             trackers.Object,
             Mock.Of<INotificationV1Service>(),
             new GlucoseStatusClassifier(

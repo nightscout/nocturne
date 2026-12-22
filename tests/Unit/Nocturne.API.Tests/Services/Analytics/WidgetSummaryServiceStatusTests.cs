@@ -495,7 +495,7 @@ public class WidgetSummaryServiceStatusTests
             _canonical.Object,
             TestIobCobReader.Empty(),
             InsulinDeliveryReaders.Over(),
-            Mock.Of<IApsSnapshotRepository>(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), isShare: isShare),
             trackers.Object,
             Mock.Of<INotificationV1Service>(),
             new GlucoseStatusClassifier(

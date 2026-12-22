@@ -998,7 +998,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             data["loopStatus"] = snapshot.Enacted ? "Looping" : "Open loop";
             data["loopColor"] = loopStale ? "Attention" : (snapshot.Enacted ? "Good" : "Warning");
             data["lastRun"] = TimeAgoHelper.FormatMilliseconds(ageMs);
-            data["tempBasal"] = snapshot.Enacted && snapshot.EnactedRate is { } r ? $"{r:0.##} U/hr" : "";
+            data["basal"] = BasalFormatHelper.FormatNow(_live.LastRead?.Latest);
             data["iob"] = snapshot.Iob is { } iob ? $"{iob:0.##} U" : "--";
             data["eventualBg"] = snapshot.EventualBg is { } ev
                 ? GlucoseFormatHelper.FormatValue(ev, settings.Unit)

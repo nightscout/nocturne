@@ -75,6 +75,10 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
 
     public V4GlucoseReading? Current { get; set; } = new() { Sgv = 120, Mills = 0 };
 
+    public V4BasalStatus? Basal { get; set; }
+
+    public V4BasalInjectionStatus? BasalInjection { get; set; }
+
     public ConcurrentQueue<DateTimeOffset> Starts { get; } = new();
 
     public int MostRunning => _mostRunning;
@@ -101,6 +105,8 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
     {
         ServerMills = clock.GetUtcNow().ToUnixTimeMilliseconds(),
         Current = Current,
+        Basal = Basal,
+        BasalInjection = BasalInjection,
     });
 }
 

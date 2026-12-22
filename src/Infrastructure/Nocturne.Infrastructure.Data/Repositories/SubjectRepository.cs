@@ -139,20 +139,13 @@ public class SubjectRepository : ISubjectRepository
 
         if (subject.OidcIdentity is { } link)
         {
-            db.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
-            {
-                Id = Guid.CreateVersion7(),
-                SubjectId = entity.Id,
-                ProviderId = link.ProviderId,
-                OidcSubjectId = link.OidcSubjectId,
-                Issuer = link.Issuer,
-                ClientId = await RelayClientIdAsync(db, link.ProviderId, ct),
-                UpstreamProvider = link.UpstreamProvider,
-                Email = link.Email,
-                LoginName = link.AccountName?.LoginName,
-                DisplayName = link.AccountName?.DisplayName,
-                LinkedAt = link.LinkedAt,
-            });
+            StageOidcIdentity(
+                db,
+                new NewSubjectOidcIdentity(
+                    entity.Id, link.ProviderId, link.OidcSubjectId, link.Issuer, link.Email, link.LinkedAt,
+                    link.AccountName, link.UpstreamProvider),
+                await RelayClientIdAsync(db, link.ProviderId, ct),
+                audit: null);
         }
 
         return entity.Id;
@@ -1049,19 +1042,26 @@ public class SubjectRepository : ISubjectRepository
     /// A Nocturne Relay identity replaces the subject's relay identities issued to an earlier client id,
     /// which never sign in again.
     /// </remarks>
-    public virtual async Task<Guid> AddOidcIdentityAsync(NewSubjectOidcIdentity identity, CancellationToken ct)
+    public virtual async Task<Guid> AddOidcIdentityAsync(
+        NewSubjectOidcIdentity identity, CancellationToken ct, OidcLinkAudit? audit = null)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         var clientId = await RelayClientIdAsync(db, identity.ProviderId, ct);
         if (clientId is not null)
         {
-            db.SubjectOidcIdentities.RemoveRange(await db.SubjectOidcIdentities
+            var replaced = await db.SubjectOidcIdentities
                 .Where(i => i.SubjectId == identity.SubjectId && i.ProviderId == identity.ProviderId && i.ClientId != clientId)
-                .ToListAsync(ct));
+                .ToListAsync(ct);
+            db.SubjectOidcIdentities.RemoveRange(replaced);
+            foreach (var old in replaced)
+            {
+                CredentialAudit.StageIdentityUnlinked(
+                    db, old.SubjectId, old.Id, old.ProviderId, audit?.TenantId, OidcIdentityAuditMethod.RelayReplaced);
+            }
         }
 
-        var id = StageOidcIdentity(db, identity, clientId);
+        var id = StageOidcIdentity(db, identity, clientId, audit);
         await SaveAsync(db, ct);
         return id;
     }
@@ -1073,11 +1073,12 @@ public class SubjectRepository : ISubjectRepository
             Transactional,
             tenantId,
             identity.SubjectId,
-            db => StageOidcIdentity(db, identity, clientId: null),
+            db => StageOidcIdentity(db, identity, clientId: null, new OidcLinkAudit(tenantId)),
             (db, id, token) => db.SubjectOidcIdentities.AnyAsync(o => o.Id == id, token),
             ct);
 
-    private static Guid StageOidcIdentity(NocturneDbContext db, NewSubjectOidcIdentity identity, string? clientId)
+    private static Guid StageOidcIdentity(
+        NocturneDbContext db, NewSubjectOidcIdentity identity, string? clientId, OidcLinkAudit? audit)
     {
         var entity = new SubjectOidcIdentityEntity
         {
@@ -1094,6 +1095,7 @@ public class SubjectRepository : ISubjectRepository
             LinkedAt = identity.LinkedAt,
         };
         db.SubjectOidcIdentities.Add(entity);
+        CredentialAudit.StageIdentityLinked(db, entity.SubjectId, entity.Id, entity.ProviderId, audit);
         return entity.Id;
     }
 
@@ -1169,7 +1171,7 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, CancellationToken ct)
+    public virtual async Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, string appleEvent, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -1178,6 +1180,9 @@ public class SubjectRepository : ISubjectRepository
             return false;
 
         db.SubjectOidcIdentities.Remove(entity);
+        CredentialAudit.StageIdentityUnlinked(
+            db, entity.SubjectId, entity.Id, entity.ProviderId,
+            method: OidcIdentityAuditMethod.AppleNotification, appleEvent: appleEvent);
         await SaveAsync(db, ct);
         return true;
     }
@@ -1271,7 +1276,8 @@ public class SubjectRepository : ISubjectRepository
             && !db.SubjectOidcIdentities.Any(o => o.SubjectId == s.Id && o.Id != identityId));
 
     /// <inheritdoc/>
-    public virtual async Task<Guid?> TakeUnclaimedOidcIdentityAsync(Guid identityId, Guid subjectId, string? email, CancellationToken ct)
+    public virtual async Task<Guid?> TakeUnclaimedOidcIdentityAsync(
+        Guid identityId, Guid subjectId, string? email, CancellationToken ct, OidcLinkAudit? audit = null)
     {
         await using var db = await Transactional.CreateAsync(ct);
         if (db.HistoryClamped || db.IsShareContext)
@@ -1295,23 +1301,17 @@ public class SubjectRepository : ISubjectRepository
             db.Subjects.Remove(holder);
             await db.SaveChangesAsync(ct);
 
-            var taken = new SubjectOidcIdentityEntity
-            {
-                Id = Guid.CreateVersion7(),
-                SubjectId = subjectId,
-                ProviderId = identity.ProviderId,
-                OidcSubjectId = identity.OidcSubjectId,
-                Issuer = identity.Issuer,
-                ClientId = identity.ClientId,
-                UpstreamProvider = identity.UpstreamProvider,
-                Email = email,
-                LinkedAt = Now,
-            };
-            db.SubjectOidcIdentities.Add(taken);
+            var takenId = StageOidcIdentity(
+                db,
+                new NewSubjectOidcIdentity(
+                    subjectId, identity.ProviderId, identity.OidcSubjectId, identity.Issuer, email, Now,
+                    UpstreamProvider: identity.UpstreamProvider),
+                identity.ClientId,
+                audit);
             await db.SaveChangesAsync(ct);
 
             await tx.CommitAsync(ct);
-            return taken.Id;
+            return takenId;
         });
     }
 
@@ -1526,11 +1526,24 @@ public class SubjectRepository : ISubjectRepository
             if (owner && await LeavesOnlyRelayAsync(db, subjectId, factor, ct))
                 return FactorRemovalResult.OwnerPasskeyRequired;
 
+            var providerId = factor is SignInFactor.OidcIdentity { IdentityId: var held }
+                ? await db.SubjectOidcIdentities.Where(i => i.Id == held).Select(i => (Guid?)i.ProviderId).FirstOrDefaultAsync(ct)
+                : null;
+
             // Untracked, so a retried attempt never inherits a Deleted entry from the failed one.
             var deleted = await rows.ExecuteDeleteAsync(ct);
-            if (deleted > 0 && factor is SignInFactor.Passkey { CredentialId: var passkeyId })
+            if (deleted > 0)
             {
-                CredentialAudit.StagePasskeyRemoved(db, subjectId, passkeyId, auditTenantId);
+                switch (factor)
+                {
+                    case SignInFactor.Passkey { CredentialId: var passkeyId }:
+                        CredentialAudit.StagePasskeyRemoved(db, subjectId, passkeyId, auditTenantId);
+                        break;
+                    case SignInFactor.OidcIdentity { IdentityId: var identityId }:
+                        CredentialAudit.StageIdentityUnlinked(db, subjectId, identityId, providerId!.Value, auditTenantId);
+                        break;
+                }
+
                 await db.SaveChangesAsync(ct);
             }
 

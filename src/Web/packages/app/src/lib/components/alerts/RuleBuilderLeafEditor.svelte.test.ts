@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
 
 const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
@@ -674,7 +675,11 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
 });
 
 describe("RuleBuilderLeafEditor with the forecast off", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
   afterEach(() => {
+    pageState.data = {};
     forecast.missingSetting = null;
   });
 

@@ -68,6 +68,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private readonly IPatientInsulinRepository _insulinRepo;
     private readonly RelativeTempBasalRates _relativeTempBasalRates;
     private readonly IAuditContext _auditContext;
+    private readonly ITenantAccessor _tenant;
+    private readonly SkippedTreatmentMemo _skipped;
     private readonly IServiceProvider _services;
     private readonly IRecordChangePublisher? _changes;
     private readonly TimeProvider _time;
@@ -86,6 +88,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IPatientInsulinRepository insulinRepo,
         RelativeTempBasalRates relativeTempBasalRates,
         IAuditContext auditContext,
+        ITenantAccessor tenant,
+        SkippedTreatmentMemo skipped,
         IServiceProvider services,
         ILogger<TreatmentDecomposer> logger,
         TimeProvider time,
@@ -107,6 +111,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         _insulinRepo = insulinRepo;
         _relativeTempBasalRates = relativeTempBasalRates;
         _auditContext = auditContext;
+        _tenant = tenant;
+        _skipped = skipped;
         _services = services;
     }
 
@@ -1431,7 +1437,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         cause == DropCause.Reclassified ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor;
 
     private void LogDropped(DropCause cause, int count, string recordType) =>
-        Logger.LogDebug("Removed {Count} {RecordType} rows under {Reason}", count, recordType, AuditReason(cause));
+        Logger.LogInformation("Removed {Count} {RecordType} rows under {Reason}", count, recordType, AuditReason(cause));
 
     /// <summary>
     /// Removes <paramref name="drop"/> in one transaction and settles after its commit, as the context this
@@ -2299,7 +2305,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToHashSet(StringComparer.Ordinal);
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
         var writing = new List<BatchTreatment>();
-        var unsupported = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new SkippedTreatments();
         foreach (var treatment in batch)
         {
             if (echoes.Contains(treatment.Treatment))
@@ -2312,19 +2318,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (c.ProducesNothing && (RemovesNothing || UpstreamEditOf(treatment.Treatment) is null))
             {
                 result.WritesNothing(treatment.Index);
-                if (CountsInsulinNotTaken && treatment.Treatment.InsulinNotTaken)
-                {
-                    result.SkippedInsulinNotTaken++;
-                }
-                else if (c.IsEmptyDose)
-                {
-                    result.SkippedEmptyDoses++;
-                }
-                else
-                {
-                    result.SkippedUnsupported++;
-                    unsupported.Add(treatment.Treatment.EventType ?? "(none)");
-                }
+                skipped.Add(treatment.Treatment, c);
+                if (ReadFromNightscout && treatment.Treatment.Id is { Length: > 0 } reported)
+                    _skipped.IsFirst(_tenant.TenantId, reported);
                 continue;
             }
 
@@ -2370,17 +2366,50 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 heldByTempBasal.Remove(id);
         }
 
-        if (unsupported.Count > 0)
-            Logger.LogWarning(
-                "Skipped {Count} treatments whose event type Nocturne does not store: {EventTypes}",
-                result.SkippedUnsupported, string.Join(", ", unsupported.Select(LogText.Sanitize)));
-        if (result.SkippedEmptyDoses > 0)
-            Logger.LogInformation("Skipped {Count} doses from Nightscout that name no insulin and no carbs", result.SkippedEmptyDoses);
-        if (result.SkippedInsulinNotTaken > 0)
-            Logger.LogWarning(
-                "Skipped {Count} treatments from Nightscout whose insulin could not be read", result.SkippedInsulinNotTaken);
-
+        skipped.Log(Logger);
+        result.SkippedUnsupported += skipped.Unsupported;
+        result.SkippedEmptyDoses += skipped.EmptyDoses;
+        result.SkippedInsulinNotTaken += skipped.InsulinNotTaken;
         return [.. writing.Concat(last.Values).OrderBy(t => t.Index)];
+    }
+
+    /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>
+    private sealed class SkippedTreatments
+    {
+        private readonly HashSet<string> _eventTypes = new(StringComparer.Ordinal);
+
+        public int Unsupported { get; private set; }
+        public int EmptyDoses { get; private set; }
+        public int InsulinNotTaken { get; private set; }
+
+        public void Add(Treatment treatment, TreatmentClassification classification)
+        {
+            if (CountsInsulinNotTaken && treatment.InsulinNotTaken)
+            {
+                InsulinNotTaken++;
+            }
+            else if (classification.IsEmptyDose)
+            {
+                EmptyDoses++;
+            }
+            else
+            {
+                Unsupported++;
+                _eventTypes.Add(LogText.Sanitize(treatment.EventType));
+            }
+        }
+
+        public void Log(ILogger logger)
+        {
+            if (Unsupported > 0)
+                logger.LogWarning(
+                    "Skipped {Count} treatments whose event type Nocturne does not store: {EventTypes}",
+                    Unsupported, string.Join(", ", _eventTypes));
+            if (EmptyDoses > 0)
+                logger.LogInformation("Skipped {Count} doses from Nightscout that name no insulin and no carbs", EmptyDoses);
+            if (InsulinNotTaken > 0)
+                logger.LogWarning("Skipped {Count} treatments from Nightscout whose insulin could not be read", InsulinNotTaken);
+        }
     }
 
     /// <summary>
@@ -2788,8 +2817,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// It asks which spans are held before the fold, since opening one the store then refuses would end the
         /// suspension before it, and would answer the upload as one that saved nothing.
         /// </remarks>
-        public async Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
-            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct)
+        public async Task<SuspendsInsideCuts> SuspendsInsideAsync(
+            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+            IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct)
         {
             var read = await decomposer._repositories.DeviceEvents.GetDecomposedTimelineAsync(
                 cuts.Min(c => c.By.At), cuts.Max(c => c.Until), [DeviceEventType.PumpSuspend], storedBy, ct);
@@ -2802,15 +2832,28 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             if (inside.Count == 0)
-                return [];
+                return SuspendsInsideCuts.None;
 
-            var held = await new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
-                .GetHeldLegacyIdsAsync([.. inside.SelectMany(s => PumpSuspensionSpanKeys.LookupForms(s.Suspend.Key))], ct);
-            inside.RemoveAll(s => PumpSuspensionSpanKeys.LookupForms(s.Suspend.Key).Any(held.Contains));
+            var (held, deleted) = await HeldSpansAsync(inside.Select(s => s.Suspend).Concat(unheld), ct);
+            inside.RemoveAll(s => KeyedIn(held, s.Suspend));
             foreach (var (suspend, by) in inside)
                 Owners[suspend] = Owners[by];
-            return [.. inside.Select(s => s.Suspend)];
+            return new([.. inside.Select(s => s.Suspend)], unheld.Where(s => KeyedIn(deleted, s)).ToHashSet());
         }
+
+        public async Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
+            IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct)
+        {
+            var deleted = (await HeldSpansAsync(suspends, ct)).DeletedByUser;
+            return suspends.Where(s => KeyedIn(deleted, s)).ToHashSet();
+        }
+
+        private static bool KeyedIn(IReadOnlySet<string> keys, PumpTransition.Suspend suspend) =>
+            PumpSuspensionSpanKeys.LookupForms(suspend.Key).Any(keys.Contains);
+
+        private Task<HeldLegacyIds> HeldSpansAsync(IEnumerable<PumpTransition.Suspend> suspends, CancellationToken ct) =>
+            new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
+                .GetHeldLegacyIdsAsync([.. suspends.SelectMany(s => PumpSuspensionSpanKeys.LookupForms(s.Key))], ct);
 
         private static PumpModeSpanClock.Transition ClockOf(V4Models.DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
     }
@@ -3408,7 +3451,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return await DeleteDecomposedAsync(
             db,
             new DecomposedDelete(
-                ids, source, $"data_source={source}", DuplicateDelete.PromoteSurvivor,
+                ids, source, $"data_source={source};legacy_id={string.Join(",", ids)}", DuplicateDelete.PromoteSurvivor,
                 Spans: spans,
                 CarbIntakes: null,
                 ServedNotes: LegacyTreatmentTables.NotesServedWithSpans(db, source, spans)),
@@ -3596,7 +3639,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// A connector's rows carry the <see cref="UpstreamFingerprint"/> of the document they were last
     /// written from (<see cref="UpstreamFingerprintScope"/>). A stored treatment is decomposed again
     /// by <see cref="RepublishByFingerprint"/>'s rule. A record this source holds no rows of is neither
-    /// stamped nor decomposed again. A treatment the user deleted stays deleted.
+    /// stamped nor decomposed again. A treatment the user deleted stays deleted. A treatment not yet stored
+    /// that stores nothing is reported as <see cref="Writing"/> reports it, on the first sync that reads it
+    /// (<see cref="SkippedTreatmentMemo"/>).
     /// <para>
     /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
     /// temporary target, a pump suspend or resume. Of those, an override or temporary
@@ -3625,6 +3670,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
         var byFingerprint = new RepublishByFingerprint();
+        var skipped = new SkippedTreatments();
         foreach (var treatment in identified)
         {
             var id = treatment.Id!;
@@ -3632,7 +3678,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var storedAsSpan = stored && UpstreamEditOf(treatment) is null
                 && ClassifyTreatment(treatment).WritesSpan;
             if (deletedByUser.Contains(id) || (!storedAsSpan && !CanRepublish(treatment, stored)))
+            {
+                if (!stored && _skipped.IsFirst(_tenant.TenantId, id))
+                    skipped.Add(treatment, ClassifyTreatment(treatment));
                 continue;
+            }
 
             var fingerprint = UpstreamFingerprint(treatment);
             var prior = (stamped.GetValueOrDefault(id) ?? [])
@@ -3647,6 +3697,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
+        // Before the stamp, which can throw: the memo already holds these as reported.
+        skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
         return new TreatmentRepublish(republish, spans);

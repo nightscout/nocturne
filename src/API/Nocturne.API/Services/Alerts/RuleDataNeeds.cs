@@ -93,14 +93,6 @@ public static class RuleDataNeeds
         return b.Build();
     }
 
-    /// <summary>What one leaf alone declares.</summary>
-    internal static DataNeedsSet Of(ConditionLeaf leaf)
-    {
-        var b = new NeedsBuilder();
-        VisitLeaf(leaf, b);
-        return b.Build();
-    }
-
     private static void VisitLeaf(ConditionLeaf leaf, NeedsBuilder b)
     {
         if (leaf.Kind is not { } kind) return;
@@ -180,9 +172,9 @@ public static class RuleDataNeeds
             case AlertConditionType.GlucoseExtreme:
                 b.GlucoseSeries = true;
                 break;
-            // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
-            // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
-            // SensorContext carries what they read.
+                // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
+                // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
+                // SensorContext carries what they read.
         }
 
         // A judged glucose leaf is unknown while the sensor reports a state other than ok.

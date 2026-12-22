@@ -4,7 +4,14 @@ import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
 import type { FirstReading } from "./first-reading";
-import { GlucoseList, RecordList, newestCapped, type StorageAction } from "./window-list.svelte";
+import {
+  GlucoseList,
+  RecordList,
+  entryRecordId,
+  newestCapped,
+  newestFirst,
+  type StorageAction,
+} from "./window-list.svelte";
 import {
   initialReadWindows,
   initialReadsClock,
@@ -88,6 +95,7 @@ export function sensorGlucoseToEntry(sg: SensorGlucose): Entry {
     ...rest,
     createdAt: toIsoString(createdAt) ?? undefined,
     _id: sg.legacyApiId,
+    recordId: sg.id,
     type: "sgv",
     sgv: sg.mgdl,
     data_source: sg.dataSource,
@@ -507,7 +515,10 @@ export class RealtimeStore {
    * trend are the CGM's, matching the summary's `current` on `mills`.
    */
   private sensorReadingsNewestFirst = $derived(
-    this.entries.filter((e) => e.type === "sgv").sort((a, b) => (b.mills || 0) - (a.mills || 0))
+    newestFirst(
+      this.entries.filter((e) => e.type === "sgv"),
+      entryRecordId
+    )
   );
 
   /**
