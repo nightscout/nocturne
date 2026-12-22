@@ -37,8 +37,11 @@ public class PredictionDeliveredBasalTests
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<ITherapySettingsResolver> _therapy = new();
     private readonly Mock<ISensitivityResolver> _sensitivity = new();
-    private readonly IobCalculator _iob;
-    private readonly IobCobReader _reader;
+    private readonly Mock<IBolusRepository> _boluses = new();
+    private readonly Mock<ICarbIntakeRepository> _carbs = new();
+    private IobCalculator _iob = null!;
+    private IobCobReader _reader = null!;
+    private double? _scheduledNow;
 
     public PredictionDeliveredBasalTests()
     {
@@ -54,23 +57,46 @@ public class PredictionDeliveredBasalTests
         _therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(4.0);
         _sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(50.0);
 
-        var boluses = new Mock<IBolusRepository>();
-        boluses
+        _boluses
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        var carbs = new Mock<ICarbIntakeRepository>();
-        carbs
+        _carbs
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        var segments = MockBasalSegments.Flat(Scheduled).Object;
+        UseSchedule(MockBasalSegments.Flat(Scheduled), Scheduled);
+    }
+
+    private void UseSchedule(Mock<IBasalSegmentService> segments, double? scheduledNow)
+    {
+        _scheduledNow = scheduledNow;
         var aps = Mock.Of<IApsSnapshotRepository>();
         var pump = Mock.Of<IPumpSnapshotRepository>();
-        _iob = new IobCalculator(_therapy.Object, _sensitivity.Object, segments, aps, pump, _stateSpans.Object);
+        _iob = new IobCalculator(_therapy.Object, _sensitivity.Object, segments.Object, aps, pump, _stateSpans.Object);
         _reader = new IobCobReader(
-            _iob, Mock.Of<ICobCalculator>(), boluses.Object, _tempBasals.Object, carbs.Object,
-            Mock.Of<ITherapyTimelineResolver>(), segments, _stateSpans.Object, aps, pump,
+            _iob, Mock.Of<ICobCalculator>(), _boluses.Object, _tempBasals.Object, _carbs.Object,
+            Mock.Of<ITherapyTimelineResolver>(), segments.Object, _stateSpans.Object, aps, pump,
             TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
     }
+
+    /// <summary><paramref name="before"/> U/h until <paramref name="minutesAgo"/>, and <paramref name="after"/> since.</summary>
+    private void ScheduleChanged(int minutesAgo, double before, double after) =>
+        UseSchedule(
+            MockBasalSegments.Of(
+                new ScheduleEntry { TimeAsSeconds = 0, Value = before },
+                new ScheduleEntry { TimeAsSeconds = (12 * 60 - minutesAgo) * 60, Value = after }),
+            after);
+
+    private void OverrideSince(int minutesAgo, double factor, params StateSpan[] others) =>
+        MockStateSpans.Hold(_stateSpans,
+        [
+            .. others,
+            new StateSpan
+            {
+                Category = StateSpanCategory.Override,
+                StartTimestamp = Ago(minutesAgo).ToUtcDateTime(),
+                Metadata = new Dictionary<string, object> { ["multiplier"] = factor },
+            },
+        ]);
 
     private static TempBasal Temp(double minutesAgo, double minutes, double? rate, string device = "loop") => new()
     {
@@ -96,9 +122,10 @@ public class PredictionDeliveredBasalTests
                 t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
             _reader,
+            _iob,
             Mock.Of<IBasalRateResolver>(b =>
                 b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<double?>(Scheduled)),
+                == Task.FromResult(_scheduledNow)),
             _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(),
             Mock.Of<ITargetRangeResolver>(),
@@ -119,9 +146,9 @@ public class PredictionDeliveredBasalTests
         return service.Treatments!;
     }
 
-    /// <summary>What the pieces deliver above the schedule, in units, added up as oref adds them: each for its whole length.</summary>
-    private static double Excess(IEnumerable<OrefModels.OrefTreatment> pieces) =>
-        pieces.Sum(p => (p.Rate!.Value - Scheduled) * p.Duration!.Value / 60);
+    /// <summary>What the pieces deliver above the schedule, in units, added up as oref adds them: each against the rate scheduled now, for its whole length.</summary>
+    private double Excess(IEnumerable<OrefModels.OrefTreatment> pieces) =>
+        pieces.Sum(p => (p.Rate!.Value - (_scheduledNow ?? 0)) * p.Duration!.Value / 60);
 
     private static void ShouldCoverOnce(IReadOnlyList<OrefModels.OrefTreatment> pieces, long start, long end)
     {
@@ -182,10 +209,86 @@ public class PredictionDeliveredBasalTests
 
         var handed = await HandedAsync();
 
-        ShouldCoverOnce(handed, Ago(10 * 60), NowMills);
-        // oref reads a record by its start, so the last 4 hours must start as pieces of their own.
-        var acting = handed.Where(p => p.Mills >= Ago(4 * 60)).ToList();
-        ShouldCoverOnce(acting, Ago(4 * 60), NowMills);
+        // oref raises the action time of 4 hours to 5, and skips a record that started before that.
+        ShouldCoverOnce(handed, Ago(5 * 60), NowMills);
+    }
+
+    [Fact]
+    public async Task ASuspensionOf90DaysThatEndedAnHourAgo_IsHandedOverOnlyWhereItStillActs()
+    {
+        // Two minutes off the hour, so the first step of its own grid inside the 5 hours starts 297 minutes ago.
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(Ago(90 * 24 * 60 + 2), Ago(60)));
+
+        var handed = await HandedAsync();
+
+        handed.Should().HaveCount(48);
+        ShouldCoverOnce(handed, Ago(297), Ago(60));
+        Excess(handed).Should().BeApproximately(-237 / 60.0, Tolerance);
+    }
+
+    [Theory]
+    [InlineData(0.5, 1.0)]
+    [InlineData(1.0, 0.5)]
+    public async Task ALongSegmentThatDeliversTheSchedule_IsNoNetInsulinAfterTheScheduleChanges(double before, double after)
+    {
+        ScheduleChanged(60, before, after);
+        _stored.Add(Temp(11 * 60, 10 * 60, before));
+
+        var handed = await HandedAsync();
+
+        ShouldCoverOnce(handed, Ago(5 * 60), Ago(60));
+        handed.Should().OnlyContain(p => Math.Abs(p.Rate!.Value - after) < Tolerance);
+    }
+
+    [Fact]
+    public async Task TempBasalsAtTheScheduleOfTheirOwnTime_AreNoNetInsulinTwoHoursAfterItRose()
+    {
+        ScheduleChanged(2 * 60, before: 0.5, after: 1.0);
+        _stored.AddRange(Enumerable.Range(0, 8).Select(i => Temp(6 * 60 - 30 * i, 30, 0.5)));
+
+        var handed = await HandedAsync();
+
+        ShouldCoverOnce(handed, Ago(5 * 60), Ago(2 * 60));
+        Excess(handed).Should().BeApproximately(0, Tolerance);
+    }
+
+    [Fact]
+    public async Task ASuspensionUnderAHigherScheduleThanNow_IsHandedOverBelowZero()
+    {
+        ScheduleChanged(60, before: 2.0, after: 0.5);
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(Ago(120), Ago(60)));
+
+        var handed = await HandedAsync();
+
+        handed.Should().OnlyContain(p => p.Rate == -1.5);
+        Excess(handed).Should().BeApproximately(-2.0, Tolerance);
+    }
+
+    [Fact]
+    public async Task AnActiveOverride_ScalesWhatAStepIsMeasuredAgainst()
+    {
+        OverrideSince(60, 0.5);
+        _stored.Add(Temp(120, 120, 1.0));
+
+        var handed = await HandedAsync();
+
+        ShouldCoverOnce(handed, Ago(120), NowMills);
+        handed.Where(p => p.Mills < Ago(60)).Should().OnlyContain(p => p.Rate == 1.0);
+        handed.Where(p => p.Mills >= Ago(60)).Should().OnlyContain(p => p.Rate == 1.5);
+    }
+
+    [Fact]
+    public async Task WithNoSchedule_OnlyATempBasalWithItsOwnScheduledRateIsHandedOver()
+    {
+        UseSchedule(MockBasalSegments.None(), scheduledNow: null);
+        var own = Temp(60, 30, 1.0);
+        own.ScheduledRate = 0.5;
+        _stored.AddRange([own, Temp(30, 30, 1.0)]);
+
+        var handed = await HandedAsync();
+
+        ShouldCoverOnce(handed, Ago(60), Ago(30));
+        Excess(handed).Should().BeApproximately(0.25, Tolerance);
     }
 
     [Fact]
@@ -219,14 +322,23 @@ public class PredictionDeliveredBasalTests
     }
 
     /// <remarks>Both figures are rounded to 0.001 U, which is the tolerance.</remarks>
-    [Fact]
-    public async Task TheHandedPieces_GiveTheBasalIobOfTheCalculator()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheHandedPieces_GiveTheBasalIobOfTheCalculator(bool scheduleChanges)
     {
+        var suspension = MockStateSpans.Suspension(Ago(90), Ago(70));
+        MockStateSpans.Hold(_stateSpans, suspension);
+        if (scheduleChanges)
+        {
+            ScheduleChanged(82, before: 0.6, after: 1.3);
+            OverrideSince(40, 0.8, suspension);
+        }
+
         _stored.Add(Temp(9 * 60, 7 * 60, 1.7));
         _stored.AddRange(LoopHour(2.0));
         _stored.AddRange(LoopHour(2.0, "mirror"));
         _stored.Add(Temp(100, 10, null));
-        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(Ago(90), Ago(70)));
         var inputs = await _reader.ReadInputsAsync(NowMills);
         var shown = await _iob.CalculateFromTreatmentsAsync(inputs.Boluses, inputs.TempBasals, inputs.Suspensions, NowMills);
 
@@ -239,7 +351,7 @@ public class PredictionDeliveredBasalTests
                 Rate = p.Rate,
             })],
             new TherapySnapshot(4.0, null, null, null, 0, [new ScheduleEntry { TimeAsSeconds = 0, Value = 50.0 }], null),
-            (_, _) => Scheduled,
+            (_, _) => _scheduledNow,
             NowMills,
             NowMills);
 
