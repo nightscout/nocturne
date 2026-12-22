@@ -25,16 +25,40 @@ public abstract class ProfileRecordValidator<T> : AbstractValidator<T>
 }
 
 /// <summary>Validates the <see cref="BasalSchedule"/> body of the V4 profile endpoints.</summary>
-public class BasalScheduleValidator : ProfileRecordValidator<BasalSchedule>;
+public class BasalScheduleValidator : ProfileRecordValidator<BasalSchedule>
+{
+    public BasalScheduleValidator()
+    {
+        RuleForEach(x => x.Entries).NotNull();
+    }
+}
 
 /// <summary>Validates the <see cref="CarbRatioSchedule"/> body of the V4 profile endpoints.</summary>
-public class CarbRatioScheduleValidator : ProfileRecordValidator<CarbRatioSchedule>;
+public class CarbRatioScheduleValidator : ProfileRecordValidator<CarbRatioSchedule>
+{
+    public CarbRatioScheduleValidator()
+    {
+        RuleForEach(x => x.Entries).NotNull();
+    }
+}
 
 /// <summary>Validates the <see cref="SensitivitySchedule"/> body of the V4 profile endpoints.</summary>
-public class SensitivityScheduleValidator : ProfileRecordValidator<SensitivitySchedule>;
+public class SensitivityScheduleValidator : ProfileRecordValidator<SensitivitySchedule>
+{
+    public SensitivityScheduleValidator()
+    {
+        RuleForEach(x => x.Entries).NotNull();
+    }
+}
 
 /// <summary>Validates the <see cref="TargetRangeSchedule"/> body of the V4 profile endpoints.</summary>
-public class TargetRangeScheduleValidator : ProfileRecordValidator<TargetRangeSchedule>;
+public class TargetRangeScheduleValidator : ProfileRecordValidator<TargetRangeSchedule>
+{
+    public TargetRangeScheduleValidator()
+    {
+        RuleForEach(x => x.Entries).NotNull();
+    }
+}
 
 /// <summary>
 /// Validates the <see cref="TherapySettings"/> body of the V4 profile endpoints, and caps Timezone,
