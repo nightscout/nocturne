@@ -1885,6 +1885,7 @@ internal class MigrationJob
             DocumentsSkippedEmptyDose = tally.DocumentsSkippedEmptyDose,
             DocumentsSkippedInsulinNotTaken = tally.DocumentsSkippedInsulinNotTaken,
             DosesNotTaken = tally.DosesNotTaken,
+            DocumentsSkippedUndated = tally.DocumentsSkippedUndated,
             RecordsStored = tally.RecordsStored,
             RecordsSkippedDeleted = tally.RecordsSkippedDeleted,
             IsComplete = isComplete,
@@ -1898,10 +1899,12 @@ internal class MigrationJob
     /// </summary>
     internal readonly record struct DecompositionTally(
         long RecordsStored, long RecordsSkippedDeleted, long DocumentsSkippedDeleted, long DocumentsSkippedUnsupported,
-        long DocumentsSkippedEmptyDose, long DocumentsSkippedInsulinNotTaken, long DosesNotTaken)
+        long DocumentsSkippedEmptyDose, long DocumentsSkippedInsulinNotTaken, long DosesNotTaken,
+        long DocumentsSkippedUndated)
     {
         public long DocumentsSkipped =>
-            DocumentsSkippedDeleted + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken;
+            DocumentsSkippedDeleted + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken
+            + DocumentsSkippedUndated;
 
         /// <remarks>
         /// Set <paramref name="oneRecordPerDocument"/> when each document becomes exactly one
@@ -1914,7 +1917,8 @@ internal class MigrationJob
             DocumentsSkippedUnsupported + result.SkippedUnsupported,
             DocumentsSkippedEmptyDose + result.SkippedEmptyDoses,
             DocumentsSkippedInsulinNotTaken + result.SkippedInsulinNotTaken,
-            DosesNotTaken);
+            DosesNotTaken,
+            DocumentsSkippedUndated + result.SkippedUndated);
     }
 
     /// <summary>
@@ -2064,7 +2068,7 @@ internal class MigrationJob
                 var result = await decomposer.DecomposeBatchAsync(
                     [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
                 await decomposer.RecordAppliedAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit)], ct);
+                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
                 return result;
             };
         });
@@ -2399,9 +2403,9 @@ internal class MigrationJob
                 pull.KnownTotal - pull.OutsideWindow, collection.Label, pull.Seen);
         }
         _logger.LogInformation(
-            "Migrated {Count} {Collection} via API as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs and {Deleted} deleted records",
+            "Migrated {Count} {Collection} via API as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs, {Undated} with no time and {Deleted} deleted records",
             pull.Migrated, collection.Label, pull.Tally.RecordsStored, pull.Tally.DocumentsSkippedUnsupported,
-            pull.Tally.DocumentsSkippedEmptyDose, pull.Tally.RecordsSkippedDeleted);
+            pull.Tally.DocumentsSkippedEmptyDose, pull.Tally.DocumentsSkippedUndated, pull.Tally.RecordsSkippedDeleted);
     }
 
     private async Task MigrateProfilesViaApiAsync(
@@ -2739,10 +2743,11 @@ internal class MigrationJob
 
         UpdateCollectionProgress(collection.Name,
             totalMigrated + totalFailed + tally.DocumentsSkipped, totalMigrated, totalFailed, true, tally);
+        // Stryker disable once String : only the direct MongoDB import reaches this method, and the mutate gate runs no integration test
         _logger.LogInformation(
-            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs and {Deleted} deleted records",
+            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs, {Undated} with no time and {Deleted} deleted records",
             totalMigrated, collection.Label, tally.RecordsStored, tally.DocumentsSkippedUnsupported,
-            tally.DocumentsSkippedEmptyDose, tally.RecordsSkippedDeleted);
+            tally.DocumentsSkippedEmptyDose, tally.DocumentsSkippedUndated, tally.RecordsSkippedDeleted);
     }
 
     /// <summary>

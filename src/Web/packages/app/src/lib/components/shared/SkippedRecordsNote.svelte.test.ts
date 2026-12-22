@@ -98,6 +98,25 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes records with no time in the singular and the plural", async () => {
+    render(SkippedRecordsNote, { undated: 1 });
+    await expect
+      .element(page.getByText("1 record was not added because it has no date or time."))
+      .toBeVisible();
+
+    render(SkippedRecordsNote, { undated: 4 });
+    await expect
+      .element(page.getByText("4 records were not added because they have no date or time."))
+      .toBeVisible();
+  });
+
+  it("writes nothing about time when no record is undated", async () => {
+    render(SkippedRecordsNote, { deleted: 1, undated: 0 });
+
+    await expect.element(page.getByText(/had deleted it/)).toBeVisible();
+    await expect.element(page.getByText(/no date or time/)).not.toBeInTheDocument();
+  });
+
   it("writes nothing about another source when no record is held", async () => {
     render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
 
