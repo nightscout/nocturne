@@ -69,9 +69,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
 /// row, then the owners locks of its sites (only an active subject's, unless it removes even a last owner),
 /// then the manager locks of its teams, then the platform-admin lock
-/// (<see cref="PlatformAdminFilter.IsLastActivePlatformAdminAsync"/>), then the team access locks of every site the
-/// teams it will remove have access to, then its memberships' locks, so it reads the subject's memberships after a team write
-/// that removes one of their reasons commits. Only then does it stop what the subject made, which takes
+/// (<see cref="PlatformAdminFilter.IsLastActivePlatformAdminAsync"/>), then the team access locks of every
+/// site the teams it will remove have access to, then its memberships' locks, so it reads the subject's
+/// memberships after a team write that removes one of their reasons commits. Only then does it stop what the subject made, which takes
 /// none of these locks, so a write that caps what the subject made under one of them has committed before
 /// the deletion writes those rows.
 /// </para>

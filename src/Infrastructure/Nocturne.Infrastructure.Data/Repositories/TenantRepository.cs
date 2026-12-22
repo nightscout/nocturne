@@ -66,7 +66,9 @@ public class TenantRepository : ITenantRepository
             ShareTokenSetAt = tenant.ShareTokenSetAt,
         };
         lease.Context.Tenants.Add(entity);
-        lease.Context.NoteInserted(entity.Id);
+        // An id the caller gives may be one this transaction has just deleted (NoteInserted).
+        if (tenant.Id is null)
+            lease.Context.NoteInserted(entity.Id);
         if (tenant.DemoConfig is { } demo)
         {
             lease.Context.TenantDemoConfigs.Add(new TenantDemoConfigEntity

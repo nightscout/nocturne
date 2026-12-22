@@ -810,13 +810,12 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
 
         await using (var unit = await DbUnitOfWork.OpenForTenantAsync(seeded.Contexts, seeded.Tenant))
         {
-            var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-            var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Guest, CancellationToken.None))!;
             await FluentActions.Awaiting(() => unit.CommitAsync(async ct =>
             {
-                await MembershipRemoval.StageAsync(unit, members, Revocation(), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime, ct);
+                (await MembershipRemovals.StageAsync(unit, Revocation(), seeded.Tenant, seeded.Guest, Now.UtcDateTime, ct))
+                    .Outcome.Should().Be(OwnerGuardedChange.Changed);
                 throw new InvalidOperationException("rolled back");
-            })).Should().ThrowAsync<InvalidOperationException>();
+            })).Should().ThrowAsync<InvalidOperationException>().WithMessage("rolled back");
         }
 
         (await LinkAsync(seeded, link)).RevokedAt.Should().BeNull();

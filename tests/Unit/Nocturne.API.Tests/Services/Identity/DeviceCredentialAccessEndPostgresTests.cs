@@ -459,10 +459,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     private async Task RemoveAsync(Seeded seeded)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(seeded.Contexts, seeded.Tenant);
-        var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!;
         var (outcome, _) = await unit.CommitAsync(ct =>
-            MembershipRemoval.StageAsync(unit, members, Revocation(Sessions()), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime, ct));
+            MembershipRemovals.StageAsync(unit, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);
     }
 
@@ -1134,11 +1132,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             await db.DeviceSubjectOf(seeded.Tenant);
         var removal = DbUnitOfWork.Own(Context(seeded.Tenant));
         await removal.Context.Database.BeginTransactionAsync();
-        var members = new TenantMembershipRepository(removal, AccountLinkRoutes.Off);
-        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!;
-        (await MembershipRemoval.StageAsync(
-                removal, members, Revocation(Sessions()), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime,
-                CancellationToken.None))
+        (await MembershipRemovals.StageAsync(
+                removal, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, CancellationToken.None))
             .Outcome.Should().Be(OwnerGuardedChange.Changed);
         return removal;
     }

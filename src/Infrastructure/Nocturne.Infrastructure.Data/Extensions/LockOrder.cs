@@ -15,8 +15,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 internal enum LockRank
 {
     /// <summary>
-    /// The consents of one subject to one client (<see cref="ConsentLock"/>). It comes first, so a consent that waits for another
-    /// of the same subject and client holds nothing else.
+    /// The consents of one subject to one client (<see cref="ConsentLock"/>). It comes first, so a consent that
+    /// waits for another of the same subject and client holds nothing else.
     /// </summary>
     Consent,
 
@@ -137,8 +137,10 @@ internal static class LockOrder
     }
 
     /// <summary>
-    /// Says that the open transaction inserts the tenant or subject <paramref name="id"/>. No other transaction can
-    /// see the row to wait on it, so a lock on it is neither checked nor counted. Does nothing outside a transaction.
+    /// Says that the open transaction inserts the tenant or subject <paramref name="id"/>, an id no committed row has
+    /// had. No other transaction can know it to hold or wait for a lock on it, so one is neither checked nor counted.
+    /// A row deleted and inserted again under its old id is not marked: others know that id. Does nothing outside a
+    /// transaction.
     /// </summary>
     internal static void NoteInserted(this DbContext db, Guid id) => NoteOf(db)?.Inserted(id);
 

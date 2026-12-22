@@ -303,9 +303,9 @@ public partial class TeamRepository
 
     /// <summary>
     /// Takes the rows of the group's staff and of <paramref name="alsoLock"/> and the team's manager lock,
-    /// checks the caller manages the team and reads the team, the group and its staff under them. Null when a staff member was put in the group
-    /// between the first read and the locks; a group of none when the caller does not manage the team or it has
-    /// no such group.
+    /// checks the caller manages the team and reads the team, the group and its staff under them. Null when a
+    /// staff member was put in the group between the first read and the locks; a group of none when the caller
+    /// does not manage the team or it has no such group.
     /// </summary>
     private static async Task<LockedGroup?> LockGroupAsync(
         NocturneDbContext db, Guid teamId, Guid callerSubjectId, Guid groupId, IEnumerable<Guid> alsoLock, CancellationToken ct)

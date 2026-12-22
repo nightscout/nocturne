@@ -121,6 +121,27 @@ public sealed class LockOrderTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_memberships_are_refused_against_their_keys_and_taken_whatever_order_one_call_gives_them_in()
+    {
+        await using var db = Context();
+        var descending = new[] { (Low, Low), (Low, High) }
+            .OrderByDescending(m => AdvisoryLockExtensions.LockKey(m.Item1, m.Item2)).ToList();
+        var (later, earlier) = (descending[0], descending[1]);
+
+        await db.ExecuteInTransactionAsync(async _ =>
+        {
+            await db.LockMembershipAsync(later.Item1, later.Item2, Ct);
+            await ShouldBeRefusedAsync(() => db.LockMembershipAsync(earlier.Item1, earlier.Item2, Ct), LockRank.Membership);
+        }, Ct);
+        await db.ExecuteInTransactionAsync(async _ =>
+        {
+            await db.LockMembershipsAsync(descending, Ct);
+            await db.LockMembershipAsync(later.Item1, later.Item2, Ct);
+            await db.LockMembershipAsync(earlier.Item1, earlier.Item2, Ct);
+        }, Ct);
+    }
+
+    [Fact]
     public async Task Several_memberships_in_one_call_are_taken_in_order_whatever_order_they_are_given_in()
     {
         await using var db = Context();
@@ -214,6 +235,30 @@ public sealed class LockOrderTests : IDisposable
             await db.LockSubjectRowSharedAsync(subject, token);
 
             await ShouldBeRefusedAsync(() => db.LockSubjectRowSharedAsync(Low, token), LockRank.SubjectRow);
+        }, Ct);
+    }
+
+    [Fact]
+    public async Task A_tenant_deleted_and_inserted_again_under_its_id_is_checked()
+    {
+        await using var unit = DbUnitOfWork.Own(Context());
+        var tenants = new TenantRepository(unit);
+        var tenant = await unit.CommitAsync(async token =>
+        {
+            var id = await tenants.CreateAsync(new NewTenant("again", "Again"), token);
+            await unit.Context.SaveChangesAsync(token);
+            return id;
+        }, ct: Ct);
+
+        await unit.CommitAsync(async token =>
+        {
+            (await tenants.DeleteAsync(tenant, token)).Should().BeTrue();
+            await unit.Context.SaveChangesAsync(token);
+            await tenants.CreateAsync(new NewTenant("again", "Again", Id: tenant), token);
+            await unit.Context.SaveChangesAsync(token);
+
+            await unit.Context.LockMembershipAsync(tenant, High, token);
+            await ShouldBeRefusedAsync(() => unit.Context.LockTenantOwnersAsync(tenant, token), LockRank.Owners);
         }, Ct);
     }
 

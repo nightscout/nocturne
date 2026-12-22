@@ -109,6 +109,16 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Context.LockMembershipAsync(tenantId, subjectId, ct, file, line);
 
     /// <summary>
+    /// <see cref="LockMembershipAsync"/> for each of <paramref name="subjectIds"/>, for a unit whose writers take
+    /// them one at a time: each writer then asks for a lock the unit holds, whatever order they run in.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    public Task LockMembershipsAsync(
+        Guid tenantId, IEnumerable<Guid> subjectIds, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Context.LockMembershipsAsync(subjectIds.Select(subjectId => (tenantId, subjectId)), ct, file, line);
+
+    /// <summary>
     /// Records that a writer in the unit wrote <paramref name="recordType"/>, for the owner to announce
     /// once it has committed (<see cref="AnnounceAsync"/>).
     /// </summary>
