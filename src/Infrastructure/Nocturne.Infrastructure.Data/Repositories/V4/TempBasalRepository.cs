@@ -118,7 +118,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var deleted = await ctx.AuditedSoftDeleteAsync(
             AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
-            AuditContext, $"data_source={source}", ct: ct);
+            AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;
