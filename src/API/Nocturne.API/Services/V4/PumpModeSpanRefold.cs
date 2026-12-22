@@ -210,10 +210,15 @@ internal static class PumpModeSpanRefold
     }
 
     /// <summary>
-    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span it can open,
-    /// with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
+    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span its own records can
+    /// open, with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
     /// the upload and not carried it, and folding it again opens nothing; carrying a span again writes nothing.
     /// </summary>
+    /// <remarks>
+    /// A fold can also open the span of a record stored before the upload: a suspend inside what a late resume cut, or
+    /// the status after a late one. A run stopped before it carried that span leaves it uncarried, since only
+    /// <paramref name="opened"/> names it.
+    /// </remarks>
     private static Dictionary<string, DateTime> Carried(
         List<Input> upload, IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans spans)
     {

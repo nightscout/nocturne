@@ -901,12 +901,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated state span, or null if not found.</returns>
+    /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
     public Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => EditByIdAsync(id, stateSpan, spans => spans, keepRecordId: false, origin, cancellationToken);
+    ) => EditByIdAsync(
+        id, stateSpan, spans => spans, keepRecordId: false, refuseEndBeforeStart: true, origin, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -935,6 +937,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// carries no record id (V4) or only the id it was addressed by (V1). The stored
     /// <see cref="StateSpanEntity.Source"/> is kept either way (<see cref="StoredDataSourceExtensions"/>).
     /// </param>
+    /// <param name="refuseEndBeforeStart">
+    /// Throws <see cref="StateSpanEndsBeforeStartException"/>, before anything is written, for a span the edit
+    /// leaves ending before it starts. An activity edit sends a length, stored only when it is positive, and is not refused.
+    /// </param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The edited span, or null if none of <paramref name="scope"/> has the id.</returns>
@@ -943,6 +949,7 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpan stateSpan,
         Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         bool keepRecordId,
+        bool refuseEndBeforeStart,
         WriteOrigin origin,
         CancellationToken cancellationToken)
     {
@@ -958,6 +965,8 @@ public class StateSpanRepository : IStateSpanRepository
         var vacated = VacatedBy(entity, stateSpan.Category);
         entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         settlement.Take(entity, stateSpan, SpanEndBy.Person);
+        if (refuseEndBeforeStart && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
+            throw new StateSpanEndsBeforeStartException(entity.StartTimestamp, end);
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var changed = ChangedOf(db, [entity]);
@@ -1876,7 +1885,7 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, Activities, keepRecordId: true, origin, cancellationToken);
+        id, stateSpan, Activities, keepRecordId: true, refuseEndBeforeStart: false, origin, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID

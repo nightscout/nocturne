@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -61,4 +62,12 @@ internal static class DeviceStatusDecomposerDoubles
             stateSpans: stateSpans,
             audit: audit,
             time: time);
+
+    /// <summary>Uploads device statuses live through <see cref="Stored"/>, each call one upload.</summary>
+    public static Func<IReadOnlyList<DeviceStatus>, Task> StoredUploads(
+        INocturneDbContextFactory contexts, IAuditContext audit, IStateSpanService stateSpans, TimeProvider time)
+    {
+        var decomposer = Stored(contexts, audit, stateSpans: stateSpans, time: time);
+        return statuses => decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+    }
 }

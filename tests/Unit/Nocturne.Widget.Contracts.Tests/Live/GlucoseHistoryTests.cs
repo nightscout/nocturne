@@ -37,6 +37,17 @@ public class GlucoseHistoryTests
     }
 
     [Fact]
+    public void A_summary_with_every_reading_of_a_one_minute_sensor_replaces_everything_shown()
+    {
+        var shown = Readings(from: 1, to: 60, every: 1, sgv: 100);
+        var summary = Summary(Readings(from: 0, to: 40, every: 1, sgv: 110));
+
+        var merged = GlucoseHistory.Merge(shown, summary, hours: 1);
+
+        merged.Should().HaveCount(41).And.OnlyContain(r => r.Sgv == 110);
+    }
+
+    [Fact]
     public void A_reading_deleted_or_corrected_inside_a_full_summary_is_replaced()
     {
         var shown = Readings(from: 0, to: 20, every: 1, sgv: 100);

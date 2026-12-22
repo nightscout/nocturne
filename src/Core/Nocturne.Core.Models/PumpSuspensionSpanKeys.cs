@@ -1,9 +1,9 @@
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// The keys the two suspension folds give the <see cref="StateSpanCategory.PumpMode"/> /
-/// <see cref="PumpModeState.Suspended"/> spans they open, one per record that opens one, so a span either
-/// fold owns is told by its key.
+/// The keys the pump-suspension fold gives the <see cref="StateSpanCategory.PumpMode"/> /
+/// <see cref="PumpModeState.Suspended"/> spans it opens, one per record that opens one, so a span the
+/// fold owns, and the kind of record behind it, are told by its key.
 /// </summary>
 public static class PumpSuspensionSpanKeys
 {

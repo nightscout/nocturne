@@ -139,7 +139,8 @@ internal sealed class StateSpanSettlement(
     /// <summary>
     /// What the writer is answered, and what is published, for a row it took, once saved: the row as stored.
     /// A row the settle ended at a span a history-clamped writer cannot read has the end it sent and no pointer,
-    /// since the stored ones are that span's start and id.
+    /// since the stored ones are that span's start and id. A sent end before the row's start, which the write
+    /// opened, is answered as none.
     /// </summary>
     public StateSpan Answer(StateSpanEntity row) =>
         Answer(row, _endHidden.Contains(row.Id), _taken.GetValueOrDefault(row)?.EndTimestamp);
@@ -152,7 +153,7 @@ internal sealed class StateSpanSettlement(
     {
         var span = StateSpanMapper.ToDomainModel(row);
         if (endHidden)
-            (span.EndTimestamp, span.SupersededById) = (ownEnd, null);
+            (span.EndTimestamp, span.SupersededById) = (ownEnd < row.StartTimestamp ? null : ownEnd, null);
         return span;
     }
 
@@ -201,7 +202,10 @@ internal sealed class StateSpanSettlement(
     /// The end and pointer a written row takes. A person's new end is final. An end supersession gave is not:
     /// a fold or a person that hands it back keeps it while the superseder still starts there and follows the
     /// row, keeps the time alone when the row left its line, where no span would end it again, and else opens
-    /// the row for the settle to end. Any other end is an upload's (<see cref="UploadedEnd"/>).
+    /// the row for the settle to end. Any other end is an upload's (<see cref="UploadedEnd"/>). A person's row that
+    /// now starts after an end the store gave it opens too when its category is exclusive, whatever its line, and
+    /// so does one whose superseder the history clamp hides, since whether that span gave the end cannot be read.
+    /// In any other category it keeps the end, for the edit to be refused.
     /// </summary>
     /// <param name="row">The row, mapped, with the end and pointer it had before the write.</param>
     /// <param name="sent">The span it takes.</param>
@@ -221,6 +225,10 @@ internal sealed class StateSpanSettlement(
             || (by == SpanEndBy.Person && sent.EndTimestamp is null && row.SupersededById is not null);
         if (handedBack)
         {
+            var reopens = StateSpanSuccession.ExclusiveCategories.Contains(row.Category);
+            var endMayBeSuperseders = supersededEnd is not null || (row.SupersededById is not null && storedSuperseder is null);
+            if (by == SpanEndBy.Person && reopens && endMayBeSuperseders && sent.EndTimestamp < row.StartTimestamp)
+                return (null, null);
             if (supersededEnd is null
                 || (superseder?.StartTimestamp == supersededEnd && StateSpanSuccession.Follows(row, sent.Metadata, superseder!)))
                 return (row.EndTimestamp, row.SupersededById);

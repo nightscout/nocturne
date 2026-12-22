@@ -11,6 +11,8 @@
     emptyDoses?: number;
     /** Doses whose insulin the source holds in a form Nocturne does not read. */
     dosesNotTaken?: number;
+    /** Records an import left out because they carry no time of their own. */
+    undated?: number;
     /** Records with a value Nocturne could not store, kept as rejected uploads. */
     refused?: number;
     /** Records the source holds in a form Nocturne could not read. */
@@ -25,6 +27,7 @@
     unsupported = 0,
     emptyDoses = 0,
     dosesNotTaken = 0,
+    undated = 0,
     refused = 0,
     unreadable = 0,
     heldByAnotherSource = 0,
@@ -61,6 +64,14 @@
     {plural(dosesNotTaken, [
       "# dose of insulin was left out because Nocturne could not read the amount from Nightscout.",
       "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout.",
+    ])}
+  </p>
+{/if}
+{#if undated > 0}
+  <p class={className}>
+    {plural(undated, [
+      "# record was not added because it has no date or time.",
+      "# records were not added because they have no date or time.",
     ])}
   </p>
 {/if}
