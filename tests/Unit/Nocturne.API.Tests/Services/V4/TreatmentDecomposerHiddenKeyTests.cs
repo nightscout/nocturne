@@ -219,6 +219,27 @@ public class TreatmentDecomposerHiddenKeyTests : IDisposable
         (await _context.StateSpans.CountAsync()).Should().Be(0);
     }
 
+    /// <summary>The bolus half of a split is refused, so the carbs half named by it is too, in either order.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AHalfOfAMealWhoseOtherHalfWouldMoveIntoTheWindow_IsRefusedToo(bool halfMoves)
+    {
+        const string halfId = "x-1-half";
+        _keys.Rows = [StoredBolus with { LegacyId = halfMoves ? halfId : Id }];
+        var half = Exercise();
+        (half.Id, half.PreBolusMealId) = (halfId, Id);
+        var other = Exercise();
+        other.Id = "x-2";
+
+        var result = await WithWindowStarting(TimeSpan.Zero).DecomposeBatchAsync([Exercise(), half, other], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().BeEquivalentTo([0, 1]);
+        result.Rejected.Values.Should().AllBeOfType<HistoryClampRefusalException>();
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.LegacyId).ToListAsync()).Should().Equal("x-2");
+    }
+
     [Fact]
     public async Task AWriteInsideTheWindowOfABolusTheClampShows_IsStored()
     {

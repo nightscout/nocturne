@@ -1784,6 +1784,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var models = new BatchModels();
         using var sentKeys = new SentKeyAnswer(result, models);
         var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
+        // The halves of a split meal are refused together: carbs stored without their insulin would count alone.
+        static string? MealOf(BatchTreatment half) => LegacyIdCase.Stored(half.Treatment.PreBolusMealId) ?? half.Treatment.Id;
+        var refusedMeals = writing.Where(w => stored.MovesHiddenRow(w, mealCarbs)).Select(MealOf).ToHashSet(StringComparer.Ordinal);
         foreach (var treatment in writing)
         {
             var pulledSource = treatment.Treatment.DataSource;
@@ -1795,7 +1798,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             try
             {
-                if (stored.MovesHiddenRow(treatment, mealCarbs))
+                if (refusedMeals.Contains(MealOf(treatment)))
                     throw new HistoryClampRefusalException();
                 Build(treatment, devices, links, stored, storedCorrelations, mealCarbs, models);
             }

@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -301,6 +302,36 @@ public class ActivityServiceTests
         await Assert.ThrowsAsync<Exception>(() =>
             _activityService.GetStoredActivitiesAsync(activityId, CancellationToken.None)
         );
+    }
+
+    private void StoresExcept(Activity[] stored, Activity refused) => _mockStateSpanService
+        .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new BulkWrite<Activity>(stored, 0) { Rejected = [new(0, refused, "refused")] });
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithOneRefused_AnswersAndAnnouncesTheRest()
+    {
+        var refused = new Activity { Id = "hidden", Type = "exercise", Mills = 1 };
+        var stored = new Activity { Id = "new", Type = "exercise", Mills = 2 };
+        StoresExcept([stored], refused);
+
+        var result = await _activityService.CreateActivitiesAsync([refused, stored], WriteOrigin.Live);
+
+        Assert.Same(stored, Assert.Single(result));
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync("activity", It.IsAny<object>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithEveryOneRefused_AnswersTheRefusal()
+    {
+        var refused = new Activity { Id = "hidden", Type = "exercise", Mills = 1 };
+        StoresExcept([], refused);
+
+        await Assert.ThrowsAsync<HistoryClampRefusalException>(
+            () => _activityService.CreateActivitiesAsync([refused], WriteOrigin.Live));
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync("activity", It.IsAny<object>()), Times.Never);
     }
 
     [Fact]

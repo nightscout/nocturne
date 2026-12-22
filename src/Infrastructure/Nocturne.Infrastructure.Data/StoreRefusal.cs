@@ -37,6 +37,7 @@ public static class StoreRefusal
     /// <param name="records">The records to write.</param>
     /// <param name="write">Writes the records it is given.</param>
     /// <param name="reject">Receives a record the store refuses, with the refusal.</param>
+    /// <param name="refuses">Which failures count as a refusal; every one with a <see cref="ReasonFor"/> when not given.</param>
     /// <returns>
     /// What each write that landed returned: one result for the whole batch, or one per record written
     /// alone. A failure that is not a refusal propagates, and the results before it are lost to the caller
@@ -45,8 +46,10 @@ public static class StoreRefusal
     public static async Task<IReadOnlyList<TResult>> WriteEachRefusedAloneAsync<T, TResult>(
         IReadOnlyList<T> records,
         Func<IReadOnlyList<T>, Task<TResult>> write,
-        Action<T, DbUpdateException>? reject)
+        Action<T, DbUpdateException>? reject,
+        Func<DbUpdateException, bool>? refuses = null)
     {
+        refuses ??= ex => ReasonFor(ex) is not null;
         if (reject is null)
             return [await write(records)];
 
@@ -54,7 +57,7 @@ public static class StoreRefusal
         {
             return [await write(records)];
         }
-        catch (DbUpdateException ex) when (ReasonFor(ex) is not null)
+        catch (DbUpdateException ex) when (refuses(ex))
         {
             if (records.Count == 1)
             {
@@ -70,7 +73,7 @@ public static class StoreRefusal
             {
                 written.Add(await write([record]));
             }
-            catch (DbUpdateException refused) when (ReasonFor(refused) is not null)
+            catch (DbUpdateException refused) when (refuses(refused))
             {
                 reject(record, refused);
             }

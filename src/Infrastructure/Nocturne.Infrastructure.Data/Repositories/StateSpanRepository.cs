@@ -15,6 +15,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -1854,20 +1855,32 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpans">The collection of activity state spans to create.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The activity state spans created or updated.</returns>
+    /// <returns>The activity state spans created or updated, with those the writer's history clamp refused.</returns>
     public async Task<BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
-        var upserted = await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, cancellationToken);
+        var spans = stateSpans.ToList();
+        var rejected = new List<BulkWriteRejection<StateSpan>>();
+        var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
+            spans,
+            batch => UpsertBatchAsync(batch, origin, keyed: false, cancellationToken),
+            (span, refusal) =>
+            {
+                _logger.LogRefused(nameof(StateSpan), refusal.Message, span.Source ?? "api", refusal);
+                rejected.Add(new(spans.FindIndex(s => ReferenceEquals(s, span)), span, refusal.Message));
+            },
+            refuses: ex => ex is HistoryClampRefusalException);
+        List<StateSpanUpsert> upserted = [.. writes.SelectMany(w => w)];
         List<StateSpan> Of(Func<UpsertOutcome, bool> outcome) =>
             [.. upserted.Where(w => w.Outcome is { } o && outcome(o)).Select(w => w.Span)];
         return new BulkWrite<StateSpan>(Of(_ => true), upserted.Count(w => w.Outcome is null && !w.HeldByAnotherSource))
         {
             Updated = Of(o => o == UpsertOutcome.Updated),
             Unchanged = Of(o => o == UpsertOutcome.Unchanged),
+            Rejected = rejected,
         };
     }
 

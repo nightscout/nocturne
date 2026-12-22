@@ -1063,6 +1063,69 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         await ReadsNoneAsync(clamped, written: null, source);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_split_meal_whose_bolus_would_move_into_the_window_stores_neither_half(bool put)
+    {
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedBolusAsync(ThreeDaysAgo(), id, source, syncIdentifier);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var meal = Sourced(PreBolusMeal(DateTime.UtcNow.AddHours(-2), insulin, carbs), "loop");
+        meal["_id"] = id;
+
+        var response = put
+            ? await clamped.PutAsJsonAsync("/api/v1/treatments", meal)
+            : await clamped.PostAsJsonAsync("/api/v1/treatments", new[] { meal });
+
+        ((int)response.StatusCode).Should().BeLessThan(500, await response.Content.ReadAsStringAsync());
+        (await CarbKeysOfAmountAsync(carbs)).Should().BeEmpty("carbs stored without their insulin would count alone");
+        (await BolusKeysOfInsulinAsync(insulin)).Should().BeEmpty();
+        (await KeysAsync("boluses", id)).Should().Equal($"{source}|{syncIdentifier}");
+        await ReadsNoneAsync(clamped, written: null, source, syncIdentifier);
+    }
+
+    [Fact]
+    public async Task A_profile_switch_with_no_end_beside_a_bolus_stored_before_the_window_takes_no_hidden_source()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedBolusAsync(at, id, source, syncIdentifier);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            Sourced(new { _id = id, eventType = "Profile Switch", profile = "Day", percentage = 110, created_at = Iso(at) }, "loop"),
+        });
+
+        (await ColumnAsync<string>("SELECT data_source FROM profile_activations WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().Equal("loop");
+        await ReadsNoneAsync(clamped, written: null, source, syncIdentifier);
+    }
+
+    [Fact]
+    public async Task An_activity_that_would_move_a_hidden_span_into_the_window_is_refused_and_the_rest_of_its_batch_is_stored()
+    {
+        var (hiddenId, newId) = (NewLegacyId(), NewLegacyId());
+        object Exercise(string id, DateTime at) => new { _id = id, type = "Exercise", duration = 30, created_at = Iso(at) };
+        await PostAsync(AuthenticatedClient, "/api/v1/activity", new[] { Exercise(hiddenId, ThreeDaysAgo()) });
+        const string starts = "SELECT start_timestamp FROM state_spans WHERE original_id = @key AND deleted_at IS NULL";
+        var stored = await ColumnAsync<DateTime>(starts, hiddenId);
+        stored.Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var recent = DateTime.UtcNow.AddHours(-2);
+
+        await PostAsync(clamped, "/api/v1/activity", new[] { Exercise(hiddenId, recent), Exercise(newId, recent.AddHours(-2)) });
+        var alone = await clamped.PostAsJsonAsync("/api/v1/activity", new[] { Exercise(hiddenId, recent) });
+
+        alone.StatusCode.Should().Be(HttpStatusCode.Conflict, await alone.Content.ReadAsStringAsync());
+        (await ColumnAsync<DateTime>(starts, hiddenId)).Should().Equal(stored);
+        (await ColumnAsync<DateTime>(starts, newId)).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_resent_pump_suspend_whose_suspension_ended_before_the_window_leaves_it_ended()
     {

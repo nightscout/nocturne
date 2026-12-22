@@ -341,6 +341,7 @@ public class StateSpanService : IStateSpanService
         {
             Updated = Stored(createdSpans.Updated),
             Unchanged = Stored(createdSpans.Unchanged),
+            Rejected = [.. createdSpans.Rejected.Select(r => new BulkWriteRejection<Activity>(r.Index, activityList[r.Index], r.Reason))],
         };
 
         List<Activity> Stored(IEnumerable<StateSpan> spans) =>
