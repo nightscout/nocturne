@@ -1,0 +1,617 @@
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Widget;
+using Nocturne.Tests.Shared.Mocks;
+
+namespace Nocturne.API.Tests.Services.Analytics;
+
+/// <summary>The current basal, the newest loop cycle, and what stands behind the IOB and COB of the widget summary.</summary>
+[Trait("Category", "Unit")]
+public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
+{
+    private const long Minute = 60_000;
+    private const long Hour = 60 * Minute;
+
+    /// <summary>Noon UTC, which is 23:00 in Sydney and 07:00 in New York.</summary>
+    private static readonly DateTimeOffset Now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly long NowMills = Now.ToUnixTimeMilliseconds();
+
+    private readonly List<ApsSnapshot> _cycles = [];
+    private readonly List<TempBasal> _temps = [];
+    private readonly Mock<IApsSnapshotRepository> _aps = new();
+    private readonly Mock<IBasalScheduleRepository> _schedules = new();
+    private readonly Mock<IPatientRecordRepository> _patient = new();
+    private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private StateSpan[] _spans = [];
+    private IobResult _iob = new() { Iob = 0 };
+    private CobResult _cob = new();
+
+    public WidgetSummaryServiceBasalAndLoopTests()
+    {
+        _aps
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+                _cycles
+                    .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
+                    .OrderByDescending(c => c.Timestamp)
+                    .Take(limit)
+                    .ToList());
+        Active(new ProfileSpan("Default", NowMills - 24 * Hour, null, null));
+    }
+
+    public void Dispose() => _cache.Dispose();
+
+    private static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+
+    private void Active(ProfileSpan span) =>
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) => [span with { StartMills = from, EndMills = to }]);
+
+    private void Schedule(string profile, params (int Hour, double Rate)[] entries) =>
+        ScheduleAtSeconds(profile, [.. entries.Select(e => (e.Hour * 3600, e.Rate))]);
+
+    private void ScheduleAtSeconds(string profile, params (int Second, double Rate)[] entries) =>
+        _schedules
+            .Setup(r => r.GetByProfileNameAsync(profile, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new BasalSchedule
+                {
+                    ProfileName = profile,
+                    Timestamp = Utc(NowMills - 30 * 24 * Hour),
+                    Entries = [.. entries.Select(e => new ScheduleEntry
+                    {
+                        Time = $"{e.Second / 3600:00}:{e.Second / 60 % 60:00}", TimeAsSeconds = e.Second, Value = e.Rate,
+                    })],
+                },
+            ]);
+
+    private static TempBasal Temp(
+        int startMinutesAgo, int? endsInMinutes, double? rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm,
+        double? scheduledRate = null) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = Utc(NowMills - startMinutesAgo * Minute),
+            EndTimestamp = endsInMinutes is { } end ? Utc(NowMills + end * Minute) : null,
+            Rate = rate,
+            ScheduledRate = scheduledRate,
+            Origin = origin,
+        };
+
+    private static ApsSnapshot Cycle(
+        int minutesAgo, bool enacted = false, double? rate = null, int? duration = null, double? bolus = null,
+        AidAlgorithm algorithm = AidAlgorithm.Trio) =>
+        new()
+        {
+            Timestamp = Utc(NowMills - minutesAgo * Minute),
+            AidAlgorithm = algorithm,
+            Enacted = enacted,
+            EnactedRate = rate,
+            EnactedDuration = duration,
+            EnactedBolusVolume = bolus,
+        };
+
+    private async Task<V4SummaryResponse> SummaryAsync(IBasalSegmentService? segments = null)
+    {
+        var time = new FakeTimeProvider(Now);
+        var entries = new Mock<IEntryService>();
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var trackers = new Mock<ITrackerRepository>();
+        trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var reader = new Mock<IIobCobReader>();
+        reader
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new IobCobReading(
+                _iob, _cob, new IobCobInputs([], _temps, [new CarbIntake()], PumpSuspensions.Of(_spans)))
+            {
+                InsulinInWindow = true,
+            });
+
+        segments ??= new BasalSegmentService(
+            _activeProfile.Object, _schedules.Object, Mock.Of<ITherapySettingsRepository>(), _patient.Object,
+            new ProfileVersionCache(TestTenantCache.Create(_cache)));
+
+        var service = new WidgetSummaryService(
+            entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
+            reader.Object,
+            InsulinDeliveryReaders.Over(
+                time: time, stateSpans: MockStateSpans.With(_spans).Object, basalSegments: segments),
+            _aps.Object,
+            trackers.Object,
+            Mock.Of<INotificationV1Service>(),
+            Mock.Of<IGlucoseStatusClassifier>(),
+            Mock.Of<IAlertRepository>(),
+            Mock.Of<ICategoryReadContext>(),
+            time,
+            NullLogger<WidgetSummaryService>.Instance);
+
+        return await service.GetSummaryAsync();
+    }
+
+    [Fact]
+    public async Task ARunningTempBasal_IsTheRate_BesideTheScheduleItReplaces()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(10, 20, 1.4));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Algorithm);
+        basal.ScheduledRate.Should().Be(0.8);
+        basal.ProfileName.Should().Be("Default");
+        basal.StartMills.Should().Be(NowMills - 10 * Minute);
+        basal.EndMills.Should().Be(NowMills + 20 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
+    }
+
+    [Fact]
+    public async Task ATempBasalThatReportsItsScheduledRate_KeepsIt()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(10, 20, 1.4, scheduledRate: 1.1));
+
+        (await SummaryAsync()).Basal!.ScheduledRate.Should().Be(1.1);
+    }
+
+    [Fact]
+    public async Task ATempBasalWithNoEnd_HasNone_AndHoldsForThirtyMinutes()
+    {
+        _temps.Add(Temp(10, null, 1.4));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.EndMills.Should().BeNull();
+        basal.HoldsUntilMills.Should().Be(NowMills + 30 * Minute);
+        basal.ScheduledRate.Should().BeNull("there is no schedule");
+        basal.ProfileName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ATempBasalThatEnded_GivesWayToTheSchedule()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(40, -10, 1.4));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
+        basal.StartMills.Should().BeNull();
+        basal.EndMills.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ATempBasalThatEnded_WithNoSchedule_LeavesTheBasalUnknown()
+    {
+        _temps.Add(Temp(40, -10, 1.4));
+
+        (await SummaryAsync()).Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ARunningTempBasalWithNoRate_LeavesTheBasalUnknown_NotTheSchedules()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(10, 20, null));
+
+        (await SummaryAsync()).Basal.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABasal_HoldsNoLongerThanTheNextStepOfTheSchedule(bool underATemp)
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+        ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0));
+        if (underATemp)
+            _temps.Add(Temp(10, 20, 1.4));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.ScheduledRate.Should().Be(0.8);
+        basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsThroughAStepToTheSameRate()
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+        ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 0.8));
+
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 30 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsNoLongerThanTheOverrideInForce()
+    {
+        Schedule("Default", (0, 0.8));
+        _spans =
+        [
+            new StateSpan
+            {
+                Category = StateSpanCategory.Override,
+                StartTimestamp = Utc(NowMills - Hour),
+                EndTimestamp = Utc(NowMills + 5 * Minute),
+                Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 0.5 },
+            },
+        ];
+
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
+    }
+
+    [Fact]
+    public async Task ASuspendedPump_DeliversNothing_WithoutATempBasalRecord()
+    {
+        Schedule("Default", (0, 0.8));
+        _spans = [MockStateSpans.Suspension(NowMills - 15 * Minute, null)];
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(0);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Suspended);
+        basal.ScheduledRate.Should().Be(0.8);
+        basal.StartMills.Should().Be(NowMills - 15 * Minute);
+        basal.EndMills.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Australia/Sydney", 0.9)]
+    [InlineData("America/New_York", 1.0)]
+    public async Task TheScheduledRate_IsReadInTheWearersTimeZone(string zone, double rate)
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = zone });
+        Schedule("Default", (0, 0.8), (6, 1.0), (22, 0.9));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(rate);
+    }
+
+    [Fact]
+    public async Task ASwitchToAnotherProfile_GivesThatProfilesRateAndName()
+    {
+        Schedule("Default", (0, 0.8));
+        Schedule("Weekend", (0, 0.6));
+        Active(new ProfileSpan("Weekend", 0, null, null));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(0.6);
+        basal.ProfileName.Should().Be("Weekend");
+    }
+
+    [Fact]
+    public async Task ASwitchWithAPercentage_ScalesTheScheduledRate()
+    {
+        Schedule("Default", (0, 0.8));
+        Active(new ProfileSpan("Default", 0, null, new CircadianAdjustment(150, 0)));
+
+        (await SummaryAsync()).Basal!.ScheduledRate.Should().Be(1.2);
+    }
+
+    [Fact]
+    public async Task AnOverrideInForce_ScalesTheScheduledRate()
+    {
+        Schedule("Default", (0, 0.8));
+        _spans =
+        [
+            new StateSpan
+            {
+                Category = StateSpanCategory.Override,
+                StartTimestamp = Utc(NowMills - Hour),
+                Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 0.5 },
+            },
+        ];
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.4);
+    }
+
+    [Fact]
+    public async Task WithNoTherapySettingsAndNoPumpRecord_TheBasalIsUnknown_NotZero()
+    {
+        (await SummaryAsync()).Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AScheduleOfZero_IsZero()
+    {
+        Schedule("Default", (0, 0));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AScheduleReadThatFails_LeavesTheBasalUnknown_AndTheRestOfTheSummary()
+    {
+        var failing = new Mock<IBasalSegmentService>();
+        failing
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Throws(new InvalidOperationException("boom"));
+        _cycles.Add(Cycle(2));
+
+        var summary = await SummaryAsync(failing.Object);
+
+        summary.Basal.Should().BeNull();
+        summary.IobKnown.Should().BeTrue();
+        summary.Loop.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ALoopThatUploadsNoTempBasals_GivesTheTempItEnacted()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(10, enacted: true, rate: 1.4, duration: 30));
+        _cycles.Add(Cycle(5));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Algorithm);
+        basal.ScheduledRate.Should().Be(0.8);
+        basal.StartMills.Should().Be(NowMills - 10 * Minute);
+        basal.EndMills.Should().Be(NowMills + 20 * Minute);
+    }
+
+    [Fact]
+    public async Task AnEnactedTempThatRanOut_GivesWayToTheSchedule()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(45, enacted: true, rate: 1.4, duration: 30));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task ACancelledTemp_DoesNotBringBackTheOneBeforeIt()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(10, enacted: true, rate: 1.4, duration: 30));
+        _cycles.Add(Cycle(5, enacted: true, rate: 0, duration: 0));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.8);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task ACancelFromAClockThatRunsAhead_IsNotARunningTempOfZero(int duration)
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(-2, enacted: true, rate: 0, duration: duration));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
+    }
+
+    /// <summary>A status of one minute ago that sends a 30 minute command of <paramref name="enactedMinutesAgo"/> again.</summary>
+    private static ApsSnapshot Repeating(int enactedMinutesAgo, AidAlgorithm algorithm)
+    {
+        var cycle = Cycle(1, enacted: true, rate: 1.4, duration: 30, algorithm: algorithm);
+        var command = $$"""{"timestamp":"{{Utc(NowMills - enactedMinutesAgo * Minute):yyyy-MM-ddTHH:mm:ssZ}}","rate":1.4,"duration":30,"received":true}""";
+        if (algorithm == AidAlgorithm.Loop)
+            cycle.LoopJson = $$"""{"enacted":{{command}}}""";
+        else
+            cycle.EnactedJson = command;
+        return cycle;
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop)]
+    [InlineData(AidAlgorithm.Trio)]
+    public async Task ACommandSentAgain_RunsFromTheTimeItWasEnacted(AidAlgorithm algorithm)
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Repeating(10, algorithm));
+
+        var summary = await SummaryAsync();
+
+        summary.Basal!.Rate.Should().Be(1.4);
+        summary.Basal.StartMills.Should().Be(NowMills - 10 * Minute);
+        summary.Basal.EndMills.Should().Be(NowMills + 20 * Minute);
+        summary.Loop!.Enacted!.Mills.Should().Be(NowMills - 10 * Minute);
+        summary.Loop.EnactedUntilMills.Should().Be(NowMills + 5 * Minute);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop)]
+    [InlineData(AidAlgorithm.Trio)]
+    public async Task ACommandSentAgainAfterItRanOut_IsNotRunningAndNotJustEnacted(AidAlgorithm algorithm)
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Repeating(40, algorithm));
+
+        var summary = await SummaryAsync();
+
+        summary.Basal!.Rate.Should().Be(0.8);
+        summary.Basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
+        summary.Loop!.EnactedUntilMills.Should().BeLessThan(NowMills);
+    }
+
+    [Fact]
+    public async Task ATempBasalRecordOfTheLastDay_OutranksAnEnactedCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(20 * 60, -19 * 60, 2));
+        _cycles.Add(Cycle(5, enacted: true, rate: 1.4, duration: 30));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task TheNewestCycle_IsTheLoop()
+    {
+        _cycles.Add(Cycle(12, algorithm: AidAlgorithm.Loop));
+        var newest = Cycle(4, enacted: true, rate: 1.4, duration: 30, bolus: 0.3);
+        newest.DataSource = "rockit";
+        newest.EventualBg = 118;
+        newest.Iob = 2.347;
+        newest.Cob = 14.6;
+        _cycles.Add(newest);
+
+        var loop = (await SummaryAsync()).Loop!;
+
+        loop.Algorithm.Should().Be(AidAlgorithm.Trio);
+        loop.DataSource.Should().Be("rockit");
+        loop.CycleMills.Should().Be(NowMills - 4 * Minute);
+        loop.EnactedUntilMills.Should().Be(NowMills + 11 * Minute);
+        loop.WarnFromMills.Should().Be(NowMills + 26 * Minute);
+        loop.UrgentFromMills.Should().Be(NowMills + 56 * Minute);
+        loop.EventualBg.Should().Be(118);
+        loop.Iob.Should().Be(2.35);
+        loop.Cob.Should().Be(15);
+        loop.FailureReason.Should().BeNull();
+        loop.Enacted.Should().BeEquivalentTo(new V4LoopEnacted
+        {
+            Mills = NowMills - 4 * Minute,
+            Rate = 1.4,
+            Duration = 30,
+            BolusVolume = 0.3,
+        });
+    }
+
+    [Fact]
+    public async Task ACycleThatEnactedNothing_HasNoEnactedState()
+    {
+        _cycles.Add(Cycle(4, rate: 1.4, duration: 30));
+
+        var loop = (await SummaryAsync()).Loop!;
+
+        loop.EnactedUntilMills.Should().BeNull();
+        loop.Enacted.Should().BeNull();
+        loop.Iob.Should().BeNull();
+        loop.Cob.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ALoopCycleThatFailed_CarriesItsOwnReason()
+    {
+        var failed = Cycle(4, algorithm: AidAlgorithm.Loop);
+        failed.LoopJson = """{"failureReason":"pump did not answer"}""";
+        _cycles.Add(failed);
+
+        var loop = (await SummaryAsync()).Loop!;
+
+        loop.Failure.Should().Be(LoopFailureKind.Reported);
+        loop.FailureReason.Should().Be("pump did not answer");
+    }
+
+    [Fact]
+    public async Task ALoopCommandThePumpDidNotReceive_IsAFailureWithNoReason_AndNoRunningTemp()
+    {
+        Schedule("Default", (0, 0.8));
+        var refused = Cycle(4, rate: 1.4, duration: 30, algorithm: AidAlgorithm.Loop);
+        refused.LoopJson = """{"enacted":{"rate":1.4,"duration":30,"received":false}}""";
+        _cycles.Add(refused);
+
+        var summary = await SummaryAsync();
+
+        summary.Loop!.Failure.Should().Be(LoopFailureKind.CommandNotReceived);
+        summary.Loop.FailureReason.Should().BeNull();
+        summary.Loop.Enacted.Should().BeNull();
+        summary.Basal!.Rate.Should().Be(0.8);
+    }
+
+    [Theory]
+    [InlineData(359, true)]
+    [InlineData(361, false)]
+    public async Task ACycleCounts_ForSixHours(int minutesAgo, bool counts)
+    {
+        _cycles.Add(Cycle(minutesAgo));
+
+        ((await SummaryAsync()).Loop is not null).Should().Be(counts);
+    }
+
+    [Fact]
+    public async Task ACycleStampedFarAhead_IsNotTheNewest()
+    {
+        _cycles.Add(Cycle(-600));
+        _cycles.Add(Cycle(4));
+
+        (await SummaryAsync()).Loop!.CycleMills.Should().Be(NowMills - 4 * Minute);
+    }
+
+    [Fact]
+    public async Task ACalculatedFigure_HoldsFromTheTimeItWasCalculated()
+    {
+        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256 };
+        _cob = new CobResult { Cob = 12 };
+
+        var summary = await SummaryAsync();
+
+        summary.IobDetail.Should().BeEquivalentTo(new V4OnBoardDetail
+        {
+            Source = OnBoardSource.Calculated,
+            BasalIob = -0.26,
+            HoldsUntilMills = NowMills + 30 * Minute,
+        });
+        summary.CobDetail.Should().BeEquivalentTo(new V4OnBoardDetail
+        {
+            Source = OnBoardSource.Calculated,
+            HoldsUntilMills = NowMills + 10 * Minute,
+        });
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop, OnBoardSource.Algorithm)]
+    [InlineData(null, OnBoardSource.Pump)]
+    public async Task ADeviceFigure_NamesItsSourceAndHoldsAsLongAsTheDeviceRuleSays(AidAlgorithm? algorithm, OnBoardSource source)
+    {
+        _iob = new IobResult
+        {
+            Iob = 1.2,
+            ReportedByDevice = true,
+            DeviceAlgorithm = algorithm,
+            Device = "phone",
+            DeviceHoldsUntil = NowMills + 7 * Minute,
+        };
+
+        (await SummaryAsync()).IobDetail.Should().BeEquivalentTo(new V4OnBoardDetail
+        {
+            Source = source,
+            Algorithm = algorithm,
+            Device = "phone",
+            HoldsUntilMills = NowMills + 7 * Minute,
+        });
+    }
+
+    [Fact]
+    public async Task AFigureThatIsUnknown_HasNoSource()
+    {
+        _iob = new IobResult();
+        _cob = null!;
+
+        var summary = await SummaryAsync();
+
+        summary.IobKnown.Should().BeFalse();
+        summary.IobDetail.Should().BeNull();
+        summary.CobKnown.Should().BeFalse();
+        summary.CobDetail.Should().BeNull();
+    }
+}

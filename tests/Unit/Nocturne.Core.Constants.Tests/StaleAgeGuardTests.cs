@@ -7,7 +7,7 @@ namespace Nocturne.Core.Constants.Tests;
 
 /// <summary>
 /// A current glucose reading is stale past <see cref="GlucoseConstants.StaleAfterMinutes"/> on every surface. The
-/// server serves that age, and a client that cannot link the constant declares it once, in a file named in
+/// server serves that age, and code that cannot link the constant declares it once, in a file named in
 /// <see cref="Homes"/>, which <see cref="GlucoseMirrorTests"/> holds to the same number. Any other number given to a
 /// name about being stale or fresh fails here until it is the shared age or an entry of <see cref="OtherAges"/>.
 /// </summary>
@@ -19,7 +19,6 @@ namespace Nocturne.Core.Constants.Tests;
 [Trait("Category", "Guard")]
 public partial class StaleAgeGuardTests
 {
-    private const string Alerts = "The alert engine's bound, counted from arrival and pinned across C#, Rust and stored rules.";
     private const string Sleep = "How far from a sleep time a past reading may lie, not the age of the current one.";
     private const string ClockSetting = "The default of a setting a person sets per clock face.";
     private const string Notice = "How long a background check's notice stands, not the age of a reading.";
@@ -33,14 +32,13 @@ public partial class StaleAgeGuardTests
         ("src/Taskbar/mod.wh.cpp", "kStaleAfterMinutes"),
         ("src/Pebble/src/pkjs/summary.js", "DEFAULT_STALE_AFTER_MILLS"),
         ("src/Pebble/watch/core/src/state.rs", "DEFAULT_STALE_AFTER"),
+        ("crates/nocturne-alerts-core/src/eval/glucose.rs", "DEFAULT_GLUCOSE_FRESHNESS"),
     ];
 
     private static readonly (string File, string Name, string Reason)[] OtherAges =
     [
-        ("src/Core/Nocturne.Core.Models/Alerts/AlertRuleGlucoseFreshness.cs", "DefaultMinutes", Alerts),
-        ("crates/nocturne-alerts-core/src/eval/glucose.rs", "DEFAULT_GLUCOSE_FRESHNESS", Alerts),
-        ("crates/nocturne-alerts-core/src/eval/glucose.rs", "MAX_GLUCOSE_FRESHNESS_MINUTES", Alerts),
-        ("src/API/Nocturne.API/Services/Alerts/SensorStateReports.cs", "MaxAge", Alerts),
+        ("crates/nocturne-alerts-core/src/eval/glucose.rs", "MAX_GLUCOSE_FRESHNESS_MINUTES",
+            "The largest bound a person may set on an alert rule."),
         ("src/API/Nocturne.API/Configuration/AlertEvaluationOptions.cs", "PumpFreshnessThreshold",
             "The age of a pump snapshot, not of a glucose reading."),
         ("src/Web/packages/charts/src/staleness.ts", "PUMP_SYNC_STALE_MS",

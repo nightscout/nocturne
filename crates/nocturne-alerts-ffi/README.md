@@ -102,8 +102,8 @@ What a host sends (engine-semantics.md §4):
    report's device and data source are both present, the reading's are both
    present, and each equals the other. Anything else is no state.
 2. A report counts while its timestamp is within the clock tolerance of `now` and
-   it arrived at most 11 minutes before `now`, its arrival being the earlier of its
-   timestamp and when the host stored it. `until` is that arrival plus 11 minutes.
+   it arrived at most 12 minutes before `now`, its arrival being the earlier of its
+   timestamp and when the host stored it. `until` is that arrival plus 12 minutes.
 3. For a newest reading with no glucose value: `latest_value`, `trend_rate`,
    `trend_bucket` and `glucose_bucket` absent.
 4. `latest_timestamp` and `latest_received_at` that reading's own.
@@ -144,7 +144,7 @@ preserves sub-second precision when present.
     "auto_resolve_enabled": false,          // default false
     "auto_resolve_params": { "type": "…" }, // full ConditionNode or null
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
-    "glucose_freshness_minutes": 11,        // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
+    "glucose_freshness_minutes": 12,        // a whole number from 1 to 1440; absent or null is 12 (semantics §3); any other value is an envelope error
     "supersedes": [],                       // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
     "renotify": {                           // optional; absent or null = no repeat (semantics §6.5.7); any problem is an envelope error
       "interval_minutes": 15,               // a whole number from 1 to 1440

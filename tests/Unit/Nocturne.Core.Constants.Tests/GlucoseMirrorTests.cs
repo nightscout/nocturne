@@ -50,6 +50,7 @@ public class GlucoseMirrorTests
     private const string TaskbarMod = "taskbar mod.wh.cpp";
     private const string PebblePhone = "pebble summary.js";
     private const string PebbleWatch = "pebble state.rs";
+    private const string AlertEngine = "alert engine glucose.rs";
 
     private static readonly Dictionary<string, string> Sources = new()
     {
@@ -61,6 +62,7 @@ public class GlucoseMirrorTests
         [TaskbarMod] = Path.Combine("src", "Taskbar", "mod.wh.cpp"),
         [PebblePhone] = Path.Combine("src", "Pebble", "src", "pkjs", "summary.js"),
         [PebbleWatch] = Path.Combine("src", "Pebble", "watch", "core", "src", "state.rs"),
+        [AlertEngine] = Path.Combine("crates", "nocturne-alerts-core", "src", "eval", "glucose.rs"),
     };
 
     private static readonly string ModDefaultsPath = Path.Combine("src", "Taskbar", "settings-defaults.json");
@@ -108,8 +110,8 @@ public class GlucoseMirrorTests
     }
 
     /// <summary>
-    /// The age a client falls back on until the server has served its own, in minutes whatever unit the client
-    /// counts in.
+    /// The age a client falls back on until the server has served its own, and the alert engine's default bound,
+    /// in minutes whatever unit the declaration counts in.
     /// </summary>
     public static TheoryData<string, string> StaleAgeDeclarations() => new()
     {
@@ -117,6 +119,7 @@ public class GlucoseMirrorTests
         { TaskbarMod, @"constexpr int kStaleAfterMinutes = ([0-9]+);" },
         { PebblePhone, @"var DEFAULT_STALE_AFTER_MILLS = ([0-9]+) \* 60 \* 1000;" },
         { PebbleWatch, @"pub const DEFAULT_STALE_AFTER: u16 = ([0-9]+) \* 60;" },
+        { AlertEngine, @"pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes\(([0-9]+)\);" },
     };
 
     [Theory]

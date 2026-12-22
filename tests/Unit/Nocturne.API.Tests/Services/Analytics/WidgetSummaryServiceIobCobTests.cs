@@ -153,7 +153,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
 
         var summary = await NewService(reader.Object).GetSummaryAsync();
@@ -176,7 +176,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(reading);
         return NewService(reader.Object).GetSummaryAsync();
     }

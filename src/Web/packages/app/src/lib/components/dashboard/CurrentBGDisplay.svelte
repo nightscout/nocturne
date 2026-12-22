@@ -38,6 +38,7 @@
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -60,6 +61,7 @@
   let { showPills = true, layout = "default" }: ComponentProps = $props();
 
   const realtimeStore = getRealtimeStore();
+  const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
   const uiSettingsQuery = getUiSettings();
 
   // Trackers show only while the tenant's tracker pill switch is on.
@@ -205,18 +207,12 @@
             </span>
           {/if}
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill
-              data={realtimeStore.pillsData.iob}
-              noInsulinActionTime={realtimeStore.noInsulinActionTime}
-            />
+            <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
           {/if}
         </div>
         <div class="ns-minor-pills">
           {#if railItems.includes(RailItemId.Cob)}
-            <COBPill
-              data={realtimeStore.pillsData.cob}
-              cobMissingSettings={realtimeStore.cobMissingSettings}
-            />
+            <COBPill data={pills.cob} cobMissingSettings={pills.cobMissingSettings} />
           {/if}
           {#if railItems.includes(RailItemId.Trackers)}
             <TrackerPillBar
@@ -229,7 +225,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Basal)}
-            <BasalPill data={realtimeStore.pillsData.basal} />
+            <BasalPill data={pills.basal} />
           {/if}
         </div>
       </div>
@@ -261,7 +257,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}
-            <LoopPill data={realtimeStore.pillsData.loop} variant="nightscout" />
+            <LoopPill data={pills.loop} variant="nightscout" />
           {/if}
         </div>
         <div class="ns-focus-range" data-ns-focus-range>

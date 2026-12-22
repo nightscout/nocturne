@@ -2,9 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const api = vi.hoisted(() => ({
   getCurrentTherapyState: vi.fn(),
-  apsGetAll: vi.fn(),
   emptyPage: vi.fn(),
-  getProfileSummary: vi.fn(),
   emptyList: vi.fn(),
   getTrackerDefinitions: vi.fn(() => Promise.resolve([] as unknown[])),
   getActiveTrackerInstances: vi.fn(() => Promise.resolve([] as unknown[])),
@@ -13,14 +11,12 @@ const api = vi.hoisted(() => ({
 
 vi.mock("#lib/api/browser-clients.js", () => ({
   currentTherapyStateClient: () => ({ getCurrentTherapyState: api.getCurrentTherapyState }),
-  apsSnapshotClient: () => ({ getAll: api.apsGetAll }),
   sensorGlucoseClient: () => ({ getTrusted: api.emptyPage }),
   bolusClient: () => ({ getAll: api.emptyPage }),
   carbIntakeClient: () => ({ getAll: api.emptyPage }),
   bgCheckClient: () => ({ getAll: api.emptyPage }),
   noteClient: () => ({ getAll: api.emptyPage }),
   deviceEventClient: () => ({ getAll: api.emptyPage }),
-  profileClient: () => ({ getProfileSummary: api.getProfileSummary }),
   trackersClient: () => ({
     getDefinitions: api.getTrackerDefinitions,
     getActiveInstances: api.getActiveTrackerInstances,
@@ -117,12 +113,12 @@ type TestStore = StoreInternals &
     | "trackerDefinitions"
     | "legacyFallbacks"
     | "legacyCoverage"
-    | "apsSnapshots"
     | "carbIntakes"
     | "bgChecks"
     | "deviceEvents"
     | "treatmentRevision"
-    | "profile"
+    | "statusRevision"
+    | "noteTreatmentWrite"
     | "isReady"
     | "currentReadingLoaded"
     | "destroy"
@@ -177,7 +173,6 @@ describe("RealtimeStore connection presentation", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyPage.mockResolvedValue({ data: [] });
   });
 
@@ -438,7 +433,6 @@ describe("RealtimeStore reservoir freshness", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42 });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyPage.mockResolvedValue({ data: [] });
   });
 
@@ -483,7 +477,6 @@ describe("RealtimeStore reservoir freshness", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
-    expect(api.apsGetAll).toHaveBeenCalledTimes(1);
 
     // A devicestatus after the pending refresh has fired schedules a fresh one.
     store.handleCreate(deviceStatus("ds-4"));
@@ -521,7 +514,6 @@ describe("RealtimeStore on a share host", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42 });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyPage.mockResolvedValue({ data: [] });
   });
 
@@ -548,7 +540,6 @@ describe("RealtimeStore on a share host", () => {
 describe("RealtimeStore chart thresholds", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyPage.mockResolvedValue({ data: [] });
   });
 
@@ -882,22 +873,46 @@ describe("RealtimeStore native record broadcasts", () => {
     store.destroy();
   });
 
-  it("creates, updates and deletes an APS snapshot by id", () => {
+  it.each([
+    "bolus",
+    "carbIntake",
+    "tempBasal",
+    "basalInjection",
+    "apsSnapshot",
+    "pumpSnapshot",
+    "stateSpan",
+  ])("bumps the status revision for a create, an update and a delete of a %s", (recordType) => {
     const store = makeStore();
-    const device = (doc: object): StorageEvent => ({
-      colName: "device",
-      recordType: "apsSnapshot",
-      doc,
-    });
+    const event = { colName: "care", recordType, id: "r1", doc: { id: "r1", mills: Date.now() } };
 
-    store.handleCreate(device({ id: "a1", iob: 1.2, mills: minutesAgo(5) }));
-    expect(store.apsSnapshots).toEqual([{ id: "a1", iob: 1.2, mills: minutesAgo(5) }]);
+    store.handleCreate(event);
+    store.handleUpdate(event);
+    store.handleDelete(event);
 
-    store.handleUpdate(device({ id: "a1", iob: 0.8, mills: minutesAgo(5) }));
-    expect(store.apsSnapshots).toEqual([{ id: "a1", iob: 0.8, mills: minutesAgo(5) }]);
+    expect(store.statusRevision).toBe(3);
+    store.destroy();
+  });
 
-    store.handleDelete({ colName: "device", recordType: "apsSnapshot", id: "a1", doc: {} });
-    expect(store.apsSnapshots).toEqual([]);
+  it.each(["note", "bgCheck", "deviceEvent", "sensorGlucose"])(
+    "leaves the status revision for a %s",
+    (recordType) => {
+      const store = makeStore();
+
+      store.handleCreate({ colName: "care", recordType, doc: { id: "r1", mills: Date.now() } });
+
+      expect(store.statusRevision).toBe(0);
+      store.destroy();
+    }
+  );
+
+  it("bumps both revisions for a write of the page's own and for a loop snapshot", () => {
+    const store = makeStore();
+
+    store.noteTreatmentWrite();
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([1, 1]);
+
+    store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1" } });
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([2, 2]);
     store.destroy();
   });
 
@@ -1810,7 +1825,6 @@ describe("RealtimeStore legacy fallbacks", () => {
     const store = makeStore();
     api.emptyPage.mockResolvedValue({ data: [] });
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     const info: ConnectionInfo = { clientId: "socket", serverTime: "", version: "" };
 
     store.websocketClient.eventHandlers.connect?.(info);
@@ -1832,7 +1846,6 @@ describe("RealtimeStore legacy fallbacks", () => {
     const store = makeStore();
     api.emptyPage.mockResolvedValue({ data: [] });
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     const info: ConnectionInfo = { clientId: "socket", serverTime: "", version: "" };
 
     store.websocketClient.eventHandlers.connect?.(info);
@@ -1847,11 +1860,27 @@ describe("RealtimeStore legacy fallbacks", () => {
     store.destroy();
   });
 
+  it("bumps what the pills and charts follow on a reconnection, not on the first connect", async () => {
+    const store = makeStore();
+    api.emptyPage.mockResolvedValue({ data: [] });
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
+    const info: ConnectionInfo = { clientId: "socket", serverTime: "", version: "" };
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([store.statusRevision, store.treatmentRevision]).toEqual([0, 0]);
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([store.statusRevision, store.treatmentRevision]).toEqual([1, 1]);
+
+    store.destroy();
+  });
+
   it("does not re-read the trackers on a backfill alone", async () => {
     const store = makeStore();
     api.emptyPage.mockResolvedValue({ data: [] });
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
 
     await store.performBackfillIfNeeded(true);
 
@@ -1866,7 +1895,6 @@ describe("RealtimeStore merging", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyPage.mockResolvedValue({ data: [] });
   });
 
@@ -1926,9 +1954,7 @@ describe("RealtimeStore capped merging", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE);
-    api.getProfileSummary.mockResolvedValue(null);
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyList.mockResolvedValue([]);
     api.emptyPage.mockResolvedValue({ data: [] });
   });
@@ -1958,14 +1984,6 @@ describe("RealtimeStore capped merging", () => {
       const store = await start();
 
       expect(store.boluses.map((bolus) => bolus.id)).toEqual(ids("r", 0, 500));
-      store.destroy();
-    });
-
-    it("keeps the newest 50 of the APS snapshots", async () => {
-      api.apsGetAll.mockResolvedValue({ data: rows(60, care) });
-      const store = await start();
-
-      expect(store.apsSnapshots.map((snapshot) => snapshot.id)).toEqual(ids("r", 0, 50));
       store.destroy();
     });
 
@@ -2022,20 +2040,6 @@ describe("RealtimeStore capped merging", () => {
       expect(store.boluses).toHaveLength(500);
       expect(store.boluses.slice(0, 10).map((bolus) => bolus.id)).toEqual(ids("n", 0, 10));
       expect(store.boluses[499].id).toBe("h489");
-      store.destroy();
-    });
-
-    it("keeps the newest 50 of the APS snapshots", async () => {
-      let stored = heldAt(50, 10_000);
-      api.apsGetAll.mockImplementation(servedFrom(() => stored, 50));
-      const store = await started();
-      stored = [...rows(5, (i, mills) => ({ id: `n${i}`, mills })), ...stored];
-
-      await store.performBackfillIfNeeded(true);
-
-      expect(store.apsSnapshots).toHaveLength(50);
-      expect(store.apsSnapshots.slice(0, 5).map((snapshot) => snapshot.id)).toEqual(ids("n", 0, 5));
-      expect(store.apsSnapshots[49].id).toBe("h44");
       store.destroy();
     });
 
@@ -2114,35 +2118,6 @@ describe("RealtimeStore capped merging", () => {
     });
   });
 
-  describe("when the latest snapshots are read", () => {
-    it("leaves the held array in place when it holds them all", async () => {
-      const store = makeStore() as TestStore & { refreshLatestApsSnapshot(): Promise<void> };
-      const held = rows(3, care);
-      store.apsSnapshots = held as typeof store.apsSnapshots;
-      api.apsGetAll.mockResolvedValue({ data: rows(3, care) });
-
-      await store.refreshLatestApsSnapshot();
-
-      expect(store.apsSnapshots).toBe(held);
-      store.destroy();
-    });
-
-    it("adds the ones it does not hold, newest first, within the cap", async () => {
-      const store = makeStore() as TestStore & { refreshLatestApsSnapshot(): Promise<void> };
-      store.apsSnapshots = rows(50, (i, mills) => ({
-        id: `h${i}`,
-        mills: mills - 10_000,
-      })) as typeof store.apsSnapshots;
-      api.apsGetAll.mockResolvedValue({ data: rows(2, care) });
-
-      await store.refreshLatestApsSnapshot();
-
-      expect(store.apsSnapshots).toHaveLength(50);
-      expect(store.apsSnapshots.slice(0, 2).map((snapshot) => snapshot.id)).toEqual(["r0", "r1"]);
-      store.destroy();
-    });
-  });
-
   describe("on a live update", () => {
     it("keeps the newest 1000 of the readings a push brings", () => {
       const store = makeStore();
@@ -2200,9 +2175,7 @@ describe("RealtimeStore backfill", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.spyOn(console, "error").mockImplementation(() => {});
-    api.getProfileSummary.mockResolvedValue(null);
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
-    api.apsGetAll.mockResolvedValue({ data: [] });
     api.emptyList.mockResolvedValue([]);
     api.emptyPage.mockResolvedValue({ data: [] });
   });
@@ -2415,15 +2388,15 @@ describe("RealtimeStore backfill", () => {
 
   it("runs once more for all that ask while a backfill is in flight", async () => {
     const store = await start();
-    let answer!: (page: { data: unknown[] }) => void;
-    api.apsGetAll.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    let answer!: (state: null) => void;
+    api.getCurrentTherapyState.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
 
     const first = store.performBackfillIfNeeded(true);
     const second = store.performBackfillIfNeeded(true);
     const third = store.performBackfillIfNeeded(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(backfills()).toBe(1);
-    answer({ data: [] });
+    answer(null);
     await Promise.all([first, second, third]);
 
     expect(backfills()).toBe(2);
@@ -2551,7 +2524,6 @@ describe("RealtimeStore backfill", () => {
 
 describe("RealtimeStore starting reads", () => {
   const reading = { id: "sg-1", mills: 1_000, mgdl: 120 };
-  const snapshot = { id: "aps-1", mills: 1_000 };
   const record = { id: "rec-1", mills: 1_000 };
   const thresholds = { low: 70, high: 180 };
 
@@ -2591,7 +2563,6 @@ describe("RealtimeStore starting reads", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, thresholds });
-    api.apsGetAll.mockResolvedValue({ data: [snapshot] });
     api.emptyList.mockResolvedValue([]);
     // The glucose read asks for up to 1000 readings; the day's other record reads for 500.
     api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
@@ -2609,7 +2580,6 @@ describe("RealtimeStore starting reads", () => {
   it("requests the socket ticket while the reads are in flight", async () => {
     const therapy = deferred<null>();
     api.getCurrentTherapyState.mockReturnValue(therapy.promise);
-    api.getProfileSummary.mockResolvedValue(null);
     const { store, prefetchTicket } = connectingStore();
     let readSettled = false;
     therapy.promise.then(() => (readSettled = true));
@@ -2628,7 +2598,6 @@ describe("RealtimeStore starting reads", () => {
   it("starts without therapy state when its read fails, and says so", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     api.getCurrentTherapyState.mockRejectedValue(new Error("down"));
-    api.getProfileSummary.mockResolvedValue(null);
     const { store } = connectingStore();
 
     const initialized = store.initialize();
@@ -2654,8 +2623,8 @@ describe("RealtimeStore starting reads", () => {
   });
 
   it("applies the current reading while the other reads are still pending", async () => {
-    const profile = deferred<null>();
-    api.getProfileSummary.mockReturnValue(profile.promise);
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
     const { store, connect } = connectingStore();
 
     void store.initialize();
@@ -2663,26 +2632,25 @@ describe("RealtimeStore starting reads", () => {
 
     expect(store.currentReadingLoaded).toBe(true);
     expect(store.currentEntry?.sgv).toBe(120);
-    expect(store.apsSnapshots).toEqual([snapshot]);
     expect(store.currentReservoir).toBe(42);
     expect(store.chartThresholds).toEqual(thresholds);
     expect(store.isReady).toBe(false);
     expect(store.boluses).toEqual([]);
     expect(connect).not.toHaveBeenCalled();
 
-    profile.resolve(null);
+    definitions.resolve([]);
     await vi.advanceTimersByTimeAsync(0);
     store.destroy();
   });
 
   it("applies the other reads in a later task, then marks the store ready and connects", async () => {
-    const profile = deferred<{ units: string } | null>();
-    api.getProfileSummary.mockReturnValue(profile.promise);
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
     const { store, connect } = connectingStore();
 
     const initialized = store.initialize();
     await vi.advanceTimersByTimeAsync(0);
-    profile.resolve({ units: "mg/dL" });
+    definitions.resolve([]);
     await drainMicrotasks();
 
     expect(store.boluses).toEqual([]);
@@ -2693,14 +2661,12 @@ describe("RealtimeStore starting reads", () => {
     await initialized;
 
     expect(store.boluses).toEqual([record]);
-    expect(store.profile).toEqual({ units: "mg/dL" });
     expect(store.isReady).toBe(true);
     expect(connect).toHaveBeenCalledTimes(1);
     store.destroy();
   });
 
   it("applies the current reading in an earlier task than the rest when everything lands at once", async () => {
-    api.getProfileSummary.mockResolvedValue(null);
     const { store, connect } = connectingStore();
 
     const initialized = store.initialize();
@@ -2736,7 +2702,6 @@ describe("RealtimeStore starting reads", () => {
   }
 
   it("waits for a frame before applying the other reads in a visible document", async () => {
-    api.getProfileSummary.mockResolvedValue(null);
     const { frame } = onDocument("visible");
     const { store, connect } = connectingStore();
 
@@ -2758,7 +2723,6 @@ describe("RealtimeStore starting reads", () => {
   });
 
   it("does not wait for a frame in a hidden document", async () => {
-    api.getProfileSummary.mockResolvedValue(null);
     onDocument("hidden");
     const { store, connect } = connectingStore();
 
@@ -2772,7 +2736,6 @@ describe("RealtimeStore starting reads", () => {
   });
 
   it("is ready once the other reads settle even when one of them fails", async () => {
-    api.getProfileSummary.mockRejectedValue(new Error("offline"));
     api.emptyList.mockRejectedValue(new Error("offline"));
     const { store, connect } = connectingStore();
 
@@ -2782,7 +2745,6 @@ describe("RealtimeStore starting reads", () => {
 
     expect(store.isReady).toBe(true);
     expect(store.currentReadingLoaded).toBe(true);
-    expect(store.profile).toBeNull();
     expect(store.boluses).toEqual([record]);
     expect(connect).toHaveBeenCalledTimes(1);
     store.destroy();
@@ -2795,10 +2757,8 @@ describe("RealtimeStore starting reads", () => {
     const failedLists = (store: TestStore) => READ_LISTS.filter((list) => store.readFailed(list));
     /** The day-record lists in the order the first load reads them. */
     const RECORD_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
-    const ROW_LISTS = [...RECORD_LISTS, "apsSnapshots"] as const;
 
     async function start(): Promise<TestStore> {
-      api.getProfileSummary.mockResolvedValue(null);
       const { store } = connectingStore();
       const initialized = store.initialize();
       await vi.advanceTimersByTimeAsync(0);
@@ -2815,14 +2775,13 @@ describe("RealtimeStore starting reads", () => {
       });
     }
 
-    /** Fails the first load of every day-record list and of the APS snapshots. */
+    /** Fails the first load of every day-record list. */
     function failRowReads(): void {
       api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
         limit === 1000 || limit === RECENT_READINGS
           ? Promise.resolve({ data: [reading] })
           : Promise.reject(offline())
       );
-      api.apsGetAll.mockRejectedValue(offline());
     }
 
     /** A store on a page whose return to view the test drives. */
@@ -2883,7 +2842,6 @@ describe("RealtimeStore starting reads", () => {
         "tracker definitions",
         () => api.getTrackerDefinitions.mockRejectedValueOnce(offline()),
       ],
-      ["apsSnapshots", "apsSnapshots", () => api.apsGetAll.mockRejectedValue(offline())],
     ])("reads %s as failed when its read of %s failed", async (list, read, fail) => {
       const error = quiet();
       fail();
@@ -2899,7 +2857,6 @@ describe("RealtimeStore starting reads", () => {
       const store = await start();
 
       for (const list of RECORD_LISTS) expect(store[list]).toEqual([record]);
-      expect(store.apsSnapshots).toEqual([snapshot]);
       store.destroy();
     });
 
@@ -2907,14 +2864,12 @@ describe("RealtimeStore starting reads", () => {
       api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
         Promise.resolve(limit === 1000 ? { data: [reading] } : {})
       );
-      api.apsGetAll.mockResolvedValue({});
       const store = await start();
       expect(failedLists(store)).toEqual([]);
 
       await store.performBackfillIfNeeded(true);
 
       for (const list of RECORD_LISTS) expect(store[list]).toEqual([]);
-      expect(store.apsSnapshots).toEqual([]);
       store.destroy();
     });
 
@@ -2943,12 +2898,6 @@ describe("RealtimeStore starting reads", () => {
         401,
         () => api.getTrackerDefinitions.mockRejectedValueOnce(refusal(401)),
         (s: TestStore) => s.trackerDefinitions,
-      ],
-      [
-        "apsSnapshots",
-        403,
-        () => api.apsGetAll.mockRejectedValue(refusal(403)),
-        (s: TestStore) => s.apsSnapshots,
       ],
     ])(
       "reads %s as loaded and empty when its read was refused (%i)",
@@ -3014,7 +2963,6 @@ describe("RealtimeStore starting reads", () => {
       const error = quiet();
       const firstRead = deferred<unknown[]>();
       api.getActiveTrackerInstances.mockReturnValueOnce(firstRead.promise);
-      api.getProfileSummary.mockResolvedValue(null);
       const { store } = connectingStore();
       const initialized = store.initialize();
 
@@ -3033,9 +2981,8 @@ describe("RealtimeStore starting reads", () => {
       const error = quiet();
       failRowReads();
       const store = await start();
-      expect([...failedLists(store)].sort()).toEqual([...ROW_LISTS].sort());
+      expect([...failedLists(store)].sort()).toEqual([...RECORD_LISTS].sort());
       api.emptyPage.mockResolvedValue({ data: [record] });
-      api.apsGetAll.mockResolvedValue({ data: [snapshot] });
 
       await store.performBackfillIfNeeded(true);
 
@@ -3050,25 +2997,11 @@ describe("RealtimeStore starting reads", () => {
       failRowReads();
       const store = await start();
       api.emptyPage.mockResolvedValue({ data: [] });
-      api.apsGetAll.mockResolvedValue({ data: [] });
 
       await store.performBackfillIfNeeded(true);
 
       expect(failedLists(store)).toEqual([]);
       error.mockRestore();
-      store.destroy();
-    });
-
-    it("merges what the other backfill reads bring when the record reads fail", async () => {
-      const store = await start();
-      api.emptyPage.mockRejectedValue(offline());
-      const missed = { id: "aps-2", mills: 2_000 };
-      api.apsGetAll.mockResolvedValue({ data: [missed] });
-
-      await store.performBackfillIfNeeded(true);
-
-      expect(store.boluses).toEqual([record]);
-      expect(store.apsSnapshots).toContainEqual(missed);
       store.destroy();
     });
 
@@ -3080,19 +3013,16 @@ describe("RealtimeStore starting reads", () => {
       const BACKFILL_ORDER = ["glucose", ...RECORD_LISTS] as const;
 
       /** Fails the backfill's read of one list and answers the rest with `rows`. */
-      function failBackfillRead(list: (typeof BACKFILL_ORDER)[number] | "apsSnapshots", rows = []) {
+      function failBackfillRead(list: (typeof BACKFILL_ORDER)[number], rows = []) {
         let read = 0;
         api.emptyPage.mockImplementation(() =>
           BACKFILL_ORDER[read++] === list
             ? Promise.reject(offline())
             : Promise.resolve({ data: rows })
         );
-        api.apsGetAll.mockImplementation(() =>
-          list === "apsSnapshots" ? Promise.reject(offline()) : Promise.resolve({ data: rows })
-        );
       }
 
-      it.each([...BACKFILL_ORDER, "apsSnapshots"] as const)(
+      it.each(BACKFILL_ORDER)(
         "reads only %s as failed and keeps the rows it holds",
         async (list) => {
           const error = quiet();
@@ -3121,7 +3051,6 @@ describe("RealtimeStore starting reads", () => {
             ? Promise.reject(offline())
             : Promise.resolve({ data: read === 3 ? [missed] : [] })
         );
-        api.apsGetAll.mockResolvedValue({ data: [] });
 
         await store.performBackfillIfNeeded(true);
 
@@ -3138,11 +3067,10 @@ describe("RealtimeStore starting reads", () => {
           const error = quiet();
           const store = await start();
           api.emptyPage.mockRejectedValue(refusal(status));
-          api.apsGetAll.mockRejectedValue(refusal(status));
 
           await store.performBackfillIfNeeded(true);
 
-          expect([...failedLists(store)].sort()).toEqual(["glucose", ...ROW_LISTS].sort());
+          expect([...failedLists(store)].sort()).toEqual(["glucose", ...RECORD_LISTS].sort());
           expect(error).not.toHaveBeenCalled();
           expect(toast.success).not.toHaveBeenCalled();
           api.emptyPage.mockClear();
@@ -3160,7 +3088,6 @@ describe("RealtimeStore starting reads", () => {
         await store.performBackfillIfNeeded(true);
         expect(store.readFailed("notes")).toBe(true);
         api.emptyPage.mockResolvedValue({ data: [record] });
-        api.apsGetAll.mockResolvedValue({ data: [] });
 
         await store.performBackfillIfNeeded(true);
 
@@ -3182,7 +3109,6 @@ describe("RealtimeStore starting reads", () => {
         api.emptyPage.mockImplementation((from: unknown) =>
           Promise.resolve({ data: isOneDayRead(from) ? [record] : [] })
         );
-        api.apsGetAll.mockResolvedValue({ data: [] });
 
         await show();
 
@@ -3200,7 +3126,6 @@ describe("RealtimeStore starting reads", () => {
       ["bgCheck", "bgChecks"],
       ["note", "notes"],
       ["deviceEvent", "deviceEvents"],
-      ["apsSnapshot", "apsSnapshots"],
     ] as const)(
       "shows a %s event in a failed list, which stays failed",
       async (recordType, list) => {
@@ -3211,7 +3136,7 @@ describe("RealtimeStore starting reads", () => {
         store.handleCreate({ recordType, doc: { id: "r-1", mills: Date.now() } } as StorageEvent);
 
         expect(store[list]).toEqual([expect.objectContaining({ id: "r-1" })]);
-        expect([...failedLists(store)].sort()).toEqual([...ROW_LISTS].sort());
+        expect([...failedLists(store)].sort()).toEqual([...RECORD_LISTS].sort());
         error.mockRestore();
         store.destroy();
       }
@@ -3398,16 +3323,19 @@ describe("RealtimeStore starting reads", () => {
     it("re-reads the failed lists when the page becomes visible again", async () => {
       const error = quiet();
       api.emptyList.mockRejectedValueOnce(offline());
-      api.apsGetAll.mockRejectedValueOnce(offline());
+      failRecordRead(0);
       const { store, show } = await startOnPage();
+      expect(failedLists(store)).toEqual(["notifications", "boluses"]);
       api.emptyList.mockResolvedValue([pushed("n-1")]);
-      api.apsGetAll.mockResolvedValue({ data: [snapshot] });
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 500 ? [record] : [] })
+      );
 
       await show();
 
       expect(failedLists(store)).toEqual([]);
       expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-1"]);
-      expect(store.apsSnapshots).toEqual([snapshot]);
+      expect(store.boluses).toEqual([record]);
       error.mockRestore();
       store.destroy();
     });
@@ -3473,18 +3401,21 @@ describe("RealtimeStore starting reads", () => {
 
     it("merges a re-read with what a live update brought while it was in flight", async () => {
       const error = quiet();
-      api.apsGetAll.mockRejectedValueOnce(offline());
+      failRecordRead(0);
       const { store, show } = await startOnPage();
       const reread = deferred<{ data: unknown[] }>();
-      const live = { id: "aps-2", mills: Date.now() };
-      api.apsGetAll.mockReturnValue(reread.promise);
+      const live = { id: "rec-2", mills: Date.now() };
+      let recordReads = 0;
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        limit === 500 && recordReads++ === 0 ? reread.promise : Promise.resolve({ data: [] })
+      );
 
       await show();
-      store.handleCreate({ recordType: "apsSnapshot", doc: live } as StorageEvent);
-      reread.resolve({ data: [snapshot, live] });
+      store.handleCreate({ recordType: "bolus", doc: live } as StorageEvent);
+      reread.resolve({ data: [record, live] });
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(store.apsSnapshots.map((s) => s.id)).toEqual(["aps-2", "aps-1"]);
+      expect(store.boluses.map((bolus) => bolus.id)).toEqual(["rec-2", "rec-1"]);
       error.mockRestore();
       store.destroy();
     });
@@ -3717,7 +3648,6 @@ describe("RealtimeStore starting reads", () => {
       });
 
       it("never reads it on a share host, so it is not failed", async () => {
-        api.getProfileSummary.mockResolvedValue(null);
         const store = makeStore("http://localhost", true);
         store.websocketClient.connect = vi.fn();
         store.websocketClient.prefetchTicket = vi.fn();
@@ -3791,9 +3721,7 @@ describe("RealtimeStore starting reads", () => {
 
     it("marks every list that never answered as failed when the starting reads throw", async () => {
       const error = quiet();
-      api.getProfileSummary.mockResolvedValue(null);
       api.getCurrentTherapyState.mockResolvedValue(null);
-      api.apsGetAll.mockResolvedValue({ data: [] });
       api.emptyPage.mockImplementation(() => {
         throw new Error("synchronous");
       });

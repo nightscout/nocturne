@@ -536,7 +536,7 @@ public class AlertSweepJobSnoozeTests
     [NativeFact]
     public async Task SignalLossCondition_CountsErrorReadingsAsNoSignal()
     {
-        _readings = [Reading(1, 0), Reading(6, 0), Reading(12, 90)];
+        _readings = [Reading(1, 0), Reading(6, 0), Reading(13, 90)];
         var instance = Instance("""
             {"snooze":{"smartSnooze":true,"conditions":[
               {"schema_version":2,"type":"signal_loss","signal_loss":{"timeout_minutes":10}}]}}
@@ -546,7 +546,7 @@ public class AlertSweepJobSnoozeTests
 
         ShouldBeExtended(instance);
         var context = _enricherInputs.Should().ContainSingle().Subject;
-        context.LastReadingAt.Should().Be(Now.AddMinutes(-12));
+        context.LastReadingAt.Should().Be(Now.AddMinutes(-13));
         context.LatestValue.Should().BeNull("the last usable reading is older than a snooze reads glucose from");
     }
 

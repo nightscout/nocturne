@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "glucose-freshness-rate-of-change",
-  "description": "rate_of_change reads the reading's rate only while the reading is at most 11 minutes old; one second past it is unknown",
+  "description": "rate_of_change reads the reading's rate only while the reading is at most 12 minutes old; one second past it is unknown",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
@@ -31,7 +31,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:00Z",
+      "at": "2026-03-02T12:12:00Z",
       "context": {
         "latest_value": 100,
         "trend_rate": -3,
@@ -45,7 +45,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:01Z",
+      "at": "2026-03-02T12:12:01Z",
       "context": {
         "latest_value": 100,
         "trend_rate": -3,

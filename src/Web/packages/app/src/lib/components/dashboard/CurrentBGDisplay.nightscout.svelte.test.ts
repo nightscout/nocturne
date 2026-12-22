@@ -5,7 +5,13 @@ import { GlucoseStatus } from "@nocturne/api-client";
 import { glucoseChartLookback } from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const { now, store, settings, summary } = vi.hoisted(() => {
+const {
+  now,
+  store,
+  pills: shown,
+  settings,
+  summary,
+} = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     now,
@@ -21,30 +27,6 @@ const { now, store, settings, summary } = vi.hoisted(() => {
       demoMode: false,
       currentReservoir: 45.5 as number | null,
       currentLinkBatteryVoltage: null,
-      pillsData: {
-        iob: { display: "3.27U", label: "IOB", info: [], level: "none", iob: 3.27 },
-        cob: { display: "11g", label: "COB", info: [], level: "none", cob: 11 },
-        basal: {
-          display: "1.200U",
-          label: "Basal",
-          info: [],
-          level: "none",
-          totalBasal: 1.2,
-          scheduledBasal: 1.2,
-          isTempBasal: false,
-          isComboActive: false,
-        },
-        loop: {
-          display: "",
-          info: [],
-          level: "none",
-          status: "looping",
-          symbol: "↻",
-          lastLoopTime: now - 2 * 60 * 1000,
-          loopName: "Loop",
-          eventualBG: 101,
-        },
-      },
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -52,6 +34,20 @@ const { now, store, settings, summary } = vi.hoisted(() => {
       noteTreatmentWrite: () => {},
       readFailed: () => false,
       refreshTrackers: () => {},
+    },
+    pills: {
+      iob: { display: "3.27U" },
+      cob: { display: "11g" },
+      basal: { display: "1.200U", scheduledBasal: 1.2 },
+      loop: {
+        level: "none",
+        status: "looping",
+        lastLoopTime: now - 2 * 60 * 1000,
+        loopName: "Loop",
+        eventualBG: 101,
+      },
+      noInsulinActionTime: false,
+      cobMissingSettings: [],
     },
     settings: { features: { trackerPills: { enabled: false } } },
     summary: {
@@ -65,6 +61,10 @@ const { now, store, settings, summary } = vi.hoisted(() => {
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
+}));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => shown,
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({

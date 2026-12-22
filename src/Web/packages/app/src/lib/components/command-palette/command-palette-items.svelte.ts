@@ -53,6 +53,7 @@ import UsersRound from "@lucide/svelte/icons/users-round";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
 import ZoomIn from "@lucide/svelte/icons/zoom-in";
+import type { StatusPills } from "#lib/stores/status-pills.svelte.js";
 import { filterTenantlessNav } from "#lib/navigation/tenantless-navigation.js";
 
 export type CommandPaletteGroup =
@@ -277,12 +278,13 @@ export interface PaletteStatValues {
   sage?: string;
 }
 
-/** The stats' live values, read from the realtime store. */
+/** The stats' live values: the status pills' figures and the store's consumable ages. */
 export function paletteStatValues(
   store: Pick<
     RealtimeStore,
-    "pillsData" | "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
-  >
+    "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
+  >,
+  pills: Pick<StatusPills, "iob" | "cob">
 ): PaletteStatValues {
   const age = (kind: LegacyConsumableKind) => {
     const hours = consumableAgeHours(
@@ -295,8 +297,8 @@ export function paletteStatValues(
     return hours === undefined ? undefined : formatAge(hours);
   };
   return {
-    iob: store.pillsData.iob?.display ?? undefined,
-    cob: store.pillsData.cob?.display ?? undefined,
+    iob: pills.iob?.display,
+    cob: pills.cob?.display,
     cage: age(LegacyConsumableKind.Site),
     sage: age(LegacyConsumableKind.Sensor),
   };

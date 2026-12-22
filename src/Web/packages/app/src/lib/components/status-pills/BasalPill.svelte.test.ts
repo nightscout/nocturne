@@ -7,25 +7,11 @@ import BasalPill from "./BasalPill.svelte";
 
 const doseAt = new Date(2026, 0, 15, 14, 30).getTime();
 
-const pump: BasalPillData = {
-  totalBasal: 0.85,
-  scheduledBasal: 0.85,
-  isTempBasal: false,
-  isComboActive: false,
-  display: "0.850U/h",
-  info: [],
-  level: "none",
-};
+const pump: BasalPillData = { display: "0.850U/h", scheduledBasal: 0.85 };
 
 const injection = (estimatedRate?: number, insulinName?: string): BasalPillData => ({
-  totalBasal: estimatedRate ?? 0,
-  scheduledBasal: 0,
-  isTempBasal: false,
-  isComboActive: false,
   injection: { units: 18, mills: doseAt, insulinName, estimatedRate },
   display: "18 U",
-  info: [],
-  level: "none",
 });
 
 describe("BasalPill on injections", () => {
@@ -99,13 +85,41 @@ describe("BasalPill on a pump", () => {
     render(BasalPill, {
       data: {
         ...pump,
-        isTempBasal: true,
         tempBasal: { rate: 1.2, duration: 30, remaining: 20, startTime: doseAt },
       },
     });
 
     await page.getByRole("button", { name: /Temp basal/ }).click();
     await expect.element(page.getByText("0.850 U/h")).toBeVisible();
+  });
+
+  it("labels a suspended pump as suspended", async () => {
+    const { container } = render(BasalPill, {
+      data: { display: "0.000U/h", scheduledBasal: 0.85, suspension: { startTime: doseAt } },
+    });
+
+    await page.getByRole("button", { name: /Suspended/ }).click();
+    await expect.element(page.getByText("Suspended since")).toBeVisible();
+    await expect.element(page.getByText("0.850 U/h")).toBeVisible();
+    expect(container.textContent).not.toContain("Temp basal");
+  });
+
+  it("leaves out what is not known of a temp basal", async () => {
+    render(BasalPill, { data: { display: "0.000U/h", tempBasal: { rate: 0, startTime: doseAt } } });
+
+    await page.getByRole("button", { name: /Temp basal/ }).click();
+    await expect.element(page.getByText("Active temp basal start")).toBeVisible();
+    for (const row of ["duration", "remaining"]) {
+      expect(page.getByText(`Active temp basal ${row}`).elements()).toHaveLength(0);
+    }
+    expect(page.getByText("Basal profile value").elements()).toHaveLength(0);
+  });
+
+  it("shows an unknown rate as unknown, not as zero", async () => {
+    const { container } = render(BasalPill, { data: null });
+
+    await expect.element(page.getByText("---U/h")).toBeVisible();
+    expect(container.textContent).not.toMatch(/\d/);
   });
 
   it("shows the rate per hour and no dose rows", async () => {

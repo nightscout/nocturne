@@ -24,7 +24,7 @@ public class SensorStateReportsTests
     [Fact]
     public void A_report_states_its_state_until_the_bound_after_it_arrived()
     {
-        SensorStateReports.StateOf(Newest(SensorState.Ok, minutesAgo: 3)).Should().Be((SensorState.Ok, Now.AddMinutes(8)));
+        SensorStateReports.StateOf(Newest(SensorState.Ok, minutesAgo: 3)).Should().Be((SensorState.Ok, Now.AddMinutes(9)));
     }
 
     [Fact]

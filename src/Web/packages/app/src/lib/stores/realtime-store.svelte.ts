@@ -2,7 +2,6 @@
 import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
-import { untilNow } from "#lib/utils/now.js";
 import { answerOf } from "./read-answer";
 import { GlucoseList, RecordList, newestCapped, type StorageAction } from "./window-list.svelte";
 import {
@@ -13,7 +12,6 @@ import {
 } from "./initial-reads";
 import { relativeAge, toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
-import type { MissingTherapySetting } from "@nocturne/charts";
 import type {
   Entry,
   WebSocketConfig,
@@ -37,20 +35,15 @@ import type {
   BGCheck,
   Note,
   DeviceEvent,
-  ApsSnapshot,
-  ProfileSummary,
   ChartThresholdsDto,
   SensorGlucose,
   SensorGlucoseClient,
 } from "#lib/api/index.js";
 
-/**
- * Nightscout v1/v2 device status shape received via WebSocket and legacy API. The generated client
- * no longer exports this type; define it locally.
- */
-export interface DeviceStatus extends PillsDeviceStatus {
+/** A Nightscout device status document, as far as the store reads one. */
+interface DeviceStatus {
   _id?: string;
-  uploader?: Record<string, unknown>;
+  mills?: number;
 }
 import { AlarmUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
 import { loudLevel } from "#lib/utils/severity-style.js";
@@ -62,7 +55,6 @@ import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
 import { getContext, setContext, untrack } from "svelte";
 import {
-  apsSnapshotClient,
   bgCheckClient,
   bolusClient,
   carbIntakeClient,
@@ -70,19 +62,13 @@ import {
   deviceEventClient,
   noteClient,
   notificationsClient,
-  profileClient,
   sensorGlucoseClient,
   trackerLegacyFallbacksClient,
   trackersClient,
 } from "#lib/api/browser-clients.js";
-import {
-  processPillsData,
-  type DeviceStatus as PillsDeviceStatus,
-  type ProcessedPillsData,
-} from "#lib/api/pills-processor.js";
 import { isEntryDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type GlucoseStatus, type V4BasalInjectionStatus } from "@nocturne/api-client";
+import { SyncPhase, type GlucoseStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -140,8 +126,6 @@ function pageRows<T>(page: { data?: T[] }): T[] {
 
 /** The most records each care array holds. */
 const CARE_RECORD_CAP = 500;
-/** The most APS snapshots the store holds. */
-const APS_SNAPSHOT_CAP = 50;
 /** The most glucose entries the store holds. */
 const ENTRY_CAP = 1000;
 /** The most device statuses the store holds. */
@@ -167,7 +151,6 @@ export const READ_LISTS = [
   "bgChecks",
   "notes",
   "deviceEvents",
-  "apsSnapshots",
 ] as const;
 
 export type ReadList = (typeof READ_LISTS)[number];
@@ -178,12 +161,11 @@ function createLists() {
     name: string,
     client: () => {
       getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
-    },
-    cap = CARE_RECORD_CAP
+    }
   ) =>
     new RecordList<T>({
       name,
-      cap,
+      cap: CARE_RECORD_CAP,
       read: (from, to, limit) => client().getAll(from, to, limit).then(pageRows),
     });
   return {
@@ -202,7 +184,6 @@ function createLists() {
     bgChecks: care<BGCheck>("bgChecks", () => bgCheckClient()),
     notes: care<Note>("notes", () => noteClient()),
     deviceEvents: care<DeviceEvent>("deviceEvents", () => deviceEventClient()),
-    apsSnapshots: care<ApsSnapshot>("apsSnapshots", () => apsSnapshotClient(), APS_SNAPSHOT_CAP),
   };
 }
 
@@ -215,8 +196,18 @@ const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "gluco
   bgCheck: "bgChecks",
   note: "notes",
   deviceEvent: "deviceEvents",
-  apsSnapshot: "apsSnapshots",
 };
+
+/** The native records the summary's IOB, COB, basal and loop status come from. */
+const STATUS_RECORD_TYPES: readonly string[] = [
+  "bolus",
+  "carbIntake",
+  "tempBasal",
+  "basalInjection",
+  "apsSnapshot",
+  "pumpSnapshot",
+  "stateSpan",
+];
 
 /** The reads the store keeps the outcome of itself. */
 type StoreRead = Exclude<ReadList, keyof StoreLists>;
@@ -324,10 +315,7 @@ export class RealtimeStore {
     if (this.failed.notifications) land();
   }
 
-  /**
-   * True once the starting readings, loop snapshots and therapy state are applied; ahead of
-   * {@link isReady}.
-   */
+  /** True once the starting readings and therapy state are applied; ahead of {@link isReady}. */
   currentReadingLoaded = $state(false);
 
   /** Current time state (updated every second) */
@@ -405,7 +393,6 @@ export class RealtimeStore {
 
   /** Reactive state using Svelte 5 runes - using $state.raw for arrays to avoid deep proxy issues */
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
-  profile = $state<ProfileSummary | null>(null);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
   /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
   trackerHistoryRevision = $state(0);
@@ -419,9 +406,15 @@ export class RealtimeStore {
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
    * native record event or backfill that changes a record, whose in-place update leaves the record
-   * arrays' length and ends unchanged.
+   * arrays' length and ends unchanged. A loop snapshot event and a reconnection bump it too.
    */
   treatmentRevision = $state(0);
+
+  /**
+   * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
+   * while the socket was down.
+   */
+  statusRevision = $state(0);
 
   /**
    * The writing form calls this for its own v4 writes. Their record broadcast does not reach a
@@ -430,6 +423,7 @@ export class RealtimeStore {
    */
   noteTreatmentWrite(): void {
     this.treatmentRevision++;
+    this.statusRevision++;
   }
 
   /** V4 record types — used by dashboard and entry components */
@@ -463,25 +457,6 @@ export class RealtimeStore {
   set deviceEvents(rows: DeviceEvent[]) {
     this.lists.deviceEvents.rows = rows;
   }
-  get apsSnapshots(): ApsSnapshot[] {
-    return this.lists.apsSnapshots.rows;
-  }
-  set apsSnapshots(rows: ApsSnapshot[]) {
-    this.lists.apsSnapshots.rows = rows;
-  }
-  /** Server-calculated IOB for the IOB pill's fallback, set by the authenticated layout. */
-  calculatedIob = $state<number | undefined>();
-  /**
-   * Whether the server has no IOB because no insulin action time is set, set by the authenticated
-   * layout.
-   */
-  noInsulinActionTime = $state(false);
-  /** The settings whose absence leaves the server with no COB, set by the authenticated layout. */
-  cobMissingSettings = $state<readonly MissingTherapySetting[]>([]);
-  /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
-  calculatedCob = $state<number | undefined>();
-  /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
-  calculatedBasalInjection = $state<V4BasalInjectionStatus | undefined>();
 
   /**
    * Latest pump reservoir (units), null when the pump reports no numeric level or the read of the
@@ -573,24 +548,6 @@ export class RealtimeStore {
       notes: this.notes.filter((n) => (n.mills ?? 0) > oneDayAgo),
       deviceEvents: this.deviceEvents.filter((d) => (d.mills ?? 0) > oneDayAgo),
     });
-  });
-
-  /** Processed pills data (COB, IOB, Loop, Basal) */
-  pillsData = $derived.by((): ProcessedPillsData => {
-    // Use hardcoded mg/dL - components handle display formatting themselves
-    return processPillsData(
-      this.deviceStatuses,
-      this.apsSnapshots,
-      this.boluses,
-      this.carbIntakes,
-      this.profile,
-      {
-        units: "mg/dL",
-        calculatedIob: this.calculatedIob,
-        calculatedCob: this.calculatedCob,
-        basalInjection: this.calculatedBasalInjection,
-      }
-    );
   });
 
   /** Active tracker notifications (warn level and above) */
@@ -718,14 +675,10 @@ export class RealtimeStore {
       const now = initialReadsClock(initialReadsStash(), Date.now());
       const currentReading = Promise.all([
         this.lists.glucose.read(now),
-        this.lists.apsSnapshots.read(now),
         this.config.shareHost ? Promise.resolve(null) : this.readTherapyState(),
       ]);
       void this.readLegacyFallbacks();
       const rest = Promise.all([
-        profileClient()
-          .getProfileSummary()
-          .catch(() => null),
         answerOf("tracker definitions", trackersClient().getDefinitions(), []),
         answerOf("active trackers", trackersClient().getActiveInstances(), []),
         this.readNotifications(),
@@ -738,23 +691,19 @@ export class RealtimeStore {
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
 
-      const [landGlucose, landApsSnapshots, landTherapyState] = await currentReading;
+      const [landGlucose, landTherapyState] = await currentReading;
       // Defer state updates to a microtask to completely break out of the
       // current reactive cycle. This prevents effect_update_depth_exceeded errors
       // when components with PersistedState dependencies are also initializing.
       queueMicrotask(() => {
         landGlucose();
-        landApsSnapshots();
         landTherapyState?.();
         this.currentReadingLoaded = true;
       });
 
-      const [profileData, trackerDefs, trackerActive, landNotifications, landings] = await rest;
+      const [trackerDefs, trackerActive, landNotifications, landings] = await rest;
       await new Promise<void>((resolve) => afterNextPaint(resolve));
 
-      if (profileData) {
-        this.profile = profileData;
-      }
       // An empty list is an answer (no trackers, or none running); only a failed read keeps state.
       if (trackerDefs) {
         this.trackerDefinitions = trackerDefs;
@@ -797,7 +746,12 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      this.performBackfillIfNeeded(true, this.connectedBefore || this.isDataStale());
+      const mayHaveMissed = this.connectedBefore || this.isDataStale();
+      if (mayHaveMissed) {
+        this.statusRevision++;
+        this.treatmentRevision++;
+      }
+      this.performBackfillIfNeeded(true, mayHaveMissed);
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -888,7 +842,12 @@ export class RealtimeStore {
 
   /** Apply a native record broadcast to the list its `recordType` names. */
   private handleRecordEvent(action: StorageAction, event: StorageEvent): void {
-    const list = event.recordType ? RECORD_TYPE_LISTS[event.recordType] : undefined;
+    const { recordType } = event;
+    if (!recordType) return;
+    if (STATUS_RECORD_TYPES.includes(recordType)) this.statusRevision++;
+    // The charts draw what a snapshot reports, and no list holds one.
+    if (recordType === "apsSnapshot") this.treatmentRevision++;
+    const list = RECORD_TYPE_LISTS[recordType];
     if (!list) return;
     if (this.lists[list].apply(action, event)) this.treatmentRevision++;
     if (list === "deviceEvents") this.scheduleLegacyFallbacksRefresh();
@@ -1282,10 +1241,6 @@ export class RealtimeStore {
     return isEntryDocument(obj) && ("sgv" in obj || "mgdl" in obj || "mmol" in obj);
   }
 
-  /**
-   * The nested loop/openaps/pump shapes are the Nightscout uploader contract and are taken on
-   * trust; the pills processor reads them null-safely.
-   */
   private isDeviceStatus(obj: unknown): obj is DeviceStatus {
     return isRecord(obj) && ("device" in obj || "loop" in obj || "openaps" in obj || "pump" in obj);
   }
@@ -1459,16 +1414,15 @@ export class RealtimeStore {
   }
 
   /**
-   * Queue a refetch of the records the backend derives from a devicestatus write (APS snapshots,
-   * pump snapshots), which it decomposes asynchronously. Uploaders post devicestatus in bursts, so
-   * an already-pending refresh absorbs the burst rather than firing once per document.
+   * Queue a refetch of the therapy state, whose reservoir the backend derives from a devicestatus
+   * write and decomposes asynchronously. Uploaders post devicestatus in bursts, so an
+   * already-pending refresh absorbs the burst rather than firing once per document.
    */
   private scheduleDecompositionRefresh(): void {
     if (this.decompositionRefreshTimer) return;
 
     this.decompositionRefreshTimer = setTimeout(() => {
       this.decompositionRefreshTimer = null;
-      void this.refreshLatestApsSnapshot();
       void this.refreshCurrentTherapyState();
     }, RealtimeStore.DECOMPOSITION_REFRESH_MS);
   }
@@ -1477,17 +1431,6 @@ export class RealtimeStore {
   private async refreshCurrentTherapyState(): Promise<void> {
     if (this.config.shareHost) return;
     (await this.readTherapyState())();
-  }
-
-  /** Fetch the most recent APS snapshots and merge any new ones into the store. */
-  private async refreshLatestApsSnapshot(): Promise<void> {
-    try {
-      const { from, to } = untilNow(Date.now() - 5 * 60 * 1000);
-      const snapshots = pageRows(await apsSnapshotClient().getAll(from, to, 5));
-      this.lists.apsSnapshots.add(snapshots);
-    } catch {
-      // Non-critical — pills will update on next backfill
-    }
   }
 
   /**
@@ -1540,17 +1483,14 @@ export class RealtimeStore {
       await reservoirRefresh;
       const heldRecords = this.recordRows();
 
-      const land = (lists: typeof asked, landings: (() => number)[]) =>
-        landings.reduce((count, landOne, i) => {
-          const added = landOne();
-          return lists[i] === this.lists.apsSnapshots ? count : count + added;
-        }, 0);
-      let backfilledCount = land(asked, landings);
+      const land = (landings: (() => number)[]) =>
+        landings.reduce((count, landOne) => count + landOne(), 0);
+      let backfilledCount = land(landings);
       const due = asked.filter((list) => list.wholeDue);
       if (due.length > 0 && this.backfillAskedAt === this.stops) {
         const again = Date.now();
         const wholeLandings = await Promise.all(due.map((list) => list.read(again, true)));
-        backfilledCount += land(due, wholeLandings);
+        backfilledCount += land(wholeLandings);
       }
       if (this.recordRows().some((rows, i) => rows !== heldRecords[i])) this.treatmentRevision++;
 
