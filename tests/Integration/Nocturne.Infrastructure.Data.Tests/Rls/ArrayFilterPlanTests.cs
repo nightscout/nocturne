@@ -497,6 +497,63 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         transactions.Started.Should().Be(planned);
     }
 
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2, false)]
+    public async Task AReconcileBatch_PlansBeforeReadingThePrimariesOfItsCandidates(int groups, bool planned)
+    {
+        var statements = await StatementsOverAgedLinksAsync(
+            groups, reconciled: false, reconciler => reconciler.ReconcileNewLinksAsync(1000, 1, null));
+
+        PlannedFirst(statements, planned);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false)]
+    public async Task APrunedPageOfLinks_PlansBeforeDeletingByItsIds(int groups, bool planned)
+    {
+        var statements = await StatementsOverAgedLinksAsync(
+            groups, reconciled: true, reconciler => reconciler.PruneSingletonLinksAsync(1000, 1));
+
+        PlannedFirst(statements, planned);
+    }
+
+    private static void PlannedFirst(List<string> statements, bool planned)
+    {
+        var firstArrayFilter = statements.FindIndex(IsArrayFilter);
+        firstArrayFilter.Should().BeGreaterThan(-1, "the job filters by the ids it read");
+        if (planned)
+            statements.FindIndex(IsPlanSetting).Should().BeGreaterThan(-1).And.BeLessThan(firstArrayFilter);
+        else
+            statements.Should().NotContain(s => IsPlanSetting(s));
+    }
+
+    /// <summary>
+    /// What <paramref name="run"/> sends over groups whose links are two days old, which the reconcile cursor has
+    /// passed when <paramref name="reconciled"/>, as the prune needs.
+    /// </summary>
+    private async Task<List<string>> StatementsOverAgedLinksAsync(
+        int groups, bool reconciled, Func<DuplicateReconciler, Task> run)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            var old = DateTime.UtcNow.AddDays(-2);
+            await seed.LinkedRecords.ExecuteUpdateAsync(s => s.SetProperty(l => l.SysCreatedAt, old));
+            if (reconciled)
+                await DuplicateReconciler.SetCursorAsync(seed, new ReconcileCursor(old.AddMinutes(1), Guid.Empty), default);
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        await run(DeduplicationModules.Reconciler(ctx.AsFactory()));
+        return recorder.All.ToList();
+    }
+
     /// <summary>
     /// That every read by an array was planned for it from the first list of <paramref name="longList"/>: the
     /// <paramref name="ids"/> themselves, or the members of their groups, read once the links are.
