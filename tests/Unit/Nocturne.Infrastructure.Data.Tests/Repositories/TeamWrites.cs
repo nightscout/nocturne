@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -94,12 +96,15 @@ internal static class TeamWrites
     public static async Task<TenantRoleUpdate> EditRoleAsync(
         INocturneDbContextFactory contexts, Guid tenantId, Guid roleId, TenantRoleEdit edit, Guid? editorSubjectId, DateTime now)
     {
+        var editor = editorSubjectId is { } subjectId
+            ? new CallerStanding(subjectId, new FakeTimeProvider(new DateTimeOffset(now)), _ => true)
+            : null;
         while (true)
         {
             await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenantId);
             var update = await unit.CommitAsync<TenantRoleUpdate?>(async ct =>
             {
-                if (await TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editorSubjectId, now, ct) is not { } written)
+                if (await TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editor, now, ct) is not { } written)
                     return null;
                 if (written.Changes is not null)
                     await ApplyAsync(unit, written.Changes, ct, now);

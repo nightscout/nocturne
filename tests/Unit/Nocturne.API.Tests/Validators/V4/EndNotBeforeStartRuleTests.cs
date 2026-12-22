@@ -87,6 +87,79 @@ public class EndNotBeforeStartRuleTests
     }
 
     [Fact]
+    public void ASleepSessionWithAnEndAndNoStart_IsRefusedForItsStartOnly() =>
+        new SleepSessionValidator()
+            .TestValidate(new SleepSession { EndTime = Bedtime })
+            .ShouldHaveValidationErrorFor(x => x.StartTime)
+            .WithErrorMessage(TimestampRule.Message)
+            .Only();
+
+    [Fact]
+    public void ASleepStageThatEndsBeforeItStarts_IsRefusedByItsPlace() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWith(Stage(0, 60), Stage(60, 59)))
+            .ShouldHaveValidationErrorFor("Stages[1].EndTime")
+            .WithErrorMessage("Stages[1].EndTime must not be before StartTime")
+            .Only();
+
+    [Fact]
+    public void ASleepStageWithAnEndAndNoStart_IsRefused() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWith(new SleepStageInterval { EndTime = Bedtime.AddHours(1) }))
+            .ShouldHaveValidationErrorFor("Stages[0].StartTime")
+            .WithErrorMessage(TimestampRule.Message)
+            .Only();
+
+    [Fact]
+    public void ANullSleepStage_IsRefused() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWith([null!]))
+            .ShouldHaveValidationErrorFor("Stages[0]")
+            .Only();
+
+    [Fact]
+    public void ASleepSampleWithNoTime_IsRefusedByItsPlace() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples(new() { Timestamp = Bedtime, HeartRate = 52 }, new() { HeartRate = 53 }))
+            .ShouldHaveValidationErrorFor("BiometricSamples[1].Timestamp")
+            .WithErrorMessage(TimestampRule.Message)
+            .Only();
+
+    [Fact]
+    public void ANullSleepSample_IsRefused() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples([null!]))
+            .ShouldHaveValidationErrorFor("BiometricSamples[0]")
+            .Only();
+
+    [Fact]
+    public void ASleepSampleOutsideItsSession_Passes() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples(new SleepBiometricSample { Timestamp = Bedtime.AddMinutes(-5) }))
+            .ShouldNotHaveAnyValidationErrors();
+
+    private static SleepSession NightWithSamples(params SleepBiometricSample[] samples) =>
+        new() { StartTime = Bedtime, EndTime = Bedtime.AddHours(8), BiometricSamples = [.. samples] };
+
+    /// <summary>In minutes from the start of an eight-hour session.</summary>
+    [Theory]
+    [InlineData(0, 60)]
+    [InlineData(60, 60)]
+    [InlineData(-10, 30)]
+    [InlineData(470, 500)]
+    [InlineData(500, 510)]
+    public void ASleepStageOfNoLengthOrOutsideItsSession_Passes(int from, int to) =>
+        new SleepSessionValidator()
+            .TestValidate(NightWith(Stage(from, to)))
+            .ShouldNotHaveAnyValidationErrors();
+
+    private static SleepSession NightWith(params SleepStageInterval[] stages) =>
+        new() { StartTime = Bedtime, EndTime = Bedtime.AddHours(8), Stages = [.. stages] };
+
+    private static SleepStageInterval Stage(int from, int to) =>
+        new() { StartTime = Bedtime.AddMinutes(from), EndTime = Bedtime.AddMinutes(to) };
+
+    [Fact]
     public void AnActivityWithANegativeLength_IsRefused() =>
         new UpsertActivityRequestValidator()
             .TestValidate(new UpsertActivityRequest { Duration = -1 })

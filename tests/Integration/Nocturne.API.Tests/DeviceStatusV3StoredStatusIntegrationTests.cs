@@ -12,6 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -304,6 +305,448 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         (await WithDbAsync(db => db.ApsSnapshots.IncludingDeleted().AnyAsync(a => a.LegacyId == id))).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Two statuses of one time report one override, and one span holds it. Whichever is deleted first, the span
+    /// stays live under the other, and goes with that one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_delete_keeps_the_override_live_under_the_other_status_of_the_same_time(bool openerFirst)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-order-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(47);
+        var opener = await PostOverrideStatusAsync(client, device, createdAt);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+        var opened = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        var (first, second) = openerFirst ? (opener, other) : (other, opener);
+
+        await DeleteAsync(client, first);
+
+        var kept = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        kept.Id.Should().Be(opened.Id);
+        kept.DeletedAt.Should().BeNull();
+        kept.LegacyId.Should().Be(second);
+        kept.StartTimestamp.Should().Be(opened.StartTimestamp);
+
+        await DeleteAsync(client, second);
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// A status of the same time holds the span only by reporting its override: one that stored none, an inactive
+    /// one or another one does not.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("[]", false)]
+    [InlineData("""{"active":false}""", false)]
+    [InlineData("""{"active":false,"name":"Exercise","multiplier":0.6}""", false)]
+    [InlineData("""{"active":true,"name":"Sleep","multiplier":0.6}""", false)]
+    [InlineData("""{"active":true,"name":"Exercise","multiplier":0.8}""", false)]
+    [InlineData("""{"active":true,"name":"Exercise","multiplier":1e29}""", false)]
+    [InlineData(SentOverride, true)]
+    public async Task A_status_of_the_same_time_holds_the_override_only_when_it_reports_it(string? overrideJson, bool holds)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-reports-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(49);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var otherId = await PostV4StatusAsync(client, device, createdAt, overrideJson);
+
+        await DeleteAsync(client, id);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        (span.DeletedAt is null).Should().Be(holds);
+        span.LegacyId.Should().Be(holds ? MongoObjectId.FromGuid(otherId) : id);
+
+        await EraseAsync(client, id);
+
+        (await SpansOfAsync(device)).Should().HaveCount(holds ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_delete_keeps_an_override_a_person_renamed_under_the_other_status_of_the_same_time()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-renamed-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(51);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+        await EditSpanAsync(client, id, new { metadata = RenamedTo("Run") });
+
+        await DeleteAsync(client, id);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        span.LegacyId.Should().Be(other);
+        span.MetadataJson.Should().Contain("Run");
+    }
+
+    [Fact]
+    public async Task A_put_that_omits_the_override_keeps_it_live_under_the_other_status_of_the_same_time()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-put-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(53);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+
+        await PutStatusAsync(client, id, device, createdAt, sentOverride: null);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        span.LegacyId.Should().Be(other);
+    }
+
+    /// <summary>
+    /// The status's own span goes when another source's span hides it, and the other source's stays the one shown. A
+    /// permanent delete erases the hidden span with its link.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_delete_takes_the_statuss_override_that_another_sources_span_hides(bool permanent)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://hidden-{Guid.NewGuid():N}";
+        var id = await PostOverrideStatusAsync(client, device, Now(55));
+        var (own, relayed) = await LinkToRelayedAsync(device, relayedShown: true);
+
+        if (permanent)
+            await EraseAsync(client, id);
+        else
+            await DeleteAsync(client, id);
+
+        var spans = await SpansOfAsync(device);
+        if (permanent)
+            spans.Should().BeEmpty();
+        else
+            spans.Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+
+        var shown = await SpanAsync(relayed.Id);
+        shown.DeletedAt.Should().BeNull();
+        shown.IsDuplicate.Should().BeFalse();
+        shown.StartTimestamp.Should().Be(relayed.StartTimestamp);
+        shown.EndTimestamp.Should().Be(relayed.EndTimestamp);
+        shown.MetadataJson.Should().Be(relayed.MetadataJson);
+        var links = await WithDbAsync(db => db.LinkedRecords.AsNoTracking()
+            .Where(l => l.RecordId == own.Id || l.RecordId == relayed.Id)
+            .ToDictionaryAsync(l => l.RecordId, l => l.IsPrimary));
+        links[relayed.Id].Should().BeTrue();
+        links.ContainsKey(own.Id).Should().Be(!permanent);
+        if (!permanent)
+            links[own.Id].Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_delete_attributes_and_audits_a_hidden_override_as_it_does_an_unlinked_one()
+    {
+        var client = CreateAuthenticatedClient();
+        var unlinkedDevice = $"loop://unlinked-{Guid.NewGuid():N}";
+        var hiddenDevice = $"loop://hidden-audit-{Guid.NewGuid().ToString("N")[..12]}";
+
+        await DeleteAsync(client, await PostOverrideStatusAsync(client, unlinkedDevice, Now(57)));
+        var hiddenId = await PostOverrideStatusAsync(client, hiddenDevice, Now(59));
+        await LinkToRelayedAsync(hiddenDevice, relayedShown: true);
+        await DeleteAsync(client, hiddenId);
+
+        var unlinked = await RemovalOfAsync(unlinkedDevice);
+        var hidden = await RemovalOfAsync(hiddenDevice);
+        hidden.ByUser.Should().Be(unlinked.ByUser);
+        hidden.Audited.Should().Equal(unlinked.Audited);
+        hidden.Audited.Should().ContainSingle().Which.Should().StartWith("delete ");
+    }
+
+    [Fact]
+    public async Task A_delete_takes_the_whole_group_when_the_statuss_override_is_the_one_shown()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://shown-{Guid.NewGuid():N}";
+        var id = await PostOverrideStatusAsync(client, device, Now(61));
+        var (own, relayed) = await LinkToRelayedAsync(device, relayedShown: false);
+
+        await DeleteAsync(client, id);
+
+        (await SpanAsync(own.Id)).DeletedAt.Should().NotBeNull();
+        (await SpanAsync(relayed.Id)).DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// A hidden span is not moved to the later status that carries it on: started later, it would end the span shown.
+    /// </summary>
+    [Fact]
+    public async Task A_delete_takes_a_hidden_override_a_later_status_carries_on_and_leaves_the_one_shown_running()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://hidden-carried-{Guid.NewGuid().ToString("N")[..12]}";
+        var id = await PostOverrideStatusAsync(client, device, Now(65));
+        await PostOverrideStatusAsync(client, device, Now(63));
+        var (own, relayed) = await LinkToRelayedAsync(device, relayedShown: true, bare: true);
+
+        await DeleteAsync(client, id);
+
+        (await SpanAsync(own.Id)).DeletedAt.Should().NotBeNull();
+        var shown = await SpanAsync(relayed.Id);
+        shown.DeletedAt.Should().BeNull();
+        shown.EndTimestamp.Should().BeNull();
+        shown.SupersededById.Should().BeNull();
+        shown.IsDuplicate.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The span has the end and target range its holder sent. The longer of two ends that the statuses of one time
+    /// declare holds until the status that sent it is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(3600d, 1800d, 1800d, true)]
+    [InlineData(3600d, 1800d, 1800d, false)]
+    [InlineData(null, 1800d, 1800d, true)]
+    [InlineData(1800d, 3600d, 3600d, true)]
+    [InlineData(1800d, null, null, true)]
+    public async Task A_delete_gives_the_override_the_end_and_range_of_the_status_that_keeps_it(
+        double? deleted, double? kept, double? expected, bool openerDeleted)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-content-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(71);
+        string id;
+        if (openerDeleted)
+        {
+            id = await PostOverrideStatusAsync(client, device, createdAt, deleted);
+            await PostOverrideStatusAsync(client, device, createdAt, kept, rangeMax: 140);
+        }
+        else
+        {
+            await PostOverrideStatusAsync(client, device, createdAt, kept, rangeMax: 140);
+            id = await PostOverrideStatusAsync(client, device, createdAt, deleted);
+        }
+
+        await DeleteAsync(client, id);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        LengthOf(span).Should().Be(expected);
+        JsonNode.Parse(span.MetadataJson!)!["currentCorrectionRange.maxValue"]!.GetValue<double>().Should().Be(140);
+    }
+
+    /// <summary>
+    /// Of three statuses of one time, the span keeps the latest end the two that remain declare, and none when one
+    /// of them declares none, whether or not the deleted one gave the end it had.
+    /// </summary>
+    [Theory]
+    [InlineData(1800d, null, 900d, 2, null)]
+    [InlineData(1800d, 3600d, 900d, 2, 3600d)]
+    [InlineData(3600d, 1800d, 2700d, 0, 2700d)]
+    public async Task A_delete_keeps_the_latest_end_the_remaining_statuses_of_the_same_time_declare(
+        double? first, double? second, double? third, int deleted, double? expected)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://three-at-once-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(81);
+        var ids = new List<string>();
+        foreach (var duration in new[] { first, second, third })
+            ids.Add(await PostOverrideStatusAsync(client, device, createdAt, duration));
+
+        await DeleteAsync(client, ids[deleted]);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        LengthOf(span).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_delete_keeps_the_end_a_person_gave_an_override_another_status_of_the_same_time_holds()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-ended-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(73);
+        var id = await PostOverrideStatusAsync(client, device, createdAt, duration: 3600);
+        var other = await PostOverrideStatusAsync(client, device, createdAt, duration: 1800);
+        var end = DateTimeOffset.Parse(createdAt).AddMinutes(45);
+        await EditSpanAsync(client, id, new { endMills = end.ToUnixTimeMilliseconds() });
+
+        await DeleteAsync(client, id);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.LegacyId.Should().Be(other);
+        LengthOf(span).Should().Be(2700);
+    }
+
+    /// <summary>
+    /// A PUT that shortens the override shortens the span, down to the end another status of the same time declares.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 900d)]
+    [InlineData(1800d, 1800d)]
+    [InlineData(3600d, 3600d)]
+    public async Task A_put_that_shortens_the_override_leaves_the_end_the_other_status_of_the_same_time_declares(
+        double? other, double expected)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-shortened-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(75);
+        var id = await PostOverrideStatusAsync(client, device, createdAt, duration: 3600);
+        if (other is not null)
+            await PostOverrideStatusAsync(client, device, createdAt, other);
+
+        await PutStatusAsync(client, id, device, createdAt, ExerciseFor(createdAt, 900));
+
+        LengthOf((await SpansOfAsync(device)).Should().ContainSingle(s => s.DeletedAt == null).Subject).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A status whose key another live span has holds no second one, and one whose span a person deleted reports
+    /// no override any more.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved_or_deleted(bool deletedByPerson)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-taken-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(77);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+        if (deletedByPerson)
+        {
+            var delete = await client.DeleteAsync($"/api/v4/state-spans/{other}");
+            delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
+        }
+        else
+        {
+            await EditSpanAsync(client, other, new
+            {
+                startMills = DateTimeOffset.Parse(createdAt).AddMinutes(1).ToUnixTimeMilliseconds(),
+                metadata = RenamedTo("Run"),
+            });
+        }
+
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        (await SpansOfAsync(device)).Should().ContainSingle(s => s.LegacyId == id && s.DeletedAt == null);
+
+        await DeleteAsync(client, id);
+
+        var spans = await SpansOfAsync(device);
+        spans.Should().ContainSingle(s => s.LegacyId == id).Which.DeletedAt.Should().NotBeNull();
+        (spans.Should().ContainSingle(s => s.LegacyId == other).Which.DeletedAt is null).Should().Be(!deletedByPerson);
+    }
+
+    [Fact]
+    public async Task A_put_does_not_keep_the_override_for_a_snapshot_of_its_own_stored_under_another_key()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://own-snapshot-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(79);
+        var id = await PostOverrideStatusAsync(
+            client, device, createdAt, pump: new { clock = createdAt, reservoir = 100 });
+        await WithDbAsync(db => db.ApsSnapshots.Where(a => a.LegacyId == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.LegacyId, (string?)null)));
+
+        await PutStatusAsync(client, id, device, createdAt, sentOverride: null);
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
+    private static double? LengthOf(StateSpanEntity span) => (span.EndTimestamp - span.StartTimestamp)?.TotalSeconds;
+
+    private static Dictionary<string, object> RenamedTo(string name) => new()
+    {
+        ["collection"] = "devicestatus",
+        ["name"] = name,
+        ["multiplier"] = 0.6,
+    };
+
+    [Fact]
+    public async Task A_put_that_omits_the_override_takes_the_span_another_sources_span_hides()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://hidden-put-{Guid.NewGuid():N}";
+        var createdAt = Now(67);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var (own, relayed) = await LinkToRelayedAsync(device, relayedShown: true);
+
+        await PutStatusAsync(client, id, device, createdAt, sentOverride: null);
+
+        (await SpanAsync(own.Id)).DeletedAt.Should().NotBeNull();
+        var shown = await SpanAsync(relayed.Id);
+        shown.DeletedAt.Should().BeNull();
+        shown.IsDuplicate.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Links the one span of <paramref name="device"/> with a new span of another source over the same time, and
+    /// returns both as stored. The group shows the other source's span or the device's own. A
+    /// <paramref name="bare"/> one names no collection and is open.
+    /// </summary>
+    private async Task<(StateSpanEntity Own, StateSpanEntity Relayed)> LinkToRelayedAsync(
+        string device, bool relayedShown, bool bare = false)
+    {
+        var own = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        var relayedId = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            // The upload linked its span as a group of one, and a record has one link.
+            await db.LinkedRecords.Where(l => l.RecordId == own.Id).ExecuteDeleteAsync();
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = relayedId,
+                Category = nameof(StateSpanCategory.Override),
+                State = nameof(OverrideState.Custom),
+                StartTimestamp = own.StartTimestamp,
+                EndTimestamp = bare ? null : own.StartTimestamp.AddHours(1),
+                Source = "relay-of-another-source",
+                LegacyId = MongoObjectId.NewObjectId(),
+                MetadataJson = bare
+                    ? """{"name":"Exercise","multiplier":0.6}"""
+                    : """{"collection":"treatments","name":"Exercise","insulinNeedsScaleFactor":0.6}""",
+            });
+            var (primary, copy) = relayedShown ? (relayedId, own.Id) : (own.Id, relayedId);
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary, copy);
+        }
+
+        return (await SpanAsync(own.Id), await SpanAsync(relayedId));
+    }
+
+    private Task<StateSpanEntity> SpanAsync(Guid id) =>
+        WithDbAsync(db => db.StateSpans.IncludingDeleted().AsNoTracking().SingleAsync(s => s.Id == id));
+
+    /// <summary>Who the delete of the one span of <paramref name="device"/> is attributed to, on the row and in the audit log.</summary>
+    private Task<(bool ByUser, List<string> Audited)> RemovalOfAsync(string device) => WithDbAsync(async db =>
+    {
+        var span = await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.Source == device && s.DeletedAt != null)
+            .Select(s => new { s.Id, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
+            .SingleAsync();
+        var audited = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityId == span.Id && a.Action != "create")
+            .Select(a => a.Action + " " + a.EntityType + " " + a.AuthType + " " + a.ActorSubjectId)
+            .ToListAsync();
+        return (span.ByUser, audited);
+    });
+
+    private static async Task DeleteAsync(HttpClient client, string id)
+    {
+        var delete = await client.DeleteAsync($"/api/v3/devicestatus/{id}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+    }
+
+    private static async Task PutStatusAsync(
+        HttpClient client, string id, string device, string createdAt, object? sentOverride)
+    {
+        var put = await client.PutAsJsonAsync($"/api/v3/devicestatus/{id}", new
+        {
+            app = "e2e",
+            device,
+            created_at = createdAt,
+            openaps = new { iob = new { iob = 2.0 } },
+            @override = sentOverride,
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task A_permanent_delete_leaves_an_override_a_later_status_carries_on_live()
     {
@@ -452,7 +895,9 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     private Task<bool> StatusIsStoredAsync(string device) =>
         WithDbAsync(db => db.ApsSnapshots.IncludingDeleted().AnyAsync(a => a.Device == device));
 
-    private static async Task<string> PostOverrideStatusAsync(HttpClient client, string device, string createdAt)
+    private static async Task<string> PostOverrideStatusAsync(
+        HttpClient client, string device, string createdAt, double? duration = null, double rangeMax = RangeMax,
+        object? pump = null)
     {
         var id = MongoObjectId.NewObjectId();
         var post = await client.PostAsJsonAsync("/api/v1/devicestatus", new
@@ -461,17 +906,27 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
             device,
             created_at = createdAt,
             loop = new { name = "Loop", timestamp = createdAt },
-            @override = new
-            {
-                active = true,
-                name = "Exercise",
-                multiplier = 0.6,
-                currentCorrectionRange = new { minValue = RangeMin, maxValue = RangeMax },
-                timestamp = createdAt,
-            },
+            pump,
+            @override = ExerciseFor(createdAt, duration, rangeMax),
         });
         post.StatusCode.Should().Be(HttpStatusCode.OK, await post.Content.ReadAsStringAsync());
         return id;
+    }
+
+    private static object ExerciseFor(string timestamp, double? duration, double rangeMax = RangeMax) => new
+    {
+        active = true,
+        name = "Exercise",
+        multiplier = 0.6,
+        currentCorrectionRange = new { minValue = RangeMin, maxValue = rangeMax },
+        timestamp,
+        duration,
+    };
+
+    private static async Task EditSpanAsync(HttpClient client, string id, object edit)
+    {
+        var put = await client.PutAsJsonAsync($"/api/v4/state-spans/{id}", edit);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
     }
 
     private static async Task EraseAsync(HttpClient client, string id)

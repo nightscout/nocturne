@@ -772,21 +772,23 @@ public class StateSpanRepository : IStateSpanRepository
         await settlement.SaveAsync(SaveAsync, cancellationToken, RefuseMovedIntoWindow);
 
         IReadOnlyList<StateSpanUpsert> committed =
-            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
-        await PublishCommittedAsync(
-            RecordsChanged.Of<StateSpan>(
-                origin,
-                created: [.. committed.Where(u => u.Outcome == UpsertOutcome.Created).Select(u => u.Span)],
-                updated: [.. committed.Where(u => u.Outcome == UpsertOutcome.Updated).Select(u => u.Span)],
-                deleted: vacated),
-            committed);
-
+            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
+        var writtenRows = written.Where(w => w.Outcome is UpsertOutcome.Created or UpsertOutcome.Updated).Select(w => w.Row).ToList();
+        var hiddenCopies = writtenRows.Where(row => row.IsDuplicate).Select(row => row.Id).ToHashSet();
+        IReadOnlyList<StateSpanEntity> moved = [];
         if (inserted.Count > 0)
         {
             try
             {
-                await _linker.DeduplicateBatchAsync(
+                var linked = await _linker.DeduplicateBatchAsync(
                     RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken);
+                if (linked is not null)
+                {
+                    hiddenCopies.ExceptWith(linked.Promoted);
+                    hiddenCopies.UnionWith(linked.Hidden);
+                    if (origin == WriteOrigin.Live)
+                        moved = await MovedBesideAsync(db, linked, [.. writtenRows.Select(row => row.Id)], cancellationToken);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -794,14 +796,41 @@ public class StateSpanRepository : IStateSpanRepository
             }
             catch (OperationCanceledException ex)
             {
+                await PublishCommittedAsync(Written(), committed);
                 CommittedWrite.Attach(ex, committed);
                 throw;
             }
-
-            await PublishCommittedAsync(RecordsChanged.Of<StateSpan>(origin), committed);
         }
 
+        await PublishCommittedAsync(Written(), committed);
         return [.. committed];
+
+        RecordsChanged Written() => new(
+        [
+            new RecordTypeChange(
+                typeof(StateSpan),
+                origin,
+                [.. committed.Where(u => u.Outcome == UpsertOutcome.Created).Select(u => u.Span)],
+                [
+                    .. committed.Where(u => u.Outcome == UpsertOutcome.Updated).Select(u => u.Span),
+                    .. moved.Where(row => !hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel),
+                ],
+                vacated)
+            {
+                Hidden = hiddenCopies,
+                Replaced = [.. moved.Where(row => hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
+            },
+        ]);
+    }
+
+    /// <summary>The stored spans outside <paramref name="written"/> that <paramref name="linked"/> hid or made reads show.</summary>
+    private static async Task<IReadOnlyList<StateSpanEntity>> MovedBesideAsync(
+        NocturneDbContext db, DeduplicationBatchResult linked, Guid[] written, CancellationToken ct)
+    {
+        Guid[] moved = [.. linked.Hidden.Union(linked.Promoted).Except(written)];
+        return moved.Length == 0
+            ? []
+            : await db.StateSpans.AsNoTracking().Where(s => moved.Contains(s.Id)).ToListAsync(ct);
     }
 
     /// <summary>
@@ -958,7 +987,12 @@ public class StateSpanRepository : IStateSpanRepository
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
     /// was sent, since nothing the row holds is the writer's to read.
     /// </summary>
-    private static StateSpan AsSent(StateSpan sent) => StateSpanMapper.ToDomainModel(StateSpanMapper.ToEntity(sent));
+    private static StateSpan AsSent(StateSpanEntity row, StateSpan sent)
+    {
+        var span = StateSpanMapper.ToDomainModel(StateSpanMapper.ToEntity(sent));
+        span.RecordId = row.Id;
+        return span;
+    }
 
     /// <summary>
     /// Update an existing state span
@@ -1076,22 +1110,76 @@ public class StateSpanRepository : IStateSpanRepository
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The copy is saved as a tracked row, so it is audited, attributed and announced as an unlinked span's delete is.
+    /// Its group is locked before its flag is read, since a relink or a repick can hide or show it at any time, and is
+    /// given a live primary after (<see cref="DuplicateGroupPrimaries.RepointAwayFromAsync"/>).
+    /// </remarks>
+    public async Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
+        if (entity == null)
+            return [];
+
+        var (withdrawn, shown) = await db.ExecuteInTransactionAsync<(IReadOnlyList<StateSpan>, IReadOnlyList<StateSpan>)>(
+            async token =>
+            {
+                await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
+                var hidden = await db.StateSpans.AsNoTracking()
+                    .Where(s => s.Id == entity.Id)
+                    .Select(s => (bool?)s.IsDuplicate)
+                    .SingleOrDefaultAsync(token);
+                if (hidden is null)
+                    return ([], []);
+                if (hidden is false)
+                    return (await SoftDeleteGroupAsync(db, entity, token), []);
+
+                var deletedAt = db.NowAtStoredPrecision();
+                entity.DeletedAt = deletedAt;
+                await db.SaveChangesAsync(token);
+                await db.ReopenSupersededAsync([entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
+                var repoint = await DuplicateGroupPrimaries.RepointAwayFromAsync(
+                    db, RecordType.StateSpan, [entity.Id], deletedAt.AddMilliseconds(1), token);
+                Guid[] promoted = [.. repoint.Promoted];
+                List<StateSpanEntity> primaries = promoted.Length == 0
+                    ? []
+                    : await db.StateSpans.AsNoTracking().Where(s => promoted.Contains(s.Id)).ToListAsync(token);
+                return ([StateSpanMapper.ToDomainModel(entity)], [.. primaries.Select(StateSpanMapper.ToDomainModel)]);
+            }, ct: cancellationToken);
+
+        if (withdrawn.Count > 0)
+            await PublishAsync(origin, updated: shown, deleted: withdrawn);
+        return withdrawn;
+    }
+
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        var deleted = await db.ExecuteInTransactionAsync<IReadOnlyList<StateSpan>>(async token =>
-        {
-            var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
-                db, entity, RecordType.StateSpan, token);
-            if (saved == 0)
-                return [];
-
-            await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
-            return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
-        }, ct: cancellationToken);
+        var deleted = await db.ExecuteInTransactionAsync(
+            token => SoftDeleteGroupAsync(db, entity, token), ct: cancellationToken);
         if (deleted.Count > 0)
             await PublishAsync(origin, deleted: deleted);
         return deleted;
+    }
+
+    /// <summary>Soft-deletes <paramref name="entity"/> with its group's other copies, in the caller's transaction.</summary>
+    /// <returns>The spans deleted, <paramref name="entity"/> first.</returns>
+    private static async Task<IReadOnlyList<StateSpan>> SoftDeleteGroupAsync(
+        NocturneDbContext db, StateSpanEntity entity, CancellationToken ct)
+    {
+        var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
+            db, entity, RecordType.StateSpan, ct);
+        if (saved == 0)
+            return [];
+
+        await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+        return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <inheritdoc />
@@ -1540,6 +1628,21 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         return resolved;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var forms = LegacyIdCase.LookupForms(originalIds);
+        var taken = await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)
+                && (s.DeletedAt == null || EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+            .Select(s => s.LegacyId)
+            .ToListAsync(cancellationToken);
+        return taken.Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

@@ -57,7 +57,7 @@ public class MemberInviteRepositoryTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        (await Repository().CreateAsync(Invite("hash") with { CreatedBySubjectId = maker }, CancellationToken.None)).Refusal.Should().BeNull();
+        (await Repository().CreateAsync(Invite("hash") with { CreatedBySubjectId = maker }, maker: null, CancellationToken.None)).Refusal.Should().BeNull();
 
         (await Repository().FindByTokenHashAsync("hash", _tenant, CancellationToken.None))!.AccessEndsAt.Should().Be(Now.AddDays(3));
     }
@@ -80,9 +80,9 @@ public class MemberInviteRepositoryTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        (await Repository().CreateAsync(Invite("ends") with { RoleIds = [role], AccessEndsAt = Now.AddDays(1) }, CancellationToken.None))
+        (await Repository().CreateAsync(Invite("ends") with { RoleIds = [role], AccessEndsAt = Now.AddDays(1) }, maker: null, CancellationToken.None))
             .Should().Be(new MemberInviteCreation(null, MemberInviteCreationRefusal.OwnerAccessEnds));
-        (await Repository().CreateAsync(Invite("stays") with { RoleIds = [role] }, CancellationToken.None)).Refusal.Should().BeNull();
+        (await Repository().CreateAsync(Invite("stays") with { RoleIds = [role] }, maker: null, CancellationToken.None)).Refusal.Should().BeNull();
 
         (await Repository().GetForTenantAsync(_tenant, CancellationToken.None)).Should().ContainSingle().Which.AccessEndsAt.Should().BeNull();
     }
@@ -91,7 +91,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task ASingleUseInviteIsClaimedOnce()
     {
         var repo = Repository();
-        var id = (await repo.CreateAsync(Invite("hash"), CancellationToken.None)).Id!.Value;
+        var id = (await repo.CreateAsync(Invite("hash"), maker: null, CancellationToken.None)).Id!.Value;
 
         (await repo.TryClaimUseAsync(id, Now, CancellationToken.None)).Should().Be(MemberInviteClaim.Claimed);
         (await repo.TryClaimUseAsync(id, Now, CancellationToken.None)).Should().Be(MemberInviteClaim.Exhausted);
@@ -109,7 +109,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task ARevokedInviteIsNotClaimed()
     {
         var repo = Repository();
-        var id = (await repo.CreateAsync(Invite("hash", maxUses: null), CancellationToken.None)).Id!.Value;
+        var id = (await repo.CreateAsync(Invite("hash", maxUses: null), maker: null, CancellationToken.None)).Id!.Value;
         await repo.RevokeAsync(id, _tenant, Now, CancellationToken.None);
 
         (await repo.TryClaimUseAsync(id, Now, CancellationToken.None)).Should().Be(MemberInviteClaim.Revoked);
@@ -119,7 +119,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task AnInviteWhoseMakerHoldsNoLiveMembershipIsNotClaimed()
     {
         var repo = Repository();
-        var id = (await repo.CreateAsync(Invite("hash", maxUses: null), CancellationToken.None)).Id!.Value;
+        var id = (await repo.CreateAsync(Invite("hash", maxUses: null), maker: null, CancellationToken.None)).Id!.Value;
         await using (var db = _db.CreateContext())
         {
             var membership = await db.TenantMembers.SingleAsync(m => m.SubjectId == _owner);
@@ -135,7 +135,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task ATokenIsMatchedOnTheTenantNamed()
     {
         var repo = Repository();
-        await repo.CreateAsync(Invite("hash", maxUses: null), CancellationToken.None);
+        await repo.CreateAsync(Invite("hash", maxUses: null), maker: null, CancellationToken.None);
 
         (await repo.FindByTokenHashAsync("hash", _tenant, CancellationToken.None)).Should().NotBeNull();
         (await repo.FindByTokenHashAsync("hash", _otherTenant, CancellationToken.None)).Should().BeNull();
@@ -146,7 +146,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task ARevokeReportsWhatItFoundAndTheSharingTestSeesWhatCounts()
     {
         var repo = Repository();
-        var id = (await repo.CreateAsync(Invite("hash"), CancellationToken.None)).Id!.Value;
+        var id = (await repo.CreateAsync(Invite("hash"), maker: null, CancellationToken.None)).Id!.Value;
         (await repo.AnyUsedOrLiveAsync(Now, CancellationToken.None)).Should().BeTrue();
 
         (await repo.RevokeAsync(id, _otherTenant, Now, CancellationToken.None)).Should().Be(MemberInviteRevocation.NotFound);
@@ -157,7 +157,7 @@ public class MemberInviteRepositoryTests : IDisposable
         invites.Should().ContainSingle().Which.RevokedAt.Should().Be(Now);
         (await repo.AnyUsedOrLiveAsync(Now, CancellationToken.None)).Should().BeFalse("a revoked, unused invite never counted");
 
-        await repo.CreateAsync(Invite("expired", maxUses: null, expiresAt: Now), CancellationToken.None);
+        await repo.CreateAsync(Invite("expired", maxUses: null, expiresAt: Now), maker: null, CancellationToken.None);
         (await repo.AnyUsedOrLiveAsync(Now, CancellationToken.None)).Should().BeFalse("the expiry instant itself is expired");
         (await repo.AnyUsedOrLiveAsync(Now.AddTicks(-1), CancellationToken.None)).Should().BeTrue();
     }
@@ -166,7 +166,7 @@ public class MemberInviteRepositoryTests : IDisposable
     public async Task AnUnusedInviteCountsAsLiveOnlyWhileItsMakerIsAMemberInForce()
     {
         var repo = Repository();
-        await repo.CreateAsync(Invite("hash", maxUses: null), CancellationToken.None);
+        await repo.CreateAsync(Invite("hash", maxUses: null), maker: null, CancellationToken.None);
         await using (var db = _db.CreateContext())
         {
             var membership = await db.TenantMembers.SingleAsync(m => m.SubjectId == _owner);

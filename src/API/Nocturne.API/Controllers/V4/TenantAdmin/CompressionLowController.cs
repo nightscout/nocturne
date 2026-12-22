@@ -141,6 +141,9 @@ public class CompressionLowController : ControllerBase
         if (this.ValidateBulkSize(request.Items, "Suggestion", "suggestions", MaxBatchItems) is { } invalid)
             return invalid;
 
+        if (await this.ValidateEachAsync(request.Items, "Suggestion", cancellationToken) is { } rejected)
+            return rejected;
+
         try
         {
             await _compressionLowService.ApplyBatchAsync(

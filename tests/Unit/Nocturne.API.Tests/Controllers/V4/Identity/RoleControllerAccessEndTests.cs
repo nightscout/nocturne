@@ -72,7 +72,8 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         _dbContext.Subjects.Add(new SubjectEntity { Id = _callerSubjectId, Name = "Caller" });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = _callerMemberId, TenantId = _tenantId, SubjectId = _callerSubjectId, DirectPermissions = [Scope.RolesManage],
+            Id = _callerMemberId, TenantId = _tenantId, SubjectId = _callerSubjectId,
+            DirectPermissions = [Scope.RolesManage, Scope.GlucoseRead],
         });
 
         AddMember("Longer", null, _heldByLongerMember);

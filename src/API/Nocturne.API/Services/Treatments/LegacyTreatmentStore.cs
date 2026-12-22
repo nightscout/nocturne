@@ -336,6 +336,15 @@ internal sealed class LegacyTreatmentStore(
         (_, _, var served) => served?.DataSource,
     };
 
+    /// <summary>The row of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
+    internal static StoredTreatmentRow? NamingRowOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => new StoredTreatmentRow(typeof(TempBasal), tempBasal.Id),
+        (_, { } span, _) => span.RecordId is { } id ? new StoredTreatmentRow(typeof(StateSpan), id) : null,
+        (_, _, { } served) => new StoredTreatmentRow(served.GetType(), served.Id),
+        _ => null,
+    };
+
     /// <summary>
     /// What names a created treatment, by precedence: its temp basal, else the state span it is served
     /// as, else the first of its records in <see cref="LegacyTreatmentTables.ByServedPrecedence"/>.

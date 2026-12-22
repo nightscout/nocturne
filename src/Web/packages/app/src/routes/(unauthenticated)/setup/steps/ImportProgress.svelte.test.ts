@@ -180,7 +180,7 @@ describe("ImportProgress", () => {
       .element(page.getByText(/1 record was not added because Nocturne does not store/))
       .toBeVisible();
     await expect.element(page.getByText(/2 doses were not added/)).toBeVisible();
-    await expect.element(page.getByText(/5 doses of insulin were left out/)).toBeVisible();
+    await expect.element(page.getByText(/5 doses were left out/)).toBeVisible();
     await expect
       .element(page.getByText(/3 records were not added because they have no date/))
       .toBeVisible();

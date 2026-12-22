@@ -115,7 +115,9 @@ Notes on how the mod reads the shape:
   `startMills + i * intervalMills` with value `values[i]`.
 - The IOB/COB line comes from `iob` (units) and `cob` (grams).
 - The alert pulse is driven by `alarm` (active when `level > 0` and not
-  `isSilenced`).
+  `isSilenced`). The server sends `alarm` only to a client with alerts access. A
+  companion or widget that was connected before it asked for that access must be
+  connected again.
 
 ## Note on data flow
 

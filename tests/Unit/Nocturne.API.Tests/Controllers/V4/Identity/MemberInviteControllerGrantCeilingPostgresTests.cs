@@ -774,7 +774,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildController(
             Mock.Of<IMemberInviteService>(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), true) == Task.FromResult(MadeInvite)),
             Scope.FullAccess);
 
@@ -872,9 +872,9 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         bool? limited = null;
         invites.Setup(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), It.IsAny<bool>()))
-            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, List<string>? _, string? _, int _, int? _, bool l) =>
+            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, CallerStanding? _, List<string>? _, string? _, int _, int? _, bool l) =>
             {
                 granter = g;
                 end = e;
@@ -1738,7 +1738,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
     }
 
     private async Task RemoveAsync(Guid subjectId) =>
-        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null)).Ok.Should().BeTrue();
+        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null, caller: null)).Ok.Should().BeTrue();
 
     [Theory]
     [InlineData("roles", false)]

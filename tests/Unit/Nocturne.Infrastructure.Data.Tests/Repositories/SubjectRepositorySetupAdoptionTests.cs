@@ -364,6 +364,20 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         db.SaveChanges();
     }
 
+    private async Task ShouldRecordTheDeletionAsync(Guid deleted, Guid actor)
+    {
+        await using var db = _db.CreateContext();
+        (await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.SubjectDeleted))
+            .Should().BeEquivalentTo(new
+            {
+                TargetSubjectId = (Guid?)deleted,
+                ActorSubjectId = (Guid?)actor,
+                ActorCredential = (string?)null,
+                Success = true,
+                DetailsJson = (string?)null,
+            });
+    }
+
     private async Task AssertAdoptionRefusedAsync(Guid created, Guid holder, Guid identity, string slug = Slug)
     {
         var before = await SnapshotAsync();
@@ -396,6 +410,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             .Should().ContainSingle().Which.Should().BeEquivalentTo(new { RevokedReason = "Adopted as the setup owner" })
             .And.Subject.As<RefreshTokenEntity>().RevokedAt.Should().NotBeNull();
         (await SubjectExistsAsync(created)).Should().BeFalse("the owner-step subject is removed");
+        await ShouldRecordTheDeletionAsync(created, actor: holder);
     }
 
     [Fact]
@@ -542,7 +557,8 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
 
         (await SnapshotAsync()).Should().Be(before, "a refused take changes nothing");
         await using var db = _db.CreateContext();
-        (await db.AuthAuditLog.AsNoTracking().AnyAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked)).Should().BeFalse();
+        (await db.AuthAuditLog.AsNoTracking().AnyAsync(
+            a => a.EventType == AuthAuditEventType.OidcIdentityLinked || a.EventType == AuthAuditEventType.SubjectDeleted)).Should().BeFalse();
     }
 
     [Fact]
@@ -555,6 +571,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
 
         taken.Should().NotBeNull();
         (await SubjectExistsAsync(holder)).Should().BeFalse("nothing but its own roles named the holder");
+        await ShouldRecordTheDeletionAsync(holder, actor: taker);
         await using var db = _db.CreateContext();
         var identities = await db.SubjectOidcIdentities.AsNoTracking().ToListAsync();
         identities.Should().ContainSingle().Which.Should().BeEquivalentTo(new

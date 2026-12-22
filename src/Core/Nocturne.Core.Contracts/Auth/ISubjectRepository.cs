@@ -149,10 +149,11 @@ public interface ISubjectRepository
     /// <see cref="IsEnrollingSubjectAsync"/> accepts, except that it may hold
     /// <paramref name="storedPasskeyId"/> and a live session, with no membership in any tenant. That
     /// passkey and the sessions and recovery codes a failed sign-in left go with it by cascade; audit
-    /// rows naming it are kept. False, with nothing deleted, when it does not qualify.
+    /// rows naming it are kept. The <see cref="AuthAuditEventType.SubjectDeleted"/> row commits with the
+    /// delete and gives <paramref name="reason"/>. False, with nothing deleted, when it does not qualify.
     /// </summary>
     Task<bool> DeleteAbandonedEnrolmentAsync(
-        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct);
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, string reason, CancellationToken ct);
 
     /// <summary>
     /// Applies <paramref name="edit"/> to the subject and stamps it updated. A null member of the
@@ -317,7 +318,8 @@ public interface ISubjectRepository
     /// nothing else could make someone else the owner: it is active, neither a system nor a demo
     /// subject, not a platform admin, a member of no tenant, holds no passkey and no authenticator,
     /// and <paramref name="identityId"/> is the only provider identity it holds. A session and a last
-    /// login are allowed, and the holder's refresh tokens are revoked in the same transaction. The
+    /// login are allowed, and the holder's refresh tokens are revoked in the same transaction and once
+    /// more after it, so a session of the holder issued before this returns does not last. The
     /// owner step can resume an earlier subject, so the created subject is deleted only when it holds
     /// what that step writes and is otherwise unclaimed, by the same rule as
     /// <see cref="TakeUnclaimedOidcIdentityAsync"/>: its one membership is of the tenant
@@ -381,11 +383,13 @@ public interface ISubjectRepository
 
     /// <summary>
     /// Removes identity <paramref name="identityId"/> whatever factors its subject is left with,
-    /// for an identity Apple says can never sign in again. A removal the subject asks for
-    /// goes through <see cref="TryRemoveFactorAsync"/>. False when there is no such identity.
+    /// for an identity Apple says can never sign in again, and ends the subject's sessions, in one
+    /// commit: the identity is how a later notification finds the subject, so it stays until the
+    /// sessions have ended. A removal the subject asks for goes through
+    /// <see cref="TryRemoveFactorAsync"/>. False, with nothing written, when there is no such identity.
     /// </summary>
     /// <param name="identityId">The identity to remove.</param>
-    /// <param name="appleEvent">The type of the notification that said so, for the audit row.</param>
+    /// <param name="appleEvent">The type of the notification that said so, for the audit row and the ended sessions.</param>
     /// <param name="ct">The cancellation token.</param>
     Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, string appleEvent, CancellationToken ct);
 

@@ -859,7 +859,8 @@ internal sealed class AlertDeliveryService(
                 var chatBotProvider = serviceProvider.GetService<Providers.ChatBotProvider>();
                 if (chatBotProvider is not null)
                 {
-                    await chatBotProvider.SendAsync(delivery.Id, delivery.ChannelType, delivery.Destination, payload, ct);
+                    await chatBotProvider.SendAsync(
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, states.RecipientOf(channel), ct);
                 }
                 break;
 

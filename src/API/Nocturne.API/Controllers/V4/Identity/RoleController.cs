@@ -159,11 +159,19 @@ public class RoleController : ControllerBase
             return Problem(
                 detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: StatusCodes.Status403Forbidden);
 
-        // A credential held to no membership acts for the platform, which has no owner role to check.
-        var editor = HttpContext.IsCallerMember() ? HttpContext.GetSubjectId() : null;
-        var result = await _roleService.UpdateRoleAsync(
-            _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, role.Permissions,
-            grantedScopes, editor, ct);
+        SaveRoleResult? result;
+        try
+        {
+            result = await _roleService.UpdateRoleAsync(
+                _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, role.Permissions,
+                grantedScopes, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(
+                lowered, Scope.RolesManage, () => UpdateRole(id, request, publicAccessCache, ct));
+        }
+
         if (result == null)
             return NotFound();
 
@@ -205,7 +213,16 @@ public class RoleController : ControllerBase
         if (await _roleService.GetRoleByIdAsync(_tenantAccessor.TenantId, id, ceiling.Scopes, ct) is { AboveCaller: true })
             return Problem(detail: HttpContextExtensions.RoleHoldsMoreDetail, statusCode: StatusCodes.Status403Forbidden);
 
-        var result = await _roleService.DeleteRoleAsync(_tenantAccessor.TenantId, id, ct);
+        DeleteRoleResult result;
+        try
+        {
+            result = await _roleService.DeleteRoleAsync(_tenantAccessor.TenantId, id, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
+        }
+
         if (!result.Success)
             return this.ProblemWithCode(
                 result.ErrorCode!, result.ErrorDescription, StatusCodes.Status400BadRequest, title: result.ErrorCode);
