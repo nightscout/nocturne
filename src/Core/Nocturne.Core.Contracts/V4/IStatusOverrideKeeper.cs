@@ -14,6 +14,17 @@ namespace Nocturne.Core.Contracts.V4;
 public sealed record OpenedStatusOverride(
     Guid Id, StateSpan Span, string? SentOverrideJson, IReadOnlySet<Guid> LeavingSnapshots, bool Contested);
 
+/// <summary>A live override span as it stands before a purge.</summary>
+/// <param name="Id">The <see cref="StateSpan.Id"/> it is read under.</param>
+/// <param name="Group">The duplicate group of a hidden span and of the copies beside it, or null.</param>
+/// <param name="IsDuplicate">Whether another copy of its group is shown in its place.</param>
+/// <param name="Leaves">Whether the purge removes it whatever becomes of the spans it decides on.</param>
+public sealed record LiveOverride(string Id, DateTime Start, DateTime? End, Guid? Group, bool IsDuplicate, bool Leaves);
+
+/// <summary>The live override spans a purge decides on.</summary>
+/// <param name="Live">Every live override span of the tenant, or none when no span is contested.</param>
+public sealed record OpenedStatusOverrides(IReadOnlyList<OpenedStatusOverride> Spans, IReadOnlyList<LiveOverride> Live);
+
 /// <summary>
 /// Decides, by the rule the delete of one device status follows, which override spans of purged statuses a
 /// status that stays still carries.
@@ -24,15 +35,15 @@ public sealed record OpenedStatusOverride(
 public interface IStatusOverrideKeeper
 {
     /// <summary>
-    /// Moves each of <paramref name="opened"/> that a status <paramref name="leaving"/> does not name carries to that
+    /// Moves each span of <paramref name="opened"/> that a status <paramref name="leaving"/> does not name carries to that
     /// status, silently, and returns the row ids of the others, which the caller removes before the statuses. A purge
     /// that stops partway can then be run again: a moved span is no longer one of its own, and any other still has
     /// the status that names it.
     /// </summary>
     Task<IReadOnlyList<Guid>> KeepHeldAsync(
-        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, CancellationToken ct = default);
+        OpenedStatusOverrides opened, RecordSelector leaving, CancellationToken ct = default);
 
-    /// <summary>How many of <paramref name="opened"/> <see cref="KeepHeldAsync"/> would return, writing nothing.</summary>
+    /// <summary>How many spans of <paramref name="opened"/> <see cref="KeepHeldAsync"/> would return, writing nothing.</summary>
     Task<int> CountUnheldAsync(
-        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, CancellationToken ct = default);
+        OpenedStatusOverrides opened, RecordSelector leaving, CancellationToken ct = default);
 }

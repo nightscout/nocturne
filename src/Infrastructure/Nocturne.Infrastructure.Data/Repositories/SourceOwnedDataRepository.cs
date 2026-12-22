@@ -183,7 +183,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
         var selector = RecordSelector.ForSource(source);
         var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
-        long openedOverrides = opened.Live.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
+        long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
@@ -245,7 +245,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
             var records = await V4RecordTables.CountRecordsAsync(db, PurgedTables, selector, ct);
             var overrides = 0;
-            if (opened.Live.Count > 0)
+            if (opened.Live.Spans.Count > 0)
             {
                 written.Add(typeof(StateSpan));
                 Guid[] unheld = [.. await _overrides.KeepHeldAsync(opened.Live, selector, ct)];

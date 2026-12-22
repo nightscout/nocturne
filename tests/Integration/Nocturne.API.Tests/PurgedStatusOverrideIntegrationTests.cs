@@ -421,11 +421,7 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         var shown = Span(MongoObjectId.NewObjectId(), Start, null, """{"name":"Exercise","multiplier":0.6}""");
         shown.Source = "relay-of-another-source";
         await StoreAsync(purged, staying, hidden);
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-        {
-            db.StateSpans.Add(shown);
-            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, shown.Id, hidden.Id);
-        }
+        await LinkAsync(shown, hidden);
 
         (await PurgeAsync()).Should().Be(1);
 
@@ -434,6 +430,128 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         stored[shown.Id].DeletedAt.Should().BeNull();
         stored[shown.Id].EndTimestamp.Should().BeNull();
         stored[shown.Id].IsDuplicate.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The treatment's copy of the override is of the purged side too and hides the status's. The override before
+    /// ends where they start, and hides neither.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_purge_that_takes_the_treatment_copy_keeps_the_hidden_override_a_later_status_carries(
+        bool byConnection, bool followsAnother)
+    {
+        var writer = Guid.CreateVersion7();
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId(), writer: writer);
+        var staying = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId(), writer: Guid.CreateVersion7());
+        var hidden = Span(purged.LegacyId!, Start, Start.AddHours(1), writer: writer);
+        var treatments = Span(MongoObjectId.NewObjectId(), Start, Start.AddHours(1), FromTreatment, writer);
+        treatments.Source = Purged;
+        await StoreAsync(purged, staying, hidden);
+        if (followsAnother)
+        {
+            var before = Span(MongoObjectId.NewObjectId(), Start.AddHours(-1), Start, """{"name":"Sleep"}""");
+            before.Source = "person";
+            await StoreAsync(before);
+        }
+
+        await LinkAsync(treatments, hidden);
+
+        (byConnection ? await PurgeWriterAsync(writer) : await PurgeAsync()).Should().Be(1);
+
+        var stored = await SpansAsync();
+        stored[treatments.Id].DeletedAt.Should().NotBeNull();
+        stored[hidden.Id].DeletedAt.Should().BeNull();
+        stored[hidden.Id].IsDuplicate.Should().BeFalse();
+        stored[hidden.Id].LegacyId.Should().Be(staying.LegacyId);
+    }
+
+    [Fact]
+    public async Task A_purge_that_takes_the_treatment_copy_keeps_one_of_two_hidden_overrides()
+    {
+        const string secondDevice = "loop://second-phone";
+        var first = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var second = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var firstStaying = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId());
+        var secondStaying = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId());
+        var firstSpan = Span(first.LegacyId!, Start, Start.AddHours(1));
+        var secondSpan = Span(second.LegacyId!, Start, Start.AddHours(1));
+        var treatments = Span(MongoObjectId.NewObjectId(), Start, Start.AddHours(1), FromTreatment);
+        (second.Device, secondStaying.Device, secondSpan.Source) = (secondDevice, secondDevice, secondDevice);
+        treatments.Source = Purged;
+        await StoreAsync(first, second, firstStaying, secondStaying, firstSpan, secondSpan);
+        await LinkAsync(treatments, firstSpan, secondSpan);
+
+        (await PurgeAsync()).Should().Be(2);
+
+        var stored = await SpansAsync();
+        stored[treatments.Id].DeletedAt.Should().NotBeNull();
+        new[] { stored[firstSpan.Id], stored[secondSpan.Id] }.Should().ContainSingle(s => s.DeletedAt == null)
+            .Which.LegacyId.Should().BeOneOf(firstStaying.LegacyId, secondStaying.LegacyId);
+    }
+
+    private async Task LinkAsync(StateSpanEntity shown, params StateSpanEntity[] hidden)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        db.StateSpans.Add(shown);
+        await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, shown.Id, [.. hidden.Select(s => s.Id)]);
+    }
+
+    /// <summary>
+    /// A person extended the first override over the second, which still runs. The staying status after both is within
+    /// the second, so that one goes on and the first goes, although another staying status follows them.
+    /// </summary>
+    [Fact]
+    public async Task A_purge_does_not_let_an_extended_override_end_the_one_that_runs()
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var purgedSecond = Status(Purged, Start.AddHours(1), MongoObjectId.NewObjectId(), Sleep);
+        var staying = Status(Staying, Start.AddMinutes(125), MongoObjectId.NewObjectId(), Sleep);
+        var stayingLater = Status(Staying, Start.AddMinutes(270), MongoObjectId.NewObjectId(), Sleep);
+        var extended = Span(purged.LegacyId!, Start, Start.AddHours(4));
+        var running = Span(
+            purgedSecond.LegacyId!, purgedSecond.Timestamp, null, """{"collection":"devicestatus","name":"Sleep","multiplier":0.8}""");
+        await StoreAsync(purged, purgedSecond, staying, stayingLater, extended, running);
+
+        (await PurgeAsync()).Should().Be(1);
+
+        var stored = await SpansAsync();
+        stored[extended.Id].DeletedAt.Should().NotBeNull();
+        stored[running.Id].DeletedAt.Should().BeNull();
+        stored[running.Id].LegacyId.Should().Be(staying.LegacyId);
+        stored[running.Id].StartTimestamp.Should().Be(staying.Timestamp);
+        stored[running.Id].EndTimestamp.Should().BeNull();
+    }
+
+    /// <summary>The override a person started later has no status, so only its time shows that it covers one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_purge_does_not_move_an_override_into_the_time_of_one_a_person_started(bool ends)
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var covered = Status(Staying, Start.AddHours(2), MongoObjectId.NewObjectId());
+        var after = Status(Staying, Start.AddMinutes(190), MongoObjectId.NewObjectId());
+        var extended = Span(purged.LegacyId!, Start, Start.AddHours(4));
+        var persons = Span(
+            MongoObjectId.NewObjectId(), Start.AddHours(1), ends ? Start.AddHours(3) : null, """{"name":"Run"}""");
+        persons.Source = "person";
+        await StoreAsync(purged, covered, after, extended, persons);
+
+        (await PurgeAsync()).Should().Be(ends ? 0 : 1);
+
+        var stored = await SpansAsync();
+        stored[persons.Id].DeletedAt.Should().BeNull();
+        stored[persons.Id].EndTimestamp.Should().Be(persons.EndTimestamp);
+        (stored[extended.Id].DeletedAt is null).Should().Be(ends);
+        if (ends)
+        {
+            stored[extended.Id].LegacyId.Should().Be(after.LegacyId);
+            stored[extended.Id].StartTimestamp.Should().Be(after.Timestamp);
+        }
     }
 
     /// <summary>

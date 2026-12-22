@@ -25,9 +25,9 @@ internal static class StatusOverrideSpans
     /// <summary>The override spans that purged statuses opened.</summary>
     /// <param name="Live">The live ones, which <see cref="IStatusOverrideKeeper"/> decides on.</param>
     /// <param name="Deleted">The row ids of the deleted ones.</param>
-    internal sealed record PurgedOverrides(IReadOnlyList<OpenedStatusOverride> Live, Guid[] Deleted)
+    internal sealed record PurgedOverrides(OpenedStatusOverrides Live, Guid[] Deleted)
     {
-        internal static readonly PurgedOverrides None = new([], []);
+        internal static readonly PurgedOverrides None = new(new([], []), []);
     }
 
     /// <summary>A stored override span with the snapshots of the status that opened it.</summary>
@@ -92,10 +92,46 @@ internal static class StatusOverrideSpans
 
         var live = opened.Where(o => o.Row.DeletedAt is null).ToList();
         var contested = await ContestedAsync(db, selector, [.. live.Select(o => o.Row.Id)], ct);
+        IReadOnlyList<LiveOverride> beside = contested.Count == 0
+            ? []
+            : await LiveOverridesAsync(db, selector, live.Select(o => o.Row.Id).ToHashSet(), contested, ct);
         return new PurgedOverrides(
-            [.. live.Select(o => new OpenedStatusOverride(
-                o.Row.Id, o.Span, o.SentOverrideJson, o.SnapshotsAtStart, contested.Contains(o.Row.Id)))],
+            new OpenedStatusOverrides(
+                [.. live.Select(o => new OpenedStatusOverride(
+                    o.Row.Id, o.Span, o.SentOverrideJson, o.SnapshotsAtStart, contested.Contains(o.Row.Id)))],
+                beside),
             [.. opened.Where(o => o.Row.DeletedAt is not null).Select(o => o.Row.Id)]);
+    }
+
+    /// <summary>
+    /// Every live override span. One leaves when it is <paramref name="opened"/> and not
+    /// <paramref name="contested"/>, or when <paramref name="selector"/> names it itself, as a treatment's of the
+    /// purged source, and no other writer's status holds it (<see cref="OverridesHeldByOthersAsync"/>).
+    /// </summary>
+    private static async Task<IReadOnlyList<LiveOverride>> LiveOverridesAsync(
+        NocturneDbContext db, RecordSelector selector, IReadOnlySet<Guid> opened, IReadOnlySet<Guid> contested,
+        CancellationToken ct)
+    {
+        const string category = nameof(StateSpanCategory.Override);
+        var overrides = db.StateSpans.AsNoTracking().Where(s => s.Category == category);
+        var rows = await overrides
+            .Select(s => new { s.Id, s.LegacyId, s.StartTimestamp, s.EndTimestamp, s.IsDuplicate })
+            .ToListAsync(ct);
+        var leaving = await overrides.Where(SpansNamedBy(selector)).Select(s => s.Id).ToHashSetAsync(ct);
+        leaving.ExceptWith(await db.OverridesHeldByOthersAsync(selector, ct));
+        leaving.UnionWith(opened);
+        leaving.ExceptWith(contested);
+
+        var groups = (await DuplicateGroupPrimaries.GroupLinksAsync(
+                db, RecordType.StateSpan, [.. rows.Where(r => r.IsDuplicate).Select(r => r.Id)], ct))
+            .DistinctBy(l => l.RecordId)
+            .ToDictionary(l => l.RecordId, l => l.CanonicalId);
+        return
+        [
+            .. rows.Select(r => new LiveOverride(
+                r.LegacyId ?? r.Id.ToString(), r.StartTimestamp, r.EndTimestamp,
+                groups.TryGetValue(r.Id, out var group) ? group : null, r.IsDuplicate, leaving.Contains(r.Id))),
+        ];
     }
 
     /// <summary>

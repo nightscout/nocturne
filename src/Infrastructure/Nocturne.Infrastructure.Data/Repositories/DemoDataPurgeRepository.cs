@@ -163,12 +163,12 @@ public class DemoDataPurgeRepository(
     /// </remarks>
     private static async Task<long> DeleteDeviceStatusAsync(
         NocturneDbContext db,
-        Func<IReadOnlyCollection<OpenedStatusOverride>, RecordSelector, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
+        Func<OpenedStatusOverrides, RecordSelector, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
         CancellationToken ct)
     {
         var demo = RecordSelector.ForSource(DataSources.DemoService);
         var opened = await db.OverridesOpenedByAsync(demo, includingDeleted: true, ct);
-        IReadOnlyList<Guid> unheld = opened.Live.Count == 0 ? [] : await keepHeld(opened.Live, demo, ct);
+        IReadOnlyList<Guid> unheld = opened.Live.Spans.Count == 0 ? [] : await keepHeld(opened.Live, demo, ct);
         long deleted = await PurgeSpansAsync(db, [.. opened.Deleted, .. unheld], ct);
         return deleted + await DeleteAsync(db, DeviceStatusTables, ct);
     }
@@ -183,7 +183,7 @@ public class DemoDataPurgeRepository(
             }, ct: ct);
 
     private async Task<IReadOnlyList<Guid>> KeepHeldInTenantAsync(
-        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, TenantContext tenant, CancellationToken ct)
+        OpenedStatusOverrides opened, RecordSelector leaving, TenantContext tenant, CancellationToken ct)
     {
         await using var job = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         return await job.ServiceProvider.GetRequiredService<IStatusOverrideKeeper>().KeepHeldAsync(opened, leaving, ct);
