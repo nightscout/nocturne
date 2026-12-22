@@ -409,7 +409,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <remarks>
     /// The spans are read with the copies reads hide, since the status's own span can be a copy of another
     /// source's. Such a copy is not moved to the next status: started later than the span shown, it would end
-    /// that one. Two spans can start together, and only one can take a key: the status's own is asked first.
+    /// that one. Two spans can start together. An open one is asked before a closed one, whose move would end it, and
+    /// then the status's own first, since only one can take a key.
     /// </remarks>
     private async Task<int> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
@@ -417,7 +418,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var opened = (await _stateSpanService.GetAllCopiesAsync(
                 StateSpanCategory.Override, group.Timestamp, group.Timestamp, ct))
             .Where(s => IsUploaderSpan(s, device) && s.StartTimestamp == group.Timestamp && s.Id is not null)
-            .OrderByDescending(s => s.OriginalId == group.LegacyId)
+            .OrderBy(s => s.EndTimestamp is not null)
+            .ThenByDescending(s => s.OriginalId == group.LegacyId)
             .ToList();
         if (opened.Count == 0)
             return 0;
@@ -491,7 +493,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         /// <summary>
         /// The span of another override that covers <paramref name="at"/> in place of <paramref name="span"/>, the
         /// last to end when several do: one that started after it, or an open one that started with it. Moved to
-        /// that time, <paramref name="span"/> would end an open one.
+        /// that time, <paramref name="span"/> would end an open one. A hidden copy covers unless the one shown in its
+        /// place stays.
         /// </summary>
         public LiveOverride? CoverAt(StateSpan span, DateTime at)
         {
@@ -501,7 +504,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                     && s.Start <= at && (s.End is null || s.End > at)
                     && (s.Start > span.StartTimestamp
                         || (s.Start == span.StartTimestamp && s.End is null && !_undecided.Contains(s.Id)))
-                    && !IsHidden(s.Id))
+                    && !(s is { IsDuplicate: true, Group: { } copies }
+                        && _spans.Values.Any(o => o.Group == copies && !o.IsDuplicate)))
                 .MaxBy(s => s.End ?? DateTime.MaxValue);
         }
     }
@@ -599,7 +603,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </summary>
     /// <remarks>
     /// The spans shown are decided on before the hidden ones, so that a hidden copy reads whether the one shown in its
-    /// place stays.
+    /// place stays. Of spans that start together, an open one is decided on before a closed one, whose move would end
+    /// it.
     /// </remarks>
     private async Task<IReadOnlyList<Guid>> UnheldAsync(
         OpenedStatusOverrides opened, RecordSelector leaving, WriteOrigin? origin, CancellationToken ct)
@@ -607,7 +612,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var unheld = opened.Spans.Where(o => !o.Contested).Select(o => o.Id).ToList();
         var duplicates = opened.Live.Where(s => s.IsDuplicate).Select(s => s.Id).ToHashSet();
         var contested = opened.Spans.Where(o => o.Contested)
-            .OrderBy(o => duplicates.Contains(o.Span.Id!)).ThenBy(o => o.Span.StartTimestamp).ThenBy(o => o.Id)
+            .OrderBy(o => duplicates.Contains(o.Span.Id!)).ThenBy(o => o.Span.StartTimestamp)
+            .ThenBy(o => o.Span.EndTimestamp is not null).ThenBy(o => o.Id)
             .ToList();
 
         var timeline = new OverrideTimeline(opened.Live, contested.Select(o => o.Span.Id!));

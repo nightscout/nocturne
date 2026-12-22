@@ -555,6 +555,60 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
     }
 
     /// <summary>
+    /// The purge takes the shown copy of the later override, and two hidden copies of it stay. One of them is shown
+    /// after the purge, so the override still covers its time.
+    /// </summary>
+    [Fact]
+    public async Task A_purge_does_not_let_an_extended_override_end_one_whose_shown_copy_it_takes()
+    {
+        var laterStart = Start.AddHours(1);
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var opener = Status(Staying, laterStart, MongoObjectId.NewObjectId(), Sleep);
+        var next = Status(Staying, laterStart.AddMinutes(5), MongoObjectId.NewObjectId(), Sleep);
+        var extended = Span(purged.LegacyId!, Start, Start.AddHours(4));
+        var running = Span(opener.LegacyId!, laterStart, null);
+        var otherRelays = Span(MongoObjectId.NewObjectId(), laterStart, null);
+        otherRelays.Source = "relay-of-another-source";
+        var treatments = Span(MongoObjectId.NewObjectId(), laterStart, null, FromTreatment);
+        treatments.Source = Purged;
+        await StoreAsync(purged, opener, next, extended, running, otherRelays);
+        await LinkAsync(treatments, running, otherRelays);
+
+        (await PurgeAsync()).Should().Be(2);
+
+        var stored = await SpansAsync();
+        stored[treatments.Id].DeletedAt.Should().NotBeNull();
+        stored[extended.Id].DeletedAt.Should().NotBeNull();
+        stored[running.Id].DeletedAt.Should().BeNull();
+        stored[running.Id].LegacyId.Should().Be(opener.LegacyId);
+        stored[running.Id].EndTimestamp.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_purge_keeps_the_open_one_of_two_overrides_that_start_together(bool closedHasLowerId)
+    {
+        var closedStatus = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var openStatus = Status(Purged, Start, MongoObjectId.NewObjectId(), Sleep);
+        var next = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId(), Sleep);
+        var afterClosed = Status(Staying, Start.AddMinutes(65), MongoObjectId.NewObjectId(), Sleep);
+        var closed = Span(closedStatus.LegacyId!, Start, Start.AddHours(1));
+        var open = Span(openStatus.LegacyId!, Start, null);
+        Guid[] ids = [.. new[] { closed.Id, open.Id }.Order()];
+        (closed.Id, open.Id) = closedHasLowerId ? (ids[0], ids[1]) : (ids[1], ids[0]);
+        await StoreAsync(closedStatus, openStatus, next, afterClosed, closed, open);
+
+        (await PurgeAsync()).Should().Be(1);
+
+        var stored = await SpansAsync();
+        stored[closed.Id].DeletedAt.Should().NotBeNull();
+        stored[open.Id].DeletedAt.Should().BeNull();
+        stored[open.Id].LegacyId.Should().Be(next.LegacyId);
+        stored[open.Id].EndTimestamp.Should().BeNull();
+    }
+
+    /// <summary>
     /// A person extended the purged source's override over a staying status that has a span of its own. The extended
     /// span cannot take that status's key. It goes on from the first staying status that the other span does not
     /// cover, or goes when there is none, and the spans after it are judged as well.
