@@ -3636,6 +3636,32 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetKeptDoseTimesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default)
+    {
+        var times = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        var keeps = treatments
+            .Where(t => t.Id is { Length: > 0 } && t.UnreadDoses != UnreadDoses.None)
+            .Select(t => (Id: LegacyIdCase.Stored(t.Id)!, ClassifyTreatment(t).Keeps))
+            .ToList();
+        if (keeps.Count == 0)
+            return times;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            string[] ids = [.. keeps.Where(k => k.Keeps.Contains(table.Model)).Select(k => k.Id).Distinct(StringComparer.Ordinal)];
+            if (ids.Length == 0)
+                continue;
+
+            foreach (var row in await table.StoredFromSourceAsync(db, source, ids, ct))
+                times[row.LegacyId] = times.TryGetValue(row.LegacyId, out var at) ? TimeBounds.Later(at, row.At) : row.At;
+        }
+
+        return times;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {

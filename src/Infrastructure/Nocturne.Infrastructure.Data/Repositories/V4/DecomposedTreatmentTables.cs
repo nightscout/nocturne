@@ -122,6 +122,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
 
+    /// <summary>This source's live rows under <paramref name="legacyIds"/>, whatever their time.</summary>
+    public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
+        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
+
     /// <summary>The ids of <paramref name="legacyIds"/> that block re-creation, and whether a live row holds each.</summary>
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -236,6 +240,10 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
         => inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+
+    public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
+        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).AsNoTracking().FromSource(source, legacyIds).StoredAt().ToListAsync(ct);
 
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)

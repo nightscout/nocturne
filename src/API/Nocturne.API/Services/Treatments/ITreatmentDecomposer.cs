@@ -107,6 +107,10 @@ internal interface ITreatmentDecomposer
     Task<IReadOnlyDictionary<string, DateTime>> GetLegacyIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetKeptDoseTimesAsync"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetKeptDoseTimesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default);

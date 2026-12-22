@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -124,6 +125,64 @@ public class NightscoutTreatmentReconcileTests
         harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain(LoopGone);
         harness.Log.Warnings.Should().Contain(w => w.Contains($"{LoopGone} {nameof(UnreadDoses.Carbs)}"));
         harness.Log.Text.Should().NotContain(t => t.Contains(amount));
+    }
+
+    /// <summary>The nth of a set of ids in the shape Mongo mints.</summary>
+    private static string KeptId(int n) => $"ccccccccccccccccccccccc{n}";
+
+    /// <summary>Doses kept on rows stored before the window, whose documents were last read in it.</summary>
+    private static Harness WithKeptDoses(int count, bool lookupFails = false, bool ignoresFilter = false) => new()
+    {
+        Upstream = [Loop(LoopKept, Now.AddMinutes(-30))],
+        Stored = [LoopKept],
+        KnownKept = [.. Enumerable.Range(1, count).Select(KeptId)],
+        LookupFails = lookupFails,
+        LookupIgnoresFilter = ignoresFilter,
+    };
+
+    [Fact]
+    public async Task Past_the_limit_the_kept_doses_stay_until_a_later_sync_and_the_log_gives_the_counts()
+    {
+        var harness = WithKeptDoses(5);
+
+        await harness.SyncAsync();
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([KeptId(1), KeptId(2), KeptId(3)]);
+        var warning = harness.Log.Warnings.Should().ContainSingle(w => w.Contains("kept for an unread one")).Subject;
+        warning.Should().Contain("5 stored treatments").And.Contain("looking 3 up").And.Contain("keeping 2")
+            .And.NotContain(KeptId(4));
+
+        await harness.SyncAsync();
+        harness.Deleted.Should().HaveCount(2);
+        harness.Deleted[1].Should().BeEquivalentTo([KeptId(4), KeptId(5)]);
+        harness.State.Resume.Should().NotContainKey("KeptDosesRecorded");
+        harness.State.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_kept_dose_stays_when_the_lookup_fails_or_the_source_ignores_the_id(bool fails, bool ignoresFilter)
+    {
+        var harness = WithKeptDoses(1, fails, ignoresFilter);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+        harness.State.Vendor.Should().ContainKey("KeptDoses");
+    }
+
+    /// <summary>The list is there without its stamp, so a sync that read it would look the dose up.</summary>
+    [Fact]
+    public async Task A_sync_with_no_unread_dose_reads_no_list_asks_the_store_nothing_and_looks_nothing_up()
+    {
+        var harness = WithKeptDoses(1);
+        harness.State.Resume.Remove("KeptDosesRecorded");
+
+        await harness.SyncAsync();
+
+        harness.KeptDosesAskedFor.Should().Be(0);
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
     }
 
     /// <summary>With no id to read, the document could be any stored row the read did not return.</summary>
@@ -601,6 +660,14 @@ public class NightscoutTreatmentReconcileTests
         public bool ReadFails { get; init; }
         public bool LookupFails { get; init; }
         public bool LookupFindsNothing { get; init; }
+
+        /// <summary>Whether every lookup by id serves a treatment, whichever id it names.</summary>
+        public bool LookupIgnoresFilter { get; init; }
+
+        /// <summary>The ids of the kept doses an earlier sync recorded, stored 30 hours ago.</summary>
+        public IReadOnlyList<string> KnownKept { get; init; } = [];
+
+        public int KeptDosesAskedFor { get; private set; }
         private const string FullReconcileKey = "TreatmentsFullReconcile";
 
         public DateTime? LastFullReconcile { get; init; }
@@ -621,7 +688,7 @@ public class NightscoutTreatmentReconcileTests
         public List<DateTime?> FullReconcileRecorded { get; } = [];
 
         /// <summary>The connector's state, kept across this harness's runs; seeded on first use.</summary>
-        private InMemoryConnectorStateStore State => _state ??= NewState();
+        public InMemoryConnectorStateStore State => _state ??= NewState();
 
         private InMemoryConnectorStateStore? _state;
 
@@ -638,6 +705,18 @@ public class NightscoutTreatmentReconcileTests
             };
             if (LastFullReconcile is { } last)
                 state.Resume[FullReconcileKey] = last;
+            if (KnownKept.Count > 0)
+            {
+                state.Resume["KeptDosesRecorded"] = At.UtcDateTime.AddHours(-1);
+                state.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(KnownKept.Select(id => new
+                {
+                    Id = id,
+                    SourceId = id,
+                    StoredAt = At.UtcDateTime.AddHours(-30),
+                    DocumentAt = At.UtcDateTime.AddMinutes(-40),
+                }))!;
+            }
+
             return state;
         }
         public int TreatmentReads { get; private set; }
@@ -662,10 +741,13 @@ public class NightscoutTreatmentReconcileTests
             var lookup = System.Text.RegularExpressions.Regex.Match(url, @"find\[(_id|id)\]=(.+)$");
             var byClientId = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[id\]\[\$in\]\[\d+\]=([^&]+)");
             var byIdentifier = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[identifier\]\[\$in\]\[\d+\]=([^&]+)");
-            if (lookup.Success || byClientId.Count > 0 || byIdentifier.Count > 0)
+            var byIdIn = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[_id\]\[\$in\]\[\d+\]=([^&]+)");
+            if (lookup.Success || byIdIn.Count > 0 || byClientId.Count > 0 || byIdentifier.Count > 0)
             {
                 var (field, ids) = lookup.Success
                     ? (lookup.Groups[1].Value, new[] { lookup.Groups[2].Value })
+                    : byIdIn.Count > 0
+                        ? ("_id", byIdIn.Select(m => m.Groups[1].Value).ToArray())
                     : byClientId.Count > 0
                         ? ("id", byClientId.Select(m => m.Groups[1].Value).ToArray())
                         : ("identifier", byIdentifier.Select(m => m.Groups[1].Value).ToArray());
@@ -674,7 +756,7 @@ public class NightscoutTreatmentReconcileTests
                 if (LookupFails)
                     return Task.FromResult(Failure());
 
-                var found = !LookupFindsNothing && ids.Any(id =>
+                var found = LookupIgnoresFilter || !LookupFindsNothing && ids.Any(id =>
                     (field == "identifier" ? AlsoUpstreamByIdentifier : AlsoUpstream).Contains(id)
                     || Upstream.Any(doc => doc.Contains($"\"{field}\":\"{id}\"", StringComparison.Ordinal)));
                 return Task.FromResult(Json(found ? [Upstream.FirstOrDefault() ?? "{}"] : []));
@@ -729,6 +811,11 @@ public class NightscoutTreatmentReconcileTests
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .Callback<string, DateTime, DateTime, CancellationToken>((source, _, _, _) => StoredAskedOf.Add(source))
                 .ReturnsAsync(() => Stored.ToDictionary(id => id, _ => StoredAt));
+            treatments
+                .Setup(p => p.GetKeptDoseTimesAsync(
+                    It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => KeptDosesAskedFor++)
+                .ReturnsAsync(new Dictionary<string, DateTime>());
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(
                     It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

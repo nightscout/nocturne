@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -275,6 +276,141 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var after = await DosesAsync(id);
         after.Boluses.Should().BeEmpty();
         after.Carbs.Should().BeEmpty();
+    }
+
+    private static readonly TimeSpan OldTime = TimeSpan.FromHours(-2);
+
+    /// <summary>
+    /// A meal of <see cref="OldTime"/> whose bolus is kept there while its document, with insulin that cannot be read,
+    /// is 18 hours older.
+    /// </summary>
+    private async Task<string> KeepBolusFarFromItsDocumentAsync()
+    {
+        var id = AddMeal(DateTimeOffset.UtcNow.Add(OldTime));
+        AddRecentCarbs();
+        await ImportAsync();
+        _upstream.Edit(id, t =>
+        {
+            t["insulin"] = "2,5";
+            MoveBy(t, TimeSpan.FromHours(-18));
+        });
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().ContainSingle();
+        return id;
+    }
+
+    /// <summary>The document is out of the window and out of reach of a lookup around the bolus, but the source holds it.</summary>
+    [Fact]
+    public async Task A_kept_dose_stays_when_its_document_leaves_the_window()
+    {
+        var id = await KeepBolusFarFromItsDocumentAsync();
+        var kept = (await DosesAsync(id)).Boluses;
+
+        _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-20)));
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Boluses.Should().Equal(kept);
+        _upstream.IdReads.Should().Contain($"count=1&find[_id]={id}");
+    }
+
+    [Fact]
+    public async Task A_kept_dose_far_from_its_document_goes_when_the_document_is_deleted()
+    {
+        var id = await KeepBolusFarFromItsDocumentAsync();
+
+        _upstream.Remove(id);
+        await CatchUpAsync();
+
+        var after = await DosesAsync(id);
+        after.Boluses.Should().BeEmpty();
+        after.Carbs.Should().BeEmpty();
+        _state.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    /// <summary>
+    /// A bolus stored before the window, which is the only row of a document that is in it with insulin that cannot be
+    /// read.
+    /// </summary>
+    private async Task<string> KeepBolusBeforeTheWindowAsync()
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, DateTimeOffset.UtcNow.AddHours(-40), t => Correction(t, 2));
+        AddRecentCarbs();
+        await ImportAsync();
+        _upstream.Edit(id, t =>
+        {
+            t["insulin"] = "2,5";
+            MoveBy(t, TimeSpan.FromHours(37));
+        });
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().ContainSingle().Which.Amount.Should().Be(2);
+        return id;
+    }
+
+    private static void Correction(JsonObject treatment, double insulin)
+    {
+        treatment["eventType"] = "Correction Bolus";
+        treatment["insulin"] = insulin;
+        treatment["enteredBy"] = "Loop";
+    }
+
+    [Fact]
+    public async Task A_dose_kept_before_the_window_goes_when_its_document_is_deleted()
+    {
+        var id = await KeepBolusBeforeTheWindowAsync();
+
+        _upstream.Remove(id);
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Boluses.Should().BeEmpty();
+        _state.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    [Fact]
+    public async Task A_dose_kept_before_the_window_stays_when_its_document_moves_again()
+    {
+        var id = await KeepBolusBeforeTheWindowAsync();
+        var kept = (await DosesAsync(id)).Boluses;
+
+        _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-60)));
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Boluses.Should().Equal(kept);
+    }
+
+    /// <summary>The bolus stays while the lookup fails, and goes once the source answers it.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task A_kept_dose_stays_while_a_lookup_by_id_is_refused(HttpStatusCode status)
+    {
+        var id = await KeepBolusBeforeTheWindowAsync();
+
+        _upstream.Remove(id);
+        _upstream.IdReadAnswer = status;
+        await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        (await DosesAsync(id)).Boluses.Should().ContainSingle();
+
+        _upstream.IdReadAnswer = null;
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().BeEmpty();
+    }
+
+    /// <summary>Only the request for the document at any time fails; the lookups around the stored time find nothing.</summary>
+    [Fact]
+    public async Task A_kept_dose_stays_while_the_request_for_its_document_fails()
+    {
+        var id = await KeepBolusFarFromItsDocumentAsync();
+
+        _upstream.Remove(id);
+        _upstream.FailsWithBadGateway = query => query.StartsWith("count=1&find[_id]", StringComparison.Ordinal);
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().ContainSingle();
+
+        _upstream.FailsWithBadGateway = null;
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().BeEmpty();
     }
 
     [Theory]

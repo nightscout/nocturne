@@ -344,6 +344,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => _treatmentService.GetStoredIdsFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetKeptDoseTimesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default)
+        => _treatmentService.GetKeptDoseTimesAsync(source, treatments, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default)
         => _treatmentService.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);

@@ -704,6 +704,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         /// </summary>
         public HashSet<string> Unreadable { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>
+        ///     The treatments the read served with a dose that could not be read, each with the <c>_id</c> the source
+        ///     served it under, which a publish rewrites.
+        /// </summary>
+        public List<(Treatment Treatment, string SourceId, DateTime At)> WithUnreadDose { get; } = [];
+
         public void CollectUnreadable(IReadOnlyList<JsonElement> documents)
         {
             foreach (var document in documents)
@@ -726,6 +732,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     continue;
 
                 _newest = TimeBounds.Later(_newest, at);
+                if (record is Treatment { Id: { Length: > 0 } id, UnreadDoses: not UnreadDoses.None } unread)
+                    WithUnreadDose.Add((unread, id, at));
                 foreach (var key in KeysOf?.Invoke(record) ?? [])
                 {
                     if (key is { Length: > 0 })
@@ -1080,8 +1088,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         if (!republished.Success)
             return republished;
 
+        var known = recent is RecentRecords<Treatment> ? await KnownKeptDosesAsync(cancellationToken) : [];
+        var kept = recent is RecentRecords<Treatment> treatments
+            ? await KeptDosesAsync(publisher, treatments, known, crawledFrom, cancellationToken)
+            : [];
+
         // Not a publish: the delete pass reads and removes stored rows, which no route covers.
-        await DeleteGoneUpstreamAsync(goneUpstream(publisher), recent.WindowStart, recent.Served, recent.Unreadable, cancellationToken);
+        var gone = await DeleteGoneUpstreamAsync(
+            goneUpstream(publisher), recent.WindowStart, recent.Served, recent.Unreadable, kept, cancellationToken);
+        await RecordKeptDosesAsync(known, [.. kept.Where(k => !gone.Contains(k.Id))], cancellationToken);
         return republished;
     }
 
@@ -1193,38 +1208,63 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     The keys the read returned, each with its time, as <see cref="RecentRecords{T}.Served"/> holds them.
     /// </param>
     /// <param name="unreadable">The keys the read returned on documents it could not read (<see cref="RecentRecords{T}.Unreadable"/>).</param>
-    private async Task DeleteGoneUpstreamAsync(
+    /// <param name="kept">
+    ///     The rows that keep an unread dose, whose document can be far from them in time. Each is gone only once
+    ///     <see cref="KeptDocumentHeldAsync"/> does not find its document either. One stored before the window is
+    ///     looked up as well while its document's last known time is in the window.
+    /// </param>
+    /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
+    private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
         DateTime windowStart,
         IReadOnlyDictionary<string, DateTime> read,
         IReadOnlySet<string> unreadable,
+        IReadOnlyList<KeptDose> kept,
         CancellationToken cancellationToken)
     {
+        var none = new HashSet<string>();
         var now = Clock.GetUtcNow().UtcDateTime;
-        var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
-        var candidates = stored
-            .Where(s => !read.ContainsKey(s.Key) && !unreadable.Contains(s.Key) && gone.CanLookUp(s.Key) && !LookedUpRecently(s.Key, now))
-            .ToList();
+        bool Missing(string id) =>
+            !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id) && !LookedUpRecently(id, now);
 
-        if (candidates.Count == 0)
-            return;
+        var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
+        var candidates = stored.Where(s => Missing(s.Key)).Select(s => (Id: s.Key, At: s.Value)).ToList();
+        var missingKept = kept
+            .Where(k => Missing(k.Id) && Missing(LegacyIdCase.Stored(k.SourceId)!)
+                && (stored.ContainsKey(k.Id) || k.DocumentAt >= windowStart))
+            .ToDictionary(k => k.Id, StringComparer.Ordinal);
+
+        if (candidates.Count == 0 && missingKept.Count == 0)
+            return none;
 
         if (candidates.Count > MaxLookupsPerSync || (candidates.Count > FewMissing && candidates.Count * 5 > stored.Count))
         {
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} of {Stored} stored {Collection} since {Since:u} are missing from the source; deleting none",
                 ConnectorSource, candidates.Count, stored.Count, gone.Collection, windowStart);
-            return;
+            return none;
+        }
+
+        candidates.AddRange(missingKept.Values.Where(k => !stored.ContainsKey(k.Id)).Select(k => (k.Id, k.DocumentAt)));
+        if (missingKept.Count > KeptDoseLookupsPerSync)
+        {
+            var left = missingKept.Keys.Skip(KeptDoseLookupsPerSync).ToHashSet(StringComparer.Ordinal);
+            candidates.RemoveAll(c => left.Contains(c.Id));
+            _logger.LogWarning(
+                "[{ConnectorSource}] {Missing} stored {Collection} with a dose kept for an unread one are missing from the source; looking {Asked} up and keeping {Left} until a later sync",
+                ConnectorSource, missingKept.Count, gone.Collection, KeptDoseLookupsPerSync, left.Count);
         }
 
         var goneIds = await ConfirmGoneByShapeAsync(
             gone.Collection,
-            candidates.Select(c => (c.Key, c.Value)),
+            candidates,
             read.Where(r => gone.CanLookUp(r.Key)).Select(r => (r.Key, r.Value)),
             gone.ExistsAsync,
             async (id, at, ct) =>
             {
-                if (!await gone.ExistsAsync(id, at, ct) && !await gone.FoundAroundAsync(id, at, ct))
+                if (!await gone.ExistsAsync(id, at, ct)
+                    && !(missingKept.TryGetValue(id, out var dose) && await KeptDocumentHeldAsync(gone, dose, ct))
+                    && !await gone.FoundAroundAsync(id, at, ct))
                     return false;
 
                 _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
@@ -1233,12 +1273,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             cancellationToken);
 
         if (goneIds is not { Count: > 0 })
-            return;
+            return none;
 
         var deleted = await gone.DeleteAsync(goneIds, cancellationToken);
         _logger.LogInformation(
             "[{ConnectorSource}] Deleted {Records} records of {Missing} {Collection} the source no longer has",
             ConnectorSource, deleted, goneIds.Count, gone.Collection);
+        return goneIds;
     }
 
     /// <summary>

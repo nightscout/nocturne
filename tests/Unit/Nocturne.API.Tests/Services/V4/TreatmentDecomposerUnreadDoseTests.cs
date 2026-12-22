@@ -335,6 +335,35 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         (await CarbsAsync()).Should().BeEmpty();
     }
 
+    private async Task<IReadOnlyDictionary<string, DateTime>> KeptAsync(Treatment document, string source = Source)
+    {
+        _context.ChangeTracker.Clear();
+        return await Decomposer().GetKeptDoseTimesAsync(source, [document]);
+    }
+
+    /// <summary>Only the row of the dose that cannot be read is kept; the document's other rows follow it.</summary>
+    [Fact]
+    public async Task The_row_kept_for_an_unread_dose_is_named_with_its_own_time()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30));
+        var unread = Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, at: Later);
+        await PullAsync(unread);
+
+        (await KeptAsync(unread)).Should().Equal(new Dictionary<string, DateTime> { [Key] = Time(At) });
+        (await KeptAsync(unread, DataSources.DexcomConnector)).Should().BeEmpty();
+        (await KeptAsync(Document("Meal Bolus", insulin: 2, carbs: 45, at: Later))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_unread_dose_was_never_stored_keeps_none()
+    {
+        var unread = Document("Meal Bolus", carbs: 30, unread: UnreadDoses.Insulin);
+        await PullAsync(unread);
+        (await CarbsAsync()).Should().ContainSingle();
+
+        (await KeptAsync(unread)).Should().BeEmpty();
+    }
+
     /// <summary>The edit is recorded as applied under a fingerprint of its own, so removing the dose after it is an edit again.</summary>
     [Fact]
     public async Task An_upstream_edit_of_a_sent_bolus_to_unread_insulin_keeps_it_until_the_insulin_is_removed()
