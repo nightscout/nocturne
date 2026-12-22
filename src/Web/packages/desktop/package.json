@@ -8,7 +8,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-kit sync && svelte-check-native --external-components --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "lint": "eslint .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
@@ -33,7 +33,7 @@
     "clsx": "^2.1.1",
     "eslint": "^10.3.0",
     "svelte": "^5.61.1",
-    "svelte-check": "^4.7.7",
+    "svelte-check-native": "2.0.0",
     "tailwind-merge": "^3.6.0",
     "tailwind-variants": "^3.2.2",
     "tailwindcss": "^4.3.0",
