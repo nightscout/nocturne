@@ -12914,10 +12914,8 @@ msgstr "Configurez vos besoins, puis générez une liste de voyage partageable."
 msgid "Trip"
 msgstr "Voyage"
 
-#. 0.0: hints.avgTdd
-#: src/routes/(authenticated)/tools/packing/+page.svelte
-msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
-msgstr "Votre consommation moyenne d'insuline sur 14 jours est de <0>~{0} U/jour</0>."
+#~ msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
+#~ msgstr "Votre consommation moyenne d'insuline sur 14 jours est de <0>~{0} U/jour</0>."
 
 #~ msgid "{0} items across your selected supplies"
 #~ msgstr ""
@@ -65366,4 +65364,47 @@ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "This average uses # complete day from the 14 days before today."
+msgid_plural "This average uses # complete days from the 14 days before today."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0.0: hints.avgTdd; 0: plural(hints.completeDays, [ "This average uses # complete day from the 14 days before today.", "This average uses # complete days from the 14 days before today.", ])
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Your average insulin use is <0>~{0}u/day</0>. {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "To use a different number, enter your average total daily dose."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Could not read your dose history."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "This tool cannot calculate your average total daily dose."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "There is no dose history for a complete day in the 14 days before today."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Enter your average total daily dose. Without it, the list does not include insulin pens or vials."
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Average total daily dose"
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "u/day"
+msgstr ""
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Wait until your dose history loads."
 msgstr ""
