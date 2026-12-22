@@ -71,6 +71,53 @@ public class MigrationSkippedRecordsTests
     }
 
     [Fact]
+    public async Task A_dose_with_no_insulin_and_no_carbs_is_counted_apart_from_an_unsupported_kind()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            ThreeDocuments("treatments"),
+            treatmentOutcome: _ => new DecompositionResult { SkippedEmptyDoses = 2 });
+
+        var status = await MigrationJobHarness.RunAsync(provider, "treatments");
+
+        var treatments = status.CollectionProgress["treatments"];
+        treatments.DocumentsSkippedEmptyDose.Should().Be(2);
+        treatments.DocumentsSkippedUnsupported.Should().Be(0);
+        treatments.DocumentsMigrated.Should().Be(1);
+        treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
+    }
+
+    /// <summary>
+    /// A treatment that lost its insulin counts as a dose not taken whatever else of it was stored, once however often
+    /// the source serves it, and one of which nothing was stored is a skipped document too.
+    /// </summary>
+    [Fact]
+    public async Task Doses_whose_insulin_was_not_taken_are_counted_beside_the_documents()
+    {
+        const string at = "\"created_at\":\"2026-02-02T02:40:00Z\"";
+        await using var provider = MigrationJobHarness.BuildProvider(
+            Serving("/api/v1/treatments.json", $$"""
+                [
+                  {"_id":"a1","eventType":"Meal Bolus","carbs":30,"amount":2,{{at}}},
+                  {"_id":"a2","eventType":"Correction Bolus","carbs":0,"amount":2,{{at}}},
+                  {"_id":"a3","eventType":"Bolus Wizard","amount":2,{{at}}},
+                  {"_id":"a4","eventType":"Unlisted Kind","amount":2,{{at}}},
+                  {"_id":"a5","eventType":"Meal Bolus","carbs":30,"insulin":"2,5",{{at}}},
+                  {"_id":"a6","eventType":"Correction Bolus","insulin":"2,5",{{at}}},
+                  {"_id":"a7","eventType":"Correction Bolus","insulin":2,{{at}}},
+                  {"_id":"a6","eventType":"Correction Bolus","insulin":"2,5",{{at}}}
+                ]
+                """),
+            treatmentOutcome: _ => new DecompositionResult { SkippedInsulinNotTaken = 3 });
+
+        var status = await MigrationJobHarness.RunAsync(provider, "treatments");
+
+        var treatments = status.CollectionProgress["treatments"];
+        treatments.DosesNotTaken.Should().Be(6);
+        treatments.DocumentsSkippedInsulinNotTaken.Should().Be(3);
+        treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
+    }
+
+    [Fact]
     public async Task A_page_stored_in_full_reports_nothing_skipped()
     {
         await using var provider = MigrationJobHarness.BuildProvider(

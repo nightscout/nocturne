@@ -153,7 +153,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var upstreamEdits = new List<(Entry Entry, PlannedIdentity Edit)>();
         if (!edit)
         {
-            echoes.UnionWith(entries.Where(e => !NightscoutPull.IsUnderWay && e.Type.ToLowerInvariant() switch
+            echoes.UnionWith(entries.Where(e => !ReadFromNightscout && e.Type.ToLowerInvariant() switch
             {
                 "sgv" => sensor.Echoes(e.Id),
                 "mbg" => meter.Echoes(e.Id),
@@ -175,7 +175,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         var batch = entries.Select((entry, index) => new BatchEntry(index, entry)).ToList();
         var uploads = batch
-            .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !NightscoutPull.IsUnderWay))
+            .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !ReadFromNightscout))
             .ToList();
         var invalid = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         var tables = new Dictionary<string, IEntryTable>(StringComparer.Ordinal)
@@ -238,7 +238,10 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         }
 
         await _keys.RecordAppliedAsync(
-            [.. upstreamEdits.Select(e => new WriteBackSentRecord(e.Entry.Id, null, [WriteBackFingerprint.Of(e.Entry)], RecordAccepted: e.Edit.RecordAccepted))],
+            [.. upstreamEdits
+                .Where(e => !RemovesNothing || !invalid.Contains(e.Entry))
+                .Select(e => new WriteBackSentRecord(
+                    e.Entry.Id, null, [WriteBackFingerprint.Of(e.Entry)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
 
         return result;
@@ -261,7 +264,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         // An edit may name a reading stored as another type, which it moves.
         IEnumerable<string> ServedIds(string type) => entries
-            .Where(e => edit || (string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && !NightscoutPull.IsUnderWay))
+            .Where(e => edit || (string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && !ReadFromNightscout))
             .Select(e => edit ? MongoObjectId.Coerce(e.Id) : e.Id)
             .Where(id => edit ? MongoObjectId.IsObjectId(id) : MongoObjectId.IsGuidPrefixShaped(id))
             .OfType<string>();
@@ -631,12 +634,13 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         /// <summary>
         /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated and those an edit moved to
-        /// another table (<see cref="Retire"/>), and stores the other invalid uploads as rows already
-        /// deleted with no device attributed, so a deleted document registers none.
+        /// another table (<see cref="Retire"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>, and
+        /// stores the other invalid uploads as rows already deleted with no device attributed, so a deleted
+        /// document registers none.
         /// </summary>
         public async Task SettleInvalidAsync(InvalidatingDecomposition<Entry> result, WriteOrigin origin, CancellationToken ct)
         {
-            if (_invalidatedLegacyIds.Count > 0 || _invalidatedIds.Count > 0)
+            if (!RemovesNothing && (_invalidatedLegacyIds.Count > 0 || _invalidatedIds.Count > 0))
             {
                 await repository.InvalidateAsync(_invalidatedLegacyIds, _invalidatedIds, origin, ct);
                 foreach (var entry in _invalidating)

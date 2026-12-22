@@ -27,8 +27,8 @@ public interface IActivityDecomposer
         IReadOnlyList<Activity> activities, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// What each of <paramref name="activities"/>, which a <c>NightscoutPull</c> read, is to the stored
-    /// activity it names. It writes nothing. Empty for any other write.
+    /// What each of <paramref name="activities"/>, which a <c>NightscoutPull</c> or a <c>NightscoutImport</c>
+    /// read, is to the stored activity it names. It writes nothing. Empty for any other write.
     /// </summary>
     Task<IReadOnlyDictionary<Activity, PulledCopy>> ReadPulledCopiesAsync(
         IReadOnlyList<Activity> activities, CancellationToken ct = default);

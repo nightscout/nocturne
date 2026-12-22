@@ -530,7 +530,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <summary>
     /// Settles the statuses of <paramref name="batch"/> sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: a status whose id holds a live group deletes it, and one
-    /// whose id holds none is stored as snapshots already deleted. A status is named only by its id.
+    /// whose id holds none is stored as snapshots already deleted. A status is named only by its id. A write
+    /// that <see cref="DecomposerBase.RemovesNothing"/> leaves the live group as it is.
     /// </summary>
     /// <remarks>
     /// A status stored deleted keeps its snapshots alone: its extras and sensor state are read only
@@ -570,7 +571,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         using (SystemAttributedBatchWrites(_auditContext))
         {
-            foreach (var (status, _) in sorted.Invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
+            List<(BatchStatus Status, int Index)> invalidating = RemovesNothing ? [] : sorted.Invalidating;
+            foreach (var (status, _) in invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
             {
                 if (await DeleteStoredAsync(status.LegacyId!, origin, ct) > 0)
                     result.AddInvalidated(status.Status);

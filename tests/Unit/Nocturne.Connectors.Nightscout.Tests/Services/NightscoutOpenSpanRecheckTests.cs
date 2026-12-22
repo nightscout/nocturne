@@ -79,6 +79,25 @@ public class NightscoutOpenSpanRecheckTests
         harness.Republished.Should().BeEmpty("a span has no fingerprint for the recent rule to compare");
     }
 
+    /// <summary>The source holds the unreadable override, so its span is neither ended nor deleted, and the other is still ended.</summary>
+    [Fact]
+    public async Task An_override_whose_document_cannot_be_read_is_neither_ended_nor_deleted()
+    {
+        var harness = new Harness("15.0.8");
+        foreach (var id in new[] { Override1, Override2 })
+        {
+            harness.Upstream.Add(id, DaysAgo, Indefinite);
+            harness.Open.Add(new StoredTreatmentKey(id, DaysAgo.UtcDateTime));
+        }
+        harness.Upstream.Edit(Override1, t => t["eventType"] = new JsonArray());
+        harness.Upstream.Edit(Override2, Ended);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Published.SelectMany(b => b).Select(t => t.Id).Should().Equal(Override2);
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>Loop's own id, kept as a string <c>_id</c> by releases before 15.0.8.</summary>
     [Fact]
     public async Task An_override_under_a_string_id_is_found_by_the_batch_read()

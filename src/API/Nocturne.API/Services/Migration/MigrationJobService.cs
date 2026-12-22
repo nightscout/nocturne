@@ -8,8 +8,7 @@ using MongoDB.Driver;
 using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
-using NightscoutAddress = Nocturne.Connectors.Nightscout.Services.NightscoutAddress;
-using NightscoutProfileHistory = Nocturne.Connectors.Nightscout.Services.NightscoutProfileHistory;
+using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
@@ -17,6 +16,7 @@ using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -1882,17 +1882,26 @@ internal class MigrationJob
             DocumentsFailed = failed,
             DocumentsSkippedUnsupported = tally.DocumentsSkippedUnsupported,
             DocumentsSkippedDeleted = tally.DocumentsSkippedDeleted,
+            DocumentsSkippedEmptyDose = tally.DocumentsSkippedEmptyDose,
+            DocumentsSkippedInsulinNotTaken = tally.DocumentsSkippedInsulinNotTaken,
+            DosesNotTaken = tally.DosesNotTaken,
             RecordsStored = tally.RecordsStored,
             RecordsSkippedDeleted = tally.RecordsSkippedDeleted,
             IsComplete = isComplete,
         };
     }
 
-    /// <summary>What a collection's decompositions stored and passed over; see <see cref="DecompositionResult"/>.</summary>
+    /// <summary>
+    /// What a collection's decompositions stored and passed over; see <see cref="DecompositionResult"/>. The job
+    /// counts <paramref name="DosesNotTaken"/> itself, from the documents it stored
+    /// (<see cref="CollectionProgress.DosesNotTaken"/>).
+    /// </summary>
     internal readonly record struct DecompositionTally(
-        long RecordsStored, long RecordsSkippedDeleted, long DocumentsSkippedDeleted, long DocumentsSkippedUnsupported)
+        long RecordsStored, long RecordsSkippedDeleted, long DocumentsSkippedDeleted, long DocumentsSkippedUnsupported,
+        long DocumentsSkippedEmptyDose, long DocumentsSkippedInsulinNotTaken, long DosesNotTaken)
     {
-        public long DocumentsSkipped => DocumentsSkippedDeleted + DocumentsSkippedUnsupported;
+        public long DocumentsSkipped =>
+            DocumentsSkippedDeleted + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken;
 
         /// <remarks>
         /// Set <paramref name="oneRecordPerDocument"/> when each document becomes exactly one
@@ -1902,7 +1911,10 @@ internal class MigrationJob
             RecordsStored + result.StoredRecords.Count(),
             RecordsSkippedDeleted + result.SkippedDeleted,
             DocumentsSkippedDeleted + (oneRecordPerDocument ? result.SkippedDeleted : 0),
-            DocumentsSkippedUnsupported + result.SkippedUnsupported);
+            DocumentsSkippedUnsupported + result.SkippedUnsupported,
+            DocumentsSkippedEmptyDose + result.SkippedEmptyDoses,
+            DocumentsSkippedInsulinNotTaken + result.SkippedInsulinNotTaken,
+            DosesNotTaken);
     }
 
     /// <summary>
@@ -2048,13 +2060,44 @@ internal class MigrationJob
             return async (page, ct) =>
             {
                 processing.PurifyDocuments(page);
-                return await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+                var copies = await decomposer.PointAtStoredAsync(page, ct);
+                var result = await decomposer.DecomposeBatchAsync(
+                    [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
+                await decomposer.RecordAppliedAsync(
+                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit)], ct);
+                return result;
             };
         });
 
     /// <summary>
-    /// Reads each document on its own, so one Nocturne cannot read is counted failed instead of
-    /// taking the rest of the collection with it. The log names only where the document sat: its
+    /// Stores one page as what an import read (<see cref="NightscoutImport"/>), less the copies of a record
+    /// whose own <c>_id</c> the read has served (<see cref="NightscoutDocumentReader{T}.Applies"/>).
+    /// </summary>
+    private static async Task<DecompositionResult> StoreAsync<T>(
+        Func<T[], CancellationToken, Task<DecompositionResult>> decompose, NightscoutDocumentReader<T> reader,
+        T[] page, CancellationToken ct) where T : class
+    {
+        T[] applying = [.. page.Where(reader.Applies)];
+        if (applying.Length == 0)
+            return new DecompositionResult();
+
+        using var import = NightscoutImport.Begin();
+        return await decompose(applying, ct);
+    }
+
+    /// <summary>
+    /// How many treatments of <paramref name="page"/> hold insulin that was not taken
+    /// (<see cref="Treatment.InsulinNotTaken"/>), less those already in <paramref name="counted"/>, which it adds
+    /// their ids to: a page can serve a treatment a second time.
+    /// </summary>
+    private static long CountDosesNotTaken<T>(T[] page, NightscoutDocumentReader<T> reader, HashSet<string> counted)
+        where T : class =>
+        page.Where(reader.Applies).OfType<Treatment>()
+            .Count(t => t.InsulinNotTaken && (t.Id is not { Length: > 0 } id || counted.Add(id)));
+
+    /// <summary>
+    /// Reads a page's documents through <paramref name="reader"/>, where one Nocturne cannot read is counted
+    /// failed instead of taking the rest of the collection with it. The log names only where the document sat: its
     /// body is health data.
     /// </summary>
     /// <remarks>
@@ -2062,41 +2105,33 @@ internal class MigrationJob
     /// than that comes round again on the next page. <paramref name="failedIds"/> holds the
     /// <c>_id</c> of each failure so far, and one already in it is not counted again. A document
     /// with no <c>_id</c> cannot be recognised, so it is counted each time it is seen.
+    /// <paramref name="takes"/> is <see cref="NightscoutDocumentReader{T}.Read"/>'s.
     /// </remarks>
     private (T[] Parsed, int NewlyFailed) ParseDocuments<T>(
-        System.Text.Json.JsonElement[] documents, string label, int pageNumber, HashSet<string> failedIds)
+        System.Text.Json.JsonElement[] documents, NightscoutDocumentReader<T> reader, string label, int pageNumber,
+        HashSet<string> failedIds, Func<T, bool>? takes = null)
         where T : class
     {
-        var parsed = new List<T>(documents.Length);
-        var newlyFailed = 0;
-        for (var i = 0; i < documents.Length; i++)
-        {
-            try
-            {
-                if (ReadDocument<T>(documents[i]) is { } document)
-                {
-                    StampImportSource(document);
-                    parsed.Add(document);
-                    continue;
-                }
+        var page = reader.Read(documents, takes);
+        foreach (var document in page.Documents)
+            StampImportSource(document);
 
-                _logger.LogWarning("Skipped {Collection} document {Index} on page {Page}: it was null", label, i, pageNumber);
-            }
-            catch (System.Text.Json.JsonException ex)
-            {
+        var newlyFailed = 0;
+        foreach (var unreadable in page.Unreadable)
+        {
+            if (unreadable.Path is null)
+                _logger.LogWarning(
+                    "Skipped {Collection} document {Index} on page {Page}: it was null", label, unreadable.Index, pageNumber);
+            else
                 _logger.LogWarning(
                     "Skipped {Collection} document {Index} on page {Page}: {Path} could not be read",
-                    label, i, pageNumber, ex.Path);
-            }
+                    label, unreadable.Index, pageNumber, LogText.Sanitize(unreadable.Path));
 
-            var seenBefore = documents[i].ValueKind is System.Text.Json.JsonValueKind.Object
-                && documents[i].TryGetProperty("_id", out var id)
-                && !failedIds.Add(id.GetRawText());
-            if (!seenBefore)
+            if (unreadable.RawId is not { } id || failedIds.Add(id))
                 newlyFailed++;
         }
 
-        return ([.. parsed], newlyFailed);
+        return (page.Documents, newlyFailed);
     }
 
     /// <summary>
@@ -2129,14 +2164,15 @@ internal class MigrationJob
         }
     }
 
-    /// <summary>
-    /// A document as Nightscout serves it, read as <typeparamref name="T"/>. A number in a string, a
-    /// <c>null</c> number and a boolean in a string are read as the connectors read them
-    /// (<see cref="JsonDefaults.CaseInsensitive"/>): a <c>null</c> number is zero, or absent for a
-    /// nullable one.
-    /// </summary>
-    private static T? ReadDocument<T>(System.Text.Json.JsonElement document) where T : class =>
-        System.Text.Json.JsonSerializer.Deserialize<T>(document, JsonDefaults.CaseInsensitive);
+    /// <summary>A stored MongoDB document that is no copy of another, read as <typeparamref name="T"/>.</summary>
+    /// <exception cref="System.Text.Json.JsonException">The document could not be read.</exception>
+    private static T ReadDocument<T>(BsonDocument document) where T : class
+    {
+        var page = new NightscoutDocumentReader<T>().Read([ToNightscoutJson(document)]);
+        return page.Documents is [var read]
+            ? read
+            : throw new System.Text.Json.JsonException($"{page.Unreadable[0].Path} could not be read");
+    }
 
     /// <summary>
     /// What a paged collection has done so far, carried from one <see cref="ImportPass"/> to the next
@@ -2154,8 +2190,10 @@ internal class MigrationJob
 
         /// <summary>
         /// The upper bound of the page the pass in flight reads next, every record newer than it
-        /// stored; null between passes. A pass resumed from it is served the records at the bound's
-        /// own second again, which are stored once and counted twice.
+        /// stored; null between passes. While a copy waits for its record (<see cref="CopyWait"/>) it is just above
+        /// that copy's time instead, if that is later. A pass resumed from it is served the records from there to where the
+        /// read had come again, at the least those of the bound's own second, which are stored once and counted
+        /// twice.
         /// </summary>
         public DateTime? Bound { get; set; }
 
@@ -2166,11 +2204,35 @@ internal class MigrationJob
 
         public HashSet<string> OutsideIds { get; init; } = new(StringComparer.Ordinal);
 
+        /// <summary>Ids of the treatments in <see cref="DecompositionTally.DosesNotTaken"/>, so a resumed pass counts each once.</summary>
+        public HashSet<string> DosesNotTakenIds { get; init; } = new(StringComparer.Ordinal);
+
         [System.Text.Json.Serialization.JsonIgnore]
         public long Seen => Migrated + Failed + Tally.DocumentsSkipped;
     }
 
     private readonly Dictionary<string, PagedPull> _pulls = [];
+
+    /// <summary>
+    /// The read of each paged collection, which both passes share and the last one drops. A job resumed from its
+    /// <see cref="Checkpoint"/> starts a new one, so it takes a copy whose record's own <c>_id</c> was served before
+    /// the pause.
+    /// </summary>
+    private readonly Dictionary<string, object> _readers = [];
+
+    /// <summary>
+    /// How far past a copy that names another record (<see cref="NightscoutDocumentReader{T}.AwaitedRecord"/>) an API
+    /// read goes, from newest to oldest, before it stores the copy. The record itself is stored first if it comes in
+    /// that time, or on the same page.
+    /// </summary>
+    /// <remarks>
+    /// The two copies of a record have the same time unless one was moved, so they are apart by a page's edge at the
+    /// most. A copy is not kept to the end of the collection: on a source that mints an <c>_id</c> for each upload
+    /// nearly every document names another, so that would hold the whole history in memory and its newest records
+    /// back until the last. Two copies further apart than this, or on either side of the edge of an
+    /// <see cref="ImportPass"/>, become two records when the record was not stored before the import.
+    /// </remarks>
+    private static readonly TimeSpan CopyWait = TimeSpan.FromDays(1);
 
     private async Task MigratePagedCollectionAsync<T>(
         HttpClient httpClient,
@@ -2182,6 +2244,9 @@ internal class MigrationJob
         BeginCollection(collection.Name, collection.Label);
         if (!_pulls.TryGetValue(collection.Name, out var pull))
             _pulls[collection.Name] = pull = new PagedPull { KnownTotal = Progress(collection.Name).TotalDocuments };
+        if (!_readers.TryGetValue(collection.Name, out var held))
+            _readers[collection.Name] = held = new NightscoutDocumentReader<T>();
+        var reader = (NightscoutDocumentReader<T>)held;
 
         using var scope = CreateTenantScope();
         var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
@@ -2190,15 +2255,26 @@ internal class MigrationJob
         long Expected() => pull.KnownTotal > 0 ? Math.Max(pull.KnownTotal - pull.OutsideWindow, pull.Seen) : 0;
 
         var window = pass.Window;
+        var top = pull.Bound ?? window.To + collection.Cursor.Envelope;
+        var waiting = new List<(DateTime At, T Document)>();
         var pages = BackwardTimePager.PageAsync<T>(
             from: window.From - collection.Cursor.Envelope,
-            to: pull.Bound ?? window.To + collection.Cursor.Envelope,
+            to: top,
             collection.PageSize,
             BackwardTimePager.WidestPageSize(collection.PageSize),
             async (bound, count) =>
             {
+                // A copy that waits is not stored, so the checkpoint stays at the newest of them, and a second
+                // above it: a source that compares created_at as text can sort a record above its own time.
+                pull.Bound = waiting.Count > 0
+                    ? TimeBounds.Later(waiting.Max(w => w.At).AddSeconds(1), bound)
+                    : bound;
+
+                // Only a lower bound is a step on. A slice whose checkpoint would be the one it began at reads
+                // further, until the read is far enough past what waits.
+                _advanced |= pull.Bound < top;
+
                 // A reply serving nothing ends the paging, which is how the slice stops here.
-                pull.Bound = bound;
                 if (await PauseAsync(ct))
                     return new TimePage<T>([], 0);
 
@@ -2210,7 +2286,10 @@ internal class MigrationJob
                 var documents = await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(
                     httpClient, url, collection.Label, ct);
 
-                var (parsed, newlyFailed) = ParseDocuments<T>(documents, collection.Label, pull.PageNumber, pull.FailedIds);
+                // The whole range, not the pass's: a record the other pass takes is a record of this import.
+                var (parsed, newlyFailed) = ParseDocuments(
+                    documents, reader, collection.Label, pull.PageNumber, pull.FailedIds,
+                    d => collection.Cursor.Within(d, _window));
                 pull.Failed += newlyFailed;
                 return new TimePage<T>(parsed, documents.Length);
             },
@@ -2224,44 +2303,91 @@ internal class MigrationJob
             "Migration",
             collection.Name);
 
-        await foreach (var served in pages)
+        async Task StorePageAsync(T[] page)
         {
-            var page = served
-                .Where(d => collection.Cursor.Within(d, window)
-                    && (!collection.Cursor.Within(d, s_noInstant) || d.Id is not { Length: > 0 } id || pull.UndatedIds.Add(id)))
-                .ToArray();
+            if (page.Length == 0)
+                return;
 
-            // Another pass takes what this one's part of the range turns away. Both passes can be
-            // served a record just outside the whole range, so it is counted by id.
-            pull.OutsideWindow += served.Count(d => !collection.Cursor.Within(d, _window)
-                && (d.Id is not { Length: > 0 } id || pull.OutsideIds.Add(id)));
-            if (page.Length > 0)
+            try
             {
-                try
+                var before = pull.Tally.DocumentsSkipped;
+                pull.Tally = pull.Tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
+                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
+                pull.Tally = pull.Tally with
                 {
-                    var before = pull.Tally.DocumentsSkipped;
-                    pull.Tally = pull.Tally.Add(await decompose(page, ct), collection.OneRecordPerDocument);
-                    pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
-                    ObserveDataWatermark(collection.Cursor.Newest(page));
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-                {
-                    _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
-                    pull.Failed += page.Length;
-                }
+                    DosesNotTaken = pull.Tally.DosesNotTaken + CountDosesNotTaken(page, reader, pull.DosesNotTakenIds),
+                };
+                ObserveDataWatermark(collection.Cursor.Newest(page));
             }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
+                pull.Failed += page.Length;
+            }
+        }
 
+        T[] Release(Func<(DateTime At, T Document), bool> due)
+        {
+            T[] released = [.. waiting.Where(due).Select(w => w.Document)];
+            waiting.RemoveAll(w => due(w));
+            return released;
+        }
+
+        async Task StoreWaitingAsync()
+        {
+            await StorePageAsync(Release(_ => true));
             UpdateCollectionProgress(collection.Name, Expected(), pull.Migrated, pull.Failed, false, pull.Tally);
-            UpdateOverallProgress();
-            _advanced = true;
+        }
+
+        try
+        {
+            await foreach (var served in pages)
+            {
+                var page = served
+                    .Where(d => collection.Cursor.Within(d, window)
+                        && (!collection.Cursor.Within(d, s_noInstant) || d.Id is not { Length: > 0 } id || pull.UndatedIds.Add(id)))
+                    .ToArray();
+
+                // Another pass takes what this one's part of the range turns away. Both passes can be
+                // served a record just outside the whole range, so it is counted by id.
+                pull.OutsideWindow += served.Count(d => !collection.Cursor.Within(d, _window)
+                    && (d.Id is not { Length: > 0 } id || pull.OutsideIds.Add(id)));
+
+                var storing = new List<T>(page.Length);
+                foreach (var document in page)
+                {
+                    // A document with no time has no place in the read to wait for.
+                    if (reader.AwaitedRecord(document) is not null && collection.Cursor.Oldest([document]) is { } at)
+                        waiting.Add((at, document));
+                    else
+                        storing.Add(document);
+                }
+
+                var readTo = collection.Cursor.Oldest(served);
+                storing.AddRange(Release(w => reader.AwaitedRecord(w.Document) is null || w.At > readTo + CopyWait));
+                await StorePageAsync([.. storing]);
+
+                UpdateCollectionProgress(collection.Name, Expected(), pull.Migrated, pull.Failed, false, pull.Tally);
+                UpdateOverallProgress();
+            }
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            // A collection that fails is not read again, so what waits has no later slice to be stored in.
+            await StoreWaitingAsync();
+            _readers.Remove(collection.Name);
+            throw;
         }
 
         if (_paused)
             return;
 
+        await StoreWaitingAsync();
         pull.Bound = null;
         if (!pass.Last)
             return;
+
+        _readers.Remove(collection.Name);
 
         // A finished collection holds what the source served, whatever it counted beforehand.
         UpdateCollectionProgress(collection.Name, pull.Seen, pull.Migrated, pull.Failed, true, pull.Tally);
@@ -2273,8 +2399,9 @@ internal class MigrationJob
                 pull.KnownTotal - pull.OutsideWindow, collection.Label, pull.Seen);
         }
         _logger.LogInformation(
-            "Migrated {Count} {Collection} via API as {Stored} records, skipped {Unsupported} of an unsupported kind and {Deleted} deleted records",
-            pull.Migrated, collection.Label, pull.Tally.RecordsStored, pull.Tally.DocumentsSkippedUnsupported, pull.Tally.RecordsSkippedDeleted);
+            "Migrated {Count} {Collection} via API as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs and {Deleted} deleted records",
+            pull.Migrated, collection.Label, pull.Tally.RecordsStored, pull.Tally.DocumentsSkippedUnsupported,
+            pull.Tally.DocumentsSkippedEmptyDose, pull.Tally.RecordsSkippedDeleted);
     }
 
     private async Task MigrateProfilesViaApiAsync(
@@ -2301,8 +2428,6 @@ internal class MigrationJob
                     return null;
                 }
             },
-            doc => StringProperty(doc, "_id"),
-            doc => StringProperty(doc, "startDate"),
             ct);
 
         if (history is null)
@@ -2313,7 +2438,7 @@ internal class MigrationJob
         }
 
         var documents = history.ToArray();
-        var (profiles, newlyFailed) = ParseDocuments<Profile>(documents, collectionName, 1, []);
+        var (profiles, newlyFailed) = ParseDocuments(documents, new NightscoutDocumentReader<Profile>(), collectionName, 1, []);
         totalFailed += newlyFailed;
 
         UpdateCollectionProgress(collectionName, documents.Length, 0, totalFailed, false);
@@ -2354,13 +2479,6 @@ internal class MigrationJob
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
     }
 
-    private static string? StringProperty(System.Text.Json.JsonElement document, string name) =>
-        document.ValueKind == System.Text.Json.JsonValueKind.Object
-        && document.TryGetProperty(name, out var value)
-        && value.ValueKind == System.Text.Json.JsonValueKind.String
-            ? value.GetString()
-            : null;
-
     private async Task MigrateFoodViaApiAsync(
         HttpClient httpClient,
         NocturneDbContext dbContext,
@@ -2377,6 +2495,7 @@ internal class MigrationJob
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
         var servedIds = new HashSet<string>(StringComparer.Ordinal);
         string[]? previousPage = null;
+        var reader = new NightscoutDocumentReader<Food>();
 
         for (var pageNumber = 1; ; pageNumber++)
         {
@@ -2394,7 +2513,7 @@ internal class MigrationJob
             if (previousPage is not null && served.SequenceEqual(previousPage)) break;
             previousPage = served;
 
-            var (parsed, newlyFailed) = ParseDocuments<Food>(documents, collectionName, pageNumber, failedIds);
+            var (parsed, newlyFailed) = ParseDocuments(documents, reader, collectionName, pageNumber, failedIds);
             totalFailed += newlyFailed;
 
             var foods = parsed.Where(f => f.Id is not { Length: > 0 } id || servedIds.Add(id)).ToArray();
@@ -2553,6 +2672,8 @@ internal class MigrationJob
         var window = _window;
         var tally = new DecompositionTally();
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
+        var dosesNotTakenIds = new HashSet<string>(StringComparer.Ordinal);
+        var reader = new NightscoutDocumentReader<T>();
 
         using var scope = CreateTenantScope();
         var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
@@ -2584,8 +2705,10 @@ internal class MigrationJob
             }
             if (documents.Count == 0) continue;
 
-            var (parsed, newlyFailed) = ParseDocuments<T>([.. documents], collection.Label, batchNumber, failedIds);
+            var (parsed, newlyFailed) = ParseDocuments(
+                [.. documents], reader, collection.Label, batchNumber, failedIds, d => collection.Cursor.Within(d, window));
             totalFailed += newlyFailed;
+            await ServeStoredRecordsAsync(source, parsed, reader, d => collection.Cursor.Within(d, window), ct);
 
             // The collection is streamed whole, so the count holds what the window turns away.
             var page = parsed.Where(d => collection.Cursor.Within(d, window)).ToArray();
@@ -2596,8 +2719,9 @@ internal class MigrationJob
                 try
                 {
                     var before = tally.DocumentsSkipped;
-                    tally = tally.Add(await decompose(page, ct), collection.OneRecordPerDocument);
+                    tally = tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
                     totalMigrated += page.Length - (tally.DocumentsSkipped - before);
+                    tally = tally with { DosesNotTaken = tally.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) };
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -2616,9 +2740,62 @@ internal class MigrationJob
         UpdateCollectionProgress(collection.Name,
             totalMigrated + totalFailed + tally.DocumentsSkipped, totalMigrated, totalFailed, true, tally);
         _logger.LogInformation(
-            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind and {Deleted} deleted records",
-            totalMigrated, collection.Label, tally.RecordsStored, tally.DocumentsSkippedUnsupported, tally.RecordsSkippedDeleted);
+            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs and {Deleted} deleted records",
+            totalMigrated, collection.Label, tally.RecordsStored, tally.DocumentsSkippedUnsupported,
+            tally.DocumentsSkippedEmptyDose, tally.RecordsSkippedDeleted);
     }
+
+    /// <summary>
+    /// Counts as served, in <paramref name="reader"/>, each record that a document of <paramref name="batch"/> awaits
+    /// (<see cref="NightscoutDocumentReader{T}.AwaitedRecord"/>), <paramref name="source"/> holds, wherever in the
+    /// collection it is, and the import <paramref name="takes"/>. One query for the batch, which reads ids and times
+    /// alone. A record whose times cannot be read counts as served, as one that cannot be read at all does.
+    /// </summary>
+    private static async Task ServeStoredRecordsAsync<T>(
+        IMongoCollection<BsonDocument> source, T[] batch, NightscoutDocumentReader<T> reader, Func<T, bool> takes,
+        CancellationToken ct)
+        where T : class
+    {
+        var forms = batch
+            .Select(reader.AwaitedRecord)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .SelectMany(id => LegacyIdCase.UpstreamForms(id).Select(form => (BsonValue)form)
+                .Concat(ObjectId.TryParse(id, out var objectId) ? [objectId] : Array.Empty<BsonValue>()))
+            .ToList();
+        if (forms.Count == 0)
+            return;
+
+        using var stored = await source.FindAsync(
+            Builders<BsonDocument>.Filter.In("_id", forms),
+            new FindOptions<BsonDocument> { Projection = s_idAndTimes },
+            ct);
+        while (await stored.MoveNextAsync(ct))
+        {
+            foreach (var record in stored.Current)
+            {
+                if (Taken(record))
+                    reader.Serve(record["_id"].ToString()!);
+            }
+        }
+
+        bool Taken(BsonDocument record)
+        {
+            try
+            {
+                return takes(ReadDocument<T>(record));
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or OverflowException or ArgumentOutOfRangeException)
+            {
+                return true;
+            }
+        }
+    }
+
+    /// <summary>A record's <c>_id</c> and every field a model of a paged collection takes its time from.</summary>
+    private static readonly ProjectionDefinition<BsonDocument> s_idAndTimes = Builders<BsonDocument>.Projection
+        .Include("_id").Include("created_at").Include("eventTime").Include("timestamp").Include("date")
+        .Include("dateString").Include("mills");
 
     /// <summary>
     /// Renders a stored document the way Nightscout's API serves it: an ObjectId as its hex string
@@ -2746,7 +2923,7 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var profile = ReadDocument<Profile>(ToNightscoutJson(doc))!;
+        var profile = ReadDocument<Profile>(doc);
         if (string.IsNullOrEmpty(profile.Id))
             profile.Id = Guid.CreateVersion7().ToString();
         profile.DefaultProfile ??= "Default";
@@ -2772,7 +2949,7 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var food = ReadDocument<Food>(ToNightscoutJson(doc))!;
+        var food = ReadDocument<Food>(doc);
         if (!await ImportableAsync(dbContext, food, ct))
             return;
 

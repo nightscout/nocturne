@@ -562,6 +562,34 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Carbs.Should().Be(45);
     }
 
+    /// <summary>
+    /// The new carbs hold the sync key of the carbs the batch re-types, so outside an import their own write deletes
+    /// that row, apart from the drops after it.
+    /// </summary>
+    [Fact]
+    public async Task An_import_deletes_no_row_when_a_record_holds_the_sync_key_of_one_the_batch_retypes()
+    {
+        async Task ImportAsync(params Treatment[] treatments)
+        {
+            using (NightscoutImport.Begin())
+                await Decomposer().DecomposeBatchAsync(treatments, WriteOrigin.Backfill);
+        }
+
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        SeedSpan("span-1");
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45), Reclassified("span-1"));
+
+        _context.ChangeTracker.Clear();
+        (await DeletedRowsAsync()).Should().Be(0);
+        (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped", "the re-type was applied");
+        (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId.Should().Be("span-1");
+        (await _context.StateSpans.CountAsync()).Should().Be(1);
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Carbs.Should().Be(45);
+    }
+
     private static Treatment Reclassified(string id) =>
         new() { Id = id, EventType = "Correction Bolus", Mills = At, Insulin = 1 };
 

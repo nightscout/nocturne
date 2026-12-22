@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -12,6 +11,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
@@ -71,6 +71,67 @@ public class NightscoutTreatmentReconcileTests
 
         harness.Lookups.Should().Contain([$"find[_id]={LoopKept}", $"find[_id]={LoopGone}", $"find[id]={LoopGone}"]);
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([LoopGone]);
+    }
+
+    private const string UnreadableText = "synthetic text of a document";
+
+    /// <summary>A treatment whose <c>eventType</c> is a list, which no treatment can be read with.</summary>
+    private static string Unreadable(string? mongoId, DateTimeOffset at) =>
+        $$"""{{{(mongoId is null ? "" : $"\"_id\":\"{mongoId}\",")}}"boluscalc":"{{UnreadableText}}","created_at":"{{at.UtcDateTime:o}}"}""";
+
+    /// <summary>
+    /// The rest of the page is published, the run counts what it left out and still succeeds, and the document's
+    /// stored row stays: the source holds it.
+    /// </summary>
+    [Fact]
+    public async Task An_unreadable_document_is_left_out_and_counted_and_its_stored_row_is_not_deleted()
+    {
+        var harness = new Harness
+        {
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-2)), Unreadable(LoopGone, Now.AddMinutes(-3))],
+            Stored = [LoopKept, LoopGone],
+        };
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        result.ItemsUnreadable.Should().Be(1, "every page that served it holds the one document");
+        harness.CrawledIds.Should().Contain(LoopKept);
+        harness.Deleted.Should().BeEmpty();
+        var warnings = harness.Log.Warnings.Where(w => w.Contains("could not be read", StringComparison.Ordinal)).ToList();
+        warnings.Should().HaveCount(harness.TreatmentReads, "each page is logged once")
+            .And.OnlyContain(w => w.Contains("1 at $.boluscalc"));
+        harness.Log.Text.Should().NotContain(t => t.Contains(UnreadableText));
+    }
+
+    /// <summary>With no id to read, the document could be any stored row the read did not return.</summary>
+    [Fact]
+    public async Task A_missing_row_is_not_deleted_while_a_document_near_it_cannot_be_read_and_names_no_id()
+    {
+        var harness = new Harness
+        {
+            Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30)), Unreadable(null, Now.AddMinutes(-30))],
+            Stored = [TrioKept, TrioGone],
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_page_of_which_nothing_can_be_read_fails_the_sync_and_deletes_nothing()
+    {
+        var harness = new Harness
+        {
+            Upstream = [Unreadable(LoopKept, Now.AddMinutes(-2)), Unreadable(LoopGone, Now.AddMinutes(-3))],
+            Stored = [LoopKept, LoopGone],
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+
+        harness.CrawledIds.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
     }
 
     [Fact]
@@ -503,6 +564,8 @@ public class NightscoutTreatmentReconcileTests
         /// <summary>What the connector remembers of its lookups; give two harnesses one to share it.</summary>
         public NightscoutLookups LookupMemory { get; init; } = new();
 
+        public ListLogger<NightscoutConnectorService> Log { get; } = new();
+
         public Guid Tenant { get; init; } = SettableTenantAccessor.DefaultTenantId;
 
         public string Url { get; init; } = $"https://{Guid.NewGuid():N}.ns.example";
@@ -672,7 +735,7 @@ public class NightscoutTreatmentReconcileTests
             return new NightscoutConnectorService(
                 new HttpClient(this),
                 Mock.Of<IConnectorServerResolver<NightscoutConnectorConfiguration>>(),
-                NullLogger<NightscoutConnectorService>.Instance,
+                Log,
                 Mock.Of<IRetryDelayStrategy>(),
                 registration.Object,
                 LookupMemory,

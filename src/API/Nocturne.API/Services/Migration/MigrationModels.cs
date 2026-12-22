@@ -208,7 +208,8 @@ public record CollectionProgress
     public long TotalDocuments { get; init; }
 
     /// <summary>
-    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/> and
+    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/>,
+    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedInsulinNotTaken"/> and
     /// <see cref="DocumentsSkippedDeleted"/>.
     /// </summary>
     public long DocumentsMigrated { get; init; }
@@ -221,6 +222,24 @@ public record CollectionProgress
     public long DocumentsSkippedUnsupported { get; init; }
 
     /// <summary>
+    /// Doses that name neither insulin nor carbohydrates and nothing else to store, so nothing was written for
+    /// them. A dose that names an insulin of zero is stored.
+    /// </summary>
+    public long DocumentsSkippedEmptyDose { get; init; }
+
+    /// <summary>
+    /// Treatments with nothing else to store than the insulin that was not taken from them. Each is one of
+    /// <see cref="DosesNotTaken"/>.
+    /// </summary>
+    public long DocumentsSkippedInsulinNotTaken { get; init; }
+
+    /// <summary>
+    /// Treatments that hold insulin Nocturne did not take (<see cref="Nocturne.Core.Models.Treatment.InsulinNotTaken"/>), whether or not
+    /// another part of them, such as the carbs of a meal, was stored.
+    /// </summary>
+    public long DosesNotTaken { get; init; }
+
+    /// <summary>
     /// Documents whose one record was not written because the user had deleted it. Only a collection
     /// whose documents each become a single record can say this; elsewhere see
     /// <see cref="RecordsSkippedDeleted"/>.
@@ -231,7 +250,9 @@ public record CollectionProgress
     /// Documents that need no further work: migrated or skipped. What the collection's progress is
     /// measured by.
     /// </summary>
-    public long DocumentsProcessed => DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedDeleted;
+    public long DocumentsProcessed =>
+        DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken
+        + DocumentsSkippedDeleted;
 
     /// <summary>
     /// <see cref="DocumentsProcessed"/> as a share of <see cref="TotalDocuments"/>; a finished
