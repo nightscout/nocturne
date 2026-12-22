@@ -217,7 +217,8 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
         await _rig.Worker.TickAsync(CancellationToken.None);
         await ReconnectAsync();
 
-        (await send.WaitAsync(Wait)).MessageId.Should().Be("904");
+        var result = await send.WaitAsync(Wait);
+        (result.Ok, result.Error, result.MessageId).Should().Be((true, null, "904"));
         sent.Should().Equal("alert-reset");
     }
 

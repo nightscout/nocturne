@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -161,6 +162,41 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
         retrievedActivity!.Id.Should().Be(activityId);
         retrievedActivity.Type.Should().Be(newActivity.Type);
         retrievedActivity.Description.Should().Be(newActivity.Description);
+    }
+
+    [Fact]
+    public async Task GetActivity_ThatOnlyNamesWhoEnteredIt_ServesTheNameAndNoDataSource()
+    {
+        var created = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/activity", new { type = "exercise", duration = 25, enteredBy = "xdrip" });
+        created.EnsureSuccessStatusCode();
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())![0]!["_id"]!.GetValue<string>();
+
+        var v1 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/activity"))![0]!.AsObject();
+        var v4 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/activity/{id}"))!.AsObject();
+
+        v1["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v1.ContainsKey("data_source").Should().BeFalse();
+        v4["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v4["data_source"].Should().BeNull();
+    }
+
+    /// <summary>The longest name <c>UpsertActivityRequestValidator</c> accepts fits every table an activity can go to.</summary>
+    [Theory]
+    [InlineData("""{"type":"exercise","duration":25""")]
+    [InlineData("""{"type":"sleep","duration":480""")]
+    [InlineData("""{"type":"hr-bpm","bpm":70""")]
+    [InlineData("""{"type":"steps-total","metric":100""")]
+    public async Task CreateActivities_WithTheLongestNameAccepted_StoresItWhateverTheActivityBecomes(string fields)
+    {
+        var name = new string('n', RecordColumnLengths.HealthSampleLabel);
+        var at = DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds();
+
+        var created = await PostJsonAsync($$"""[{{fields}},"mills":{{at}},"timeStamp":{{at}},"enteredBy":"{{name}}"}]""");
+        created.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/activity"))!.AsArray();
+        served.Should().ContainSingle().Which!["enteredBy"]!.GetValue<string>().Should().Be(name);
     }
 
     [Fact]
