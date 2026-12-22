@@ -2231,7 +2231,7 @@ fn window_case(payload: BoxedStrategy<Value>) -> BoxedStrategy<Case> {
         1 => select(vec![719i64, 720, 721, 900]),
     ];
     let steps = vec(
-        select(vec![300i64, 300, 300, 300, 600, 900, 1200, 2400]),
+        select(vec![300i64, 300, 300, 300, 600, 720, 721, 900, 1200, 2400]),
         0..=12,
     );
     (

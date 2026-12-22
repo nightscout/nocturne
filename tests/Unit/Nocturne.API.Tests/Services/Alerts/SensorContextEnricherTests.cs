@@ -110,8 +110,8 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(7)),
-            "it arrived 4 minutes ago, so it counts for 7 more");
+        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(8)),
+            "it arrived 4 minutes ago, so it counts for 8 more");
     }
 
     [Theory]
