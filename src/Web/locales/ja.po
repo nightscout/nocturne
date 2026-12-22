@@ -65404,11 +65404,10 @@ msgid_plural "# doses were not added because they have no insulin and no carbs."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/lib/components/shared/SkippedRecordsNote.svelte
-msgid "# dose of insulin was left out because Nocturne could not read the amount from Nightscout."
-msgid_plural "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# dose of insulin was left out because Nocturne could not read the amount from Nightscout."
+#~ msgid_plural "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #: src/lib/stores/status-pills.svelte.ts
 msgid "Calculated"
@@ -65446,3 +65445,15 @@ msgstr ""
 #: src/lib/components/members/RolesSection.svelte
 msgid "A team that has this role changed at the same time. Try again."
 msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# dose was left out because Nocturne could not read the amount from Nightscout."
+msgid_plural "# doses were left out because Nocturne could not read the amounts from Nightscout."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
+msgid_plural "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
+msgstr[0] ""
+msgstr[1] ""
