@@ -362,8 +362,9 @@ public interface IStatisticsService
     /// <param name="windowDays">Length of the requested window in days, which sets the reliability minimum. A caller with no window passes 14.</param>
     /// <param name="timeZone">Zone in which readings are counted into days of data. Without it, UTC.</param>
     /// <param name="deviceEvents">The period's device events, from which
-    /// <see cref="DataQuality.SensorWarmups"/> counts the sensor sessions begun, recorded or inferred,
-    /// one per change however many sources logged it. Without them it is null: not counted.</param>
+    /// <see cref="DataQuality.SensorWarmups"/> counts the new sensors, recorded or inferred,
+    /// one per change however many sources logged it; a transmitter and sensor insert is not one
+    /// (<see cref="DeviceRenewals"/>). Without them it is null: not counted.</param>
     /// <param name="entries">Glucose readings.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="carbIntakes">Carb intakes.</param>

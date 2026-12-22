@@ -271,6 +271,54 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
         stored.Duration.Should().Be(45);
     }
 
+    /// <summary>The v1 save dates an activity that names no time by its receipt, as Nightscout does.</summary>
+    [Theory]
+    [InlineData("v4", "Exercise", true)]
+    [InlineData("v4", "sleep", true)]
+    [InlineData("v1", "Exercise", false)]
+    public async Task UpdateActivity_WithNoTime_KeepsTheStoredTimeInV4Only(string version, string type, bool kept)
+    {
+        var mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds();
+        var create = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/activity", new Activity { Type = type, Duration = 30, Mills = mills });
+        create.StatusCode.Should().Be(HttpStatusCode.OK);
+        var id = (await create.Content.ReadFromJsonAsync<Activity[]>())![0].Id;
+
+        var put = await AuthenticatedClient.PutAsJsonAsync(
+            $"/api/{version}/activity/{id}", new { type, duration = 45, notes = "edited" });
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var stored = await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v4/activity/{id}");
+        (stored!.Notes, stored.Duration).Should().Be(("edited", (double?)45));
+        if (kept)
+            stored.Mills.Should().Be(mills);
+        else
+            stored.Mills.Should().BeGreaterThan(mills);
+    }
+
+    [Fact]
+    public async Task UpdateActivity_ByAClampedMember_OfAHiddenSessionWithNoTime_IsRefusedAsAnUnknownIdIs()
+    {
+        var mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds();
+        var create = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/activity", new Activity { Type = "sleep", Duration = 30, Mills = mills });
+        create.StatusCode.Should().Be(HttpStatusCode.OK);
+        var id = (await create.Content.ReadFromJsonAsync<Activity[]>())![0].Id;
+        using var clamped = await CreateHistoryClampedClientAsync();
+
+        foreach (var named in new[] { id, Guid.NewGuid().ToString() })
+        {
+            var put = await clamped.PutAsJsonAsync($"/api/v4/activity/{named}", new { type = "sleep", notes = "edited" });
+
+            put.StatusCode.Should().Be(HttpStatusCode.BadRequest, await put.Content.ReadAsStringAsync());
+            var problem = await put.Content.ReadFromJsonAsync<JsonElement>();
+            problem.GetProperty("detail").GetString().Should().Be("Timestamp is required");
+        }
+
+        var stored = await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v4/activity/{id}");
+        (stored!.Mills, stored.Notes).Should().Be((mills, (string?)null));
+    }
+
     [Fact]
     public async Task SaveActivity_WithAnArray_IsRefused()
     {

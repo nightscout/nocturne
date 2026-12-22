@@ -712,21 +712,23 @@ public class StateSpanRepository : IStateSpanRepository
         await settlement.SaveAsync(SaveAsync, cancellationToken);
 
         IReadOnlyList<StateSpanUpsert> committed =
-            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
-        await PublishCommittedAsync(
-            RecordsChanged.Of<StateSpan>(
-                origin,
-                created: [.. committed.Where(u => u.Outcome == UpsertOutcome.Created).Select(u => u.Span)],
-                updated: [.. committed.Where(u => u.Outcome == UpsertOutcome.Updated).Select(u => u.Span)],
-                deleted: vacated),
-            committed);
-
+            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
+        var writtenRows = written.Where(w => w.Outcome is UpsertOutcome.Created or UpsertOutcome.Updated).Select(w => w.Row).ToList();
+        var hiddenCopies = writtenRows.Where(row => row.IsDuplicate).Select(row => row.Id).ToHashSet();
+        IReadOnlyList<StateSpanEntity> moved = [];
         if (inserted.Count > 0)
         {
             try
             {
-                await _linker.DeduplicateBatchAsync(
+                var linked = await _linker.DeduplicateBatchAsync(
                     RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken);
+                if (linked is not null)
+                {
+                    hiddenCopies.ExceptWith(linked.Promoted);
+                    hiddenCopies.UnionWith(linked.Hidden);
+                    if (origin == WriteOrigin.Live)
+                        moved = await MovedBesideAsync(db, linked, [.. writtenRows.Select(row => row.Id)], cancellationToken);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -734,14 +736,41 @@ public class StateSpanRepository : IStateSpanRepository
             }
             catch (OperationCanceledException ex)
             {
+                await PublishCommittedAsync(Written(), committed);
                 CommittedWrite.Attach(ex, committed);
                 throw;
             }
-
-            await PublishCommittedAsync(RecordsChanged.Of<StateSpan>(origin), committed);
         }
 
+        await PublishCommittedAsync(Written(), committed);
         return [.. committed];
+
+        RecordsChanged Written() => new(
+        [
+            new RecordTypeChange(
+                typeof(StateSpan),
+                origin,
+                [.. committed.Where(u => u.Outcome == UpsertOutcome.Created).Select(u => u.Span)],
+                [
+                    .. committed.Where(u => u.Outcome == UpsertOutcome.Updated).Select(u => u.Span),
+                    .. moved.Where(row => !hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel),
+                ],
+                vacated)
+            {
+                Hidden = hiddenCopies,
+                Replaced = [.. moved.Where(row => hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
+            },
+        ]);
+    }
+
+    /// <summary>The stored spans outside <paramref name="written"/> that <paramref name="linked"/> hid or made reads show.</summary>
+    private static async Task<IReadOnlyList<StateSpanEntity>> MovedBesideAsync(
+        NocturneDbContext db, DeduplicationBatchResult linked, Guid[] written, CancellationToken ct)
+    {
+        Guid[] moved = [.. linked.Hidden.Union(linked.Promoted).Except(written)];
+        return moved.Length == 0
+            ? []
+            : await db.StateSpans.AsNoTracking().Where(s => moved.Contains(s.Id)).ToListAsync(ct);
     }
 
     /// <summary>
@@ -891,7 +920,12 @@ public class StateSpanRepository : IStateSpanRepository
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
     /// was sent, since nothing the row holds is the writer's to read.
     /// </summary>
-    private static StateSpan AsSent(StateSpan sent) => StateSpanMapper.ToDomainModel(StateSpanMapper.ToEntity(sent));
+    private static StateSpan AsSent(StateSpanEntity row, StateSpan sent)
+    {
+        var span = StateSpanMapper.ToDomainModel(StateSpanMapper.ToEntity(sent));
+        span.RecordId = row.Id;
+        return span;
+    }
 
     /// <summary>
     /// Update an existing state span
