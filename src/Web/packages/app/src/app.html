@@ -23,6 +23,10 @@
         } catch (e) {}
         if (stored === "still" || stored === "off") root.dataset.nwcPresentation = stored;
         if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
+        // FirstReadingGuard.svelte
+        var served = document.querySelector('meta[name="reading-served-at"]');
+        if (served && Math.abs(Date.now() - Number(served.content)) > 60000)
+          root.dataset.oldDocument = "";
       })();
     </script>
   </head>

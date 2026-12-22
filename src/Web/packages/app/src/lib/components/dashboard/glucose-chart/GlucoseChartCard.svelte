@@ -51,7 +51,6 @@
     dateRange?: { from: Date | string; to: Date | string };
     initialChartData?: TransformedChartData | null;
     initialWindowStart?: number;
-    streamedHistoricalData?: Promise<TransformedChartData | null>;
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -80,7 +79,6 @@
     dateRange,
     initialChartData,
     initialWindowStart,
-    streamedHistoricalData,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -164,9 +162,6 @@
     },
     get initialWindowStart() {
       return initialWindowStart;
-    },
-    get streamedHistoricalData() {
-      return streamedHistoricalData;
     },
     get externalPredictionData() {
       return externalPredictionData;

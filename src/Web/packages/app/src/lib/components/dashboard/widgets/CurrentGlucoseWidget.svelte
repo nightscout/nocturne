@@ -105,7 +105,7 @@
       </p>
     {:else}
       <p
-        class="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
+        class="first-reading flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
         title={time(lastUpdated)}
       >
         {#if isStale}
@@ -159,7 +159,7 @@
 {/snippet}
 
 <WidgetCard title="Current glucose" subtitleSnippet={lastReading}>
-  <div class="flex flex-col gap-3">
+  <div class="first-reading flex flex-col gap-3">
     <!-- The dashboard header hands this mark over while the widget carries the reading;
          see routes/(authenticated)/+page.svelte. -->
     <div

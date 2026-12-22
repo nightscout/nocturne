@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
-const { renderPlotSnapshot } = vi.hoisted(() => ({
+const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
   renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
+  summary: { reads: 0, error: null as Error | null },
+}));
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
+  getSummary: () => {
+    summary.reads++;
+    return summary.error
+      ? remoteQueryError(summary.error)
+      : remoteQuery(() => ({ current: { mills: 1_000, sgv: 104 } }));
+  },
 }));
 vi.mock("#lib/server/plot-snapshot.js", () => ({ renderPlotSnapshot, hasPlotSize: () => true }));
 
@@ -39,7 +49,8 @@ function runLoad(
     plotSnapshot: string | null;
     initialUiSettings: unknown;
     initialPredictionsAvailable: boolean | null;
-    streamed: { historicalChartData: Promise<unknown> };
+    initialWindowStart: number;
+    firstReading: { sgv: number } | null;
   }>;
 }
 
@@ -96,6 +107,34 @@ describe("dashboard page load", () => {
     renderPlotSnapshot.mockClear();
     getUISettings.mockClear();
     getStatus.mockClear();
+    summary.reads = 0;
+    summary.error = null;
+  });
+
+  it("hands a document the current reading", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toMatchObject({ sgv: 104 });
+  });
+
+  it("still loads the page when the current reading cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    summary.error = new Error("no glucose.read");
+
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toBeNull();
+    expect(data.plotSnapshot).toBe("<svg></svg>");
+  });
+
+  it.each([
+    ["a share host", false, { isShareHost: true }],
+    ["a client navigation's data request", true, {}],
+  ])("does not read the current reading for %s", async (_name, isDataRequest, viewer) => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, isDataRequest, viewer);
+
+    expect(data.firstReading).toBeNull();
+    expect(summary.reads).toBe(0);
   });
 
   it("hands a document the tenant's chart settings and draws the snapshot with them", async () => {
@@ -157,14 +196,16 @@ describe("dashboard page load", () => {
     expect(getMyTenants).toHaveBeenCalledWith(true);
   });
 
-  it("asks for both chart windows without the heart-rate and step series", async () => {
+  it("asks once for 48 hours of chart data, without the heart-rate and step series", async () => {
     const getDashboardChartData = vi.fn().mockResolvedValue({});
 
     const data = await runLoad(getDashboardChartData);
-    await data.streamed.historicalChartData;
 
-    expect(getDashboardChartData).toHaveBeenCalledTimes(2);
-    for (const call of getDashboardChartData.mock.calls) expect(call[3]).toBe(false);
+    expect(getDashboardChartData).toHaveBeenCalledOnce();
+    const [start, end, , healthSeries] = getDashboardChartData.mock.calls[0];
+    expect(end - start).toBe(48 * 60 * 60 * 1000);
+    expect(data.initialWindowStart).toBe(start);
+    expect(healthSeries).toBe(false);
   });
 
   it("does not rerun the layout loads through parent() on a tenant host", async () => {
@@ -195,17 +236,5 @@ describe("dashboard page load", () => {
     await runLoad(getDashboardChartData, false);
 
     expect(getDashboardChartData).not.toHaveBeenCalled();
-  });
-
-  it("starts the historical window before the initial window resolves", async () => {
-    const releases: ((value: unknown) => void)[] = [];
-    const getDashboardChartData = vi.fn(() => new Promise((resolve) => releases.push(resolve)));
-
-    const pending = runLoad(getDashboardChartData);
-    await vi.waitFor(() => expect(getDashboardChartData).toHaveBeenCalledTimes(2), {
-      timeout: 500,
-    });
-    for (const release of releases) release({});
-    await pending;
   });
 });

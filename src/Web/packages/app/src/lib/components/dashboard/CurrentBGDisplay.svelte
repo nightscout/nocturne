@@ -192,7 +192,7 @@
   <h1 class="sr-only">Nocturne</h1>
   <div class="ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
-      <div class="ns-bg-status">
+      <div class="first-reading ns-bg-status">
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
@@ -290,7 +290,7 @@
     <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget}
-        <div class="flex shrink-0 items-center gap-3">
+        <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
             <GlucoseUnavailable
               class="sr-only"

@@ -86,7 +86,7 @@
 
   <!-- Current BG display on the right -->
   {#if realtimeStore}
-    <div class="flex items-center gap-2">
+    <div class="first-reading flex items-center gap-2">
       {#if value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"

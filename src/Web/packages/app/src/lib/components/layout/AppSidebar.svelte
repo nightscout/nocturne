@@ -188,10 +188,17 @@
     class="flex flex-row items-center justify-between p-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
   >
     <div class="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
-      <img src="/logos/nocturne.png" alt="Nocturne" class="h-8 w-8 rounded-lg dark:block hidden" />
+      <!-- Lazy, so the browser skips the one the theme hides. -->
+      <img
+        src="/logos/nocturne.png"
+        alt="Nocturne"
+        loading="lazy"
+        class="h-8 w-8 rounded-lg dark:block hidden"
+      />
       <img
         src="/logos/nocturne-light.png"
         alt="Nocturne"
+        loading="lazy"
         class="h-8 w-8 rounded-lg dark:hidden block"
       />
       <span class="text-lg font-bold">Nocturne</span>

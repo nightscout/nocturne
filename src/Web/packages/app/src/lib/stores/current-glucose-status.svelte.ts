@@ -4,6 +4,7 @@ import type { GlucoseStatus, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
+import type { ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -22,6 +23,8 @@ export interface ReadingIdentity {
   readonly mills?: number;
   readonly sgv?: number | null;
   readonly mgdl?: number | null;
+  /** What the server said of the reading it rendered the document with; see `FirstReading`. */
+  readonly served?: ServedReading;
 }
 
 type Reading = ReadingIdentity | null | undefined;
@@ -36,13 +39,15 @@ function readingKey(reading: Reading): string | undefined {
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
- * query shows whichever answer arrived last, which can be an older one than is held.
+ * query shows whichever answer arrived last, which can be an older one than is held. A server's
+ * query holds no `current`, so there the reading speaks for itself.
  */
 function servedReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
   const answers = [getSummary().current, held];
-  return answers.map((answer) => answer?.current).find((served) => readingKey(served) === key);
+  const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+  return answered ?? reading?.served;
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -295,7 +300,10 @@ export const summaryReads = {
 };
 
 interface ReadingAgeSource {
-  readonly currentEntry: { readonly mills?: number } | null | undefined;
+  readonly currentEntry:
+    | { readonly mills?: number; readonly served?: ServedReading }
+    | null
+    | undefined;
   readonly lastUpdated: number;
   readonly now: number;
 }
@@ -304,7 +312,9 @@ interface ReadingAgeSource {
 export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
   if (!store) return true;
   // With no reading there is nothing the summary could describe, so it is not asked for.
-  const served = store.currentEntry?.mills ? getSummary().current?.staleAfterMills : undefined;
+  const served = store.currentEntry?.mills
+    ? (getSummary().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
+    : undefined;
   return isReadingStale(store.lastUpdated, store.now, served);
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
+import type { ResolveOptions } from "@sveltejs/kit/hooks";
 // @ts-expect-error SvelteKit publishes no types for this entry point.
 import * as kitInternal from "@sveltejs/kit/internal/server";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
@@ -149,7 +150,10 @@ function requestEvent(
  * Runs the hook chain with a resolve standing in for the layouts: it reads the tenant status the
  * way they do, so a request's status calls can be counted end to end.
  */
-async function run(event: RequestEvent, page: () => Response = () => new Response("page")) {
+async function run(
+  event: RequestEvent,
+  page: (options?: ResolveOptions) => Response | Promise<Response> = () => new Response("page")
+) {
   let layoutStatus: App.TenantStatus | null | undefined;
   const state = {
     tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
@@ -157,9 +161,9 @@ async function run(event: RequestEvent, page: () => Response = () => new Respons
   const response = await withRequestStore({ event, state }, () =>
     handle({
       event,
-      resolve: async (resolved) => {
+      resolve: async (resolved, options) => {
         layoutStatus = await getRequestStatus(resolved.locals);
-        return page();
+        return page(options);
       },
     })
   );
@@ -1003,32 +1007,29 @@ describe("hooks: response headers", () => {
     }
   });
 
-  it("keeps the style and font preloads in the Link header and drops the modulepreloads", async () => {
+  it("names the stylesheets and fonts of a page in its Link header", async () => {
     getStatus.mockResolvedValue(ready);
-    const css = '</_app/immutable/assets/0.A.css>; rel="preload"; as="style"; nopush';
-    const font =
-      '</_app/immutable/assets/f.A.woff2>; rel="preload"; as="font"; crossorigin; nopush';
-    const html = '<head><link rel="modulepreload" href="/_app/immutable/chunks/a.js"></head>';
-    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () => {
-      const page = new Response(html, { headers: { "content-type": "text/html" } });
-      page.headers.set(
-        "link",
-        [css, '</_app/immutable/chunks/a.js>; rel="modulepreload"; nopush', font].join(", ")
-      );
-      return page;
-    });
+    const html =
+      '<head><link rel="modulepreload" href="./_app/immutable/chunks/a.js">' +
+      '<link href="./_app/immutable/assets/0.A.css" rel="stylesheet"></head>';
+    const { response } = await run(
+      requestEvent(freshHost(), "/", signedIn),
+      async (options) =>
+        new Response(await options?.transformPageChunk?.({ html, done: true }), {
+          headers: { "content-type": "text/html" },
+        })
+    );
 
-    expect(response.headers.get("link")).toBe([css, font].join(", "));
-    expect(await response.text()).toBe(html);
+    expect(response.headers.get("link")).toBe(
+      '</_app/immutable/assets/0.A.css>; rel="preload"; as="style"'
+    );
   });
 
-  it("removes the Link header when only modulepreloads were in it", async () => {
+  it("sends no Link header with a response that is not a page", async () => {
     getStatus.mockResolvedValue(ready);
-    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () => {
-      const page = new Response("page");
-      page.headers.set("link", '</_app/immutable/chunks/a.js>; rel="modulepreload"; nopush');
-      return page;
-    });
+    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () =>
+      Response.json({})
+    );
 
     expect(response.headers.has("link")).toBe(false);
   });

@@ -17,7 +17,6 @@
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
-  import PeoplePage from "#lib/components/people/PeoplePage.svelte";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
@@ -74,8 +73,8 @@
   const reserveFloatingAction = $derived(canLogEvents());
 </script>
 
-{#if data.tenantless}
-  <PeoplePage />
+{#if data.PeoplePage}
+  <data.PeoplePage />
 {:else}
   <div
     class="@container p-3 @md:p-6 space-y-3 @md:space-y-6 {reserveFloatingAction
@@ -132,7 +131,6 @@
               initialChartData={data.initialChartData}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               initialWindowStart={data.initialWindowStart}
-              streamedHistoricalData={data.streamed?.historicalChartData}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
             />

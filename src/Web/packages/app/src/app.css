@@ -21,6 +21,11 @@
   display: none;
 }
 
+/* See FirstReadingGuard.svelte. */
+:root[data-old-document] .first-reading {
+  visibility: hidden;
+}
+
 /*
  * Global print foundation for report pages.
  *

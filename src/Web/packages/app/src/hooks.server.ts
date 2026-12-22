@@ -51,7 +51,7 @@ import * as js from "@nocturne/translations/js.loader.server.js";
 import { locales } from "@nocturne/translations/data.js";
 import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
-import { dropModulepreloads } from "#lib/server/link-header.js";
+import { earlyHintsLink } from "#lib/server/link-header.js";
 import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 // Await so no request can render before catalogs are registered: a lookup
@@ -698,24 +698,23 @@ function markWrappedHostDocument(html: string): string {
   return html.replace("<html ", `<html ${WRAPPED_HOST_ATTRIBUTE} `);
 }
 
-// The head keeps its modulepreload tags; only the header is trimmed, so Early Hints carry CSS and fonts.
 const rootClassHandle: Handle = async ({ event, resolve }) => {
   // The wrapped host renders the default look for every viewer; see resolveLocale.
   const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
   let marked = !event.locals.isWrappedHost;
+  let link = "";
   const response = await resolve(event, {
+    // Every page's text is in this font, and the browser asks for a font only after the CSS.
+    preload: ({ type, path }) => type === "js" || (type === "font" && path.includes("cabin-latin")),
     transformPageChunk: ({ html }) => {
+      link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(html, cookies, event.locals);
       if (marked || !rendered.includes("<html ")) return rendered;
       marked = true;
       return markWrappedHostDocument(rendered);
     },
   });
-  const link = response.headers.get("link");
-  if (link === null) return response;
-  const trimmed = dropModulepreloads(link);
-  if (trimmed === "") response.headers.delete("link");
-  else response.headers.set("link", trimmed);
+  if (link !== "") response.headers.set("link", link);
   return response;
 };
 

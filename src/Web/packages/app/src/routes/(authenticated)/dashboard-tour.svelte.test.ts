@@ -98,8 +98,9 @@ const pageData: HarnessProps["data"] = {
   plotSnapshot: null,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
+  firstReading: null,
+  PeoplePage: null,
   initialWindowStart: Date.now() - 6 * 60 * 60 * 1000,
-  streamed: { historicalChartData: Promise.resolve(null) },
 };
 
 const chartTip = () => page.getByRole("dialog", { name: "Interactive chart" });

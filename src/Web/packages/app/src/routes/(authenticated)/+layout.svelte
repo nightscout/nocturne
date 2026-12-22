@@ -34,6 +34,7 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
+  import FirstReadingGuard from "#lib/components/layout/FirstReadingGuard.svelte";
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
@@ -83,6 +84,8 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  // svelte-ignore state_referenced_locally
+  if (data.canViewRealtimeData) realtimeStore.firstReading ??= page.data.firstReading ?? null;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally
@@ -262,6 +265,7 @@
   });
 </script>
 
+<FirstReadingGuard reading={page.data.firstReading} />
 <InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider

@@ -5,16 +5,15 @@ import { resolveSingleTenantLanding } from "#lib/utils/tenant-host.js";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
 import { transformChartData, type TransformedChartData } from "@nocturne/charts/core";
 import { hasPlotSize, renderPlotSnapshot } from "#lib/server/plot-snapshot.js";
-import { mergeChartData } from "#lib/utils/chart-data-merge.js";
 import {
   displayPreferenceLayers,
   displayPreferenceSources,
 } from "#lib/server/display-preference-layers.js";
 import { showsPredictions } from "#lib/types/dashboard-widgets.js";
+import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
+import { firstReadingOf, type FirstReading } from "#lib/stores/first-reading.js";
 
-// Hours of data for initial fast load (most recent)
-const INITIAL_HOURS = 6;
-// Total hours to fetch (matches GLUCOSE_CHART_FETCH_HOURS)
+// Hours of data to fetch (matches GLUCOSE_CHART_FETCH_HOURS)
 const TOTAL_HOURS = 48;
 // The live chart's window when the tenant sets none (focusHours in +page.svelte).
 const DEFAULT_LOOKBACK_HOURS = 12;
@@ -27,14 +26,15 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
   // A viewer the layout will redirect to sign-in is left out, so it spends no chart queries.
   const { kind } = classifyRequestHost(request);
   const maybeTenantless = kind === "apex" || kind === "dashboard-slug";
-  const chartData =
+  const chart =
     !maybeTenantless && (locals.isAuthenticated || locals.isShareHost)
       ? loadChartData(apiClient)
       : null;
   // A document's first render draws the chart as it will stay: the window the tenant set and
   // the forecast's room, not the defaults the client queries would correct a second later. A
   // client navigation reads them from those queries' cache.
-  const chartSettings = chartData && !isDataRequest ? loadChartSettings(apiClient) : null;
+  const chartSettings = chart && !isDataRequest ? loadChartSettings(apiClient) : null;
+  const firstReading = chart && !isDataRequest && !locals.isShareHost ? readFirstReading() : null;
 
   // `parent()` in a server data request reruns every ancestor server load, invalidated or not,
   // so a client navigation to the dashboard would repeat the layouts' API calls. Only a host
@@ -58,18 +58,15 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     return { initialChartData: null };
   }
 
-  const loaded = chartData ?? (maybeTenantless ? loadChartData(apiClient) : null);
+  const loaded = chart ?? (maybeTenantless ? loadChartData(apiClient) : null);
   if (!loaded) return { initialChartData: null };
-  const { initialChartData, initialWindowStart, historicalDataPromise } = loaded;
-  const [initialData, settings] = await Promise.all([initialChartData, chartSettings]);
+  const [chartData, settings] = await Promise.all([loaded.chartData, chartSettings]);
 
   // A share or guest viewer reads the owner's presentation, which this load does not fetch.
-  // The live chart first draws both windows merged, so the snapshot waits for the second: the
-  // API answers either in the same time, and both are in this document anyway.
   const plotSnapshot =
     settings && !locals.isShareHost && !locals.isGuestSession && hasPlotSize(cookies)
       ? renderPlotSnapshot({
-          chartData: initialData && mergeChartData(initialData, await historicalDataPromise),
+          chartData,
           nowMs: Date.now(),
           lookbackHours:
             settings.uiSettings?.features?.display?.focusHours ?? DEFAULT_LOOKBACK_HOURS,
@@ -83,14 +80,12 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
       : null;
 
   return {
-    initialChartData: initialData,
+    initialChartData: chartData,
     initialUiSettings: settings?.uiSettings ?? null,
     initialPredictionsAvailable: settings?.predictionsAvailable ?? null,
     plotSnapshot,
-    initialWindowStart,
-    streamed: {
-      historicalChartData: historicalDataPromise,
-    },
+    firstReading: await firstReading,
+    initialWindowStart: loaded.windowStart,
   };
 };
 
@@ -117,50 +112,40 @@ async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
 }
 
 /**
- * Starts the 6h initial window and the 48h historical window concurrently. Each settles to null on
- * failure, so a promise left unawaited by a redirect never rejects unhandled.
+ * The reading the document shows before any script runs. Read through the page's own query, so the
+ * browser starts with the same answer and does not ask again. Null when it cannot be read: the tile
+ * then waits for the browser's read.
+ */
+async function readFirstReading(): Promise<FirstReading | null> {
+  try {
+    return firstReadingOf(await getSummary(), Date.now());
+  } catch (err: unknown) {
+    console.error("Error loading the first reading:", err);
+    return null;
+  }
+}
+
+/**
+ * Starts the chart's whole window as one read. The API answers 48 hours in the time it takes for
+ * six, so splitting off the recent hours only repeats its fixed cost. Settles to null on failure,
+ * so a promise left unawaited by a redirect never rejects unhandled.
  */
 function loadChartData(apiClient: App.Locals["apiClient"]) {
-  const now = Date.now();
   const intervalMs = 5 * 60 * 1000;
+  const endTime = Math.ceil(Date.now() / intervalMs) * intervalMs;
+  const windowStart = endTime - TOTAL_HOURS * 60 * 60 * 1000;
 
-  // Calculate time boundaries
-  const endTime = Math.ceil(now / intervalMs) * intervalMs;
-  const initialStartTime = endTime - INITIAL_HOURS * 60 * 60 * 1000;
-  const fullStartTime = endTime - TOTAL_HOURS * 60 * 60 * 1000;
-
-  // Started before the initial window is awaited so both pipelines run concurrently.
-  const historicalDataPromise = (async (): Promise<TransformedChartData | null> => {
+  const chartData = (async (): Promise<TransformedChartData | null> => {
     try {
-      const data = await apiClient.chartData.getDashboardChartData(
-        fullStartTime,
-        initialStartTime,
-        5,
-        false
-      );
+      const data = await apiClient.chartData.getDashboardChartData(windowStart, endTime, 5, false);
       return transformChartData(data);
     } catch (err) {
-      console.error("Error loading historical chart data:", err);
+      console.error("Error loading chart data:", err);
       return null;
     }
   })();
 
-  const initialChartData = (async (): Promise<TransformedChartData | null> => {
-    try {
-      const data = await apiClient.chartData.getDashboardChartData(
-        initialStartTime,
-        endTime,
-        5,
-        false
-      );
-      return transformChartData(data);
-    } catch (err) {
-      console.error("Error loading initial chart data:", err);
-      return null;
-    }
-  })();
-
-  return { initialChartData, initialWindowStart: initialStartTime, historicalDataPromise };
+  return { chartData, windowStart };
 }
 
 /**
