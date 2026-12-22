@@ -102,7 +102,7 @@ export default {
     // `describeSubmitError` and `remoteErrorMessage` resolve the wording from
     // the status.
     //
-    // Each of those four statuses also forwards a well-formed `code`, the stable
+    // Every forwarded status also forwards a well-formed `code`, the stable
     // machine code a ProblemDetails carries as an extension, as `body.code`, so
     // the page can pick its own translated sentence for a status that has
     // several causes. On 404 and 429 it is the only thing taken from the body:

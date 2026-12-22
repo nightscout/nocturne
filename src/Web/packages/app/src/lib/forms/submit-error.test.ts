@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { transformWithEsbuild } from "vite";
 import { error } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
+import { compileArm } from "#lib/test-utils/compile-arm.js";
 import {
   CODED_READ_SURFACE,
   CODED_WRITE_SURFACE,
@@ -43,19 +43,12 @@ type ForbidArm = (
   parseCode: typeof import("#lib/api/error-body.js").parseCode
 ) => never;
 
-function compileArm(source: string): ForbidArm {
-  return new Function(`return ${source}`)();
-}
+const forbid = await compileArm<ForbidArm>(
+  "err, error, parseErrorBody, parseCode",
+  config.errorHandling.on403
+);
 
 async function crossThe403Arm(thrown: unknown): Promise<unknown> {
-  const compiled = await transformWithEsbuild(
-    `(err, error, parseErrorBody, parseCode) => { ${config.errorHandling.on403}; }`,
-    "on403.ts",
-    { loader: "ts" }
-  );
-
-  const forbid = compileArm(compiled.code.trim().replace(/;$/, ""));
-
   try {
     forbid(thrown, error, parseErrorBody, parseCode);
   } catch (crossed) {
@@ -148,6 +141,26 @@ describe("errorIssues", () => {
 });
 
 describe("describeSubmitError", () => {
+  it.each([
+    [405, "Method Not Allowed"],
+    [408, "Request Timeout"],
+    [410, "Gone"],
+    [413, "Payload Too Large"],
+    [415, "Unsupported Media Type"],
+    [422, "Unprocessable Entity"],
+    [413, "Request rejected"],
+  ])("answers a %i that says only %j with the caller's sentence", (status, message) => {
+    expect(describeSubmitError(httpError(status, message), "The clock face is not saved.")).toBe(
+      "The clock face is not saved."
+    );
+  });
+
+  it("shows a reason the server wrote that only starts with a status phrase", () => {
+    const reason = "Gone: this share link has ended.";
+
+    expect(describeSubmitError(httpError(410, reason), "The link is not saved.")).toBe(reason);
+  });
+
   it("uses the handler's message for a 4xx", () => {
     const err = { status: 400, body: { message: "Diabetes type is required" } };
     expect(describeSubmitError(err)).toBe("Diabetes type is required");

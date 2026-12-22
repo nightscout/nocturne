@@ -131,6 +131,10 @@ export type ProblemCodeMessages = Readonly<Record<string, string>>;
  * one. The codegen's raw fetch path, used for a form-encoded operation, writes "Request failed
  * (NNN)" and carries it to `body.message` whenever the body names no reason of its own.
  *
+ * Any 4xx the codegen's arms do not name is forwarded the same way, so a refusal with no `detail`,
+ * a 413 say, carries its status phrase, or "Request rejected" when the body holds no reason at
+ * all.
+ *
  * Recognising the synthesized side is the only check that can be complete: these strings are
  * constants of a pinned client, of SvelteKit and of our own codegen, whose 401 and 403 arms fall
  * back to the status phrase. What a server may write is unbounded and so cannot be matched
@@ -143,6 +147,8 @@ const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^unauthorized$/i,
   /^failed to execute remote function$/i,
   /^request failed \(\d{3}\)$/i,
+  /^request rejected$/i,
+  /^(method not allowed|request timeout|gone|payload too large|unsupported media type|unprocessable entity)$/i,
 ];
 
 /** The body, when the server rather than the client wrote it. */
