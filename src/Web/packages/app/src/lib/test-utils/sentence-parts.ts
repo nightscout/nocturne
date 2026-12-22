@@ -2,7 +2,7 @@ import { dirname, resolve } from "node:path";
 import { parse } from "svelte/compiler";
 import ts from "typescript";
 import { codeRoots, forEachCodeNode, parseTemplateCode, type CodeRoot } from "./source-parse";
-import { directives, extractable } from "./wuchale-extract";
+import { directives, extractable, isDeveloperCall } from "./wuchale-extract";
 
 /** A lower-case text that the code puts into a sentence, where wuchale does not extract it. */
 export interface SentencePart {
@@ -17,7 +17,7 @@ export interface SentencePart {
 export type ReadSource = (path: string) => string | undefined;
 
 interface Declared {
-  /** The value the name has, or the function it names. Undefined for a parameter. */
+  /** The value or the default the name has, or the function it names. */
   value: ts.Node | undefined;
   root: CodeRoot;
   /** The block, function or file the name is declared in. */
@@ -48,6 +48,9 @@ interface AstNode {
 
 const ANY = "*";
 
+/** Runes that give the value they are passed. */
+const VALUE_RUNES = new Set(["$derived", "$derived.by", "$state", "$bindable"]);
+
 /** Words, not a CSS class, a key such as sidebar:state, a name such as iAPS, or a unit. */
 const WORDS = /^(?!(?:g|kcal)$)[a-z]+(?:[,.;:?!]*(?:\s|$)|(?:-[a-z]+)+[,.;:?!]*\s)/;
 
@@ -60,11 +63,12 @@ const CODE_ATTRIBUTE = /^(?:class|style|href|src|id|d|transform|data-.*|.*[Cc]la
  * sentence is fixed to the English word order.
  *
  * A sentence is markup text, or a template or a `+` that holds a string wuchale extracts. The parts
- * are the strings that a value in it can be: through `?:`, `??`, `||`, `&&`, a constant, an object
- * of texts, and a function of the same file or of a module the file imports. It does not see a text
- * passed as an argument or a prop, collected in an array, made by a method, or imported through a
- * module that re-exports it. A `@wc-ignore` or `@wc-include` comment on the text, or on code that
- * holds it, takes the text out.
+ * are the strings that a value in it can be: through `?:`, `??`, `||`, `&&`, a constant, the
+ * default of a parameter or a prop, an object of texts, and a function of the same file or of a
+ * module the file imports. It does not see a text passed as an argument or a prop, collected in an
+ * array, made by a method, or imported through a module that re-exports it. A `@wc-ignore` or
+ * `@wc-include` comment on the text, or on code that holds it, takes the text out. So does a
+ * sentence that only a developer reads (`isDeveloperCall`).
  */
 export function sentencePartFinder(read: ReadSource, sourceRoot: string) {
   const modules = new Map<string, Module | undefined>();
@@ -149,7 +153,7 @@ export function sentencePartFinder(read: ReadSource, sourceRoot: string) {
       }
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression.getText(root.file);
-      if (callee === "$derived" || callee === "$derived.by" || callee === "$state") {
+      if (VALUE_RUNES.has(callee)) {
         visit(node.arguments[0]);
       } else if (ts.isIdentifier(node.expression)) {
         visit(node.expression);
@@ -200,6 +204,7 @@ function isMarked(text: ts.Node, file: ts.SourceFile): boolean {
 
 /** The values a template or a `+` puts into a sentence; none for code that is not a sentence. */
 function sentenceValues(node: ts.Node): readonly ts.Expression[] {
+  if (isDeveloperCall(node)) return [];
   if (ts.isTemplateExpression(node)) {
     if (!extractable(textOf(node), node.head.text === "")) return [];
     return node.templateSpans.map((span) => span.expression);
@@ -239,16 +244,13 @@ function readModule(path: string, source: string): Module {
     if (
       !ts.isVariableDeclaration(node) &&
       !ts.isFunctionDeclaration(node) &&
-      !ts.isParameter(node)
+      !ts.isParameter(node) &&
+      !ts.isBindingElement(node)
     ) {
       return;
     }
     if (!node.name || !ts.isIdentifier(node.name)) return;
-    const value = ts.isVariableDeclaration(node)
-      ? node.initializer
-      : ts.isParameter(node)
-        ? undefined
-        : node;
+    const value = ts.isFunctionDeclaration(node) ? node : node.initializer;
     const declared = module.declared.get(node.name.text) ?? [];
     declared.push({ value, root, container: containerOf(node) });
     module.declared.set(node.name.text, declared);

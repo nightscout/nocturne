@@ -15,8 +15,8 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
-/** Files another pull request edits. */
-const OPEN_PR = new Set(["routes/(authenticated)/settings/profile/+page.svelte"]);
+/** Files another pull request corrects. An entry fails once its file has no such text left. */
+const OPEN_PR = ["routes/(authenticated)/settings/profile/+page.svelte"];
 
 const relativePath = (path: string) => relative(SRC, path).replaceAll("\\", "/");
 
@@ -40,7 +40,7 @@ describe("lower-case text put into a sentence", () => {
       }).filter(
         (path) =>
           !/\.(?:test|spec)\.|test-harness|test-stub|\.d\.ts$/.test(basename(path)) &&
-          !OPEN_PR.has(relativePath(path))
+          !OPEN_PR.includes(relativePath(path))
       );
       expect(files.length).toBeGreaterThan(1000);
 
@@ -55,6 +55,8 @@ describe("lower-case text put into a sentence", () => {
       );
 
       expect([...offences]).toEqual([]);
+      const corrected = OPEN_PR.filter((path) => partsOf(join(SRC, path)).length === 0);
+      expect(corrected, "remove these from OPEN_PR").toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );
@@ -69,6 +71,11 @@ describe("lower-case text put into a sentence", () => {
     [
       `<script>const other = $derived(open ? name : "the saved report");</script><p>Only {other}.</p>`,
       "the saved report",
+    ],
+    [`<script>let { name = "tracker" } = $props();</script><p>Complete {name}</p>`, "tracker"],
+    [
+      `<script>let { name = $bindable("tracker") } = $props();</script><p>Complete {name}</p>`,
+      "tracker",
     ],
     [`{@const other = name ?? "the saved report"}<p>Only {other} is left.</p>`, "the saved report"],
     [
@@ -87,6 +94,7 @@ describe("lower-case text put into a sentence", () => {
       "function route() { return { from: 'x y', phrase: 'a marathon' }; } const f = () => `More than ${route().phrase}.`;",
       ["a marathon"],
     ],
+    ["const f = (name = 'tracker') => `Complete ${name}`;", ["tracker"]],
     ["const f = (a, b) => `Very low ${a}, ` + `in range ${b}`;", ["in range {0}"]],
     [
       "function f(m) { const at = `at ${m ? 'lunch' : 'dinner'} time`; return `It occurred ${at}.`; }",
@@ -128,6 +136,8 @@ describe("lower-case text put into a sentence", () => {
     "const f = (w) => { // @wc-include\n return `Reads ${w ? 'heart rate' : 'steps'}`; };",
     "const f = () => { const word = 'a dose'; return word; }; const g = (word) => `After ${word}`;",
     "const item = { slug: 'alerts', title: 'Alerts' }; const f = () => `Open ${item.title}`;",
+    "const f = (kind) => { throw new Error(`Cannot read ${kind ?? 'nothing'}`); };",
+    "const f = (kind) => console.warn(`Cannot read ` + (kind ?? 'nothing'));",
     "const f = (ok) => `gap-2 ${ok ? 'flex' : 'grid'}`;",
   ])("leaves a module without one: %s", (source) => {
     expect(inModule(source)).toEqual([]);
