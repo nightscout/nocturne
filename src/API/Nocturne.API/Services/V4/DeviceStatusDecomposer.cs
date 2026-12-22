@@ -1245,9 +1245,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         /// <remarks>
         /// The snapshot after a resume is folded again as its successor, and those after that one repeat its state.
         /// </remarks>
-        public Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
-            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyCollection<PumpTransition.Suspend>>([]);
+        public Task<SuspendsInsideCuts> SuspendsInsideAsync(
+            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+            IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct) =>
+            Task.FromResult(SuspendsInsideCuts.None);
 
         /// <remarks>
         /// None is named. The suspension a deleted span reported covers the suspended status after it: without it, that

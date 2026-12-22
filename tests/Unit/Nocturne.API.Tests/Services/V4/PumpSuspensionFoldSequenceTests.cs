@@ -190,13 +190,15 @@ public class PumpSuspensionFoldSequenceTests
 
     /// <summary>
     /// An upload that sends a suspend again whose span a person deleted (<c>DEL</c>). The span stays deleted, and the
-    /// suspend ends neither another suspend of the upload nor a stored suspension, in or out of a cut.
+    /// suspend ends neither another suspend of the upload nor a stored suspension, in or out of a cut, and does not
+    /// cover a stored suspend that opens again inside one.
     /// </summary>
     [Theory]
     [InlineData("20 S20 | DEL S20 | 80 S10 S20 R40", "10-40")]
     [InlineData("120 S0 | 121 S30 | DEL S30 | 122 S60 | 123 R10 S20 S30 R40", "0-10 20-40 60-open")]
     [InlineData("61 R60 | 62 S-20 S20 | DEL S20 | 63 R50 S20 R20 S30", "-20-20 30-50")]
     [InlineData("0 S0 | 20 S20 | DEL S20 | 41 S20 R40", "0-40")]
+    [InlineData("20 S20 | DEL S20 | 61 S0 R60 | 62 S30 | 63 R10 S20", "0-10 30-60")]
     public async Task ASuspendWhoseSpanWasDeleted_SentAgain_EndsNoOtherSuspension(string steps, string expected)
     {
         using var pump = new Pump(Source.Treatments);

@@ -1795,6 +1795,72 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A status whose pump clock dates it inside a late resume's cut, but which was sent after the cut suspension ended.
+    /// It reports a later suspension: one that is still open, or one that its own resume ends.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALateResumeThatCuts_LeavesASuspensionSentAfterTheCutWhereItIs(bool resumed)
+    {
+        await FoldAsync(
+            T.AddMinutes(121),
+            Suspension("suspend", T.AddMinutes(30), suspended: true),
+            Suspension("resume", T.AddMinutes(100), suspended: false));
+        List<DeviceStatus> later =
+        [
+            Suspension("next", T.AddMinutes(105), suspended: true),
+            Suspension("clock-behind", T.AddMinutes(110), suspended: true, clock: T.AddMinutes(60)),
+        ];
+        if (resumed)
+            later.Add(Suspension("next-resume", T.AddMinutes(115), suspended: false));
+        await FoldAsync(T.AddMinutes(122), [.. later]);
+
+        await FoldAsync(
+            T.AddMinutes(123),
+            Suspension("late-resume", T.AddMinutes(50), suspended: false),
+            Suspension("late-resume-between", T.AddMinutes(107), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T.AddMinutes(30), (DateTime?)T.AddMinutes(50)),
+            (T.AddMinutes(105), (DateTime?)T.AddMinutes(107)),
+            (T.AddMinutes(110), resumed ? T.AddMinutes(115) : (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// The last status says suspended and its pump clock dates it inside a late resume's cut. No resume follows it, so
+    /// its suspension stays open.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_LeavesTheSuspensionOfAStatusNoResumeFollowsOpen()
+    {
+        await FoldAsync(
+            T.AddMinutes(120),
+            Suspension("resume-1", T.AddMinutes(11), suspended: false),
+            Suspension("suspend-1", T.AddMinutes(10), suspended: true, clock: T.AddMinutes(50)));
+        await FoldAsync(
+            T.AddMinutes(121),
+            Suspension("resume-2", T.AddMinutes(51), suspended: false),
+            Suspension("resume-0", T, suspended: false),
+            Suspension("suspend-2", T.AddMinutes(41), suspended: true, clock: T.AddMinutes(11)));
+        await FoldAsync(T.AddMinutes(122), Suspension("last", T.AddMinutes(100), suspended: true));
+
+        await FoldAsync(
+            T.AddMinutes(123),
+            Suspension("late-resume", T.AddMinutes(91), suspended: false),
+            Suspension("late-suspend", T.AddMinutes(80), suspended: true));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T.AddMinutes(50), (DateTime?)T.AddMinutes(91)),
+            (T.AddMinutes(120), (DateTime?)T.AddMinutes(121)),
+            (T.AddMinutes(121), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
     /// Two resumes dated a day ahead in one upload, both ending a suspension when they arrive. The one sent last also
     /// ends the suspension sent between them, and each still finds the end it gave when the upload is sent again.
     /// </summary>

@@ -1519,21 +1519,51 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         await DecomposeAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
         foreach (var treatment in Events(stored, "stored", Now.AddMinutes(-30)))
             await DecomposeAsync(treatment);
-        _statements.Clear();
-        await DecomposeAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
-        var withNoSuspend = HeldSpanLookups();
-        _statements.Clear();
+        var withNoSuspend = await HeldSpanLookupsAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
 
-        await DecomposeAsync(Events(upload, "upload", Now.AddMinutes(-5)));
+        var lookups = await HeldSpanLookupsAsync(Events(upload, "upload", Now.AddMinutes(-5)));
 
-        (HeldSpanLookups() - withNoSuspend).Should().Be(expected);
+        (lookups - withNoSuspend).Should().Be(expected);
 
         static Treatment[] Events(string letters, string id, DateTime from) =>
             [.. letters.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((letter, i) =>
                 PumpEvent($"{id}-{i}", letter == "S" ? "Pump Suspend" : "Pump Resume", from.AddMinutes(i)))];
+    }
 
-        int HeldSpanLookups() =>
-            _statements.Count("SELECT", s => s.Contains("\"state_spans\"") && s.Contains("AS \"Live\""));
+    /// <summary>
+    /// A late resume cuts a suspension that covered a stored suspend, in an upload that sends one other suspend again,
+    /// whose span a person deleted. One lookup finds the held span of the first and the deleted span of the second.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_WithASuspendWhoseSpanWasDeleted_AsksForBothInOneLookup()
+    {
+        var from = Now.AddMinutes(-90);
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", from.AddMinutes(20)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", from), PumpEvent("end", "Pump Resume", from.AddMinutes(60)));
+        await DecomposeAsync(PumpEvent("covered", "Pump Suspend", from.AddMinutes(30)));
+        var withNoSuspend = await HeldSpanLookupsAsync(PumpEvent("end", "Pump Resume", from.AddMinutes(60)));
+
+        var lookups = await HeldSpanLookupsAsync(
+            PumpEvent("late", "Pump Resume", from.AddMinutes(10)),
+            PumpEvent("deleted", "Pump Suspend", from.AddMinutes(20)));
+
+        (lookups - withNoSuspend).Should().Be(1);
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", from, (DateTime?)from.AddMinutes(10)),
+            ("pump-suspended-tx:covered", from.AddMinutes(30), from.AddMinutes(60)),
+        ]);
+    }
+
+    /// <summary>How often decomposing <paramref name="upload"/> asks which spans are held or deleted.</summary>
+    private async Task<int> HeldSpanLookupsAsync(params Treatment[] upload)
+    {
+        _statements.Clear();
+        await DecomposeAsync(upload);
+        return _statements.Count("SELECT", s => s.Contains("\"state_spans\"") && s.Contains("AS \"Live\""));
     }
 
     /// <summary>

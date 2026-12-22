@@ -2788,8 +2788,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// It asks which spans are held before the fold, since opening one the store then refuses would end the
         /// suspension before it, and would answer the upload as one that saved nothing.
         /// </remarks>
-        public async Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
-            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct)
+        public async Task<SuspendsInsideCuts> SuspendsInsideAsync(
+            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+            IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct)
         {
             var read = await decomposer._repositories.DeviceEvents.GetDecomposedTimelineAsync(
                 cuts.Min(c => c.By.At), cuts.Max(c => c.Until), [DeviceEventType.PumpSuspend], storedBy, ct);
@@ -2802,21 +2803,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             if (inside.Count == 0)
-                return [];
+                return SuspendsInsideCuts.None;
 
-            var held = (await HeldSpansAsync(inside.Select(s => s.Suspend), ct)).Held;
-            inside.RemoveAll(s => PumpSuspensionSpanKeys.LookupForms(s.Suspend.Key).Any(held.Contains));
+            var (held, deleted) = await HeldSpansAsync(inside.Select(s => s.Suspend).Concat(unheld), ct);
+            inside.RemoveAll(s => KeyedIn(held, s.Suspend));
             foreach (var (suspend, by) in inside)
                 Owners[suspend] = Owners[by];
-            return [.. inside.Select(s => s.Suspend)];
+            return new([.. inside.Select(s => s.Suspend)], unheld.Where(s => KeyedIn(deleted, s)).ToHashSet());
         }
 
         public async Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
             IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct)
         {
             var deleted = (await HeldSpansAsync(suspends, ct)).DeletedByUser;
-            return suspends.Where(s => PumpSuspensionSpanKeys.LookupForms(s.Key).Any(deleted.Contains)).ToHashSet();
+            return suspends.Where(s => KeyedIn(deleted, s)).ToHashSet();
         }
+
+        private static bool KeyedIn(IReadOnlySet<string> keys, PumpTransition.Suspend suspend) =>
+            PumpSuspensionSpanKeys.LookupForms(suspend.Key).Any(keys.Contains);
 
         private Task<HeldLegacyIds> HeldSpansAsync(IEnumerable<PumpTransition.Suspend> suspends, CancellationToken ct) =>
             new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
