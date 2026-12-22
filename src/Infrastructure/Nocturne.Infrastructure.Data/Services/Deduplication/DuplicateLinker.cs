@@ -24,11 +24,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         if (records.Count == 0)
             return new DeduplicationBatchResult(0, 0, 0, 0);
 
-        var minted = new HashSet<Guid>();
+        var started = new HashSet<Guid>();
 
         // Small batches go straight through; only large backfill batches pay the sort.
         if (records.Count <= DedupChunkSize)
-            return await DeduplicateChunkAsync(recordType, records, minted, ct);
+            return await DeduplicateChunkAsync(recordType, records, started, ct);
 
         // Sort by event time and process in chunks so each chunk's matching-window query
         // spans only a narrow range. Chunks run in time order and each is persisted before
@@ -46,7 +46,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
         {
-            var result = await DeduplicateChunkAsync(recordType, chunk, minted, ct);
+            var result = await DeduplicateChunkAsync(recordType, chunk, started, ct);
             processed += result.Processed;
             groupsCreated += result.GroupsCreated;
             recordsLinked += result.RecordsLinked;
@@ -71,12 +71,13 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     /// Links a single bounded chunk of records to canonical groups in one matching-window query.
     /// Callers must keep <paramref name="records"/> within <see cref="DuplicateMatching.DedupChunkSize"/> and time
     /// contiguous; <see cref="DeduplicateBatchAsync"/> is the entry point that enforces both.
-    /// <paramref name="minted"/> holds the groups the batch's chunks started, and takes this one's.
+    /// <paramref name="started"/> holds the groups the batch's chunks started, and takes this one's
+    /// (<see cref="DeduplicationBatchResult.Joined"/>).
     /// </summary>
     private async Task<DeduplicationBatchResult> DeduplicateChunkAsync(
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
-        HashSet<Guid> minted,
+        HashSet<Guid> started,
         CancellationToken ct)
     {
         if (records.Count == 0)
@@ -89,7 +90,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
-            return await LinkChunkAsync(db, recordType, records, minted, token);
+            return await LinkChunkAsync(db, recordType, records, started, token);
         }, ct);
     }
 
@@ -98,7 +99,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
-        HashSet<Guid> minted,
+        HashSet<Guid> started,
         CancellationToken ct)
     {
         var joined = new List<Guid>();
@@ -164,6 +165,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             groupMembers.TryGetValue(canonical, out var members)
                 ? SourcesHeldAgainst(members, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), info)
                 : null;
+
+        // A member outside the window is not in info, so it counts as one that is served.
+        bool HoldsServedRecord(Guid canonical) =>
+            !groupMembers.TryGetValue(canonical, out var members)
+            || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));
 
         bool Refused(Guid canonical, DeduplicationInput record) =>
             RefusesTightJoin(
@@ -377,14 +383,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 canonicalId = Guid.CreateVersion7();
                 groupsCreated++;
                 isNewCanonical = true;
-                minted.Add(canonicalId.Value);
             }
             else if (recordType == RecordType.StateSpan || OutranksPrimary(canonicalId.Value, record))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }
 
-            if (!minted.Contains(canonicalId.Value))
+            if (isNewCanonical || !HoldsServedRecord(canonicalId.Value))
+                started.Add(canonicalId.Value);
+            else if (!started.Contains(canonicalId.Value))
                 joined.Add(record.RecordId);
 
             // IsPrimary iff this is the first link this batch creates for a not-already-existing canonical.

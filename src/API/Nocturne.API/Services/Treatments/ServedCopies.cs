@@ -28,9 +28,13 @@ internal sealed record ServedChange(Treatment Served, bool Created);
 /// that has no change there is served as it was.
 /// </param>
 /// <param name="Changes">The treatments to tell a client of; one may be named twice.</param>
-/// <param name="Unread">The rows the write inserted into a group whose other records the writer's history clamp hides.</param>
+/// <param name="Untold">
+/// The rows the write inserted into a stored group that <paramref name="Changes"/> does not tell of: the writer's
+/// history clamp hides its other records, or clients hold it under an id reads no longer serve it under. The records
+/// written beside such a row are still to be told of.
+/// </param>
 internal sealed record ServedCopies(
-    IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Unread);
+    IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold);
 
 /// <summary>What reads serve for the treatments a write stored.</summary>
 /// <param name="Served">The treatment served for each, in order, or <c>null</c> when reads serve nothing for it.</param>

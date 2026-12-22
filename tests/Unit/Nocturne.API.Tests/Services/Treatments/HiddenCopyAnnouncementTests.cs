@@ -368,6 +368,41 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _v3.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// As <see cref="A_dose_stored_first_and_linked_last_is_not_sent_under_a_second_id"/>, where the meal's carbs are
+    /// served as part of its bolus: they take the group over, or fill a field of the carbs that keep it.
+    /// </summary>
+    [Theory]
+    [InlineData(Relay, Pump)]
+    [InlineData(Pump, OtherPump)]
+    public async Task A_meal_stored_first_and_linked_last_is_not_sent_under_a_second_id(string linkedFirst, string storedFirst)
+    {
+        string? announced = null;
+        var writer = Writer(new Between(Step.BeforeTheLink, async () => announced = await UploadAsync(Meal(linkedFirst))));
+        var meal = Meal(storedFirst);
+        meal.AbsorptionTime = 180;
+
+        await writer.CreateTreatmentsAsync([meal]);
+
+        _sent.Should().Equal(("create", announced!));
+        HoldsOnce(insulin: 2.35, carbs: 24);
+    }
+
+    /// <summary>The bolus is held under the other row's id, which leaves the meal's carbs with no document.</summary>
+    [Fact]
+    public async Task A_meal_whose_bolus_is_held_under_another_id_sends_its_carbs_apart()
+    {
+        string? announced = null;
+        var writer = Writer(new Between(
+            Step.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Relay))));
+
+        await writer.CreateTreatmentsAsync([Meal(Pump)]);
+
+        _sent.Should().HaveCount(2).And.OnlyContain(s => s.Action == "create");
+        _sent[0].Id.Should().Be(announced);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+    }
+
     [Fact]
     public async Task A_lone_temp_basal_is_created_and_updated_under_its_own_id()
     {
@@ -431,19 +466,25 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The edited row stays in its group also when it moves out of reach of its copies.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_edited_temp_basal_that_took_a_group_over_updates_the_document_held(bool patch)
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 20)]
+    [InlineData(false, 20)]
+    public async Task An_edited_temp_basal_that_took_a_group_over_updates_the_document_held(bool patch, int movedMinutes)
     {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(At).AddMinutes(movedMinutes);
         var relayed = await UploadAsync(Dose("Temp Basal", Relay));
         var own = await UploadAsync(Dose("Temp Basal", Pump));
         Forget();
 
         if (patch)
-            await _service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(new { duration = 60 }));
+            await _service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(
+                new { duration = 60, created_at = start.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") }));
         else
-            await _service.UpdateTreatmentAsync(relayed, Lasting(Dose("Temp Basal", Pump), relayed, minutes: 60));
+            await _service.UpdateTreatmentAsync(
+                relayed, Lasting(Dose("Temp Basal", Pump, start.ToUnixTimeMilliseconds()), relayed, minutes: 60));
 
         _sent.Should().Equal(("update", relayed));
         _writeBack.Should().Equal(("update", own));
@@ -590,6 +631,17 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         _sent.Clear();
         _writeBack.Clear();
+    }
+
+    /// <summary>Each client counts the dose once, under whatever ids and in however many documents.</summary>
+    private void HoldsOnce(double insulin, double carbs)
+    {
+        foreach (var documents in new[] { _v1.Select(d => d.Json), _v3.Values })
+        {
+            var held = documents.Select(json => JsonSerializer.Deserialize<Treatment>(json)!).ToList();
+            held.Sum(t => t.Insulin ?? 0).Should().Be(insulin);
+            held.Sum(t => t.Carbs ?? 0).Should().Be(carbs);
+        }
     }
 
     private async Task HoldsWhatReadsServeAsync(string? only = null)

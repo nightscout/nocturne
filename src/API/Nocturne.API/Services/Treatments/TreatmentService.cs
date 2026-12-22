@@ -432,8 +432,9 @@ internal class TreatmentService : ITreatmentService
     /// <remarks>
     /// When no read shows the writer the group a record joined, because the writer's history clamp hides it or the
     /// read failed, the record is not sent, whether it is a hidden copy or took the group over: clients hold the
-    /// group already, and sent under its own id the record would count as a second dose. The records written beside
-    /// it that joined none are sent as the write left them.
+    /// group already, and sent under its own id the record would count as a second dose. Nor is one sent whose group
+    /// clients hold under another id (<see cref="ServedCopies.Untold"/>). The records written beside it that joined
+    /// none are sent as the write left them.
     /// </remarks>
     private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
         IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, LinkedCopies linked,
@@ -442,6 +443,7 @@ internal class TreatmentService : ITreatmentService
         var insertedRows = stored.SelectMany(s => s.InsertedRows).ToHashSet();
         var updatedRows = stored.SelectMany(s => s.UpdatedRows).ToHashSet();
         var hiddenRows = linked.Hidden.SelectMany(ids => ids).ToHashSet();
+        var joinedRows = linked.Joined.SelectMany(ids => ids).ToHashSet();
         var readFailed = false;
         ServedCopies copies;
         try
@@ -456,8 +458,8 @@ internal class TreatmentService : ITreatmentService
         {
             _logger.LogWarning(
                 ex, "The duplicate groups of {Count} treatment records could not be read",
-                hiddenRows.Union(unshown.Select(row => row.Id)).Count());
-            copies = new ServedCopies(new HashSet<Guid>(), [], linked.Joined.SelectMany(ids => ids).ToHashSet());
+                hiddenRows.Union(joinedRows).Union(unshown.Select(row => row.Id)).Count());
+            copies = new ServedCopies(new HashSet<Guid>(), [], joinedRows);
             readFailed = true;
         }
 
@@ -483,25 +485,25 @@ internal class TreatmentService : ITreatmentService
                 || (unshown.Contains(row) && treatment.Records.Any(record => hiddenRows.Contains(record.Id)));
             if (!partHidden && readFailed && IsHeld(treatment, row, change))
                 return [change with { Created = false }];
-            if (!partHidden && !copies.Unread.Contains(row.Id)
-                && !(IsMealHalf(row) && treatment.Records.Any(record => copies.Unread.Contains(record.Id))))
+            if (!partHidden && !copies.Untold.Contains(row.Id)
+                && !(IsMealHalf(row) && treatment.Records.Any(record => copies.Untold.Contains(record.Id))))
                 return [change];
             return LegacyTreatmentTables
                 .AssembleWritten(
                 [
                     .. treatment.Records.Where(r =>
-                        !hiddenRows.Contains(r.Id) && !copies.Unread.Contains(r.Id) && !copies.Records.Contains(r.Id)),
+                        !hiddenRows.Contains(r.Id) && !copies.Untold.Contains(r.Id) && !copies.Records.Contains(r.Id)),
                 ])
                 .Select(served => new ServedChange(served, served.RecordId is { } id && insertedRows.Contains(id)));
         }
 
         static bool IsMealHalf(StoredTreatmentRow row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
 
-        // A row that took its group over is served under the id of the copy clients hold.
+        // A row that joined a stored group is served under the id of the copy clients hold.
         bool IsHeld(StoredTreatment treatment, StoredTreatmentRow row, ServedChange change) =>
             treatment is StoredTreatment.Named
             && (row.Model == typeof(StateSpan)
-                ? linked.Hidden[row.Model].Any(span => !insertedRows.Contains(span) && !updatedRows.Contains(span))
+                ? joinedRows.Contains(row.Id)
                 : Guid.TryParse(change.Served.Id, out var held) && held != row.Id && !insertedRows.Contains(held));
     }
 
@@ -676,8 +678,8 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <summary>
-    /// What a client is told of the edited treatment <paramref name="written"/>. A temp basal is read back by its own
-    /// row (<see cref="TreatmentReadBack.BesideCopies"/>), so one in a duplicate group is told of as the group is served.
+    /// What a client is told of the edited treatment <paramref name="written"/>. An edited temp basal is served by its
+    /// own row and stays in its duplicate group wherever the edit moves it, so that group is always read.
     /// </summary>
     private async Task<IReadOnlyList<Treatment>> ServedAfterEditAsync(Treatment written)
     {
@@ -692,9 +694,6 @@ internal class TreatmentService : ITreatmentService
             NamedBy = row,
             UpdatedRows = [id],
         };
-        if ((await ReadBackAsync([stored]))?.BesideCopies.Contains(id) != true)
-            return [written];
-
         var changes = await ServedChangesAsync(
             [stored], [new ServedChange(written, Created: false)], LinkedCopies.None, new HashSet<StoredTreatmentRow> { row });
         return [.. changes.Select(change => change.Served)];

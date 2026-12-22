@@ -724,6 +724,42 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
     }
 
+    /// <summary>Reads never serve the log, so no client holds the carbs yet, also where the clamp hides the log.</summary>
+    [Theory]
+    [InlineData("Carb Correction", 1)]
+    [InlineData("Meal Bolus", 1)]
+    [InlineData("Carb Correction", 48)]
+    [InlineData("Meal Bolus", 48)]
+    public async Task A_clamped_writers_carbs_beside_a_held_food_log_are_announced(string eventType, int hoursAgo)
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToUnixTimeMilliseconds());
+        await InScopeAsync(s => s.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake
+            {
+                Timestamp = at.UtcDateTime,
+                Carbs = 24,
+                DataSource = DataSources.GoogleHealthConnector,
+                SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+            },
+            WriteOrigin.Live));
+
+        var upload = new Treatment
+        {
+            Id = "5f00000000000000000000ea",
+            EventType = eventType,
+            Mills = at.ToUnixTimeMilliseconds(),
+            Insulin = eventType == "Meal Bolus" ? 2.35 : null,
+            Carbs = 24,
+            DataSource = DataSources.MyLifeConnector,
+        };
+        var told = await AnnouncedAsync(upload, clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().Be(eventType == "Meal Bolus" ? 2.35 : null);
+    }
+
     private static Treatment OldDose(string id, string eventType, string source) => new()
     {
         Id = id,

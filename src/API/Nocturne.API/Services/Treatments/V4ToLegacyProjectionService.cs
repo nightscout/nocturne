@@ -345,19 +345,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 changed.Add(new ChangedRow(row, servedApartNow || isNew));
         }
 
-        var served = changed.Count == 0 ? [] : await ServedAsync(db, changed, write.Inserted, ct);
+        var served = changed.Count == 0 ? [] : await ServedAsync(db, changed, write.Inserted.Except(joined).ToHashSet(), ct);
         var created = served.Where(c => c.Created).Select(c => c.Served.Id).ToHashSet();
         var insertedIds = write.Inserted.Select(id => id.ToString())
             .Concat(members.Where(m => write.Inserted.Contains(m.Id)).Select(m => (m.Record as IV4Record)?.LegacyId))
             .ToHashSet();
+        // Clients were told of a group left out here under another id, before the older row was linked to it.
+        var byHeld = served.ToLookup(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id));
+        records.ExceptWith(byHeld[false].Select(c => c.Served.RecordId).OfType<Guid>().Where(joined.Contains));
+        var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
         return new ServedCopies(
             records,
             [
-                // Clients were told of such a group under another id, before the older row was linked to it.
-                .. served.Where(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id)),
+                .. byHeld[true],
                 .. emptied.Select(carbs => new ServedChange(LegacyTreatmentTables.Emptied(carbs), Created: false)),
             ],
-            db.HistoryClamped ? joined.Except(records).ToHashSet() : new HashSet<Guid>());
+            untold);
     }
 
     /// <summary>
@@ -400,11 +403,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <summary>
     /// The treatment each of <paramref name="changed"/> is served as, with its meal's other half. One served
-    /// under another row's treatment is new to a client only when that row was <paramref name="inserted"/>; a
-    /// Note served as part of a record has none.
+    /// under another row's treatment is new to a client only when that row is one of <paramref name="started"/>, those
+    /// the write inserted into no stored group; a Note served as part of a record has none.
     /// </summary>
     private async Task<IReadOnlyList<ServedChange>> ServedAsync(
-        NocturneDbContext db, IReadOnlyList<ChangedRow> changed, IReadOnlySet<Guid> inserted, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyList<ChangedRow> changed, IReadOnlySet<Guid> started, CancellationToken ct)
     {
         var rows = changed.Select(c => c.Row).ToList();
         var meals = rows.Select(r => r.Record).Where(r => r is Bolus or CarbIntake)
@@ -430,7 +433,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             else if (row.Record is CarbIntake { CorrelationId: { } meal }
                      && LegacyTreatmentTables.MealHalf(boluses[meal]) is { } bolus
                      && treatments.TryGetValue(bolus.Id, out var mealBolus))
-                served.Add(new ServedChange(mealBolus, Guid.TryParse(mealBolus.Id, out var id) && inserted.Contains(id)));
+                served.Add(new ServedChange(mealBolus, Guid.TryParse(mealBolus.Id, out var id) && started.Contains(id)));
         }
 
         return served;

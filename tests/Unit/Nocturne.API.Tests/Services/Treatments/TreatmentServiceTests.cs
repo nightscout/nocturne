@@ -638,6 +638,36 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(told => told.Single() == served), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>A write that ends an earlier override reports that one's hidden copy too, which says nothing of the new one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateTreatmentsAsync_ANewOverrideWhoseGroupReadFails_IsAnUpdateOnlyWhenItJoinedAStoredGroup(bool joins)
+    {
+        var (row, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var served = new Treatment { Id = (joins ? other : row).ToString(), RecordId = row };
+        var hiddenCopies = new HiddenTreatmentCopies();
+        Stores(
+            hiddenCopies,
+            new StoredTreatment.Named(new Treatment { Id = row.ToString() }, 0)
+            {
+                NamedBy = new StoredTreatmentRow(typeof(StateSpan), row),
+                InsertedRows = [row],
+            },
+            new RecordTypeChange(typeof(StateSpan), WriteOrigin.Live, [], [], []) { Hidden = [other], Joined = joins ? [row] : [] });
+        ReadsBack(served);
+        ReadsCopies(fails: true);
+        Treatment[] created = joins ? [] : [served];
+        Treatment[] updated = joins ? [served] : [];
+
+        await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(created)),
+            It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(updated)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     /// <summary>Clients hold the group the bolus took over, which no read showed the writer.</summary>
     [Theory]
     [InlineData(true)]
@@ -711,13 +741,13 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private void ReadsCopies(bool fails, params Guid[] unread)
+    private void ReadsCopies(bool fails, params Guid[] untold)
     {
         var read = _mockStore.Setup(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()));
         if (fails)
             read.ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("store down"));
         else
-            read.ReturnsAsync(new ServedCopies(new HashSet<Guid>(), [], new HashSet<Guid>(unread)));
+            read.ReturnsAsync(new ServedCopies(new HashSet<Guid>(), [], new HashSet<Guid>(untold)));
     }
 
     [Fact]
@@ -739,17 +769,22 @@ public class TreatmentServiceTests
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             hiddenCopies: hiddenCopies);
 
+    private static RecordTypeChange Hiding(params Guid[] rows) =>
+        new(typeof(Bolus), WriteOrigin.Live, [], [], []) { Hidden = rows };
+
     private static Task HideAsync(HiddenTreatmentCopies hiddenCopies, params Guid[] rows) =>
-        hiddenCopies.OnChangedAsync(
-            new RecordsChanged([new RecordTypeChange(typeof(Bolus), WriteOrigin.Live, [], [], []) { Hidden = rows }]),
-            CancellationToken.None);
+        hiddenCopies.OnChangedAsync(new RecordsChanged([Hiding(rows)]), CancellationToken.None);
 
     /// <summary>The store writes <paramref name="stored"/> and leaves <paramref name="hidden"/> as copies reads hide.</summary>
     private void Stores(HiddenTreatmentCopies hiddenCopies, StoredTreatment stored, params Guid[] hidden) =>
+        Stores(hiddenCopies, stored, Hiding(hidden));
+
+    /// <summary>The store writes <paramref name="stored"/> and reports <paramref name="change"/>.</summary>
+    private void Stores(HiddenTreatmentCopies hiddenCopies, StoredTreatment stored, RecordTypeChange change) =>
         _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
             .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>(async (_, _, _, landed, _) =>
             {
-                await HideAsync(hiddenCopies, hidden);
+                await hiddenCopies.OnChangedAsync(new RecordsChanged([change]), CancellationToken.None);
                 landed!.Add(stored);
                 return new BulkWrite<Treatment>([stored.Created], 0);
             });

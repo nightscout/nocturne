@@ -760,6 +760,27 @@ public class DeduplicationTests : IDisposable
         links.Count(lr => lr.IsPrimary).Should().Be(1);
     }
 
+    /// <summary>No client holds a held food log, so the first carbs beside it start the group clients hold.</summary>
+    [Fact]
+    public async Task DeduplicateBatchAsync_CarbsBesideAHeldFoodLog_JoinNoGroupClientsHold()
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var log = CreateCarbIntake(WideBase, 45, DataSources.GoogleHealthConnector);
+        log.SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7());
+        var pump = CreateCarbIntake(WideBase, 45, DataSources.MyLifeConnector);
+        var second = CreateCarbIntake(WideBase, 45, DataSources.GlookoConnector);
+        context.CarbIntakes.AddRange(log, pump, second);
+        await context.SaveChangesAsync();
+        await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(log)]);
+
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(pump)])).Joined.Should().BeEmpty();
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(second)])).Joined.Should().Equal(second.Id);
+
+        (await context.LinkedRecords.AsNoTracking().Select(lr => lr.CanonicalId).Distinct().CountAsync()).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(30_000, false, 1)]
     [InlineData(30_001, false, 2)]
