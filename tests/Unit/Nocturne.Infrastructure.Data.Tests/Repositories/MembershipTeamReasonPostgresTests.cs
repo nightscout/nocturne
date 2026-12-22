@@ -324,7 +324,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
             .Should().Be(OwnerGuardedChange.FromTeam);
         (await site.Members.ReplaceRolesAsync(site.Tenant, member, [site.CaretakerRole], [site.ViewerRole], Now, Ct)).Should().BeFalse();
         (await site.Members.SetDirectPermissionsAsync(site.Tenant, member, ["glucose.read"], Now, Ct)).Should().BeFalse();
-        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, Now, allows: null, Ct)).Should().BeFalse();
+        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, Now, Ct)).Should().BeFalse();
 
         (await RowStateAsync(member)).Should().Be(state);
         (await AuditCountAsync(site)).Should().Be(audit);
@@ -357,7 +357,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var site = await SiteAsync("limit-mixed");
         var (_, member, _) = await MixedAsync(site, "limit-mixed-member");
 
-        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, Now, allows: null, Ct)).Should().BeTrue();
+        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, Now, Ct)).Should().BeTrue();
         await RowIsTheSumAsync(site, member);
 
         var record = (await site.Members.GetMemberAsync(site.Tenant, member, Ct))!;
