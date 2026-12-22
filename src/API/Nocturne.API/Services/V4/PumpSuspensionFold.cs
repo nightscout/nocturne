@@ -44,8 +44,8 @@ namespace Nocturne.API.Services.V4;
 /// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>). It stays open when its upload also sends again
 /// a suspend dated between the two whose span was deleted, and the record after that one is another such suspend.</para>
 /// <para>A status that repeats the state before it is no transition, so a suspension that a late status, or one whose
-/// pump clock jumped, opens past the resumes sent after it has no resume left to end it. The delivering statuses that
-/// follow end it (<see cref="EndContradicted"/>).</para>
+/// pump clock jumped, opens past the resumes sent after it has no resume left to end it. Once the newest two
+/// statuses say delivering, the delivering statuses sent since end it (<see cref="EndContradictedAsync"/>).</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
@@ -288,8 +288,8 @@ internal sealed class PumpSuspensionFold
         }
 
         // A status whose pump clock jumped can open here past a resume its source sent after it: statuses S80 R100 S30,
-        // then R101 S40 (sent 20), then R51 R81, then S71 (sent 61) open one from 101. EndContradicted ends it. Holding a
-        // new status to the resumes sent after it lost suspensions in other histories.
+        // then R101 S40 (sent 20), then R51 R81, then S71 (sent 61) open one from 101. EndContradictedAsync ends it.
+        // Holding a new status to the resumes sent after it lost suspensions in other histories.
         var span = SpanOf(
             suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
@@ -368,20 +368,60 @@ internal sealed class PumpSuspensionFold
         return new(resume, ended, Backfill(prior, opensAt, transition));
     }
 
+    /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
+    public readonly record struct RepeatedDelivery(PumpModeSpanClock.Transition Previous, PumpModeSpanClock.Transition Repeated);
+
     /// <summary>
-    /// Ends each open suspension that a status opened and its source sent before both <paramref name="previous"/> and
-    /// <paramref name="repeated"/>, where <paramref name="repeated"/> ends it as a resume
-    /// (<see cref="PumpModeSpanClock.EndAt"/>), and returns those. A suspension of a treatment or a person has no
-    /// opener with a sent time, so it stays.
+    /// Ends each open suspension of a status that one of <paramref name="newest"/> contradicts
+    /// (<see cref="ContradictedAt"/>), at the earliest end the pairs stored since it was sent give it, and returns those.
+    /// A suspension of a treatment or a person stays.
     /// </summary>
-    /// <param name="previous">A status that says the pump delivers.</param>
-    /// <param name="repeated">The status sent next after it, which says so too, as does every one stored after that.</param>
-    public IReadOnlyList<StateSpan> EndContradicted(
-        PumpModeSpanClock.Transition previous, PumpModeSpanClock.Transition repeated) =>
-        EndNewestFirst(s => PumpModeLines.IsSuspension(s.State) && _ends.EndOf(s) is null && _openerOf(s) is { } opener
-            && PumpModeSpanClock.SentBefore(opener, previous) && PumpModeSpanClock.SentBefore(opener, repeated)
-                ? PumpModeSpanClock.EndAt(s, repeated, opener)
-                : null);
+    /// <remarks>
+    /// The earliest end, not the end of the first pair: a status sent before the span starts ends it when that status
+    /// arrived, which a backlog makes hours late, while a status sent after it can end it sooner. The read stops at
+    /// the first pair sent at or past the end found so far, since only a pump clock behind could give a later pair an
+    /// earlier end.
+    /// </remarks>
+    /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
+    /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
+    /// <param name="replacedEnd">The end of the row a rebuild replaces the span of, which stays when it is sooner.</param>
+    public async Task<IReadOnlyList<StateSpan>> EndContradictedAsync(
+        IReadOnlyList<RepeatedDelivery> newest, Func<DateTime, IAsyncEnumerable<RepeatedDelivery>> sentSince,
+        Func<StateSpan, Task<DateTime?>> replacedEnd)
+    {
+        var ended = new List<StateSpan>();
+        while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
+        {
+            var end = newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
+            await foreach (var pair in sentSince(_openerOf(open)!.Value.SentAt!.Value))
+            {
+                if (pair.Repeated.SentAt >= end)
+                    break;
+                if (ContradictedAt(open, pair) is { } sooner && sooner < end)
+                    end = sooner;
+            }
+
+            if (await replacedEnd(open) is { } replaced && replaced >= open.StartTimestamp && replaced < end)
+                end = replaced;
+            End(open, end);
+            ended.Add(open);
+        }
+
+        return ended;
+    }
+
+    /// <summary>
+    /// The end <paramref name="pair"/> gives <paramref name="span"/>, as a resume at its second status
+    /// (<see cref="PumpModeSpanClock.EndAt"/>), when the span is an open suspension keyed to a status that was sent
+    /// before both.
+    /// </summary>
+    private DateTime? ContradictedAt(StateSpan span, RepeatedDelivery pair) =>
+        PumpModeLines.IsSuspension(span.State) && _ends.EndOf(span) is null
+            && span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true
+            && _openerOf(span) is { } opener
+            && PumpModeSpanClock.SentBefore(opener, pair.Previous) && PumpModeSpanClock.SentBefore(opener, pair.Repeated)
+                ? PumpModeSpanClock.EndAt(span, pair.Repeated, opener)
+                : null;
 
     /// <summary>
     /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored

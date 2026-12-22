@@ -90,8 +90,8 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
     }
 
     /// <summary>
-    /// A suspension a jumped pump clock left open ends at the next delivering status, which repeats the state before
-    /// it. The rebuild folds that status again too, or the next resume would end the suspension.
+    /// A suspension a jumped pump clock left open ends once the next status repeats that the pump delivers. The rebuild
+    /// folds that status again too, or the next resume would end the suspension.
     /// </summary>
     [Fact]
     public async Task A_suspension_a_repeated_delivering_status_ended_ends_there_again()
@@ -109,7 +109,33 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         await StoreStatusesAsync(tenant, Status("l", At(230), suspended: false));
         var folded = await SuspensionsAsync(tenant);
         folded.Select(s => (s.Start, s.End)).Should().Equal(
-            (At(30), At(51)), (At(80), At(81)), (At(100), At(101)), (At(101), At(130)), (At(200), At(230)));
+            (At(30), At(51)), (At(80), At(81)), (At(100), At(101)), (At(101), At(101)), (At(200), At(230)));
+
+        await RunToDoneAsync(
+            new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
+            new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(-10))));
+
+        var rebuilt = await SuspensionsAsync(tenant);
+        rebuilt.Select(Content).Should().Equal(folded.Select(Content));
+        rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
+    }
+
+    /// <summary>
+    /// Two statuses that say delivering would end the suspension at 70. A person ended it at 30 before they arrived, so
+    /// the live fold leaves it, and the rebuild, which opens it again, keeps that end.
+    /// </summary>
+    [Fact]
+    public async Task An_end_a_person_set_before_the_delivering_statuses_end_the_suspension_stays()
+    {
+        var tenant = await NewTenantAsync();
+        await StoreStatusesAsync(tenant, Status("first", At(0), suspended: false));
+        await StoreStatusesAsync(tenant,
+            Status("behind", At(60), suspended: false, sent: At(61)), Status("late", At(0), suspended: true));
+        await ShapeAsync(tenant, At(0), start: At(0), end: At(30));
+        await StoreStatusesAsync(tenant, Status("one", At(70), suspended: false));
+        await StoreStatusesAsync(tenant, Status("two", At(80), suspended: false));
+        var folded = await SuspensionsAsync(tenant);
+        folded.Select(s => (s.Start, s.End)).Should().Equal((At(0), At(30)));
 
         await RunToDoneAsync(
             new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,

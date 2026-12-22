@@ -35,9 +35,11 @@ namespace Nocturne.API.Services.V4;
 /// (<see cref="IDeviceStatusService.GetPumpModeTransitionsAsync"/>) is not folded again: most snapshots
 /// repeat the state of the one before, and until the last fold the window has no current pump mode. One that holds
 /// a delivering snapshot is folded all the same while a suspension a snapshot opened is open, since it can end that
-/// one (<see cref="PumpSuspensionFold.EndContradicted"/>). One difference from the live fold is left: a late upload
-/// that repeats the state before it makes the live fold fold the stored snapshot after it again, which can open or
-/// end a span. The rebuild leaves that upload out, so it can lack that span or that end.</para>
+/// one (<see cref="PumpSuspensionFold.EndContradictedAsync"/>). One it ends keeps the end its replaced row had when that
+/// is sooner, so a person's correction stays. Two differences from the live fold are left. A late upload that repeats
+/// the state before it makes the live fold fold the stored snapshot after it again, which can open or end a span. The
+/// rebuild leaves that upload out, so it can lack that span or that end. And an end a person set past the one the
+/// delivering snapshots give is not kept.</para>
 /// <para>A span that no stored record ends, such as a suspension whose resume was deleted, keeps the end its
 /// replaced row had, even one the store gave it at the start of a span dated ahead: the folds cannot tell
 /// that end from one a user set. After a correction of the clocks the spans start at, that end moves as the
@@ -180,7 +182,7 @@ internal static class PumpModeSpanRefold
 
             List<Guid> ids = [.. upload.Select(i => i.Record.Id)];
             var opened = upload[0].Status
-                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, ct)
+                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, moveEndsWithStarts, ct)
                 : await treatments.ReplayPumpSuspensionsAsync(ids, WriteOrigin.Backfill, ct);
             await store.CarryPumpModeSpansAsync(Carried(upload, opened, spans), WriteOrigin.Backfill, spans, ct);
             folded += upload.Count;

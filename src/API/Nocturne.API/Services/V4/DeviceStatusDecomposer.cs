@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -769,7 +770,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        CancellationToken ct = default)
+        bool moveEndsWithStarts = false, CancellationToken ct = default)
     {
         var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
         if (pumps.Count == 0)
@@ -777,7 +778,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         var result = new DeviceStatusDecomposition();
         var spans = new SpanState(await PumpModeSpansAroundAsync(pumps, ct));
-        await FoldPumpModesAsync(pumps, spans, result.SpanOwners, ct, storedBy: pumps.Max(p => p.CreatedAt));
+        await FoldPumpModesAsync(pumps, spans, result.SpanOwners, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return spans.OpenedArrivals();
     }
@@ -791,7 +792,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
     /// it held when stored. The rest are left to the folds (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
     /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it
-    /// (<see cref="PumpSuspensionFold.EndContradicted"/>) and is not among these.
+    /// (<see cref="PumpSuspensionFold.EndContradictedAsync"/>) and is not among these.
     /// </remarks>
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default) =>
@@ -1196,7 +1197,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </remarks>
     private async Task FoldPumpModesAsync(
         IEnumerable<V4Models.PumpSnapshot> stored, SpanState spans, Dictionary<StateSpan, Guid> owners, CancellationToken ct,
-        DateTime? storedBy = null)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false)
     {
         var batch = stored.ToList();
         if (batch.Count == 0)
@@ -1253,25 +1254,38 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
 
-        foreach (var (previous, repeated) in RepeatedDeliveries(batch, priors))
-        {
-            foreach (var span in suspensionFold.EndContradicted(TransitionOf(previous), TransitionOf(repeated)))
-                owners[span] = repeated.CorrelationId ?? Guid.Empty;
-        }
+        var newest = batch.MaxBy(p => p.Timestamp)!;
+        var contradicted = await suspensionFold.EndContradictedAsync(
+            RepeatedDeliveries(batch, priors),
+            sentAt => RepeatedDeliveriesAsync(sentAt, newest.Timestamp, storedBy, ct),
+            span => storedBy is null ? Task.FromResult<DateTime?>(null) : ReplacedEndAsync(span, moveEndsWithStarts, ct));
+        foreach (var span in contradicted)
+            owners[span] = newest.CorrelationId ?? Guid.Empty;
     }
 
     /// <summary>
-    /// Each snapshot of the run of delivering ones that ends <paramref name="timeline"/>, with the one dated before it,
-    /// oldest first; none unless <paramref name="batch"/> holds the newest. Of those dated alike, the first stands for
-    /// all, and each must say that the pump delivers.
+    /// The end of the row a rebuild deleted under the key of <paramref name="span"/>, moved as the span's start moved
+    /// when <paramref name="moveWithStart"/> says so; none when that row had none.
+    /// </summary>
+    private async Task<DateTime?> ReplacedEndAsync(StateSpan span, bool moveWithStart, CancellationToken ct)
+    {
+        if (await _stateSpanService.GetResetPumpModeSpanAsync(span.OriginalId!, ct) is not { } row || row.End is not { } end)
+            return null;
+        return moveWithStart ? end + (span.StartTimestamp - row.Start) : end;
+    }
+
+    /// <summary>
+    /// The pairs in a row of the run of delivering snapshots that ends <paramref name="timeline"/>, oldest first; none
+    /// unless <paramref name="batch"/> holds the newest. Of those dated alike, the first stands for all, and each must
+    /// say that the pump delivers.
     /// </summary>
     /// <remarks>
-    /// An unset <see cref="V4Models.PumpSnapshot.Suspended"/> does not say it, so it ends the run. The whole run is read,
-    /// not its last two, so a backlog in one upload ends a suspension where the same snapshots one by one do.
+    /// An unset <see cref="V4Models.PumpSnapshot.Suspended"/> does not say it, so it ends the run. All of the run, not
+    /// its last two: the newest can be dated ahead, which gives no order, when those before it contradict a suspension.
     /// </remarks>
     /// <param name="batch">The snapshots folded.</param>
     /// <param name="timeline">The snapshots around them, <paramref name="batch"/> among them, in date order.</param>
-    private static IEnumerable<(V4Models.PumpSnapshot Previous, V4Models.PumpSnapshot Repeated)> RepeatedDeliveries(
+    private static IReadOnlyList<PumpSuspensionFold.RepeatedDelivery> RepeatedDeliveries(
         List<V4Models.PumpSnapshot> batch, List<V4Models.PumpSnapshot> timeline)
     {
         var ids = batch.Select(p => p.Id).ToHashSet();
@@ -1281,10 +1295,51 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         var run = Enumerable.Reverse(dates)
             .TakeWhile(dated => dated.All(p => p.Suspended == false))
-            .Select(dated => dated.First())
+            .Select(dated => TransitionOf(dated.First()))
             .Reverse()
             .ToList();
-        return run.Zip(run.Skip(1));
+        return [.. run.Zip(run.Skip(1), (previous, repeated) => new PumpSuspensionFold.RepeatedDelivery(previous, repeated))];
+    }
+
+    private const int DeliveriesPage = 500;
+
+    /// <summary>
+    /// The pairs <see cref="RepeatedDeliveries"/> describes among all the stored snapshots dated from
+    /// <paramref name="from"/> through <paramref name="through"/>, oldest first, read a page at a time: a suspension can
+    /// have been open for months, and its reader stops at the first pairs.
+    /// </summary>
+    private async IAsyncEnumerable<PumpSuspensionFold.RepeatedDelivery> RepeatedDeliveriesAsync(
+        DateTime from, DateTime through, DateTime? storedBy, [EnumeratorCancellation] CancellationToken ct)
+    {
+        V4Models.PumpSnapshot? previous = null;
+        V4Models.PumpSnapshot? dated = null;
+        var delivers = false;
+        var after = (At: from, Id: Guid.Empty);
+        while (true)
+        {
+            var page = await _pumpRepo.GetPageAfterAsync(after, through, DeliveriesPage, storedBy, ct);
+            foreach (var snapshot in page)
+            {
+                if (snapshot.Timestamp == dated?.Timestamp)
+                {
+                    delivers &= snapshot.Suspended == false;
+                    continue;
+                }
+
+                if (delivers && previous is not null)
+                    yield return new(TransitionOf(previous), TransitionOf(dated!));
+                previous = delivers ? dated : null;
+                dated = snapshot;
+                delivers = snapshot.Suspended == false;
+            }
+
+            if (page.Count < DeliveriesPage)
+                break;
+            after = (page[^1].Timestamp, page[^1].Id);
+        }
+
+        if (delivers && previous is not null)
+            yield return new(TransitionOf(previous), TransitionOf(dated!));
     }
 
     /// <summary>

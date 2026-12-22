@@ -119,13 +119,20 @@ public interface IDeviceStatusService
     /// <see cref="StateSpanCategory.PumpMode"/> spans again as one upload, as their decomposition folded
     /// them, each against a prior stored by the time the upload was, and writes what changed.
     /// </summary>
+    /// <param name="snapshotIds">The ids of the snapshots.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="moveEndsWithStarts">
+    /// Whether the end a replaced row had moves by as much as the span's start moved from that row's, as
+    /// <see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> moves it.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// The keys of the spans the fold opened, each with when the record that opened it arrived
     /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        CancellationToken cancellationToken = default);
+        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
