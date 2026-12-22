@@ -52,6 +52,7 @@ import { locales } from "@nocturne/translations/data.js";
 import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { earlyHintsLink } from "#lib/server/link-header.js";
+import { preloadsAfterContent } from "#lib/server/preload-order.js";
 import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 // Await so no request can render before catalogs are registered: a lookup
@@ -708,7 +709,7 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     preload: ({ type, path }) => type === "js" || (type === "font" && path.includes("cabin-latin")),
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
-      const rendered = renderRootClasses(html, cookies, event.locals);
+      const rendered = renderRootClasses(preloadsAfterContent(html), cookies, event.locals);
       if (marked || !rendered.includes("<html ")) return rendered;
       marked = true;
       return markWrappedHostDocument(rendered);

@@ -10,11 +10,9 @@ export type ServedReading = Pick<V4GlucoseReading, "delta" | "status"> &
 /** The reading a document is rendered with, in the shape the realtime store holds readings. */
 export type FirstReading = Pick<Entry, "type" | "mills" | "sgv" | "direction"> & {
   readonly served: ServedReading;
-  /** When the server rendered it, in epoch milliseconds. */
-  readonly servedAt: number;
 };
 
-export function firstReadingOf(summary: V4SummaryResponse, nowMs: number): FirstReading | null {
+export function firstReadingOf(summary: V4SummaryResponse): FirstReading | null {
   const reading = summary.current;
   if (!reading?.mills || !reading.sgv) return null;
   return {
@@ -27,6 +25,5 @@ export function firstReadingOf(summary: V4SummaryResponse, nowMs: number): First
       status: reading.status,
       staleAfterMills: summary.staleAfterMills,
     },
-    servedAt: nowMs,
   };
 }

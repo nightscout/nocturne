@@ -17,8 +17,7 @@ describe("firstReadingOf", () => {
         delta: -3,
         direction: Direction.Flat,
         status: GlucoseStatus.InRange,
-      }),
-      NOW
+      })
     );
 
     expect(reading).toEqual({
@@ -27,7 +26,6 @@ describe("firstReadingOf", () => {
       sgv: 104,
       direction: Direction.Flat,
       served: { delta: -3, status: GlucoseStatus.InRange, staleAfterMills: 600_000 },
-      servedAt: NOW,
     });
   });
 
@@ -36,6 +34,6 @@ describe("firstReadingOf", () => {
     ["a reading with no value", { mills: NOW, sgv: 0 }],
     ["a reading with no time", { mills: 0, sgv: 104 }],
   ])("is null for %s", (_name, current) => {
-    expect(firstReadingOf(summary(current as V4SummaryResponse["current"]), NOW)).toBeNull();
+    expect(firstReadingOf(summary(current as V4SummaryResponse["current"]))).toBeNull();
   });
 });

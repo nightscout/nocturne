@@ -21,7 +21,7 @@
   display: none;
 }
 
-/* See FirstReadingGuard.svelte. */
+/* See ServedAtGuard.svelte. */
 :root[data-old-document] .first-reading {
   visibility: hidden;
 }

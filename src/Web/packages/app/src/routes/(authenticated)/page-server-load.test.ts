@@ -3,7 +3,7 @@ import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/rem
 
 const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
   renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
-  summary: { reads: 0, error: null as Error | null, pending: false },
+  summary: { reads: 0, error: null as Error | null, pending: false, answer: null as object | null },
 }));
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
@@ -11,11 +11,12 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
     if (summary.pending) return pendingQuery();
     return summary.error
       ? remoteQueryError(summary.error)
-      : remoteQuery(() => ({ current: { mills: 1_000, sgv: 104 } }));
+      : remoteQuery(() => summary.answer ?? { current: { mills: 1_000, sgv: 104 } });
   },
 }));
 vi.mock("#lib/server/plot-snapshot.js", () => ({ renderPlotSnapshot, hasPlotSize: () => true }));
 
+const { ApiException } = await import("@nocturne/api-client");
 const { load } = await import("./+page.server");
 const { load: layoutLoad } = await import("../+layout.server");
 
@@ -62,6 +63,7 @@ function runLoad(
     initialWindowStart: number;
     firstReading: { sgv: number } | null;
     firstSummary: { current: unknown } | null;
+    servedAt: number | null;
     initialChartData: unknown;
     streamedChartData: Promise<unknown> | null;
     statistics: unknown;
@@ -125,6 +127,7 @@ describe("dashboard page load", () => {
     summary.reads = 0;
     summary.error = null;
     summary.pending = false;
+    summary.answer = null;
   });
 
   it("hands a document the current reading", async () => {
@@ -148,6 +151,53 @@ describe("dashboard page load", () => {
     answer({});
 
     expect(await data.streamedChartData).toMatchObject({ glucoseData: [] });
+  });
+
+  it("dates a document that shows a summary, with or without a reading", async () => {
+    summary.answer = { iob: 2 };
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toBeNull();
+    expect(data.firstSummary).toEqual({ iob: 2 });
+    expect(data.servedAt).toBeCloseTo(Date.now(), -4);
+  });
+
+  it("does not hold the page back for settings that are slow to come", async () => {
+    vi.useFakeTimers();
+    getUISettings.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(await loading).toMatchObject({ initialUiSettings: null, plotSnapshot: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a guest", false, { isGuestSession: true }],
+    ["a share host", false, { isShareHost: true }],
+    ["a client navigation's data request", true, {}],
+  ])("reads no statistics for %s", async (_name, isDataRequest, viewer) => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, isDataRequest, viewer);
+
+    expect(data.statistics).toBeNull();
+    expect(getMultiPeriodStatistics).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 0],
+    [500, 1],
+  ])("logs a statistics read refused with %i %i times", async (status, times) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    getMultiPeriodStatistics.mockRejectedValueOnce(
+      new ApiException("refused", status, "", {}, undefined)
+    );
+
+    expect((await runLoad(vi.fn().mockResolvedValue({}))).statistics).toBeNull();
+    expect(log).toHaveBeenCalledTimes(times);
+    log.mockRestore();
   });
 
   it("waits for the chart where there is no reading to show", async () => {
@@ -187,8 +237,11 @@ describe("dashboard page load", () => {
     expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
   });
 
-  it("reads no statistics for a grid without a tile that shows them", async () => {
-    const prefs = encodeURIComponent(JSON.stringify({ dashboardTopWidgets: ["clock"] }));
+  it.each([
+    ["a grid without a tile that shows them", { dashboardTopWidgets: ["clock"] }],
+    ["the Nightscout theme, which has no grid", { colorTheme: "nightscout" }],
+  ])("reads no statistics for %s", async (_name, preferences) => {
+    const prefs = encodeURIComponent(JSON.stringify(preferences));
     const data = await runLoad(vi.fn().mockResolvedValue({}), true, false, {}, prefs);
 
     expect(data.statistics).toBeNull();

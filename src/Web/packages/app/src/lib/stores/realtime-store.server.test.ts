@@ -12,7 +12,7 @@ import type { FirstReading } from "./first-reading";
 const config = { url: "", reconnectAttempts: 0, reconnectDelay: 0 } as Parameters<
   typeof createRealtimeStore
 >[0];
-const served = { type: "sgv", mills: 1, sgv: 104, served: {}, servedAt: 1 } as FirstReading;
+const served = { type: "sgv", mills: 1, sgv: 104, served: {} } as FirstReading;
 
 describe("createRealtimeStore on the server", () => {
   it("gives each render a store of its own, so no render reads another viewer's reading", () => {

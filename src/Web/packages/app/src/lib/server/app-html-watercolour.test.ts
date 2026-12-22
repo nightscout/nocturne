@@ -38,7 +38,7 @@ function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
     connection: device.saveData === undefined ? undefined : { saveData: device.saveData },
   };
   const querySelector = (selector: string) =>
-    selector === 'meta[name="reading-served-at"]' && device.readingAgeMs !== undefined
+    selector === 'meta[name="served-at"]' && device.readingAgeMs !== undefined
       ? { content: String(Date.now() - device.readingAgeMs) }
       : null;
   const listeners = new Map<string, () => void>();

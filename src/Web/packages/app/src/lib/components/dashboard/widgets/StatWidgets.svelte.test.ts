@@ -31,6 +31,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -101,12 +102,11 @@ describe("stat widgets", () => {
     statistics.failing = false;
     statistics.reads = 0;
     pageState.data = {};
-    vi.restoreAllMocks();
   });
 
   describe("in a document that came with statistics", () => {
-    const show = (served: unknown) => {
-      pageState.data = { statistics: served };
+    const show = (served: unknown, servedAt = Date.now()) => {
+      pageState.data = { statistics: served, servedAt };
       render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
     };
     const total = () => page.getByText("40.0", { exact: true });
@@ -131,7 +131,7 @@ describe("stat widgets", () => {
 
     it.each([
       ["the server could not read them", () => Promise.resolve(null)],
-      ["the document broke off", () => Promise.reject(new Error("cut"))],
+      ["the stream failed", () => Promise.reject(new Error("cut"))],
     ])("reads them when %s", async (_name, served) => {
       show(served());
       await vi.waitFor(() => expect(statistics.reads).toBe(1));
@@ -141,11 +141,23 @@ describe("stat widgets", () => {
       await expect.element(total()).toBeVisible();
     });
 
-    it("reads them again in a tile added long after", async () => {
-      vi.spyOn(performance, "now").mockReturnValue(6 * 60_000);
-      show(stats);
+    it("reads them when the connection dropped before they came", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        show(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
+
+        expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("replaces the ones of an old document, as a restored tab shows", async () => {
+      show(stats, Date.now() - 86_400_000);
 
       await vi.waitFor(() => expect(statistics.reads).toBe(1));
+      expect(total().elements()).toHaveLength(0);
     });
   });
 

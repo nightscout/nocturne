@@ -24,6 +24,7 @@
   import LogEventButton from "#lib/components/entries/LogEventButton.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { arrivesWithDocument } from "#lib/utils/served-with-document.js";
   import type { PageData } from "./$types";
 
   const { data }: { data: PageData } = $props();
@@ -42,11 +43,10 @@
   }>();
   $effect(() => {
     const pending = data.streamedChartData;
-    pending
-      ?.catch(() => null)
-      .then((chartData) => {
-        if (pending === data.streamedChartData) arrived = { pending, chartData };
-      });
+    if (!pending) return;
+    void arrivesWithDocument(pending).then((chartData) => {
+      if (pending === data.streamedChartData) arrived = { pending, chartData };
+    });
   });
   const chartPending = $derived(
     !!data.streamedChartData && arrived?.pending !== data.streamedChartData
