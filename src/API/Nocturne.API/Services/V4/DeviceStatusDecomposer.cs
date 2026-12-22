@@ -790,6 +790,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
     /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
     /// it held when stored. The rest are left to the folds (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
+    /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it
+    /// (<see cref="PumpSuspensionFold.EndContradicted"/>) and is not among these.
     /// </remarks>
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default) =>
@@ -1250,6 +1252,39 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             foreach (var span in FoldPumpMode(pump, before, spans, openerOf))
                 owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
+
+        foreach (var (previous, repeated) in RepeatedDeliveries(batch, priors))
+        {
+            foreach (var span in suspensionFold.EndContradicted(TransitionOf(previous), TransitionOf(repeated)))
+                owners[span] = repeated.CorrelationId ?? Guid.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Each snapshot of the run of delivering ones that ends <paramref name="timeline"/>, with the one dated before it,
+    /// oldest first; none unless <paramref name="batch"/> holds the newest. Of those dated alike, the first stands for
+    /// all, and each must say that the pump delivers.
+    /// </summary>
+    /// <remarks>
+    /// An unset <see cref="V4Models.PumpSnapshot.Suspended"/> does not say it, so it ends the run. The whole run is read,
+    /// not its last two, so a backlog in one upload ends a suspension where the same snapshots one by one do.
+    /// </remarks>
+    /// <param name="batch">The snapshots folded.</param>
+    /// <param name="timeline">The snapshots around them, <paramref name="batch"/> among them, in date order.</param>
+    private static IEnumerable<(V4Models.PumpSnapshot Previous, V4Models.PumpSnapshot Repeated)> RepeatedDeliveries(
+        List<V4Models.PumpSnapshot> batch, List<V4Models.PumpSnapshot> timeline)
+    {
+        var ids = batch.Select(p => p.Id).ToHashSet();
+        var dates = timeline.GroupBy(p => p.Timestamp).ToList();
+        if (dates.Count == 0 || !dates[^1].Any(p => ids.Contains(p.Id)))
+            return [];
+
+        var run = Enumerable.Reverse(dates)
+            .TakeWhile(dated => dated.All(p => p.Suspended == false))
+            .Select(dated => dated.First())
+            .Reverse()
+            .ToList();
+        return run.Zip(run.Skip(1));
     }
 
     /// <summary>

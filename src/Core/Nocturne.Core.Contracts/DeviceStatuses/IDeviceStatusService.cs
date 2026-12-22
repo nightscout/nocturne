@@ -130,7 +130,8 @@ public interface IDeviceStatusService
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
     /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> that
-    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others.
+    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others, but for a
+    /// <see cref="StoredArrival.Delivering"/> one while a suspension a snapshot opened is open.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default);

@@ -33,7 +33,11 @@ namespace Nocturne.API.Services.V4;
 /// carried from the latest rows deleted.</para>
 /// <para>An upload of pump snapshots none of the folds can open or end a span for
 /// (<see cref="IDeviceStatusService.GetPumpModeTransitionsAsync"/>) is not folded again: most snapshots
-/// repeat the state of the one before, and until the last fold the window has no current pump mode.</para>
+/// repeat the state of the one before, and until the last fold the window has no current pump mode. One that holds
+/// a delivering snapshot is folded all the same while a suspension a snapshot opened is open, since it can end that
+/// one (<see cref="PumpSuspensionFold.EndContradicted"/>). One difference from the live fold is left: a late upload
+/// that repeats the state before it makes the live fold fold the stored snapshot after it again, which can open or
+/// end a span. The rebuild leaves that upload out, so it can lack that span or that end.</para>
 /// <para>A span that no stored record ends, such as a suspension whose resume was deleted, keeps the end its
 /// replaced row had, even one the store gave it at the start of a span dated ahead: the folds cannot tell
 /// that end from one a user set. After a correction of the clocks the spans start at, that end moves as the
@@ -160,10 +164,19 @@ internal static class PumpModeSpanRefold
             ? await statuses.GetPumpModeTransitionsAsync(from, storedAfter, StoredAt(inputs[^1]), ct)
             : new HashSet<Guid>();
         var folded = 0;
+        bool? suspended = null;
         foreach (var upload in Uploads(inputs))
         {
             if (upload[0].Status && !upload.Any(i => transitions.Contains(i.Record.Id)))
-                continue;
+            {
+                if (!upload.Any(i => i.Record.Delivering))
+                    continue;
+                suspended ??= await HoldsOpenStatusSuspensionAsync(store, from, ct);
+                if (suspended is false)
+                    continue;
+            }
+
+            suspended = null;
 
             List<Guid> ids = [.. upload.Select(i => i.Record.Id)];
             var opened = upload[0].Status
@@ -182,6 +195,11 @@ internal static class PumpModeSpanRefold
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Backfill, spans, moveEndsWithStarts, ct);
         return JobOutcome.Done;
     }
+
+    private static async Task<bool> HoldsOpenStatusSuspensionAsync(IStateSpanRepository store, DateTime from, CancellationToken ct) =>
+        (await store.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, from, from, [], 0, ct)).Any(s =>
+            s.EndTimestamp is null && PumpModeLines.IsSuspension(s.State)
+            && s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true);
 
     private static DateTime AtMinute(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
 

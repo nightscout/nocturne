@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -86,6 +87,37 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         var spans = await SuspensionsAsync(tenant);
         spans.Select(s => (s.Start, s.End)).Should().Equal((At(0), At(30)), (At(200), At(230)));
         AssertNoOverlap(spans);
+    }
+
+    /// <summary>
+    /// A suspension a jumped pump clock left open ends at the next delivering status, which repeats the state before
+    /// it. The rebuild folds that status again too, or the next resume would end the suspension.
+    /// </summary>
+    [Fact]
+    public async Task A_suspension_a_repeated_delivering_status_ended_ends_there_again()
+    {
+        var tenant = await NewTenantAsync();
+        await StoreStatusesAsync(tenant,
+            Status("a", At(80), suspended: true), Status("b", At(100), suspended: false), Status("c", At(30), suspended: true));
+        await StoreStatusesAsync(tenant,
+            Status("d", At(101), suspended: false), Status("e", At(40), suspended: true, sent: At(20)));
+        await StoreStatusesAsync(tenant, Status("f", At(51), suspended: false), Status("g", At(81), suspended: false));
+        await StoreStatusesAsync(tenant, Status("h", At(71), suspended: true, sent: At(61)));
+        await StoreStatusesAsync(tenant, Status("i", At(130), suspended: false));
+        await StoreStatusesAsync(tenant, Status("j", At(135), suspended: false));
+        await StoreStatusesAsync(tenant, Status("k", At(200), suspended: true));
+        await StoreStatusesAsync(tenant, Status("l", At(230), suspended: false));
+        var folded = await SuspensionsAsync(tenant);
+        folded.Select(s => (s.Start, s.End)).Should().Equal(
+            (At(30), At(51)), (At(80), At(81)), (At(100), At(101)), (At(101), At(130)), (At(200), At(230)));
+
+        await RunToDoneAsync(
+            new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
+            new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(-10))));
+
+        var rebuilt = await SuspensionsAsync(tenant);
+        rebuilt.Select(Content).Should().Equal(folded.Select(Content));
+        rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
     }
 
     [Theory]

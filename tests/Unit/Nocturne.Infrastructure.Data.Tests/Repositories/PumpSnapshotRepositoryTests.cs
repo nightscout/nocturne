@@ -67,6 +67,27 @@ public class PumpSnapshotRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    public async Task GetArrivalsAsync_names_a_snapshot_delivering_only_when_it_says_so(bool? suspended, bool delivering)
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        _context.PumpSnapshots.Add(new PumpSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            Timestamp = t,
+            Suspended = suspended,
+            SysCreatedAt = t,
+            SysUpdatedAt = t,
+        });
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetArrivalsAsync(t, null, 10)).Should().ContainSingle().Which.Delivering.Should().Be(delivering);
+    }
+
     [Fact]
     public async Task GetTimelineAsync_reads_the_window_with_the_newest_before_it_and_the_first_after_it()
     {
