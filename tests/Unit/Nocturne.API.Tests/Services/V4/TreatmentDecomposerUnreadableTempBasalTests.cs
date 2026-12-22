@@ -178,6 +178,20 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         (written.Rate, Minutes(written)).Should().Be((0.8, 30d));
     }
 
+    /// <summary>A socket update and a PATCH send the stored document whole, with the fields they set changed.</summary>
+    [Theory]
+    [InlineData("\"absolute\":0.8,\"rate\":\"1,2\",\"duration\":30", 0.8, 30d)]
+    [InlineData("\"absolute\":0.8,\"rate\":\"1,2\",\"duration\":45", 0.8, 45d)]
+    [InlineData("\"absolute\":0.8,\"rate\":0.8,\"duration\":\"45 min\"", 0.8, 30d)]
+    [InlineData("\"absolute\":1.2,\"rate\":0.8,\"duration\":\"45 min\"", 1.2, 30d)]
+    public void A_stored_temp_sent_back_with_one_unreadable_value_keeps_what_is_stored_of_it(
+        string fields, double rate, double minutes)
+    {
+        var written = Written(Sent(fields), Row(0.8, 30));
+
+        (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
     [Fact]
     public void A_resend_of_an_unreadable_duration_leaves_the_temp_open_and_unknown()
     {

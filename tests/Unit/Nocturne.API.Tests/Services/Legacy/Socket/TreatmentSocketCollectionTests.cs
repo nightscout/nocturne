@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -494,18 +493,12 @@ public class TreatmentSocketCollectionTests
         _saved!.Notes.Should().BeNull();
     }
 
-    private static V4Models.TempBasal Written(Treatment treatment, V4Models.TempBasal? stored = null)
-    {
-        var written = TreatmentDecomposer.MapToTempBasal(treatment, correlationId: null, stored);
-        TreatmentDecomposer.SettleAgainstStored(written, treatment, stored);
-        return written;
-    }
-
     [Theory]
-    [InlineData("""{"rate":"0,8","duration":30}""", null, 30d)]
-    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", null, null)]
-    [InlineData("""{"rate":0,"duration":30}""", 0d, 30d)]
-    public async Task A_dbAdd_of_a_temp_basal_stores_what_cannot_be_read_as_unknown(string fields, double? rate, double? minutes)
+    [InlineData("""{"rate":"0,8","duration":30}""", null, false)]
+    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", 0.8, true)]
+    [InlineData("""{"rate":0,"duration":30}""", 0d, false)]
+    public async Task A_dbAdd_of_a_temp_basal_hands_over_what_cannot_be_read_as_unread(
+        string fields, double? rate, bool durationIsUnread)
     {
         var document = JsonNode.Parse(fields)!.AsObject();
         document["created_at"] = At;
@@ -513,8 +506,8 @@ public class TreatmentSocketCollectionTests
 
         await _collection.AddAsync(document, CancellationToken.None);
 
-        var written = Written(_created.Single());
-        (written.Rate, (written.EndTimestamp - written.StartTimestamp)?.TotalMinutes).Should().Be((rate, minutes));
+        var created = _created.Single();
+        (created.Rate, created.DurationIsUnread).Should().Be((rate, durationIsUnread));
     }
 
     [Theory]
@@ -523,22 +516,21 @@ public class TreatmentSocketCollectionTests
     [InlineData("""{"duration":"45 min"}""", 0.8, 30d)]
     [InlineData("""{"absolute":1.2,"duration":"45 min"}""", 1.2, 30d)]
     public async Task A_dbUpdate_of_a_temp_basal_keeps_what_is_stored_of_a_value_that_cannot_be_read(
-        string set, double rate, double minutes)
+        string set, double absolute, double minutes)
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(T0).UtcDateTime;
-        var stored = new V4Models.TempBasal
+        var stored = TempBasalToTreatmentMapper.ToTreatment(new V4Models.TempBasal
         {
             LegacyId = StoredId,
             StartTimestamp = start,
             EndTimestamp = start.AddMinutes(30),
             Rate = 0.8,
             Origin = V4Models.TempBasalOrigin.Manual,
-        };
+        });
 
-        (await Change(TempBasalToTreatmentMapper.ToTreatment(stored), set)).Should().BeTrue();
+        (await Change(stored, set)).Should().BeTrue();
 
-        var written = Written(_saved!, stored);
-        (written.Rate, (written.EndTimestamp - written.StartTimestamp)?.TotalMinutes).Should().Be((rate, minutes));
+        (_saved!.Absolute, _saved.Duration).Should().Be((absolute, minutes));
     }
 
     [Fact]
