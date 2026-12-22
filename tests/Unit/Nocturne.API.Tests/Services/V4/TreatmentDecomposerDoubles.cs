@@ -53,7 +53,8 @@ internal static partial class TreatmentDecomposerDoubles
         TimeProvider? time = null,
         IRecordChangePublisher? changes = null,
         FoodLogCarbHolds? foodLogHolds = null,
-        ISitePlacementRepository? sitePlacements = null)
+        ISitePlacementRepository? sitePlacements = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
@@ -76,6 +77,8 @@ internal static partial class TreatmentDecomposerDoubles
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
             audit,
+            SettableTenantAccessor.Resolved(),
+            skipped ?? new SkippedTreatmentMemo(),
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,

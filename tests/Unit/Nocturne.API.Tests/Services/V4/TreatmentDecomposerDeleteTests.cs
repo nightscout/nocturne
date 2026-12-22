@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -295,7 +296,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     }
 
     [Fact]
-    public async Task BulkDelete_SystemContext_LeavesRecordsRecreatableAndUnaudited()
+    public async Task BulkDelete_SystemContext_LeavesRecordsRecreatableAndRecordsOneSystemSummaryPerType()
     {
         SeedOneOfEachType();
 
@@ -307,7 +308,8 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         (await assertCtx.GetBlockingLegacyIdsAsync<BolusEntity>(["bolus-1"])).Held.Should().BeEmpty();
         (await assertCtx.GetBlockingLegacyIdsAsync<TempBasalEntity>(["tempbasal-1"])).Held.Should().BeEmpty();
-        (await assertCtx.MutationAuditLog.AnyAsync()).Should().BeFalse();
+        await ShouldRecordOneSystemSummaryPerTypeAsync(
+            assertCtx, "timestamp=2023-01-01T00:00:00.0000000Z..2023-01-02T00:00:00.0000000Z");
     }
 
     private void SeedStateSpan(string originalId, string category, string source, string? metadataJson, DateTime start)
@@ -472,6 +474,16 @@ public class TreatmentDecomposerDeleteTests : IDisposable
             .Should().BeEquivalentTo("override-1", "tt-1");
         (await db.ProfileActivations.IgnoreQueryFilters().Where(a => a.DeletedAt != null).Select(a => a.LegacyId).ToListAsync())
             .Should().Equal("ps-1");
+        var audit = await db.MutationAuditLog.ToListAsync();
+        audit.Select(a => a.EntityType).Should().BeEquivalentTo(["ProfileActivation", "StateSpan"]);
+        audit.Should().OnlyContain(a => a.Action == "bulk_delete" && a.ActorSubjectId == null);
+        foreach (var row in audit)
+        {
+            var scope = JsonDocument.Parse(row.ChangesJson!).RootElement.GetProperty("scope").GetString()!;
+            scope.Should().StartWith("data_source=aaps;legacy_id=", "the summary names the source and the records it reconciled away");
+            scope["data_source=aaps;legacy_id=".Length..].Split(',')
+                .Should().BeEquivalentTo(["ps-1", "override-1", "tt-1", "ds-override"]);
+        }
     }
 
     [Fact]
@@ -667,7 +679,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteByLegacyId_SystemContext_LeavesRecordsRecreatableAndUnaudited()
+    public async Task DeleteByLegacyId_SystemContext_LeavesRecordsRecreatableAndRecordsOneSystemSummaryPerType()
     {
         SeedOneOfEachType(_ => LegacyTreatmentId);
 
@@ -680,6 +692,19 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         (await assertCtx.GetBlockingLegacyIdsAsync<BolusEntity>([LegacyTreatmentId])).Held.Should().BeEmpty();
         (await assertCtx.GetBlockingLegacyIdsAsync<TempBasalEntity>([LegacyTreatmentId])).Held.Should().BeEmpty();
-        (await assertCtx.MutationAuditLog.AnyAsync()).Should().BeFalse();
+        await ShouldRecordOneSystemSummaryPerTypeAsync(assertCtx, $"legacy_id={LegacyTreatmentId}");
+    }
+
+    /// <summary>
+    /// A system delete writes no row per record, only each table's one <c>bulk_delete</c> summary under the
+    /// system actor, naming <paramref name="scope"/>.
+    /// </summary>
+    private static async Task ShouldRecordOneSystemSummaryPerTypeAsync(NocturneDbContext assertCtx, string scope)
+    {
+        var entries = await assertCtx.MutationAuditLog.ToListAsync();
+        entries.Should().OnlyContain(a => a.Action == "bulk_delete" && a.EntityId == null && a.ActorSubjectId == null
+            && a.ActorName == null && a.ChangesJson!.Contains(scope) && a.ChangesJson.Contains("\"count\":1"));
+        entries.Select(a => a.EntityType).Should().BeEquivalentTo(
+            new[] { "Bolus", "CarbIntake", "BGCheck", "Note", "DeviceEvent", "BolusCalculation", "TempBasal" });
     }
 }
