@@ -47,4 +47,10 @@ public sealed record RecordTypeChange(
     /// removes them, and one that reacts to every row does not look here.
     /// </summary>
     public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
+    /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
+    /// </summary>
+    public IReadOnlyList<object> Replaced { get; init; } = [];
 }

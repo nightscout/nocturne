@@ -135,7 +135,6 @@ public class SetupControllerTests : IDisposable
                 Members(),
                 SignIn(),
                 _recoveryCodeService.Object,
-                _auditService.Object,
                 NullLogger<PasskeyEnrolment>.Instance),
             SignIn(),
             _subjectService.Object,

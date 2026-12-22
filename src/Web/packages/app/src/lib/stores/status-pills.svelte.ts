@@ -212,7 +212,12 @@ export function pillsOf(
   };
 }
 
+interface PillSource extends CareRecords {
+  /** The summary the document came with, shown until the page has its own. */
+  readonly firstSummary: V4SummaryResponse | null;
+}
+
 /** The status pills as of `now` by this device's clock. Reactive to the summary and the records. */
-export function statusPills(records: CareRecords, now: number): StatusPills {
-  return pillsOf(keptSummary(), records, serverTime(now));
+export function statusPills(source: PillSource, now: number): StatusPills {
+  return pillsOf(keptSummary() ?? source.firstSummary ?? undefined, source, serverTime(now));
 }

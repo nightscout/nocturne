@@ -48,7 +48,7 @@ public class PasskeyEnrolmentTests
         _credentials.Setup(c => c.RemoveAsync(_credentialId, _subjectId, CancellationToken.None))
             .Callback(() => _steps.Add(PasskeyRemoved))
             .ReturnsAsync(true);
-        _subjects.Setup(s => s.DeleteAbandonedEnrolmentAsync(_subjectId, _match, _credentialId, CancellationToken.None))
+        _subjects.Setup(s => s.DeleteAbandonedEnrolmentAsync(_subjectId, _match, _credentialId, "rollback", CancellationToken.None))
             .ReturnsAsync(() =>
             {
                 if (_stillAnEnrolment)
@@ -73,7 +73,7 @@ public class PasskeyEnrolmentTests
             new SignInCompletion(
                 _totp.Object, _members.Object, _sessions.Object,
                 new Mock<ISubjectService>().FindsLocalAccounts().Object, _audit.Object),
-            _codes.Object, _audit.Object, _log);
+            _codes.Object, _log);
 
     private PasskeyCeremony Ceremony(Func<Task>? notStored = null, bool showsCodesWhenACodeIsOwed = true) =>
         new(
@@ -192,7 +192,6 @@ public class PasskeyEnrolmentTests
         (await CompleteAsync(Standing(standing))).Should().Be(new EnrolmentOutcome<string>.NotJoined("answer"));
 
         _steps.Should().Equal("store", "join", undone);
-        VerifyRemovalRow(undone == Removed);
     }
 
     [Theory]
@@ -277,7 +276,7 @@ public class PasskeyEnrolmentTests
     {
         var undoFailure = new DbUpdateException("the undo");
         _subjects.Setup(s => s.DeleteAbandonedEnrolmentAsync(
-                It.IsAny<Guid>(), It.IsAny<EnrolmentMatch>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<EnrolmentMatch>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(undoFailure);
 
         var act = () => CompleteAsync(new EnrolmentStanding.Refused());
@@ -318,7 +317,6 @@ public class PasskeyEnrolmentTests
 
         _steps.Should().Contain(Withdrawn).And.NotContain(PasskeyRemoved, "a kept account needs its way in");
         _steps.Contains(Removed).Should().Be(stillAnEnrolment);
-        VerifyRemovalRow(stillAnEnrolment);
     }
 
     [Fact]
@@ -418,13 +416,6 @@ public class PasskeyEnrolmentTests
         _passkeys.Setup(p => p.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()))
             .ThrowsAsync(failure);
-
-    private void VerifyRemovalRow(bool written) =>
-        _audit.Verify(
-            a => a.LogAsync(
-                AuthAuditEventType.SubjectDeleted, _subjectId, true, It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), """{"reason":"rollback"}""", It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()),
-            written ? Times.Once() : Times.Never());
 
     /// <summary>The exception as a join catches it: thrown once, so it has a stack.</summary>
     private static T Thrown<T>(T exception) where T : Exception

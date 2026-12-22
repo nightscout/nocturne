@@ -465,7 +465,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         var (site, remote, readers) = await SeedRoleRaceAsync("editfirst");
         var release = new TaskCompletionSource();
         var (held, edit) = HoldOpen(
-            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, site.Owner, Now, ct),
+            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, editor: null, Now, ct),
             release.Task);
         var editor = await held;
 
@@ -511,7 +511,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("local"), Ct);
         var release = new TaskCompletionSource();
         var (held, edit) = HoldOpen(
-            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, site.Owner, Now, ct),
+            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, editor: null, Now, ct),
             release.Task);
         var editor = await held;
 

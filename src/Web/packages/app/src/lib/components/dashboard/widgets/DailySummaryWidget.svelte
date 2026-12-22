@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
-  import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { tileStatistics } from "../tile-statistics.svelte";
   import { ReadFailed } from "#lib/components/shared/index.js";
   import { GlycemicVariabilityStatus } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -33,18 +32,14 @@
     },
   };
 
-  // Fetched after hydration, as the other statistics widgets do, so a slow query cannot block SSR.
-  let statsPromise = $state<ReturnType<typeof getMultiPeriodStatistics> | null>(null);
-  onMount(() => {
-    statsPromise = getMultiPeriodStatistics();
-  });
+  const statistics = tileStatistics();
 </script>
 
 <WidgetCard title="Last 24h summary">
-  {#if !statsPromise}
+  {#if !statistics.current}
     <WidgetStatSkeleton shape="summary" />
   {:else}
-    {#await statsPromise}
+    {#await statistics.current}
       <WidgetStatSkeleton shape="summary" />
     {:then stats}
       {@const day = stats?.lastDay}

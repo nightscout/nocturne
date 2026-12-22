@@ -117,6 +117,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 _tenantId, _callerSubjectId, It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(expected, null));
 
@@ -141,6 +142,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(expected, null));
 
@@ -168,7 +170,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
     {
         var subjectId = Guid.CreateVersion7();
         _tenantService
-            .Setup(s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(true));
 
         var controller = BuildController(Scope.MembersManage);
@@ -177,7 +179,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
 
         result.Should().BeOfType<NoContentResult>();
         _tenantService.Verify(
-            s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()),
+            s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once,
             "the tenant comes from the request, not from the caller");
     }
@@ -196,7 +198,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         problem.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Contain("your own membership");
         _tenantService.Verify(
-            s => s.RemoveMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()),
+            s => s.RemoveMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -209,7 +211,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
     {
         var subjectId = Guid.CreateVersion7();
         _tenantService
-            .Setup(s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(true));
         var controller = BuildController(Scope.MembersManage);
         controller.HttpContext.Items["AuthContext"] = new AuthContext
@@ -223,7 +225,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
 
         result.Should().BeOfType<NoContentResult>();
         _tenantService.Verify(
-            s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()),
+            s => s.RemoveMemberAsync(_tenantId, subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -235,7 +237,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
     public async Task RemoveMember_whenRefused_surfacesTheReason()
     {
         _tenantService
-            .Setup(s => s.RemoveMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.RemoveMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(false, "Cannot remove the only owner, or the last owner who can sign in"));
 
         var controller = BuildController(Scope.MembersManage);
@@ -356,6 +358,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(null, refusal));
 
@@ -370,6 +373,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
 
@@ -381,7 +385,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             It.IsAny<Guid>(), It.IsAny<Guid>(),
             It.Is<IEnumerable<string>>(scopes => scopes.OrderBy(x => x).SequenceEqual(
                 new[] { Scope.GlucoseRead, Scope.MembersInvite }.OrderBy(x => x))),
-            It.IsAny<List<Guid>>(), It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(),
+            It.IsAny<List<Guid>>(), It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()),
             Times.Once);
     }
@@ -398,6 +402,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
                 It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
@@ -411,6 +416,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.Verify(s => s.CreateInviteAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
             It.IsAny<DateTime?>(), "https://chris-natoli-aps.nocturne.run",
+            It.IsAny<CallerStanding?>(),
             It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
             It.IsAny<bool>()),
             Times.Once);
@@ -423,6 +429,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
                 It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
@@ -439,6 +446,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.Verify(s => s.CreateInviteAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
             It.IsAny<DateTime?>(), "https://chris.nocturne.run:8443",
+            It.IsAny<CallerStanding?>(),
             It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
             It.IsAny<bool>()),
             Times.Once);
@@ -460,6 +468,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
 
@@ -480,6 +489,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.Verify(s => s.CreateInviteAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
             It.IsAny<DateTime?>(), It.IsAny<string>(),
+            It.IsAny<CallerStanding?>(),
             It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), expected),
             Times.Once);
     }
@@ -513,6 +523,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
 
@@ -523,6 +534,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.Verify(s => s.CreateInviteAsync(
             _tenantId, _callerSubjectId, It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
             It.IsAny<DateTime?>(), It.IsAny<string>(),
+            It.IsAny<CallerStanding?>(),
             It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()),
             Times.Once);
     }
@@ -538,6 +550,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ThrowsAsync(new InputRefusedException("One or more role IDs do not belong to this tenant."));
 
@@ -934,7 +947,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .Callback(new InvocationAction(i => passed = (DateTime?)i.Arguments[4]))
             .ReturnsAsync(new MemberInviteOutcome(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"), null));
 

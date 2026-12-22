@@ -117,6 +117,30 @@ public class EndNotBeforeStartRuleTests
             .ShouldHaveValidationErrorFor("Stages[0]")
             .Only();
 
+    [Fact]
+    public void ASleepSampleWithNoTime_IsRefusedByItsPlace() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples(new() { Timestamp = Bedtime, HeartRate = 52 }, new() { HeartRate = 53 }))
+            .ShouldHaveValidationErrorFor("BiometricSamples[1].Timestamp")
+            .WithErrorMessage(TimestampRule.Message)
+            .Only();
+
+    [Fact]
+    public void ANullSleepSample_IsRefused() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples([null!]))
+            .ShouldHaveValidationErrorFor("BiometricSamples[0]")
+            .Only();
+
+    [Fact]
+    public void ASleepSampleOutsideItsSession_Passes() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWithSamples(new SleepBiometricSample { Timestamp = Bedtime.AddMinutes(-5) }))
+            .ShouldNotHaveAnyValidationErrors();
+
+    private static SleepSession NightWithSamples(params SleepBiometricSample[] samples) =>
+        new() { StartTime = Bedtime, EndTime = Bedtime.AddHours(8), BiometricSamples = [.. samples] };
+
     /// <summary>In minutes from the start of an eight-hour session.</summary>
     [Theory]
     [InlineData(0, 60)]

@@ -654,7 +654,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
         var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
         await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
-        // Last-Modified is sent once the second of the last write is over.
+        // Last-Modified is sent once the second of the last write is over; the commit margin is zero here.
         await Task.Delay(TimeSpan.FromMilliseconds(1100));
         // A follower that sends the time it fetched, the second after the one Last-Modified names.
         var fetchedAt = (await client.GetAsync("/api/v1/profile/current")).Content.Headers.LastModified!.Value.AddSeconds(1);

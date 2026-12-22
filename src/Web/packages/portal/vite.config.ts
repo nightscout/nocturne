@@ -9,6 +9,7 @@ import { remarkCodeBlocks } from './src/lib/markdown/remark-code-blocks.js';
 import { rehypeReaderSite } from '@nocturne/cms/site/rehype';
 import { SITE_PLACEHOLDER } from './src/lib/components/docs/site/site-address.js';
 import { docsSlug } from './src/lib/markdown/docs-slug.js';
+import { isReferenceAnchor } from './src/lib/scalar/reference-anchors.js';
 import tailwindcss from '@tailwindcss/vite';
 import { wuchale } from 'wuchale/vite';
 import { privateDevCatalogue, WUCHALE_CONFIG_PATH } from '../app/wuchale.dev.js';
@@ -17,6 +18,8 @@ import { blogManifest } from '@nocturne/cms/blog/vite-plugin';
 import { resolve, sep } from 'node:path';
 import { cpSync, rmSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
+
+const API_DESCRIPTIONS = resolve(__dirname, '../../../../docs/api-descriptions');
 
 /**
  * pnpm's global virtual store (`enableGlobalVirtualStore` in pnpm-workspace.yaml) links every
@@ -186,6 +189,11 @@ export default defineConfig({
       prerender: {
         handleHttpError: ({ path, message }) => {
           if (path === '/setup') return;
+          throw new Error(message);
+        },
+        handleMissingId: ({ path, id, message }) => {
+          const isReference = path === `${basePath(process.env.BASE_PATH)}/scalar`;
+          if (isReference && isReferenceAnchor(id, API_DESCRIPTIONS)) return;
           throw new Error(message);
         },
       },

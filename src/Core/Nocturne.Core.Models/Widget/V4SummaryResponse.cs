@@ -106,11 +106,20 @@ public class V4SummaryResponse
     public List<V4TrackerStatus> Trackers { get; set; } = [];
 
     /// <summary>
-    /// Current alarm state.
-    /// Null if no alarm is active.
+    /// The open alert of a warning or critical rule to show: one that sounds now before one that is
+    /// silenced, then the most severe, then the newest. Null when there is none, and when
+    /// <see cref="AlarmKnown"/> is false.
     /// </summary>
     [JsonPropertyName("alarm")]
     public V4AlarmState? Alarm { get; set; }
+
+    /// <summary>
+    /// Whether the alerts were read. False when the read failed or the caller may not read alerts, so a
+    /// null <see cref="Alarm"/> then does not mean that no alarm is active. True when the field is
+    /// absent: a server that does not send it is taken at its word.
+    /// </summary>
+    [JsonPropertyName("alarmKnown")]
+    public bool AlarmKnown { get; set; } = true;
 
     /// <summary>
     /// Predicted glucose values.

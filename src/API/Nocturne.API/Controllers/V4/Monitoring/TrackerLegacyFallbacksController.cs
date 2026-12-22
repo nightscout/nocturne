@@ -44,7 +44,6 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
     /// <c>devices.read</c>; the coverage needs tracker read access only. Empty without either.
     /// </summary>
     [HttpGet("legacy-fallbacks")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(LegacyFallbacksDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<LegacyFallbacksDto>> GetLegacyFallbacks()
     {

@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -56,7 +57,7 @@ public sealed class MembershipRequestInactiveCallerTests
         _service
             .Setup(s => s.ApproveRequestAsync(
                 It.IsAny<Guid>(), _tenantId, It.IsAny<List<Guid>>(), _approverId,
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<CallerStanding?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecideMembershipRequestResult(true, null));
 
         var result = await ApproveAsync(subjectIsInactive: false);

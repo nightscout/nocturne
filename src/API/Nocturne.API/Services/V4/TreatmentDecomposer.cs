@@ -999,18 +999,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     internal static V4Models.Note MapToNote(Treatment treatment, Guid? correlationId, bool isAnnouncement)
     {
+        isAnnouncement |= treatment.IsAnnouncement == true;
+        var fields = UploadedAppFields.KeepAll(
+            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            treatment);
+        if (isAnnouncement && treatment.HasSetDuration)
+            fields = KeptField.Add(fields, StateSpanMetadataExtensions.UploadedDurationKey,
+                StateSpanMetadataExtensions.UploadedDurationOf(treatment) ?? treatment.DurationOnWire);
+
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
-                    treatment),
-                treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(fields, treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
-            IsAnnouncement = isAnnouncement || (treatment.IsAnnouncement ?? false),
+            IsAnnouncement = isAnnouncement,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
@@ -1244,13 +1248,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="TakenOverRows"/>), is of rows named here.
     /// </summary>
     private Drop DropOf(
+        IEnumerable<BatchTreatment> written, StoredRows stored, BatchModels models, IReadOnlySet<string> keepingCarbs) =>
+        AbsentFrom(RemovesNothing ? [] : written, stored, models, keepingCarbs);
+
+    /// <summary>
+    /// The stored parts <paramref name="written"/> no longer writes, but the carbs of the treatments of
+    /// <paramref name="keepingCarbs"/>, whether or not the write removes them (<see cref="DropOf"/>).
+    /// </summary>
+    private Drop AbsentFrom(
         IEnumerable<BatchTreatment> written, StoredRows stored, BatchModels models, IReadOnlySet<string> keepingCarbs)
     {
         var kinds = stored.Kinds();
         var drop = new Drop([], [], SpansRead: !stored.Clamped, []);
-        if (RemovesNothing)
-            return drop;
-
         foreach (var (_, treatment, c, _) in written)
         {
             if (string.IsNullOrEmpty(treatment.Id))
@@ -1370,17 +1379,77 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// The legacy ids that hold a part <see cref="DropAbsentAsync"/> would remove, which a write that
-    /// <see cref="DecomposerBase.RemovesNothing"/> leaves stored.
+    /// Gives each row a write that <see cref="DecomposerBase.RemovesNothing"/> left under a re-typed treatment, and
+    /// that another record of the batch was written onto by its sync key, that record's own legacy id
+    /// (<see cref="IDecomposedTreatmentKeys.HandOverAsync"/>). Kept under the re-typed treatment's, the record
+    /// would go with that treatment's absent parts at the next pull of it (<see cref="DropAbsentAsync"/>). A write
+    /// that removes rows needs none of this: the record's own write drops such a row first (<see cref="TakenOverRows"/>).
     /// </summary>
-    private static HashSet<string> KeepsAbsent(BatchModels models, StoredRows stored)
+    /// <remarks>
+    /// It runs once the batch is stored, since a row leaves the re-typed treatment's id only when another row of that
+    /// treatment holds it. A part can be left out without a refusal: another record of the batch holds its sync key,
+    /// or the user deleted it. Until then, and when it does not run, the row stays under the re-typed treatment's
+    /// id. Meal carbs keyed apart from their bolus are never under that id, so they are not handed over.
+    /// </remarks>
+    /// <returns>The table and the former legacy id of each row handed over.</returns>
+    private async Task<IReadOnlySet<(Type Model, string LegacyId)>> HandOverTakenRowsAsync(
+        IReadOnlyList<BatchTreatment> writing, StoredRows stored, BatchModels models, TreatmentDecomposition result,
+        CancellationToken ct)
+    {
+        var handedOver = new HashSet<(Type Model, string LegacyId)>();
+        if (!RemovesNothing)
+            return handedOver;
+
+        var absent = AbsentFrom(
+            models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index)), stored, models, new HashSet<string>());
+        var left = absent.Tables
+            .SelectMany(table => stored.Records.GetValueOrDefault(table.Key, [])
+                .Where(r => r.LegacyId is { } id && table.Value.Contains(id)))
+            .ToDictionary(r => r.Id);
+        if (left.Count == 0)
+            return handedOver;
+
+        // The written row still answers with the re-typed treatment's legacy id; its group is its new record's.
+        var byGroup = writing.Where(w => w.Treatment.Id is not null && !result.Rejected.ContainsKey(w.Index))
+            .ToLookup(w => w.CorrelationId, w => w.Treatment.Id!);
+        var taken = new List<(V4Models.IV4Record Record, LegacyIdHandover Handover)>();
+        foreach (var record in result.StoredRecords.OfType<V4Models.IV4Record>())
+        {
+            if (record.CorrelationId is { } group
+                && left.TryGetValue(record.Id, out var row) && row.GetType() == record.GetType()
+                && byGroup[group].Where(id => id != row.LegacyId).Distinct().ToList() is [var owner])
+                taken.Add((record, new LegacyIdHandover(record.GetType(), record.Id, row.LegacyId!, owner)));
+        }
+
+        if (taken.Count == 0)
+            return handedOver;
+
+        var moved = await _keys.HandOverAsync([.. taken.Select(t => t.Handover).Distinct()], ct);
+        foreach (var (record, handover) in taken.Where(t => moved.Contains(t.Record.Id)))
+        {
+            record.LegacyId = handover.To;
+            handedOver.Add((handover.Model, handover.From));
+        }
+
+        if (handedOver.Count > 0)
+            await ReportWrittenAsync([.. handedOver.Select(h => h.Model).Distinct()]);
+        return handedOver;
+    }
+
+    /// <summary>
+    /// The legacy ids that hold a part <see cref="DropAbsentAsync"/> would remove, which a write that
+    /// <see cref="DecomposerBase.RemovesNothing"/> leaves stored. The parts of <paramref name="handedOver"/> are
+    /// no longer theirs (<see cref="HandOverTakenRowsAsync"/>).
+    /// </summary>
+    private static HashSet<string> KeepsAbsent(
+        BatchModels models, StoredRows stored, IReadOnlySet<(Type Model, string LegacyId)> handedOver)
     {
         var kinds = stored.Kinds();
         return
         [
             .. models.Classified
                 .Where(w => w.Treatment.Id is { } id
-                    && ((kinds.GetValueOrDefault(id) ?? []).Except(w.Classification.Tables).Any()
+                    && ((kinds.GetValueOrDefault(id) ?? []).Except(w.Classification.Tables).Any(t => !handedOver.Contains((t, id)))
                         || (!w.Classification.WritesSpan && stored.SpanKeys.ContainsKey(id))))
                 .Select(w => w.Treatment.Id!),
             .. models.AbsentMealCarbs.Keys,
@@ -1842,18 +1911,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : null;
 
         // Carbs whose id the batch writes under are not dropped with their meal: the treatment sent under it decides
-        // what becomes of them, even when it is refused. An echo keeps them too, since the source still serves
-        // them. An upload that writes nothing, such as an unsupported type or an invalid one, keeps nothing.
+        // what becomes of them, even when it is refused. An echo keeps them too, in the batch or left out of it
+        // (EchoedTreatments), since the source still serves them. An upload that writes nothing, such as an
+        // unsupported type or an invalid one, keeps nothing.
         var sentCarbs = models.CarbIntakes.Select(c => c.LegacyId).ToHashSet();
         var echoed = echoes.Select(e => LegacyIdCase.Stored(e.Id)).ToHashSet();
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())
         {
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
-            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey) || echoed.Contains(carbsKey))
+            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
+                || echoed.Contains(carbsKey) || EchoedTreatments.Names(carbsKey))
                 models.AbsentMealCarbs.Remove(meal);
         }
 
-        HashSet<string> appliedInPart = RemovesNothing ? KeepsAbsent(models, stored) : [];
         var takenOver = new TakenOverRows(
             DropOf(models.Classified, stored, models, new HashSet<string>()), stored, models, result, TreatmentOf,
             writing.ToDictionary(w => w.Index, w => w.Treatment));
@@ -1883,6 +1953,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ReportReclassifiedAsUpdated(result, await DropAbsentAsync(drop, stored.Clamped, origin, CancellationToken.None));
         }
 
+        HashSet<string> appliedInPart;
         using (origin == WriteOrigin.Live ? null : SystemAttributedBatchWrites(_auditContext))
         {
             foreach (var meal in models.UnkeyedMealCarbs)
@@ -1939,6 +2010,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     ExceptionDispatchInfo.Capture(refusal).Throw();
             });
             await DropAcceptedAsync(WritesAfterFirstDrop);
+            var handedOver = await HandOverTakenRowsAsync(writing, stored, models, result, ct);
+            appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
         }
 
@@ -3804,7 +3877,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
         string source, IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
     {
-        var identified = (await PlanForRepublishAsync(treatments, ct)).Where(t => t.Id is { Length: > 0 }).ToList();
+        var (pulled, echoes) = await PlanForRepublishAsync(treatments, ct);
+        var identified = pulled.Where(t => t.Id is { Length: > 0 }).ToList();
         if (identified.Count == 0)
             return new TreatmentRepublish([], []);
 
@@ -3845,7 +3919,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
-        return new TreatmentRepublish(republish, spans);
+        return new TreatmentRepublish(republish, spans) { Echoes = echoes };
     }
 
     /// <summary>
@@ -3910,8 +3984,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// treatment is published (<see cref="ResolveStoredIdentitiesAsync"/>), which carries the plan
     /// out rather than making it again.
     /// </summary>
-    /// <returns>The treatments that are not write-back echoes.</returns>
-    private async Task<IReadOnlyList<Treatment>> PlanForRepublishAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
+    /// <returns>The treatments that are not write-back echoes, and those that are.</returns>
+    private async Task<(IReadOnlyList<Treatment> Pulled, IReadOnlyList<Treatment> Echoes)> PlanForRepublishAsync(
+        IReadOnlyList<Treatment> treatments, CancellationToken ct)
     {
         await SettleIdentitiesAsync(treatments, ct);
 
@@ -3922,7 +3997,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             _identities.AddOrUpdate(treatment, new StoredIdentity(planned));
         }
 
-        return [.. treatments.Where(t => !(_identities.TryGetValue(t, out var identity) && identity.Planned.Echo))];
+        var byEcho = treatments.ToLookup(t => _identities.TryGetValue(t, out var identity) && identity.Planned.Echo);
+        return ([.. byEcho[false]], [.. byEcho[true]]);
     }
 
     /// <summary>

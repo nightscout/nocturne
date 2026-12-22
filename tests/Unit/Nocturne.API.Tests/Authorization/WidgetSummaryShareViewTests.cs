@@ -48,6 +48,7 @@ public class WidgetSummaryShareViewTests
         ["V4SummaryResponse.Loop"] = Devices,
         ["V4SummaryResponse.Trackers"] = Never,
         ["V4SummaryResponse.Alarm"] = Never,
+        ["V4SummaryResponse.AlarmKnown"] = Never,
         ["V4SummaryResponse.Predictions"] = Never,
         ["V4SummaryResponse.StaleAfterMills"] = Admission,
         ["V4SummaryResponse.ServerMills"] = Admission,
@@ -269,7 +270,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, scope, isShare: true).GetSummary();
@@ -291,7 +292,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, Scope.AlertsRead, isShare: false).GetSummary();
@@ -300,10 +301,11 @@ public class WidgetSummaryShareViewTests
             .Which.Value.Should().BeOfType<V4SummaryResponse>().Which.Alarm.Should().NotBeNull();
     }
 
-    private static SummaryController ControllerFor(Mock<IWidgetSummaryService> service, string scope, bool isShare)
+    private static SummaryController ControllerFor(
+        Mock<IWidgetSummaryService> service, string scope, bool isShare, params string[] otherScopes)
     {
         var httpContext = new DefaultHttpContext();
-        httpContext.Items["GrantedScopes"] = new HashSet<string> { scope };
+        httpContext.Items["GrantedScopes"] = new HashSet<string>([scope, .. otherScopes]);
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = !isShare, SubjectId = Guid.NewGuid() };
         if (isShare)
             httpContext.SetShareAccess();
@@ -312,5 +314,27 @@ public class WidgetSummaryShareViewTests
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
+    }
+
+    [Theory]
+    [InlineData(Scope.AlertsRead, false, true)]
+    [InlineData(Scope.GlucoseRead, false, false)]
+    [InlineData(Scope.GlucoseRead, true, false)]
+    [InlineData(Scope.GlucoseRead, true, false, Scope.AlertsRead)]
+    public async Task TheAlarm_IsAskedForOnlyByAMemberWhoReadsAlerts(
+        string scope, bool isShare, bool asked, params string[] otherScopes)
+    {
+        var service = new Mock<IWidgetSummaryService>();
+        service
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Full());
+        var controller = ControllerFor(service, scope, isShare, otherScopes);
+        var subject = controller.HttpContext.GetSubjectId();
+
+        await controller.GetSummary();
+
+        var expected = asked ? new SummaryAlarmViewer(subject) : null;
+        service.Verify(
+            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), expected, It.IsAny<CancellationToken>()), Times.Once);
     }
 }
