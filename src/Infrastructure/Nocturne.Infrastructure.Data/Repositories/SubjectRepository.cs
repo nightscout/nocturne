@@ -347,7 +347,7 @@ public class SubjectRepository : ISubjectRepository
     /// a write that names the subject either commits first and is seen, or waits for the delete.
     /// </remarks>
     public virtual async Task<bool> DeleteAbandonedEnrolmentAsync(
-        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct)
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, string reason, CancellationToken ct)
     {
         await using var db = await Transactional.CreateAsync(ct);
         return await db.ExecuteInTransactionAsync(
@@ -357,7 +357,12 @@ public class SubjectRepository : ISubjectRepository
                 var deleted = await EnrolmentWithNoCredential(db, subjectId, match, storedPasskeyId)
                     .Where(s => !db.TenantMembers.Any(m => m.SubjectId == s.Id))
                     .ExecuteDeleteAsync(token);
-                return deleted == 1;
+                if (deleted != 1)
+                    return false;
+
+                AuthAuditRows.StageSubjectDeleted(db, subjectId, reason: reason);
+                await db.SaveChangesAsync(token);
+                return true;
             },
             verifySucceeded: async (deleted, token) =>
                 !deleted || !await db.Subjects.AnyAsync(s => s.Id == subjectId, token),
@@ -608,7 +613,8 @@ public class SubjectRepository : ISubjectRepository
     /// pseudonymous record. In <c>auth_audit_log</c> the details go from every row the subject is party
     /// to. In all three, the client address, and the user agent where the table keeps one, go from every
     /// row it acted on, in every tenant. They are the actor's, so another subject's on a row about this
-    /// one are kept. <c>actor_name</c> stays on <c>mutation_audit_log</c> and <c>read_access_log</c>, so
+    /// one are kept. The deletion's own row is staged after that and holds neither.
+    /// <c>actor_name</c> stays on <c>mutation_audit_log</c> and <c>read_access_log</c>, so
     /// a tenant's owner can still see who changed or read their data. Rows that reference the subject go
     /// with it by cascade.
     /// </summary>
@@ -727,6 +733,7 @@ public class SubjectRepository : ISubjectRepository
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.DetailsJson, (string?)null), ct);
 
         db.Subjects.Remove(entity);
+        AuthAuditRows.StageSubjectDeleted(db, subjectId);
         await db.SaveChangesAsync(ct);
 
         var removed = await ScrubTenantRowsAsync(db, subjectId, ct);
@@ -1179,6 +1186,7 @@ public class SubjectRepository : ISubjectRepository
         if (entity is null)
             return false;
 
+        await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, entity.SubjectId, $"Apple {appleEvent}", ct);
         db.SubjectOidcIdentities.Remove(entity);
         CredentialAudit.StageIdentityUnlinked(
             db, entity.SubjectId, entity.Id, entity.ProviderId,
@@ -1259,6 +1267,7 @@ public class SubjectRepository : ISubjectRepository
             await db.SaveChangesAsync(ct);
 
             db.Subjects.Remove(created);
+            AuthAuditRows.StageSubjectDeleted(db, createdId, actorId: holderId);
             await db.SaveChangesAsync(ct);
 
             await tx.CommitAsync(ct);
@@ -1299,6 +1308,7 @@ public class SubjectRepository : ISubjectRepository
                 return null;
 
             db.Subjects.Remove(holder);
+            AuthAuditRows.StageSubjectDeleted(db, holder.Id, actorId: subjectId);
             await db.SaveChangesAsync(ct);
 
             var takenId = StageOidcIdentity(

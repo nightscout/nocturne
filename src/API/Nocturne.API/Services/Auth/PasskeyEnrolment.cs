@@ -35,7 +35,6 @@ public sealed class PasskeyEnrolment
     private readonly ITenantMemberService _members;
     private readonly SignInCompletion _signIn;
     private readonly IRecoveryCodeService _recoveryCodes;
-    private readonly IAuthAuditService _audit;
     private readonly ILogger<PasskeyEnrolment> _logger;
 
     public PasskeyEnrolment(
@@ -45,7 +44,6 @@ public sealed class PasskeyEnrolment
         ITenantMemberService members,
         SignInCompletion signIn,
         IRecoveryCodeService recoveryCodes,
-        IAuthAuditService audit,
         ILogger<PasskeyEnrolment> logger)
     {
         _passkeys = passkeys;
@@ -54,7 +52,6 @@ public sealed class PasskeyEnrolment
         _members = members;
         _signIn = signIn;
         _recoveryCodes = recoveryCodes;
-        _audit = audit;
         _logger = logger;
     }
 
@@ -287,12 +284,8 @@ public sealed class PasskeyEnrolment
             ?? throw new InvalidOperationException("An enrolment whose account can be removed names its removal.");
 
         if (await _subjects.DeleteAbandonedEnrolmentAsync(
-                stored.SubjectId, match, stored.CredentialId, CancellationToken.None))
-        {
-            await _audit.LogAsync(AuthAuditEventType.SubjectDeleted, stored.SubjectId, success: true,
-                detailsJson: JsonSerializer.Serialize(new { reason }));
+                stored.SubjectId, match, stored.CredentialId, reason, CancellationToken.None))
             return true;
-        }
 
         _logger.LogWarning(
             "Enrolment: subject {SubjectId} was no longer an enrolment, so it was kept", stored.SubjectId);

@@ -66,7 +66,7 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
         var username = $"inv-{Guid.NewGuid():N}";
         var (subject, passkey) = await EnrolmentAsync(username);
 
-        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, Ct))
+        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, "rollback", Ct))
             .Should().BeTrue();
 
         await using var db = TestContexts.Context(database.MigratorConnectionString, Guid.Empty);
@@ -74,6 +74,28 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
         (await db.PasskeyCredentials.AnyAsync(c => c.SubjectId == subject, Ct)).Should().BeFalse();
         (await db.RefreshTokens.AnyAsync(t => t.SubjectId == subject, Ct)).Should().BeFalse();
         (await db.RecoveryCodes.AnyAsync(c => c.SubjectId == subject, Ct)).Should().BeFalse();
+        var row = await db.AuthAuditLog.SingleAsync(a => a.TargetSubjectId == subject, Ct);
+        row.EventType.Should().Be("subject_deleted");
+        JsonDocument.Parse(row.DetailsJson!).RootElement.GetProperty("reason").GetString().Should().Be("rollback");
+    }
+
+    [Fact]
+    public async Task An_enrolment_whose_deletion_row_is_refused_is_kept_with_its_passkey()
+    {
+        var username = $"inv-{Guid.NewGuid():N}";
+        var (subject, passkey) = await EnrolmentAsync(username);
+
+        await using (await RowRefusal.OfSubjectDeletedAsync(database.MigratorConnectionString, subject))
+        {
+            var delete = () => Subjects().DeleteAbandonedEnrolmentAsync(
+                subject, new EnrolmentMatch.Invite(username), passkey, "rollback", Ct);
+
+            await delete.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        await using var db = TestContexts.Context(database.MigratorConnectionString, Guid.Empty);
+        (await db.Subjects.AnyAsync(s => s.Id == subject, Ct)).Should().BeTrue();
+        (await db.PasskeyCredentials.AnyAsync(c => c.Id == passkey, Ct)).Should().BeTrue();
     }
 
     [Fact]
@@ -88,7 +110,7 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
             await db.SaveChangesAsync(Ct);
         }
 
-        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, Ct))
+        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, "rollback", Ct))
             .Should().BeFalse();
 
         await using var after = TestContexts.Context(database.MigratorConnectionString, Guid.Empty);
@@ -118,7 +140,7 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
         }
 
         var delete = Task.Run(() =>
-            Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, Ct));
+            Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite(username), passkey, "rollback", Ct));
         await PostgresLockWaits.UntilBlockedByAsync(database.MigratorConnectionString, member.ProcessID, delete);
         await join.CommitAsync();
 

@@ -112,10 +112,8 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await RecordAsync(site.Tenant)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task An_adoption_that_read_before_a_claim_committed_is_retried_and_refused()
+    private async Task<(TenantMembershipRepository Members, SubjectRepository Subjects, Guid Holder, Guid Identity)> AdoptableAsync(Site site)
     {
-        var site = await SiteAsync("adopt");
         var members = new TenantMembershipRepository(site.Seeding, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(site.Tenant, Ct);
         var ownerRole = (await members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -126,6 +124,34 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         var holder = await seedingSubjects.CreateAsync(new NewSubject("Holder"), Ct);
         var identity = await seedingSubjects.AddOidcIdentityAsync(
             new NewSubjectOidcIdentity(holder, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct);
+        return (members, seedingSubjects, holder, identity);
+    }
+
+    [Fact]
+    public async Task An_adoption_whose_deletion_row_is_refused_moves_nothing()
+    {
+        var site = await SiteAsync("adopt-row");
+        var (members, subjects, holder, identity) = await AdoptableAsync(site);
+
+        await using (await RowRefusal.OfSubjectDeletedAsync(database.MigratorConnectionString, site.Owner))
+        {
+            var adopt = () => new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System)
+                .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+
+            await adopt.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().BeNull();
+        (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().NotBeNull();
+        (await subjects.GetAsync(site.Owner, Ct)).Should().NotBeNull();
+        (await RecordAsync(site.Tenant)).Should().Be(site.Owner);
+    }
+
+    [Fact]
+    public async Task An_adoption_that_read_before_a_claim_committed_is_retried_and_refused()
+    {
+        var site = await SiteAsync("adopt");
+        var (members, seedingSubjects, holder, identity) = await AdoptableAsync(site);
         var (holding, held) = await ClaimHeldAsync(site, site.Owner);
         await using var _ = holding;
 

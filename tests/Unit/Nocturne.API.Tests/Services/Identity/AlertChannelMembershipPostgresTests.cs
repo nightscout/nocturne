@@ -506,7 +506,6 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
-            Mock.Of<IAuthAuditService>(),
             site.Clock,
             InertTeamStaff.Announcer(),
             InertTeamStaff.Sites(),
