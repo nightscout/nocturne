@@ -260,6 +260,49 @@ describe("hooks: the sign-in address a remote function reads from locals", () =>
   });
 });
 
+/** What the generated client throws for a status the operation declares no response type for. */
+function apiException(status: number) {
+  return Object.assign(new Error("An unexpected server error occurred."), {
+    status,
+    response: "",
+  });
+}
+
+describe("hooks: a session read the API answers with an error", () => {
+  beforeEach(() => {
+    getStatus.mockResolvedValue(ready);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it.each([410, 422])(
+    "treats a %i as a refusal, leaving the caller signed out rather than the session unreadable",
+    async (status) => {
+      getSession.mockRejectedValue(apiException(status));
+      const event = requestEvent(freshHost(), "/", signedIn);
+
+      const { response } = await run(event);
+
+      expect(await response.text()).toBe("page");
+      expect(event.locals.isAuthenticated).toBe(false);
+      expect(event.locals.user).toBeNull();
+      expect(event.locals.sessionUnreadable).toBeUndefined();
+    }
+  );
+
+  it.each([500, 503])(
+    "treats a %i as an outage, marking the session unreadable",
+    async (status) => {
+      getSession.mockRejectedValue(apiException(status));
+      const event = requestEvent(freshHost(), "/", signedIn);
+
+      await run(event);
+
+      expect(event.locals.isAuthenticated).toBe(false);
+      expect(event.locals.sessionUnreadable).toBe(true);
+    }
+  );
+});
+
 describe("hooks: a guest link that has ended", () => {
   const MARKER = AUTH_COOKIE_NAMES.guestLinkMarker;
   const GUEST = AUTH_COOKIE_NAMES.guestSession;
