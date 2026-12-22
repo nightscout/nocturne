@@ -3,6 +3,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -119,6 +120,20 @@ public class TreatmentDecomposerRecentSkipTests : IDisposable
     }
 
     [Fact]
+    public async Task A_record_the_crawl_reported_is_not_reported_again_by_the_recent_route()
+    {
+        using var pull = NightscoutPull.Begin();
+        await Sync().DecomposeBatchAsync([Upstream("t-1", "Mystery Event")], WriteOrigin.Live);
+        _log.WarningEvents.Should().ContainSingle();
+        _log.Entries.Clear();
+        _log.Properties.Clear();
+
+        await Sync().SelectForRepublishAsync(Connector, [Upstream("t-1", "Mystery Event")]);
+
+        _log.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_treatment_that_stores_something_is_selected_and_not_reported()
     {
         var selected = await Sync().SelectForRepublishAsync(Connector, [Upstream("t-1", "Correction Bolus", insulin: 1)]);
@@ -141,5 +156,17 @@ public class SkippedTreatmentMemoTests
         memo.IsFirst(tenant, "t-1").Should().BeFalse();
         memo.IsFirst(tenant, "t-2").Should().BeTrue("another record is reported apart");
         memo.IsFirst(Guid.CreateVersion7(), "t-1").Should().BeTrue("another tenant's record of the same id is its own");
+    }
+
+    [Fact]
+    public void A_record_a_full_memo_cannot_take_is_reported_again()
+    {
+        using var memo = new SkippedTreatmentMemo();
+        var tenant = Guid.CreateVersion7();
+        for (var i = 0; i < SkippedTreatmentMemo.Capacity; i++)
+            memo.IsFirst(tenant, $"t-{i}").Should().BeTrue();
+
+        memo.IsFirst(tenant, "over").Should().BeTrue();
+        memo.IsFirst(tenant, "over").Should().BeTrue("the full memo refused it");
     }
 }

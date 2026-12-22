@@ -510,7 +510,8 @@ public static class AuditedBulkDeleteExtensions
     /// <summary>
     /// Appends the one summary row a bulk operation records: the entity type, how many rows it
     /// covered, the scope it was issued against, and the actor. <c>EntityId</c> is null — the row
-    /// describes a set, not a record.
+    /// describes a set, not a record. A system actor's row always says so
+    /// (<see cref="SystemAuditContext.SystemAuthType"/>), which <see cref="IDeletionAttribution"/> reads.
     /// </summary>
     private static async Task AppendSummaryAsync<T>(
         NocturneDbContext context,
@@ -523,15 +524,18 @@ public static class AuditedBulkDeleteExtensions
         if (count == 0)
             return;
 
-        context.Set<MutationAuditLogEntity>().Add(MutationAuditLogEntity.Create(
+        var summary = MutationAuditLogEntity.Create(
             context.TenantId,
             auditContext,
             MutationAuditInterceptor.EntityName(typeof(T)),
             null,
             action,
             JsonSerializer.Serialize(new BulkSummary(count, scope), MutationAuditInterceptor.JsonOptions),
-            context.NowAtStoredPrecision()));
+            context.NowAtStoredPrecision());
+        if (auditContext.IsSystemMutation())
+            summary.AuthType = SystemAuditContext.SystemAuthType;
 
+        context.Set<MutationAuditLogEntity>().Add(summary);
         await context.SaveChangesAsync(ct);
     }
 

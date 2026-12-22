@@ -600,7 +600,7 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         row.EntityType.Should().Be(entityType);
         row.EntityId.Should().BeNull();
         row.ActorSubjectId.Should().BeNull("the drop is system-attributed");
-        row.AuthType.Should().BeNull();
+        row.AuthType.Should().Be(SystemAuditContext.SystemAuthType);
         row.ChangesJson.Should().Contain($"\"scope\":\"{reason}\"").And.Contain("\"count\":1");
     }
 

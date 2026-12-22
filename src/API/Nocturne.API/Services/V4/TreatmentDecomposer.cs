@@ -2319,6 +2319,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 result.WritesNothing(treatment.Index);
                 skipped.Add(treatment.Treatment, c);
+                if (ReadFromNightscout && treatment.Treatment.Id is { Length: > 0 } reported)
+                    _skipped.IsFirst(_tenant.TenantId, reported);
                 continue;
             }
 
@@ -3754,9 +3756,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
+        // Before the stamp, which can throw: the memo already holds these as reported.
+        skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
-        skipped.Log(Logger);
         return new TreatmentRepublish(republish, spans);
     }
 
