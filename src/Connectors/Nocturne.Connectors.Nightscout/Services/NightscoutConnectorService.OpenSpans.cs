@@ -228,6 +228,13 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
 
     /// <summary>
+    ///     <see cref="Names"/>, or an <c>_id</c> that differs from <paramref name="legacyId"/> in case alone. Such a
+    ///     document shows the source holds the treatment, but published it would be stored beside the row.
+    /// </summary>
+    private static bool NamesInAnyCase(Treatment treatment, string legacyId) =>
+        Names(treatment, legacyId) || string.Equals(treatment.Id, legacyId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     ///     The documents behind <paramref name="open"/> that a find by <c>_id</c> returns: first all in
     ///     one read by <c>find[_id][$in]</c>, which skips Nightscout's default four-day window and
     ///     matches a string <c>_id</c> on every release but an ObjectId only from 15.0.7, then each
@@ -248,7 +255,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         take(await FetchDocumentsAsync<Treatment>(url, "FetchOpenSpans", cancellationToken));
 
         foreach (var span in open.Where(span => MongoObjectId.IsObjectIdAnyCase(span.LegacyId) && !found(span)))
-            take(await FindTreatmentByObjectIdAsync(span.LegacyId, span.At, cancellationToken));
+            take(await FindTreatmentByObjectIdAsync(span.LegacyId, cancellationToken));
     }
 
     /// <summary>
@@ -270,8 +277,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             "ConfirmTreatmentGone", cancellationToken, unreadable.Take))
         {
             if (legacyId is not null)
-                copies.AddRange(page.Where(t =>
-                    Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
+                copies.AddRange(page.Where(t => NamesInAnyCase(t, legacyId)));
             trio?.AddRange(page.Where(t => t.Id is { Length: > 0 } && t.IsValid != false
                 && t.IsTrioExercise() && TreatmentTime(t) == at));
         }

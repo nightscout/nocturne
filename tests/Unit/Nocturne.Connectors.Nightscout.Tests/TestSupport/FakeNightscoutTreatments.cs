@@ -86,6 +86,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
     /// <summary>Runs before each find is answered, with its unescaped query and the request's token.</summary>
     public Func<string, CancellationToken, Task>? BeforeAnswer { get; set; }
 
+    /// <summary>Finds whose unescaped query this matches are answered as if they named no id, as by a source that ignores the filter.</summary>
+    public Func<string, bool>? IgnoresIds { get; set; }
+
     /// <summary>The method of every write the upstream was sent, in order.</summary>
     public List<HttpMethod> Writes { get; } = [];
 
@@ -161,6 +164,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             .Select(p => (Key: Uri.UnescapeDataString(p[0]), Value: Uri.UnescapeDataString(p.ElementAtOrDefault(1) ?? "")))
             .ToList();
         var find = query.Where(p => p.Key.StartsWith("find[", StringComparison.Ordinal)).ToList();
+        if (IgnoresIds?.Invoke(Uri.UnescapeDataString(uri.Query.TrimStart('?'))) == true)
+            find.RemoveAll(p => NamesAnId(p.Key));
         var count = query.Where(p => p.Key == "count").Select(p => int.Parse(p.Value)).DefaultIfEmpty(int.MaxValue).First();
 
         var bounds = find.Where(p => p.Key.StartsWith("find[created_at]", StringComparison.Ordinal))
