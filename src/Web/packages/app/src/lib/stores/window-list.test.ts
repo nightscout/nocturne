@@ -10,9 +10,10 @@ const HOUR = 60 * MINUTE;
 interface Row {
   id?: string;
   mills?: number;
+  insulin?: number;
 }
 
-const row = (id: string, mills: number): Row => ({ id, mills });
+const row = (id: string, mills: number, insulin?: number): Row => ({ id, mills, insulin });
 const ids = (list: { rows: Row[] }) => list.rows.map((held) => held.id);
 const offline = () => new Error("offline");
 const refusal = (status: number) => new ApiException("Refused", status, "", {}, null);
@@ -40,8 +41,18 @@ describe("RecordList", () => {
       else read.mockResolvedValueOnce(answer);
       return (await list.read())();
     };
+    /** Asks for a read now; the result answers it with rows and lands it. */
+    const ask = () => {
+      let answer!: (rows: Row[]) => void;
+      read.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const pending = list.read();
+      return async (rows: Row[]): Promise<number> => {
+        answer(rows);
+        return (await pending)();
+      };
+    };
     const lastFrom = () => Date.parse(read.mock.calls.at(-1)![0]);
-    return { list, read, readAt, lastFrom };
+    return { list, read, readAt, ask, lastFrom };
   }
 
   describe("what a read asks for", () => {
@@ -97,6 +108,140 @@ describe("RecordList", () => {
       await readAt(NOW + 11 * MINUTE);
 
       expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+    });
+  });
+
+  describe("a whole read", () => {
+    it("starts where the reads began to cover, and leaves the next read short", async () => {
+      const { list, read, readAt, lastFrom } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      vi.setSystemTime(NOW + HOUR);
+      read.mockResolvedValueOnce([row("b", NOW + HOUR)]);
+
+      (await list.read(NOW + HOUR, true))();
+      expect(lastFrom()).toBe(NOW - 23 * HOUR);
+      await readAt(NOW + 2 * HOUR);
+
+      expect(lastFrom()).toBe(NOW + HOUR - 2 * MINUTE);
+    });
+
+    it("stays owed to the next read when it fails", async () => {
+      const { list, read, readAt, lastFrom } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      read.mockRejectedValueOnce(offline());
+      (await list.read(NOW + HOUR, true))();
+
+      await readAt(NOW + 2 * HOUR);
+
+      expect(lastFrom()).toBe(NOW - 22 * HOUR);
+    });
+  });
+
+  describe("the period an answer covers", () => {
+    it("takes the edit no event brought", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW, 1)]);
+
+      expect(await readAt(NOW + MINUTE, [row("a", NOW, 2)])).toBe(0);
+
+      expect(list.rows).toEqual([row("a", NOW, 2)]);
+    });
+
+    it("loses the row whose delete no event brought", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("b", NOW), row("a", NOW - MINUTE)]);
+
+      await readAt(NOW + MINUTE, [row("b", NOW)]);
+
+      expect(ids(list)).toEqual(["b"]);
+    });
+
+    it("moves a row an edit took out of it or brought into it", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("b", NOW), row("a", NOW - 3 * HOUR)]);
+
+      await readAt(NOW + MINUTE, [row("a", NOW - MINUTE)]);
+
+      expect(list.rows).toEqual([row("a", NOW - MINUTE)]);
+    });
+
+    it("says nothing about the rows before it", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("b", NOW), row("a", NOW - HOUR)]);
+
+      await readAt(NOW + MINUTE, [row("b", NOW)]);
+
+      expect(ids(list)).toEqual(["b", "a"]);
+    });
+
+    it("leaves the held array in place when nothing changed", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("b", NOW), row("a", NOW - MINUTE)]);
+      const held = list.rows;
+
+      await readAt(NOW + MINUTE, [row("b", NOW), row("a", NOW - MINUTE)]);
+
+      expect(list.rows).toBe(held);
+    });
+
+    it("keeps every row when the read fails or is refused", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      await readAt(NOW + MINUTE, offline());
+      await readAt(NOW + 2 * MINUTE, refusal(403));
+
+      expect(ids(list)).toEqual(["a"]);
+    });
+  });
+
+  describe("a live event during a read", () => {
+    it("keeps a delete, which the answer was taken before", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      const answer = ask();
+
+      list.apply("delete", { doc: {}, id: "a" });
+      await answer([row("a", NOW)]);
+
+      expect(list.rows).toEqual([]);
+    });
+
+    it("keeps an edit over the version the answer holds", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW, 1)]);
+      const answer = ask();
+
+      list.apply("update", { doc: row("a", NOW, 2) });
+      await answer([row("a", NOW, 1)]);
+
+      expect(list.rows).toEqual([row("a", NOW, 2)]);
+    });
+
+    it("keeps a new row the answer lacks, and does not count it as missed", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW - MINUTE)]);
+      const answer = ask();
+
+      list.apply("create", { doc: row("live", NOW) });
+
+      expect(await answer([row("a", NOW - MINUTE)])).toBe(0);
+      expect(ids(list)).toEqual(["live", "a"]);
+    });
+
+    it("counts for the later of two reads only when it came after that one was asked for", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("b", NOW), row("a", NOW)]);
+      const early = ask();
+      list.apply("delete", { doc: {}, id: "a" });
+      const late = ask();
+      list.apply("delete", { doc: {}, id: "b" });
+
+      await late([row("b", NOW), row("a", NOW)]);
+      expect(ids(list)).toEqual(["a"]);
+      await early([row("b", NOW)]);
+
+      expect(ids(list)).toEqual(["a"]);
     });
   });
 
@@ -170,7 +315,11 @@ describe("RecordList", () => {
       expect(ids(list)).toEqual(["a"]);
       expect(list.failed).toBe(true);
       list.apply("create", { doc: row("live", Date.now()) });
-      await readAt(NOW + 3 * HOUR, [row("missed", NOW + HOUR)]);
+      await readAt(NOW + 3 * HOUR, [
+        row("live", NOW + 2 * HOUR),
+        row("missed", NOW + HOUR),
+        row("a", NOW),
+      ]);
 
       expect(lastFrom()).toBe(NOW - 2 * MINUTE);
       expect(ids(list)).toEqual(["live", "missed", "a"]);
@@ -291,6 +440,17 @@ describe("RecordList", () => {
     });
   });
 
+  it("replaces rows only after the oldest one of a full page", async () => {
+    const { list, readAt } = makeList(3);
+    const at = (minutes: number) => NOW + minutes * MINUTE;
+    await readAt(at(0), [row("gone", at(-1)), row("edge", at(-2))]);
+    list.add([row("older", at(-3))]);
+
+    await readAt(at(1), [row("c", at(1)), row("c", at(1)), row("b", at(-2))]);
+
+    expect(ids(list)).toEqual(["c", "b", "edge"]);
+  });
+
   describe("a gap older than a day", () => {
     it("stays marked, with the rows held, until a read answers", async () => {
       const { list, readAt } = makeList();
@@ -397,7 +557,10 @@ describe("GlucoseList", () => {
     first.mockResolvedValueOnce([reading("a", NOW)]);
     await readAt(NOW);
     list.add([reading("live", NOW + 10 * HOUR)]);
-    first.mockResolvedValueOnce([reading("missed", NOW + 8 * HOUR)]);
+    first.mockResolvedValueOnce([
+      reading("live", NOW + 10 * HOUR),
+      reading("missed", NOW + 8 * HOUR),
+    ]);
 
     await readAt(NOW + 30 * HOUR);
 
@@ -411,6 +574,7 @@ describe("GlucoseList", () => {
     first.mockRejectedValueOnce(offline());
     await readAt(NOW);
     list.add([reading("live", NOW + HOUR)]);
+    first.mockResolvedValueOnce([reading("live", NOW + HOUR)]);
 
     await readAt(NOW + 6 * HOUR);
 
@@ -435,6 +599,33 @@ describe("GlucoseList", () => {
     list.addCreated([reading("b", NOW), reading("c", NOW + MINUTE)]);
 
     expect(names(list)).toEqual(["c", "a"]);
+  });
+
+  it("keeps the entries its read does not serve", async () => {
+    const { list, first, read, readAt } = makeList();
+    first.mockResolvedValueOnce([reading("a", NOW)]);
+    await readAt(NOW);
+    list.add([{ _id: "meter", type: "mbg", mbg: 110, mills: NOW } as Entry]);
+    read.mockResolvedValueOnce([]);
+
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toEqual(["meter"]);
+  });
+
+  it("keeps an update that came during a read which brings the reading's old value", async () => {
+    const { list, first, read, readAt } = makeList();
+    first.mockResolvedValueOnce([]);
+    await readAt(NOW);
+    let answer!: (entries: Entry[]) => void;
+    read.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const pending = list.read(NOW + MINUTE);
+
+    list.replace(reading("a", NOW, 130));
+    answer([reading("a", NOW, 120)]);
+    (await pending)();
+
+    expect(list.rows).toEqual([reading("a", NOW, 130)]);
   });
 
   it("replaces and removes only the entry an event names by its id", () => {

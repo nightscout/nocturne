@@ -373,6 +373,8 @@ export class RealtimeStore {
   private foregroundPollInterval: ReturnType<typeof setInterval> | null = null;
   private static readonly FOREGROUND_POLL_MS = 60_000; // re-check staleness every 60s while visible
   private static readonly DATA_STALE_MS = 5 * 60_000;
+  /** When the page was last hidden; null while it is visible. */
+  private hiddenSince: number | null = null;
 
   /**
    * Pending backfill for a list a failed read left with a gap. The delay doubles while a gap stays
@@ -416,8 +418,8 @@ export class RealtimeStore {
 
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
-   * native record event, whose in-place update leaves the record arrays' length and ends
-   * unchanged.
+   * native record event or backfill that changes a record, whose in-place update leaves the record
+   * arrays' length and ends unchanged.
    */
   treatmentRevision = $state(0);
 
@@ -694,10 +696,13 @@ export class RealtimeStore {
           console.log("[RealtimeStore] Page became visible, backfilling missed data...");
           // Always backfill on return — timers are unreliable in hidden tabs
           // so we can't trust lastEventReceived to be meaningful
-          this.performBackfillIfNeeded(true);
+          const hiddenMs = this.hiddenSince === null ? 0 : this.now - this.hiddenSince;
+          this.hiddenSince = null;
+          this.performBackfillIfNeeded(true, hiddenMs > RealtimeStore.DATA_STALE_MS);
           void this.refreshTrackers();
           void this.rereadFailedNotifications();
         } else {
+          this.hiddenSince ??= Date.now();
           this.clearDisconnectNotice();
           console.log("[RealtimeStore] Page hidden, starting background polling...");
           this.startBackgroundPolling();
@@ -801,8 +806,9 @@ export class RealtimeStore {
       }
       this.announcedDisconnect = false;
       // Always force backfill on reconnection — any disconnection may have
-      // caused missed data, even if the gap was under 5 minutes.
-      this.performBackfillIfNeeded(true);
+      // caused missed data, even if the gap was under 5 minutes. A first connect that came
+      // long after the starting reads missed as much as a reconnection.
+      this.performBackfillIfNeeded(true, this.connectedBefore || this.isDataStale());
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -1501,13 +1507,16 @@ export class RealtimeStore {
    *
    * @param force If true, skip the time threshold check, and run once more after a backfill in
    *   flight, whose reads may have been asked before the data this caller misses was stored
+   * @param whole If true, read all the lists hold of the last day rather than what follows their
+   *   last read, for a caller that may have missed the edit or the delete of an older row
    */
-  private async performBackfillIfNeeded(force = false): Promise<void> {
+  private async performBackfillIfNeeded(force = false, whole = false): Promise<void> {
     if (!force && (this.isSyncing || !this.isDataStale())) {
       console.log("[RealtimeStore] No backfill needed");
       return;
     }
     this.backfillAsksRefused = true;
+    this.backfillReadsWhole ||= whole;
     await this.askBackfill();
   }
 
@@ -1516,6 +1525,8 @@ export class RealtimeStore {
   private backfillAskedAt = 0;
   /** Whether the next run reads the lists whose latest read was refused, as the retry does not. */
   private backfillAsksRefused = false;
+  /** Whether the next run reads the whole period each list covers. */
+  private backfillReadsWhole = false;
 
   private askBackfill(): Promise<void> {
     this.backfillAskedAt = this.stops;
@@ -1528,19 +1539,23 @@ export class RealtimeStore {
   private async readLists(): Promise<void> {
     const asksRefused = this.backfillAsksRefused;
     this.backfillAsksRefused = false;
+    const whole = this.backfillReadsWhole;
+    this.backfillReadsWhole = false;
     if (this.backfillAskedAt !== this.stops) return;
     this.isSyncing = true;
     try {
       const now = Date.now();
       const reservoirRefresh = this.refreshCurrentTherapyState();
       const asked = Object.values(this.lists).filter((list) => asksRefused || !list.refused);
-      const landings = await Promise.all(asked.map((list) => list.read(now)));
+      const landings = await Promise.all(asked.map((list) => list.read(now, whole)));
       await reservoirRefresh;
+      const heldRecords = this.recordRows();
 
       const backfilledCount = landings.reduce((count, land, i) => {
         const added = land();
         return asked[i] === this.lists.apsSnapshots ? count : count + added;
       }, 0);
+      if (this.recordRows().some((rows, i) => rows !== heldRecords[i])) this.treatmentRevision++;
 
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
@@ -1555,6 +1570,12 @@ export class RealtimeStore {
       this.isSyncing = false;
       this.scheduleGapRead();
     }
+  }
+
+  private recordRows(): unknown[] {
+    return Object.values(this.lists)
+      .filter((list) => list !== this.lists.glucose)
+      .map((list) => list.rows);
   }
 
   /**
