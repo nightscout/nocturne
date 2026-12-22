@@ -5,8 +5,11 @@ using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -260,6 +263,36 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         Absent(body, "basal").Should().Be(!fullHistory);
     }
 
+    /// <summary>
+    /// With no offset the second app's readings are copies of the first's; with one they are a stream of their own.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    public async Task Two_apps_that_upload_one_sensor_neither_shorten_the_history_nor_repeat_a_reading(double offset)
+    {
+        var newest = DateTime.UtcNow.AddMinutes(-1);
+        newest = newest.AddTicks(-(newest.Ticks % TimeSpan.TicksPerSecond));
+        var times = Enumerable.Range(0, 170).Select(i => newest.AddMinutes(-i)).ToList();
+        using (var scope = TenantScope())
+        {
+            var readings = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
+            foreach (var (source, mgdl) in new[] { ("a-first-app", 120.0), ("b-second-app", 120.0 + offset) })
+            {
+                await readings.BulkCreateAsync(
+                    [.. times.Select(at => new SensorGlucose { Timestamp = at, Mgdl = mgdl, DataSource = source, Device = "sensor" })],
+                    WriteOrigin.Backfill);
+            }
+        }
+
+        var body = await GetOkAsync(AuthenticatedClient, $"{Summary}?hours=3");
+
+        using var _ = new AssertionScope();
+        body.GetProperty("current").GetProperty("mills").GetInt64().Should().Be(MillsOf(newest));
+        body.GetProperty("history").EnumerateArray().Select(r => r.GetProperty("mills").GetInt64())
+            .Should().Equal(times.Skip(1).Reverse().Select(MillsOf));
+    }
+
     [Fact]
     public async Task Under_a_suspension_a_share_reads_the_owners_rate_of_a_temp_basal_record()
     {
@@ -444,6 +477,8 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         body.GetProperty("iobKnown").GetBoolean().Should().BeFalse();
         body.GetProperty("cobKnown").GetBoolean().Should().BeFalse();
     }
+
+    private static long MillsOf(DateTime at) => new DateTimeOffset(at).ToUnixTimeMilliseconds();
 
     private async Task SeedGlucoseAsync(params DateTime[] times) =>
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", times.Select(at => new

@@ -237,16 +237,20 @@ public class CachedAddressResolverTests
     [Fact]
     public async Task ACallerThatIsAlreadyCancelled_StillLeavesTheAnswerForTheNextCaller()
     {
+        // Held, because a lookup that has finished gives its answer to a cancelled caller too.
+        var release = new TaskCompletionSource();
         var calls = 0;
-        var resolve = CachedOver((_, _) =>
+        var resolve = CachedOver(async (_, _) =>
         {
             calls++;
-            return ValueTask.FromResult<IReadOnlyList<IPAddress>>([Public]);
+            await release.Task;
+            return [Public];
         });
 
         await FluentActions
             .Awaiting(async () => await resolve("ns.example", new CancellationToken(true)))
             .Should().ThrowAsync<OperationCanceledException>();
+        release.SetResult();
         var next = await resolve("ns.example", default);
 
         next.Should().Equal(Public);

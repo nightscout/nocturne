@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -48,7 +49,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     public TreatmentDecomposerPumpSuspensionStoreTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
         _context = _db.CreateContext();
         _factory = new TestNocturneDbContextFactory(_context);
         _spans = new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance);
@@ -1178,11 +1179,12 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     }
 
     /// <summary>
-    /// A late suspend and a resume dated at the same time arrive inside a suspension a resume ended. That resume is
-    /// its own and ends it before the moved start, so it opens nothing and the resume cuts the ended suspension.
+    /// A late suspend and a resume dated at the same time arrive inside a suspension a resume ended, with a later
+    /// resume. The resume folds first and cuts the ended suspension, and the suspend opens the rest of it. The later
+    /// resume finds the pump delivering.
     /// </summary>
     [Fact]
-    public async Task ALateSuspendInsideAnEndedSuspension_WithAResumeAtItsTime_OpensNothing()
+    public async Task ALateSuspendInsideAnEndedSuspension_WithAResumeAtItsTime_OpensTheRestOfIt()
     {
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(10)));
         await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddMinutes(10)));
@@ -1193,7 +1195,35 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             PumpEvent("resume-same", "Pump Resume", Now.AddMinutes(5)),
             PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(15)));
 
-        (await SuspensionsAsync()).Should().Equal([("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(5))]);
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(5)),
+            ("pump-suspended-tx:suspend-late", Now.AddMinutes(5), (DateTime?)Now.AddMinutes(10)),
+        ]);
+    }
+
+    /// <summary>
+    /// A suspend and a resume dated at one instant inside a suspension a resume ended split it there, in either
+    /// order of the upload, and leave no suspension that ends where it starts.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALateSuspendAndResumeAtOneInstant_InsideAnEndedSuspension_SplitItInEitherOrder(bool suspendFirst)
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddMinutes(60)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(70)));
+        var suspend = PumpEvent("suspend-late", "Pump Suspend", Now.AddMinutes(30));
+        var resume = PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(30));
+
+        await DecomposeAsync(suspendFirst ? [suspend, resume] : [resume, suspend]);
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(30)),
+            ("pump-suspended-tx:suspend-late", Now.AddMinutes(30), (DateTime?)Now.AddMinutes(60)),
+        ]);
     }
 
     /// <summary>
@@ -1336,20 +1366,190 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     /// <summary>
     /// A resume arrives late, dated inside a suspension a resume ended, after a suspend repeated during that
     /// suspension which opened nothing. The fold reads the resume past the repeated suspend, so it knows a record
-    /// ended the suspension and cuts it.
+    /// ended the suspension and cuts it, and the repeated suspend opens the rest of it.
     /// </summary>
     [Fact]
-    public async Task ALateResume_InsideASuspensionAResumeEndedPastARepeatedSuspend_CutsIt()
+    public async Task ALateResume_InsideASuspensionAResumeEndedPastARepeatedSuspend_CutsItAndOpensThatSuspend()
+    {
+        await StoreSuspensionPastARepeatedSuspendAsync();
+
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(CutAndReopened);
+    }
+
+    /// <summary>The late resume, and then the repeated suspend, sent again write nothing.</summary>
+    [Fact]
+    public async Task ASuspendOpenedInsideACut_IsNotWrittenAgainByAResend()
+    {
+        await StoreSuspensionPastARepeatedSuspendAsync();
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        WrittenSpans(await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)))).Should().BeEmpty();
+        WrittenSpans(await DecomposeAsync(PumpEvent("suspend-again", "Pump Suspend", Now.AddMinutes(50)))).Should().BeEmpty();
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(CutAndReopened);
+    }
+
+    /// <summary>The stored suspends inside a cut are read once, with the upload's own reads.</summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_ReadsTheStoredSuspendsInsideTheCutOnce()
+    {
+        await StoreSuspensionPastARepeatedSuspendAsync();
+        _eventCalls.Clear();
+
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetDecomposedTimelineAsync)).Should().Be(2);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(1);
+    }
+
+    /// <summary>A repeated suspend whose event a person deleted opens nothing inside the cut.</summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_LeavesADeletedSuspendClosed()
+    {
+        await StoreSuspensionPastARepeatedSuspendAsync();
+        await _context.DeviceEvents.Where(e => e.LegacyId == "suspend-again")
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, Now.AddMinutes(75)));
+        _context.ChangeTracker.Clear();
+
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        (await SuspensionsAsync()).Should().Equal([("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(40))]);
+    }
+
+    /// <summary>
+    /// A stored suspend inside a cut whose span a person deleted opens nothing, is not counted as a refused write,
+    /// and takes no time from a stored suspend after it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALateResumeThatCuts_LeavesASuspendWhoseSpanWasDeletedClosed(bool suspendAfterIt)
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(50)));
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(50)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
+        await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddMinutes(60)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(70)));
+        if (suspendAfterIt)
+            await DecomposeAsync(PumpEvent("after", "Pump Suspend", Now.AddMinutes(55)));
+
+        var result = await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        result.SkippedDeleted.Should().Be(0);
+        List<(string? Id, DateTime Start, DateTime? End)> expected = [("pump-suspended-tx:suspend", Now, Now.AddMinutes(40))];
+        if (suspendAfterIt)
+            expected.Add(("pump-suspended-tx:after", Now.AddMinutes(55), Now.AddMinutes(60)));
+        (await SuspensionsAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A suspend sent again whose span a person deleted opens nothing, and the suspend before it in the upload runs to
+    /// the upload's resume, not to the stored suspension after that.
+    /// </summary>
+    [Fact]
+    public async Task ASuspendWhoseSpanWasDeleted_SentAgainBeforeAStoredSuspension_LeavesTheOneBeforeItToItsResume()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(20)));
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(70)));
+        await DecomposeAsync(PumpEvent("next", "Pump Suspend", Now.AddMinutes(70)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(80)));
+
+        await DecomposeAsync(
+            PumpEvent("suspend", "Pump Suspend", Now.AddMinutes(10)),
+            PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(40)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:suspend", Now.AddMinutes(10), (DateTime?)Now.AddMinutes(40)),
+            ("pump-suspended-tx:next", Now.AddMinutes(70), null),
+        ]);
+    }
+
+    /// <summary>
+    /// A stored suspend that opens inside a cut leaves alone an open suspension a source with a clock ahead stored
+    /// after it arrived.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_LeavesASuspensionDatedAheadOpen()
+    {
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(51)));
+        await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddMinutes(51)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(52)));
+        await DecomposeAsync(PumpEvent("suspend-again", "Pump Suspend", Now.AddMinutes(50)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(100)));
+        await DecomposeAsync(PumpEvent("ahead", "Pump Suspend", Ahead));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(120)));
+
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(40)),
+            ("pump-suspended-tx:suspend-again", Now.AddMinutes(50), Now.AddMinutes(51)),
+            ("pump-suspended-tx:ahead", Ahead, null),
+        ]);
+    }
+
+    /// <summary>
+    /// Two resumes dated a day ahead in one upload, both arriving when the first ends the real suspension. The second
+    /// ends the suspension dated between them, whether the first shares its instant inside one the store ended or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoResumesDatedAheadInOneUpload_TheSecondEndsTheSuspensionBetweenThem(bool atTheFirstResume)
+    {
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
+        if (atTheFirstResume)
+        {
+            _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(1)));
+            await DecomposeAsync(PumpEvent("ahead", "Pump Suspend", Ahead.AddMinutes(100)));
+        }
+
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(3)));
+        var between = Ahead.AddMinutes(atTheFirstResume ? 50 : 60);
+
+        await DecomposeAsync(
+            PumpEvent("between", "Pump Suspend", between),
+            PumpEvent("first-resume", "Pump Resume", Ahead.AddMinutes(50)),
+            PumpEvent("second-resume", "Pump Resume", Ahead.AddMinutes(80)));
+
+        List<(string? Id, DateTime Start, DateTime? End)> expected =
+        [
+            ("pump-suspended-tx:suspend", Now, Now.AddMinutes(3)),
+            ("pump-suspended-tx:between", between, between),
+        ];
+        if (atTheFirstResume)
+            expected.Add(("pump-suspended-tx:ahead", Ahead.AddMinutes(100), Ahead.AddMinutes(100)));
+        (await SuspensionsAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    private static (string? Id, DateTime Start, DateTime? End)[] CutAndReopened =>
+    [
+        ("pump-suspended-tx:suspend", Now, Now.AddMinutes(40)),
+        ("pump-suspended-tx:suspend-again", Now.AddMinutes(50), Now.AddMinutes(60)),
+    ];
+
+    /// <summary>A suspension from now that a resume ended an hour on, then a suspend dated ten minutes before that resume.</summary>
+    private async Task StoreSuspensionPastARepeatedSuspendAsync()
     {
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
         await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddMinutes(60)));
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(70)));
         await DecomposeAsync(PumpEvent("suspend-again", "Pump Suspend", Now.AddMinutes(50)));
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(80)));
-
-        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
-
-        (await SuspensionsAsync()).Should().Equal([("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddMinutes(40))]);
     }
 
     /// <summary>A suspension from now, then one from an hour on that the store ends it at, ended half an hour later.</summary>

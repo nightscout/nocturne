@@ -691,6 +691,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISubjectDeletion, SubjectDeletion>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
+        services.AddScoped<PasskeyEnrolment>();
         services.AddScoped<PendingIdentityLinkService>();
         services.AddSingleton<SignInMethodAddedNotifier>();
         services.AddScoped<IRoleService, RoleService>();

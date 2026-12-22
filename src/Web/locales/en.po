@@ -65434,3 +65434,9 @@ msgstr "The pump did not receive the command"
 #: src/lib/components/status-pills/LoopPill.svelte
 msgid "No reason available"
 msgstr "No reason available"
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because it has no date or time."
+msgid_plural "# records were not added because they have no date or time."
+msgstr[0] "# record was not added because it has no date or time."
+msgstr[1] "# records were not added because they have no date or time."

@@ -9,6 +9,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -234,11 +235,7 @@ public class OidcController : ControllerBase
         // Handle provider errors
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning(
-                "OIDC provider returned error: {Error} - {Description}",
-                error,
-                error_description
-            );
+            _logger.LogWarning("OIDC provider returned error: {Error}", LogText.Quote(error));
             ClearStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -497,8 +494,7 @@ public class OidcController : ControllerBase
 
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on link callback: {Error} - {Description}",
-                error, error_description);
+            _logger.LogWarning("OIDC provider returned error on link callback: {Error}", LogText.Quote(error));
             ClearLinkStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -553,7 +549,7 @@ public class OidcController : ControllerBase
         ClearLinkStateCookie();
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", error);
+            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", LogText.Quote(error));
             return ProviderError(error, errorDescription, iss, fromRecovery: true);
         }
 

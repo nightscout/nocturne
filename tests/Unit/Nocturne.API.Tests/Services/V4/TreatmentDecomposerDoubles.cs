@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -140,5 +141,14 @@ internal static partial class TreatmentDecomposerDoubles
             changes: changes,
             logger: logger,
             time: time);
+    }
+
+    /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>
+    public static Func<IReadOnlyList<Treatment>, Task> StoredUploads(
+        INocturneDbContextFactory contexts, IDuplicateLinker dedup, IAuditContext audit, IStateSpanService stateSpans,
+        TimeProvider time)
+    {
+        var decomposer = Stored(contexts, dedup, audit, stateSpans: stateSpans, time: time);
+        return treatments => decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Live);
     }
 }

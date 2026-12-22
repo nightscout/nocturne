@@ -60,6 +60,10 @@ Stop with: pnpm e2e:down
 
 async function runSpecs(which: string): Promise<number> {
   let failed = 0;
+  // First: setup is open only until a suite seeds a site.
+  if (which === "web" || which === "all") {
+    failed += (await run("pnpm", ["run", "test:setup"], { cwd: E2E_DIR })) === 0 ? 0 : 1;
+  }
   if (which === "api" || which === "all") {
     failed += (await run("pnpm", ["exec", "vitest", "run"], { cwd: E2E_DIR })) === 0 ? 0 : 1;
   }

@@ -289,27 +289,8 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
             var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
             await WithTenantScopeAsync(async sp =>
             {
-                await sp.GetRequiredService<IBolusRepository>().CreateAsync(new V4Models.Bolus
-                {
-                    Timestamp = at.UtcDateTime,
-                    LegacyId = "glooko_bolus_" + suffix,
-                    SyncIdentifier = "glooko_bolus_" + suffix,
-                    Device = "glooko-connector",
-                    DataSource = "glooko-connector",
-                    Insulin = 4.0,
-                    BolusType = V4Models.BolusType.Normal,
-                    CorrelationId = correlationId,
-                }, WriteOrigin.Live);
-                await sp.GetRequiredService<ICarbIntakeRepository>().CreateAsync(new V4Models.CarbIntake
-                {
-                    Timestamp = at.UtcDateTime,
-                    LegacyId = "glooko_carbs_" + suffix,
-                    SyncIdentifier = "glooko_carbs_" + suffix,
-                    Device = "glooko-connector",
-                    DataSource = "glooko-connector",
-                    Carbs = 40.0,
-                    CorrelationId = correlationId,
-                }, WriteOrigin.Live);
+                await sp.GetRequiredService<IBolusRepository>().CreateAsync(GlookoBolus(at, suffix, correlationId), WriteOrigin.Live);
+                await sp.GetRequiredService<ICarbIntakeRepository>().CreateAsync(GlookoCarbs(at, suffix, correlationId), WriteOrigin.Live);
                 return true;
             });
         }
@@ -319,6 +300,29 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         meal.Carbs.Should().Be(40);
         return meal.Id!;
     }
+
+    private static V4Models.Bolus GlookoBolus(DateTimeOffset at, string suffix, Guid correlationId) => new()
+    {
+        Timestamp = at.UtcDateTime,
+        LegacyId = "glooko_bolus_" + suffix,
+        SyncIdentifier = "glooko_bolus_" + suffix,
+        Device = "glooko-connector",
+        DataSource = "glooko-connector",
+        Insulin = 4.0,
+        BolusType = V4Models.BolusType.Normal,
+        CorrelationId = correlationId,
+    };
+
+    private static V4Models.CarbIntake GlookoCarbs(DateTimeOffset at, string suffix, Guid correlationId) => new()
+    {
+        Timestamp = at.UtcDateTime,
+        LegacyId = "glooko_carbs_" + suffix,
+        SyncIdentifier = "glooko_carbs_" + suffix,
+        Device = "glooko-connector",
+        DataSource = "glooko-connector",
+        Carbs = 40.0,
+        CorrelationId = correlationId,
+    };
 
     private static JsonObject Edited(string id, DateTimeOffset at) => new()
     {
@@ -423,31 +427,41 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>The split is a person's, so later changes to the carbs at their source do not reach the half.</summary>
     [Fact]
-    public async Task SplittingAMealKeyedApart_KeepsTheConnectorFromStoringItsCarbsAgain()
+    public async Task SplittingAMealKeyedApart_OutlastsTheConnectorsNextSend()
     {
         var client = CreateAuthenticatedClient();
         var at = DistinctTime();
         var id = await StoreMealAsync(MealOrigin.GlookoPair, at);
-        var carbsKey = "glooko_carbs_" + at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var halfKey = PreBolusSplit.CarbsId("glooko_bolus_" + suffix);
         var split = Edited(id, at);
         split["preBolus"] = 15;
 
         var response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
 
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        var carbsAt = at.UtcDateTime.AddMinutes(15);
-        var (left, moved, tombstones) = await WithTenantScopeAsync(async sp =>
+        await ShowsTheSplitAsync();
+
+        var resentGroup = Guid.CreateVersion7();
+        var resent = await WithTenantScopeAsync(async sp =>
         {
-            var repository = sp.GetRequiredService<ICarbIntakeRepository>();
-            return (
-                await repository.GetAsync(at.UtcDateTime, at.UtcDateTime.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
-                await repository.GetAsync(carbsAt, carbsAt.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
-                await repository.GetTombstonesAsync(carbsKey));
+            await sp.GetRequiredService<IBolusRepository>().BulkCreateAsync([GlookoBolus(at, suffix, resentGroup)], WriteOrigin.Live);
+            return await sp.GetRequiredService<ICarbIntakeRepository>().BulkCreateAsync([GlookoCarbs(at, suffix, resentGroup)], WriteOrigin.Live);
         });
-        left.Should().BeEmpty();
-        moved.Should().ContainSingle().Which.Carbs.Should().Be(55);
-        tombstones.Should().Contain(t => t.DeletedByUser, "the connector would store the meal's carbs beside the split half");
+
+        resent.SkippedDeleted.Should().Be(1, "the person took the old carbs out of the meal");
+        await ShowsTheSplitAsync();
+
+        async Task ShowsTheSplitAsync()
+        {
+            var carbs = await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
+                at.UtcDateTime, at.UtcDateTime.AddMinutes(16), device: null, source: null, limit: 100, offset: 0, descending: true));
+            var half = carbs.Should().ContainSingle(c => c.LegacyId == halfKey || c.LegacyId == "glooko_carbs_" + suffix).Which;
+            (half.LegacyId, half.Timestamp, half.Carbs).Should().Be((halfKey, at.UtcDateTime.AddMinutes(15), 55.0));
+            (await TreatmentsAtAsync(at)).Should().ContainSingle(t => t.Id == id).Which.Carbs.GetValueOrDefault().Should().Be(0);
+        }
     }
 
     [Theory]
