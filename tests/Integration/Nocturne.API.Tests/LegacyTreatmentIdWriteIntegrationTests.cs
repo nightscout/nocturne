@@ -444,12 +444,13 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         await ShowsTheSplitAsync();
 
         var resentGroup = Guid.CreateVersion7();
-        await WithTenantScopeAsync(async sp =>
+        var resent = await WithTenantScopeAsync(async sp =>
         {
-            await sp.GetRequiredService<IBolusRepository>().BulkUpsertAsync([GlookoBolus(at, suffix, resentGroup)], WriteOrigin.Live);
-            return await sp.GetRequiredService<ICarbIntakeRepository>().BulkUpsertAsync([GlookoCarbs(at, suffix, resentGroup)], WriteOrigin.Live);
+            await sp.GetRequiredService<IBolusRepository>().BulkCreateAsync([GlookoBolus(at, suffix, resentGroup)], WriteOrigin.Live);
+            return await sp.GetRequiredService<ICarbIntakeRepository>().BulkCreateAsync([GlookoCarbs(at, suffix, resentGroup)], WriteOrigin.Live);
         });
 
+        resent.SkippedDeleted.Should().Be(1, "the person took the old carbs out of the meal");
         await ShowsTheSplitAsync();
 
         async Task ShowsTheSplitAsync()

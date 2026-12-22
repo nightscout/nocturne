@@ -758,7 +758,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var at = DateTime.UtcNow.AddHours(-24).AddMinutes(10);
         var id = NewLegacyId();
         var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
-        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        // An upload may claim this source, so a half whose key the edit did not keep would read as the uploader's.
+        var (source, syncIdentifier) = ("mongodb-import", $"sync-{NewLegacyId()}");
         await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
