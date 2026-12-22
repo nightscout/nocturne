@@ -259,7 +259,7 @@
     {#if isEditing}
       <p class="text-sm font-medium" id="rule-sidebar-editing">This alert</p>
     {:else if hasEditing && position === 1}
-      <p class="mt-3 text-sm font-medium text-muted-foreground">Your other alerts</p>
+      <p class="mt-3 text-sm font-medium text-muted-foreground">Other alerts</p>
     {/if}
 
     <div

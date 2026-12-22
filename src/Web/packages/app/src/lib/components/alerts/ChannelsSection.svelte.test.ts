@@ -606,6 +606,39 @@ describe("ChannelsSection", () => {
       await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
     });
 
+    it("says to an editor that a stored channel without a state is not linked", async () => {
+      const channels = $state<ChannelDef[]>([
+        {
+          _uid: "tg-stored",
+          id: "channel-9",
+          channelType: ChannelType.TelegramDm,
+          destination: "100",
+          destinationLabel: "",
+        },
+      ]);
+      render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+      await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
+    });
+
+    it("does not call an email channel not linked to an editor, new or stored", async () => {
+      for (const id of [undefined, "channel-9"]) {
+        const channels = $state<ChannelDef[]>([
+          {
+            _uid: "email",
+            id,
+            channelType: ChannelType.ResendEmail,
+            destination: "a@example.test",
+            destinationLabel: "",
+          },
+        ]);
+        const { unmount } = render(ChannelsSection, { channels });
+        await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+        expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+        unmount();
+      }
+    });
+
     it("states nothing for a channel with no state", async () => {
       await showing(webhook());
 

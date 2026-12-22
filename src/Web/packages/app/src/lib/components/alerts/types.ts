@@ -1348,7 +1348,10 @@ export interface ChannelState {
 }
 
 export interface ChannelDef extends ChannelState {
-  /** Set for a stored channel only; a channel the editor has not saved has no state either. */
+  /**
+   * Set for a stored channel only. A stored channel can still lack a state: the alerts step of
+   * setup sends none.
+   */
   id?: string;
   _uid?: string;
   channelType: ChannelType;

@@ -156,6 +156,15 @@
     return !opt.platform || linkedPlatforms.includes(opt.platform);
   }
 
+  /**
+   * Whether to say that a channel's platform is not linked. A state from the API says more. A
+   * stored channel without one, as the alerts step of setup sends it, is judged here only for a
+   * person who can change the rule.
+   */
+  function lacksLink(ch: ChannelDef, opt: ChannelMetaEntry): boolean {
+    return ch.state === undefined && (canEdit || ch.id === undefined) && !isLinked(opt);
+  }
+
   function isOffered(opt: ChannelMetaEntry): boolean {
     return statuses.get(opt.type)?.offered === true;
   }
@@ -304,7 +313,6 @@
   {#each channels as ch, i (ch._uid ?? i)}
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
-    {@const linked = !opt || isLinked(opt)}
     {@const line = stateLine(ch)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
@@ -339,7 +347,7 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if !linked && opt?.platform && ch.id === undefined && ch.state === undefined}
+            {#if opt?.platform && lacksLink(ch, opt)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>

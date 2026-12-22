@@ -185,8 +185,8 @@ describe("RuleSidebar", () => {
     // Listed first, under its own heading, with the saved ones after theirs.
     const text = document.querySelector('[data-testid="rule-sidebar"]')?.textContent ?? "";
     expect(text.indexOf("This alert")).toBeLessThan(text.indexOf("Night low"));
-    expect(text.indexOf("Night low")).toBeLessThan(text.indexOf("Your other alerts"));
-    expect(text.indexOf("Your other alerts")).toBeLessThan(text.indexOf("Saved one"));
+    expect(text.indexOf("Night low")).toBeLessThan(text.indexOf("Other alerts"));
+    expect(text.indexOf("Other alerts")).toBeLessThan(text.indexOf("Saved one"));
   });
 
   it("names no alert as under edit when none is", async () => {
@@ -204,6 +204,6 @@ describe("RuleSidebar", () => {
 
     const text = document.querySelector('[data-testid="rule-sidebar"]')?.textContent ?? "";
     expect(text).not.toContain("This alert");
-    expect(text).not.toContain("Your other alerts");
+    expect(text).not.toContain("Other alerts");
   });
 });

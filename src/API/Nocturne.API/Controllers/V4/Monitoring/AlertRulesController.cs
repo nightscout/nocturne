@@ -675,9 +675,10 @@ public class AlertRulesController : ControllerBase
 
     /// <summary>
     /// Maps rules to responses. Every caller is told each channel's state, since a rule whose channel
-    /// does not send is wrong for whoever reads it. Who is behind a channel (its in-app recipient, the
-    /// member it goes to, who added it and when their access stops it) is described only to a caller
-    /// who may edit the rules. A share or a guest link reaches neither
+    /// does not send is wrong for whoever reads it. The names of the people behind a channel, whether
+    /// its destination was typed in and when it stops are sent only to a caller who may edit the rules.
+    /// The destination itself, an address or the id of a member, is sent to every caller, so this is
+    /// not a privacy boundary. A share or a guest link gets no rules
     /// (<see cref="DenyNoAccountViewerAttribute"/>).
     /// </summary>
     private async Task<List<AlertRuleResponse>> ToResponsesAsync(
