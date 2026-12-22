@@ -3115,6 +3115,96 @@ public class StateSpanRepositoryTests : IDisposable
         vacated.Id.Should().Be(first.Id);
     }
 
+    /// <summary>An edit that sends no end hands back the stored one, as the v4 update does.</summary>
+    [Theory]
+    [InlineData(11, 10)]
+    [InlineData(8, 7)]
+    public async Task UpdateStateSpanAsync_ASpanThatWouldEndBeforeItStarts_IsRefusedWithBothTimes_AndNothingIsStoredOrAnnounced(
+        int startHour, int endHour)
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-refused", endHour: 10), WriteOrigin.Backfill);
+        changes.Announced.Clear();
+
+        var edit = () => repository.UpdateStateSpanAsync(
+            "ex-refused", Span(StateSpanCategory.Exercise, "Walking", startHour, "ex-refused", endHour), WriteOrigin.Live);
+
+        var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+        (refused.Start, refused.End).Should().Be((BatchDay.AddHours(startHour), BatchDay.AddHours(endHour)));
+        changes.Announced.Should().BeEmpty();
+        var row = (await LiveRowsAsync())["ex-refused"];
+        (row.State, row.StartTimestamp, row.EndTimestamp).Should().Be(("Running", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
+        row.WrittenLive.Should().BeFalse("a refused edit gives write-back nothing to send");
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedToItsOwnEnd_IsStoredWithNoLength()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-zero", endHour: 10), WriteOrigin.Live);
+
+        await _repository.UpdateStateSpanAsync("ex-zero", Span(StateSpanCategory.Exercise, "Running", 10, "ex-zero", endHour: 10), WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ex-zero"];
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((BatchDay.AddHours(10), (DateTime?)BatchDay.AddHours(10)));
+    }
+
+    /// <summary>The end is the start of the span that followed, so it does not hold the moved span back.</summary>
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastTheEndSupersessionGaveIt_OpensAndSettlesAgain()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.Override, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var rows = await LiveRowsAsync();
+        rows["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(14));
+        rows["ov-a"].SupersededById.Should().Be(rows["ov-c"].Id);
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoAnotherExclusiveCategory_Opens()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.TemporaryTarget, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-a"];
+        row.EndTimestamp.Should().BeNull();
+        row.SupersededById.Should().BeNull();
+    }
+
+    /// <summary>No later span would end it there, and an open data exclusion leaves every later reading out.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise)]
+    [InlineData(StateSpanCategory.DataExclusion)]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoACategoryNothingSupersedes_IsRefused(StateSpanCategory category)
+    {
+        await SeedOverrideChainAsync();
+
+        var edit = () => _repository.UpdateStateSpanAsync("ov-a", Span(category, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+        (refused.Start, refused.End).Should().Be((BatchDay.AddHours(12), BatchDay.AddHours(10)));
+        var row = (await LiveRowsAsync())["ov-a"];
+        (row.Category, row.StartTimestamp, row.EndTimestamp).Should().Be(("Override", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
+    }
+
+    private Task SeedOverrideChainAsync() => _repository.BulkUpsertAsync(
+    [
+        Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),
+        Span(StateSpanCategory.Override, "Custom", 10, "ov-b"),
+        Span(StateSpanCategory.Override, "Custom", 14, "ov-c"),
+    ], WriteOrigin.Live);
+
+    /// <summary>A V1 or V3 upload and a connector's are stored as sent.</summary>
+    [Fact]
+    public async Task UpsertStateSpanAsync_ASpanThatEndsBeforeItStarts_IsStoredAsSent()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-sent", endHour: 7), WriteOrigin.Live);
+
+        (await LiveRowsAsync())["ex-sent"].EndTimestamp.Should().Be(BatchDay.AddHours(7));
+    }
+
     [Fact]
     public async Task UpdateStateSpanAsync_ASpanMovedToAnotherCategory_NamesItsOldFormAmongTheDeleted()
     {
