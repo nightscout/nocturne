@@ -32,7 +32,7 @@ public class MembershipRequestController(
     [Authorize]
     [DenyDemoSubject]
     [DenyRemoteSession]
-    [RemoteCommand(Invalidates = ["GetMyRequest"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(CreateMembershipRequestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]

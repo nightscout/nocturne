@@ -167,13 +167,13 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("target-group")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates =
-    [
-        "GetTargetGroup",
-        "Statistics_GetRangeAnalytics",
-        "Statistics_GetPeriodComparison",
-        "Statistics_GetMultiPeriodStatistics",
-    ])]
+    [RemoteCommand(
+        Invalidates = [
+            "GetTargetGroup",
+            "Statistics_GetRangeAnalytics",
+            "Statistics_GetMultiPeriodStatistics",
+        ]
+    )]
     [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TargetGroupState>> SetTargetGroup(

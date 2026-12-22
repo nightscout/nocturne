@@ -340,10 +340,7 @@ public class StateSpansController : ControllerBase
     /// of another source, nothing is written and the request is refused with `409 Conflict`.
     /// </remarks>
     [HttpPost]
-    [RemoteCommand(Invalidates = [
-        nameof(GetStateSpans),
-        nameof(GetPumpModes), nameof(GetConnectivity), nameof(GetOverrides), nameof(GetTemporaryTargets),
-        nameof(GetExercise), nameof(GetIllness), nameof(GetTravel)])]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -380,10 +377,7 @@ public class StateSpansController : ControllerBase
     /// Update an existing state span
     /// </summary>
     [HttpPut("{id}")]
-    [RemoteCommand(Invalidates = [
-        nameof(GetStateSpans), nameof(GetStateSpan),
-        nameof(GetPumpModes), nameof(GetConnectivity), nameof(GetOverrides), nameof(GetTemporaryTargets),
-        nameof(GetExercise), nameof(GetIllness), nameof(GetTravel)])]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -430,10 +424,7 @@ public class StateSpansController : ControllerBase
     /// Delete a state span
     /// </summary>
     [HttpDelete("{id}")]
-    [RemoteCommand(Invalidates = [
-        nameof(GetStateSpans), nameof(GetStateSpan),
-        nameof(GetPumpModes), nameof(GetConnectivity), nameof(GetOverrides), nameof(GetTemporaryTargets),
-        nameof(GetExercise), nameof(GetIllness), nameof(GetTravel)])]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -466,10 +457,7 @@ public class StateSpansController : ControllerBase
     /// the restore. A span that another span superseded before the delete is not re-pointed at.
     /// </remarks>
     [HttpPost("{id}/restore")]
-    [RemoteCommand(Invalidates = [
-        nameof(GetStateSpans), nameof(GetStateSpan),
-        nameof(GetPumpModes), nameof(GetConnectivity), nameof(GetOverrides), nameof(GetTemporaryTargets),
-        nameof(GetExercise), nameof(GetIllness), nameof(GetTravel)])]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -509,10 +497,7 @@ public class StateSpansController : ControllerBase
     /// restored. The caller needs write access to the category of every span restored.
     /// </remarks>
     [HttpPost("restore")]
-    [RemoteCommand(Invalidates = [
-        nameof(GetStateSpans), nameof(GetStateSpan),
-        nameof(GetPumpModes), nameof(GetConnectivity), nameof(GetOverrides), nameof(GetTemporaryTargets),
-        nameof(GetExercise), nameof(GetIllness), nameof(GetTravel)])]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

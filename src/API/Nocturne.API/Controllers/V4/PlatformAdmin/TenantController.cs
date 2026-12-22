@@ -227,7 +227,7 @@ public class TenantController : ControllerBase
     /// provider or the issuer is not that provider's.
     /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -272,7 +272,7 @@ public class TenantController : ControllerBase
 
     /// <summary>Removes a passkey credential from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/passkey/{credentialId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -291,7 +291,7 @@ public class TenantController : ControllerBase
 
     /// <summary>Removes an OIDC identity from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/oidc/{identityId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

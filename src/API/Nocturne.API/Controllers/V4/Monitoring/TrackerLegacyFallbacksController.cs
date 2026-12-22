@@ -71,12 +71,7 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
     [HttpPost("from-legacy")]
     [RequireDeclaredWriteScope]
     [Authorize]
-    [RemoteCommand(Invalidates = [
-        "Trackers_GetDefinitions",
-        "Trackers_GetActiveInstances",
-        "AlertRules_GetRules",
-        "GetLegacyFallbacks",
-    ])]
+    [RemoteCommand(Invalidates = ["Trackers_GetDefinitions", "Trackers_GetActiveInstances", "AlertRules_GetRules"])]
     [ProducesResponseType(typeof(LegacyConversionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
