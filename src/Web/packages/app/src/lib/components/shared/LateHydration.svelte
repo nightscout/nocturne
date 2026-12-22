@@ -1,6 +1,7 @@
 <!--
   A component that is costly to hydrate and complete as the server drew it, such as a chart. The
-  server's markup stays as it is while the page goes live, then the component replaces it.
+  server's markup stays as it is while the page goes live, then the component replaces it, at once if
+  its props change.
 -->
 <script lang="ts" generics="Props extends object">
   import { getAllContexts, onMount, type Component } from "svelte";
@@ -20,6 +21,14 @@
   const still = live ? "" : stillMarkup(Live, liveProps, getAllContexts(), id);
 
   onMount(() => (live ? undefined : afterHydration(() => (live = true))));
+
+  let propsRead = false;
+  $effect(() => {
+    if (live) return;
+    Object.values(liveProps);
+    if (propsRead) live = true;
+    propsRead = true;
+  });
 </script>
 
 {#if live}

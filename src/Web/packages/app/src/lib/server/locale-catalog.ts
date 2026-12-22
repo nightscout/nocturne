@@ -12,10 +12,11 @@ function catalogFiles(): Record<string, string> {
 }
 
 /**
- * The preload of a language's strings, or "" where the build lists none. The root layout imports
- * them by language, so Kit does not preload them, and the page went live a round trip later.
+ * The preload of a language's strings, or "" where the build lists none. The root layout's load
+ * imports them by language, which Kit cannot see, so without this the browser asks for them only
+ * once every other script has run.
  */
-export function catalogPreload(locale: string | undefined, listed = catalogFiles()): string {
-  const file = locale === undefined ? undefined : listed[locale];
+export function catalogPreload(locale: string, listed = catalogFiles()): string {
+  const file = listed[locale];
   return file === undefined ? "" : `<link href="/${file}" rel="modulepreload">`;
 }

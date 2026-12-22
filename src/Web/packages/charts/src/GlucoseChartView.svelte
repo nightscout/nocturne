@@ -62,6 +62,8 @@
      * is drawn at once. Returns a cancel.
      */
     scheduleStep?: (step: () => void) => () => void;
+    /** Called once every track is drawn. */
+    onDrawn?: () => void;
     plotWidth?: number;
     plotHeight?: number;
     inspection?: ChartInspector;
@@ -99,6 +101,7 @@
     heightClass = "h-[400px] @md:h-[450px]",
     draw = true,
     scheduleStep,
+    onDrawn,
     plotWidth = $bindable(0),
     plotHeight = $bindable(0),
     inspection,
@@ -135,9 +138,12 @@
 
   const LAST_STEP = 4;
   let stepsDrawn = $state(0);
-  const step = $derived(scheduleStep && !printing ? stepsDrawn : LAST_STEP);
+  const step = $derived(
+    scheduleStep && !printing && variant === "default" ? stepsDrawn : LAST_STEP
+  );
   $effect(() => {
-    if (!draw || step >= LAST_STEP) return;
+    if (!draw) return;
+    if (step >= LAST_STEP) return onDrawn?.();
     return scheduleStep?.(() => (stepsDrawn += 1));
   });
   const covered = $derived(placeholder !== undefined && step < LAST_STEP);

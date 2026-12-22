@@ -33,6 +33,7 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
   return { getChartOptions: () => remoteQuery(() => servedChartOptions) };
 });
 
+import { colorTheme } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 const plotArea = () => page.getByTestId("glucose-plot").element();
@@ -86,6 +87,40 @@ describe("GlucoseChartCard deferred drawing", () => {
     expect(new Set(covered.map((state) => state.marks)).size).toBeGreaterThan(2);
     expect(seen.every((state) => state.snapshot || state.shown)).toBe(true);
     expect(glucoseMarks()).toBeGreaterThan(0);
+  });
+
+  it("does not show the server's picture again over a plot mounted later", async () => {
+    let setDeferred!: (deferred: boolean) => void;
+    render(Harness, {
+      props: {
+        initiallyDeferred: true,
+        plotSnapshot: "<p>picture</p>",
+        onready: (set) => (setDeferred = set),
+      },
+    });
+    await expect.element(page.getByText("picture")).toBeVisible();
+    setDeferred(false);
+    await vi.waitFor(() => expect(layers()).toMatchObject({ snapshot: false, shown: true }));
+
+    let pictures = 0;
+    const observer = new MutationObserver(
+      () => (pictures += document.querySelectorAll("[data-testid=plot-snapshot]").length)
+    );
+    observer.observe(document.body, { childList: true, subtree: true });
+    const theme = colorTheme.current;
+    try {
+      const first = plotArea();
+      colorTheme.current = "nightscout";
+      await expect.element(page.getByTestId("nightscout-chart")).toBeInTheDocument();
+      colorTheme.current = theme;
+      await vi.waitFor(() => expect(layers().shown).toBe(true));
+      expect(plotArea()).not.toBe(first);
+      expect(page.getByTestId("nightscout-chart").query()).toBeNull();
+    } finally {
+      colorTheme.current = theme;
+      observer.disconnect();
+    }
+    expect(pictures).toBe(0);
   });
 
   it("draws the plot straight away when nothing defers it", async () => {

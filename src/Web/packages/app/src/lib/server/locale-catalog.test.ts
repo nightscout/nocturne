@@ -11,9 +11,8 @@ describe("catalogPreload", () => {
     );
   });
 
-  it("adds nothing for a language the build does not list, or before one is resolved", () => {
+  it("adds nothing for a language the build does not list", () => {
     expect(catalogPreload("fr", FILES)).toBe("");
-    expect(catalogPreload(undefined, FILES)).toBe("");
   });
 });
 

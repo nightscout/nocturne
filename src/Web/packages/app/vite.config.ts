@@ -9,7 +9,7 @@ import { setupBridge } from "@nocturne/bridge";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { KIT_CSP } from "./src/lib/server/content-security-policy";
-import { CLIENT_CODE_SPLITTING, COMPILE_HINT } from "./client-chunks";
+import { CLIENT_CODE_SPLITTING, compileHints } from "./client-chunks";
 import { localeCatalogs } from "./locale-catalogs";
 import manifest from "./package.json" with { type: "json" };
 
@@ -102,7 +102,7 @@ export default defineConfig(({ mode }) => {
       client: {
         build: {
           rolldownOptions: {
-            output: { codeSplitting: CLIENT_CODE_SPLITTING, postBanner: COMPILE_HINT },
+            output: { codeSplitting: CLIENT_CODE_SPLITTING },
           },
         },
       },
@@ -130,6 +130,7 @@ export default defineConfig(({ mode }) => {
       privateDevCatalogue("app"),
       wuchale({ configPath: WUCHALE_CONFIG_PATH }),
       localeCatalogs(),
+      compileHints(),
       // Custom plugin to integrate WebSocket bridge into Vite dev server
       {
         name: "websocket-bridge",

@@ -633,7 +633,6 @@ function resolveLocale(event: Parameters<Handle>[0]["event"]): string {
 
 export const locale: Handle = async ({ event, resolve }) => {
   const locale = resolveLocale(event);
-  event.locals.locale = locale;
   return await runWithLocale(locale, () => resolve(event));
 };
 
@@ -706,13 +705,23 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
   const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
   let marked = !event.locals.isWrappedHost;
   let link = "";
+  // The language the root layout's load picks in the browser, which has no Accept-Language and does
+  // not read PUBLIC_DEFAULT_LANGUAGE, so it can differ from the one the page is rendered in.
+  const catalog = () =>
+    catalogPreload(
+      resolveLanguage(
+        event.url.searchParams.get("locale"),
+        event.locals.user?.preferredLanguage,
+        cookies.get(LANGUAGE_COOKIE_NAME)
+      )
+    );
   const response = await resolve(event, {
     // Every page's text is in this font, and the browser asks for a font only after the CSS.
     preload: ({ type, path }) => type === "js" || (type === "font" && path.includes("cabin-latin")),
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(
-        preloadsAfterContent(html, catalogPreload(event.locals.locale)),
+        preloadsAfterContent(html, catalog()),
         cookies,
         event.locals
       );
