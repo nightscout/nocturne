@@ -110,6 +110,13 @@ public class EndNotBeforeStartRuleTests
             .WithErrorMessage(TimestampRule.Message)
             .Only();
 
+    [Fact]
+    public void ANullSleepStage_IsRefused() =>
+        new SleepSessionValidator()
+            .TestValidate(NightWith([null!]))
+            .ShouldHaveValidationErrorFor("Stages[0]")
+            .Only();
+
     /// <summary>In minutes from the start of an eight-hour session.</summary>
     [Theory]
     [InlineData(0, 60)]

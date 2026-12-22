@@ -23,7 +23,7 @@ public class SleepSessionValidator : AbstractValidator<SleepSession>
         RuleFor(x => x.OriginalId).MaximumLength(ColumnLengths.SleepSession.OriginalId);
         RuleFor(x => x.StartTime).TimestampRequired();
         RuleFor(x => x.EndTime).NotBefore(x => x.StartTime);
-        RuleForEach(x => x.Stages).ChildRules(stage =>
+        RuleForEach(x => x.Stages).NotNull().ChildRules(stage =>
         {
             stage.RuleFor(s => s.StartTime).TimestampRequired();
             stage.RuleFor(s => s.EndTime).NotBefore(s => s.StartTime);
