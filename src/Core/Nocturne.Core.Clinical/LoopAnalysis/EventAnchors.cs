@@ -134,13 +134,9 @@ public static class EventAnchors
     }
 
     /// <summary>
-    /// One anchor per change, at its first record: records within <see cref="SensorSessionMergeMs"/>
+    /// One instant per change, its first record: records within <see cref="SensorSessionMergeMs"/>
     /// of each other, a pod change and its activation say, are one change.
     /// </summary>
-    public static List<EventAnchor> Merged(IEnumerable<long> instants, EventAnchorKind kind) =>
-        [.. MergedInstants(instants).Select(m => new EventAnchor(m, kind))];
-
-    /// <summary>The instants of <see cref="Merged"/>, for a change no <see cref="EventAnchorKind"/> names.</summary>
     public static List<long> MergedInstants(IEnumerable<long> instants)
     {
         var changes = new List<long>();

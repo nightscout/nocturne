@@ -252,7 +252,8 @@ public class SubjectServiceOidcIdentityTests : IDisposable
 
         takenId.Should().NotBeNull();
         await using var db = sqlite.CreateContext();
-        ShouldRecordTheLink(await db.AuthAuditLog.AsNoTracking().SingleAsync(), taker, tenantId, takenId, providerId);
+        ShouldRecordTheLink(
+            await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked), taker, tenantId, takenId, providerId);
     }
 
     private static void ShouldRecordTheLink(

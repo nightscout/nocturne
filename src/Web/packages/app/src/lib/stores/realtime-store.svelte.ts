@@ -3,6 +3,7 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
+import type { FirstReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -75,7 +76,7 @@ import {
 } from "#lib/api/browser-clients.js";
 import { isEntryDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type GlucoseStatus } from "@nocturne/api-client";
+import { SyncPhase, type GlucoseStatus, type V4SummaryResponse } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -253,6 +254,12 @@ export class RealtimeStore {
    * ({@link currentReadingLoaded}).
    */
   isReady = $state(false);
+
+  /**
+   * The reader's granted scopes, for the text of a notification raised on this device. The
+   * authenticated layout sets it on each mount, since the store outlives a layout.
+   */
+  grantedScopes: () => readonly string[] | undefined = () => undefined;
 
   private readonly lists = createLists();
 
@@ -520,7 +527,19 @@ export class RealtimeStore {
     )
   );
 
-  currentEntry = $derived(this.sensorReadingsNewestFirst[0] ?? null);
+  /**
+   * The reading the server rendered the document with, current only until the store's own first
+   * read is applied: after that a reading the store does not hold was deleted. Kept out of
+   * {@link entries}, which only the store's reads and the socket fill.
+   */
+  firstReading = $state.raw<FirstReading | null>(null);
+
+  /** The summary the server rendered the document with; its values carry the time they hold until. */
+  firstSummary = $state.raw<V4SummaryResponse | null>(null);
+
+  currentEntry = $derived<(Entry & Partial<Pick<FirstReading, "served">>) | null>(
+    this.sensorReadingsNewestFirst[0] ?? (this.currentReadingLoaded ? null : this.firstReading)
+  );
 
   demoMode = $derived(this.entries.some((e) => e.data_source === "demo-service"));
 
@@ -1164,7 +1183,7 @@ export class RealtimeStore {
   private handleNotificationCreated(notification: InAppNotificationDto): void {
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
     if (!this.addNotification(notification)) return;
-    raiseAlertNotification(notification);
+    raiseAlertNotification(notification, this.grantedScopes());
     void this.refreshNotificationActions();
   }
 
@@ -1563,6 +1582,14 @@ export class RealtimeStore {
 
 /** Creates a realtime store and sets it in context (singleton - only creates once) */
 export function createRealtimeStore(config: WebSocketConfig): RealtimeStore {
+  // One process renders for every viewer, so a store that outlived its render, or that two renders
+  // shared, would put one person's readings in another's page.
+  if (typeof window === "undefined") {
+    const store = new RealtimeStore(config);
+    setContext(REALTIME_STORE_KEY, store);
+    return store;
+  }
+
   // Return existing singleton if already created
   if (singletonStore) {
     setContext(REALTIME_STORE_KEY, singletonStore);
@@ -1592,11 +1619,11 @@ export function tryGetRealtimeStore(): RealtimeStore | null {
 }
 
 /**
- * The tenant's chart thresholds with the shared fallbacks laid over whatever the realtime store has
- * not loaded. Call during component initialisation, like {@link tryGetRealtimeStore}; `current` is
- * reactive.
+ * The tenant's chart thresholds: null while the realtime store does not know them, and the shared
+ * fallbacks where there is no store to ask. Call during component initialisation, like
+ * {@link tryGetRealtimeStore}; `current` is reactive.
  */
-export function tenantChartThresholds(): { readonly current: ChartThresholds } {
+export function tenantChartThresholds(): { readonly current: ChartThresholds | null } {
   const store = tryGetRealtimeStore();
   return {
     get current() {

@@ -39,6 +39,9 @@ public record ChatAlertRecipient
     /// <summary>Whether they hold <c>therapy.readwrite</c>.</summary>
     public bool CanSetTherapy { get; init; }
 
+    /// <summary>Whether they hold <c>alerts.readwrite</c>, which every change to a rule needs.</summary>
+    public bool CanChangeRule { get; init; }
+
     /// <summary>Whether they hold full access, which the guided setup pages need.</summary>
     public bool HasFullAccess { get; init; }
 }

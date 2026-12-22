@@ -269,7 +269,7 @@ public sealed class LiveSummary : IAsyncDisposable
 
                 session.Cues.TryRead(out _);
                 lastStart = _time.GetTimestamp();
-                var fresh = await ReadAsync(failures > 0, cancellationToken);
+                var fresh = await ReadAsync(failures > 0, latest, cancellationToken);
                 failures = fresh is null ? failures + 1 : 0;
                 latest = fresh ?? latest;
                 Publish(session, fresh);
@@ -303,7 +303,8 @@ public sealed class LiveSummary : IAsyncDisposable
             _ => session.Cue(), null, wait < PollInterval ? wait : PollInterval, Timeout.InfiniteTimeSpan);
     }
 
-    private async Task<SummarySnapshot?> ReadAsync(bool failing, CancellationToken cancellationToken)
+    private async Task<SummarySnapshot?> ReadAsync(
+        bool failing, SummarySnapshot? latest, CancellationToken cancellationToken)
     {
         var askedAt = _time.GetTimestamp();
         try
@@ -316,7 +317,7 @@ public sealed class LiveSummary : IAsyncDisposable
             // Every summary carries the server's time. A body without it is some other document, which would
             // otherwise pass for a summary with no reading.
             return summary is { ServerMills: > 0 }
-                ? new SummarySnapshot(summary, raw, _time, askedAt)
+                ? new SummarySnapshot(summary, raw, _time, askedAt, latest)
                 : throw new JsonException("The answer is not a summary");
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))

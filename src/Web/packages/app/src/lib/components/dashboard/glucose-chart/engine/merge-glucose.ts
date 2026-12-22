@@ -5,21 +5,21 @@ import type { GlucosePoint } from "@nocturne/charts";
 
 /**
  * The server's glucose series with the realtime readings in [fromMs, toMs] it lacks, by time. Added
- * readings are coloured by `thresholds`, else the server payload's; with neither there is nothing
- * to colour by and the series is empty. `thresholds` with no `chartData` draws the realtime
- * readings alone. A reading further than the payload's gap limit from the one before it starts a
- * run, as the server's own marks do.
+ * readings are coloured by `thresholds`, else the server payload's; with neither the series is
+ * empty. Null `thresholds` are not known, which colours them neutral. `thresholds` with no
+ * `chartData` draws the realtime readings alone. A reading further than the payload's gap limit
+ * from the one before it starts a run, as the server's own marks do.
  */
 export function mergeRealtimeGlucose(
   chartData: TransformedChartData | null,
   entries: readonly Entry[],
   fromMs: number,
   toMs: number,
-  thresholds?: GlucoseThresholds
+  thresholds?: GlucoseThresholds | null
 ): GlucosePoint[] {
   const base = chartData?.glucoseData ?? [];
-  const colourBy = thresholds ?? chartData?.thresholds;
-  if (!colourBy) return base;
+  const colourBy = thresholds === undefined ? chartData?.thresholds : thresholds;
+  if (colourBy === undefined) return base;
 
   const byMills = new Map<number, GlucosePoint>();
   for (const p of base) byMills.set(p.time.getTime(), p);

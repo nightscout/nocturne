@@ -1,8 +1,12 @@
 import { MissingTherapySetting } from "@nocturne/api-client";
 import type { AlertRecipient } from "../types.js";
-import { CARD_TEXT } from "./alert-card-text.js";
+import { CARD_TEXT, ruleNoticeText } from "./alert-card-text.js";
 
-export const UNKNOWN_RECIPIENT: AlertRecipient = { canSetTherapy: false, hasFullAccess: false };
+export const UNKNOWN_RECIPIENT: AlertRecipient = {
+  canSetTherapy: false,
+  canChangeRule: false,
+  hasFullAccess: false,
+};
 
 export const MISSING_SETTING_PHRASES: Record<MissingTherapySetting, string> = {
   [MissingTherapySetting.InsulinActionTime]: "no insulin action time",
@@ -38,11 +42,12 @@ const isKnownSetting = (setting: string): setting is MissingTherapySetting =>
 
 /**
  * What a forecast-off card says: the missing setting when the payload names one this table has, else
- * the generic line. Only a recipient who can set it is told what to do.
+ * the generic line. Only a recipient who can set it is told what to do, and the generic line sends
+ * them to the rule only when they can change that too.
  */
 export function forecastOffText(setting: string | undefined, recipient: AlertRecipient): string {
   if (setting === undefined || !isKnownSetting(setting)) {
-    return recipient.canSetTherapy ? CARD_TEXT.forecastOff : CARD_TEXT.forecastOffNoFix;
+    return recipient.canSetTherapy ? ruleNoticeText("forecastOff", recipient) : CARD_TEXT.forecastOff;
   }
   const missing = `This rule uses the glucose forecast. Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`;
   return recipient.canSetTherapy ? `${missing} ${helpFor(setting, recipient)}` : missing;

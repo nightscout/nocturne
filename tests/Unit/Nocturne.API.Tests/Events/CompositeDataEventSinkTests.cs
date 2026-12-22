@@ -50,6 +50,18 @@ public class CompositeDataEventSinkTests
     }
 
     [Fact]
+    public async Task OnServedChangedAsync_FansOutToAllSinks()
+    {
+        var created = new List<Entry> { new() { Id = "1" } };
+        var updated = new List<Entry> { new() { Id = "2" } };
+
+        await _sut.OnServedChangedAsync(created, updated);
+
+        _sink1.Verify(s => s.OnServedChangedAsync(created, updated, It.IsAny<CancellationToken>()), Times.Once);
+        _sink2.Verify(s => s.OnServedChangedAsync(created, updated, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task OnDeletedAsync_FansOutToAllSinks()
     {
         var entry = new Entry { Id = "1" };

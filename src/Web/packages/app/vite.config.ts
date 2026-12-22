@@ -9,6 +9,8 @@ import { setupBridge } from "@nocturne/bridge";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { KIT_CSP } from "./src/lib/server/content-security-policy";
+import { CLIENT_CODE_SPLITTING, compileHints } from "./client-chunks";
+import { localeCatalogs } from "./locale-catalogs";
 import manifest from "./package.json" with { type: "json" };
 
 // @resend/chat-sdk-adapter (via @nocturne/bot) renders email cards with React
@@ -96,6 +98,15 @@ export default defineConfig(({ mode }) => {
       // reload. Served unbundled, each is one small module.
       exclude: ["@lucide/svelte"],
     },
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: { codeSplitting: CLIENT_CODE_SPLITTING },
+          },
+        },
+      },
+    },
     plugins: [
       tailwindcss(),
       sveltekit({
@@ -106,6 +117,8 @@ export default defineConfig(({ mode }) => {
         csrf: { trustedOrigins: ["*"] },
         // The dev server's HMR client needs inline scripts, eval and its own socket.
         ...(mode === "development" ? {} : { csp: KIT_CSP }),
+        // Inlines the components' own small stylesheets, each otherwise a request that blocks painting.
+        inlineStyleThreshold: 5120,
         experimental: { remoteFunctions: true },
         tracing: { server: true },
       }),
@@ -116,6 +129,8 @@ export default defineConfig(({ mode }) => {
       }),
       privateDevCatalogue("app"),
       wuchale({ configPath: WUCHALE_CONFIG_PATH }),
+      localeCatalogs(),
+      compileHints(),
       // Custom plugin to integrate WebSocket bridge into Vite dev server
       {
         name: "websocket-bridge",

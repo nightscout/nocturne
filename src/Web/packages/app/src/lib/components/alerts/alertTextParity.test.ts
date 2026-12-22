@@ -16,6 +16,7 @@ import {
   REASONS,
   SEVERITY_TITLES,
   forecastOffText,
+  ruleNoticeText,
 } from "@nocturne/bot/alert-text";
 import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
 import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
@@ -29,7 +30,7 @@ const ALLOWED_DIFFERENCES = {
   reasonFirstLetter: (appReason: string) => appReason.charAt(0).toUpperCase() + appReason.slice(1),
   /** The bot shouts these severities in a card title. */
   shoutedSeverities: new Set<AlertRuleSeverity>([AlertRuleSeverity.Critical]),
-  /** The app's held subtitle points at the rule's page; a chat card has no rule to open. */
+  /** The app's held subtitle sends a reader who can change the rule to its page. */
   heldSubtitleSuffix: " Open the rule to see the cause.",
 };
 
@@ -100,34 +101,58 @@ describe("the app's and the bot's alert text", () => {
       for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
         const copy = missingTherapySettingCopy(setting, granted);
         expect(copy.fix, setting).not.toBeNull();
-        expect(forecastOffText(setting, { canSetTherapy: true, hasFullAccess }), setting).toBe(
+        expect(
+          forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
+          setting
+        ).toBe(
           `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.fix?.help}`
         );
       }
     }
   );
 
-  it("gives the same text for each notice about a rule", () => {
-    expect(CARD_TEXT.unevaluable).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertUnevaluableSubtitle)
+  it.each([
+    {
+      reader: "who can change the rule and set therapy",
+      granted: ["alerts.readwrite", "therapy.readwrite"],
+      recipient: { canSetTherapy: true, canChangeRule: true, hasFullAccess: false },
+    },
+    {
+      reader: "who can change the rule only",
+      granted: ["alerts.readwrite"],
+      recipient: { canSetTherapy: false, canChangeRule: true, hasFullAccess: false },
+    },
+    {
+      reader: "who can set therapy only",
+      granted: ["alerts.read", "therapy.readwrite"],
+      recipient: { canSetTherapy: true, canChangeRule: false, hasFullAccess: false },
+    },
+    {
+      reader: "whose permissions are not known",
+      granted: undefined,
+      recipient: { canSetTherapy: false, canChangeRule: false, hasFullAccess: false },
+    },
+  ])("gives a reader $reader the same text for each rule notice", ({ granted, recipient }) => {
+    const app = (label: NotificationLabel) => resolveNotificationLabel(label, granted);
+
+    expect(ruleNoticeText("unevaluable", recipient)).toBe(
+      app(NotificationLabel.AlertUnevaluableSubtitle)
     );
-    expect(CARD_TEXT.partlyUnevaluable).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertPartlyUnevaluableSubtitle)
+    expect(ruleNoticeText("partlyUnevaluable", recipient)).toBe(
+      app(NotificationLabel.AlertPartlyUnevaluableSubtitle)
     );
-    expect(CARD_TEXT.repeatUnevaluable).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertRepeatUnevaluableSubtitle)
+    expect(ruleNoticeText("repeatUnevaluable", recipient)).toBe(
+      app(NotificationLabel.AlertRepeatUnevaluableSubtitle)
     );
-    expect(CARD_TEXT.noLevelZeroChannel).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
+    expect(ruleNoticeText("noLevelZeroChannel", recipient)).toBe(
+      app(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
     );
-    expect(CARD_TEXT.forecastOff).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertForecastOffSubtitle)
+    expect(forecastOffText(undefined, recipient)).toBe(
+      app(NotificationLabel.AlertForecastOffSubtitle)
     );
-    expect(CARD_TEXT.held + ALLOWED_DIFFERENCES.heldSubtitleSuffix).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertHeldSubtitle)
-    );
-    expect(CARD_TEXT.heldClosed).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertHeldClosedSubtitle)
-    );
+    expect(
+      CARD_TEXT.held + (recipient.canChangeRule ? ALLOWED_DIFFERENCES.heldSubtitleSuffix : "")
+    ).toBe(app(NotificationLabel.AlertHeldSubtitle));
+    expect(CARD_TEXT.heldClosed).toBe(app(NotificationLabel.AlertHeldClosedSubtitle));
   });
 });

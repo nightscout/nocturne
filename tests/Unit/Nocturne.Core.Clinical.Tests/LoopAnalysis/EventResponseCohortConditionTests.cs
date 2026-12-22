@@ -412,8 +412,7 @@ public class EventResponseCohortConditionTests
     {
         var pod = Local(11, 9);
 
-        var anchors = EventAnchors.Merged([pod, pod + 10 * Minute, pod + 3 * Hour], EventAnchorKind.SiteChange);
-
-        anchors.Select(a => a.Mills).Should().Equal(pod, pod + 3 * Hour);
+        EventAnchors.MergedInstants([pod, pod + 10 * Minute, pod + 3 * Hour])
+            .Should().Equal(pod, pod + 3 * Hour);
     }
 }

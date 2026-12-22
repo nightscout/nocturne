@@ -2162,6 +2162,17 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
+    public void MapToNote_KeepsAnImportedAnnouncementDurationInWholeMinutes()
+    {
+        var treatment = new Treatment { EventType = "Announcement", DurationOnWire = 30.25 };
+        treatment.DisownDuration();
+
+        var note = TreatmentDecomposer.MapToNote(treatment, null, true);
+
+        KeptField.Double(note.AdditionalProperties, "duration").Should().Be(30);
+    }
+
+    [Fact]
     public void MapToNote_MapsSyncIdentifier()
     {
         // Arrange

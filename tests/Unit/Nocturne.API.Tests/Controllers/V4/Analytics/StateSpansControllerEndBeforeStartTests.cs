@@ -71,6 +71,22 @@ public class StateSpansControllerEndBeforeStartTests
         ShouldNameBothTimes(result.Result);
     }
 
+    [Fact]
+    public async Task Update_WithNoStart_KeepsTheStoredStart()
+    {
+        _service.Setup(s => s.GetStateSpanByIdAsync("s1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise, StartTimestamp = Ten });
+        StateSpan? written = null;
+        _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, StateSpan span, WriteOrigin _, CancellationToken _) => written = span)
+            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
+
+        var result = await Controller().UpdateStateSpan("s1", new UpdateStateSpanRequest { EndMills = Mills(Eleven) });
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        (written!.StartTimestamp, written.EndTimestamp).Should().Be((Ten, (DateTime?)Eleven));
+    }
+
     private static void ShouldNameBothTimes(object? result)
     {
         var refused = result.Should().BeOfType<ObjectResult>().Subject;

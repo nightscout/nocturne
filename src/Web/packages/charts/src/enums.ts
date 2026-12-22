@@ -142,6 +142,19 @@ export const PumpModeState = {
 } as const;
 export type PumpModeState = (typeof PumpModeState)[keyof typeof PumpModeState];
 
+/**
+ * The states the server names a drawn span with: a pump mode, an override's, or a sleep session's.
+ * A span may also carry its source's own words.
+ */
+export const ChartSpanState = {
+  ...PumpModeState,
+  Custom: "Custom",
+  Nap: "Nap",
+  Rest: "Rest",
+  Unknown: "Unknown",
+} as const;
+export type ChartSpanState = (typeof ChartSpanState)[keyof typeof ChartSpanState];
+
 /** How a chart draws predictions: a cone over every curve, every curve as a line, or one curve. */
 export const PredictionDisplayMode = {
   Cone: "cone",

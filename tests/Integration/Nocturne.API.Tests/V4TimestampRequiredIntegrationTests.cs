@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -96,6 +97,8 @@ public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixtu
         ["POST api/v4/observations/notes/bulk"] = Shape.Problem,
         ["PUT api/v4/observations/notes/{id:guid}"] = Shape.Validation,
 
+        ["POST api/v4/state-spans"] = Shape.Validation,
+
         ["POST api/v4/profile/activations/uploads"] = Shape.Validation,
         ["POST api/v4/profile/basal"] = Shape.Validation,
         ["PUT api/v4/profile/basal/{id:guid}"] = Shape.Validation,
@@ -170,6 +173,40 @@ public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixtu
         all.Should().OnlyContain(t => reached.Contains(t), "a request with a record header is the body of a write");
     }
 
+    /// <summary>1970 is a time, so only a start left out is missing.</summary>
+    [Theory]
+    [InlineData("", HttpStatusCode.BadRequest)]
+    [InlineData(",\"startMills\":null", HttpStatusCode.BadRequest)]
+    [InlineData(",\"startMills\":0", HttpStatusCode.Created)]
+    public async Task AStateSpan_IsRefusedOnlyWhenItsStartIsLeftOut(string start, HttpStatusCode expected)
+    {
+        using var client = CreateAuthenticatedClient();
+        using var content = new StringContent(
+            $$"""{"category":"Exercise","state":"walk","endMills":60000{{start}}}""", System.Text.Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/v4/state-spans", content);
+
+        response.StatusCode.Should().Be(expected, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("glucose/sensor/bulk", "Sensor glucose")]
+    [InlineData("HeartRate", "Heart rate")]
+    [InlineData("activity", "Activity")]
+    [InlineData("sleep/sessions/bulk", "Sleep session")]
+    [InlineData("patient-record/devices/reorder", "Device rank")]
+    [InlineData("state-spans/restore", "State span id")]
+    public async Task ANullItemInABulkBody_IsRefusedByItsPlace(string route, string subject)
+    {
+        using var client = CreateAuthenticatedClient();
+        using var content = new StringContent("[null]", System.Text.Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/v4/" + route, content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain($"{subject} at index 0 is invalid: it must not be null");
+    }
+
     private static Shape? ReadShape(string text)
     {
         using var document = JsonDocument.Parse(text);
@@ -215,15 +252,16 @@ public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     /// <summary>
-    /// A request with a record header, a profile model, or a health sample request: the sample requests
-    /// carry the header members but map <c>App</c> onto the sample's <c>EnteredBy</c>, so they do not
-    /// implement <see cref="IV4RecordHeader"/>.
+    /// A request with a record header, a profile model, a health sample request, or a new state span. The
+    /// sample requests carry the header members but map <c>App</c> onto the sample's <c>EnteredBy</c>, so
+    /// they do not implement <see cref="IV4RecordHeader"/>. A state span starts at its <c>startMills</c>.
     /// </summary>
     private static bool IsRecordBody(Type requestType, ControllerActionDescriptor action) =>
         typeof(IV4RecordHeader).IsAssignableFrom(requestType)
         || (typeof(IV4Record).IsAssignableFrom(requestType) && action.ControllerTypeInfo.AsType() == typeof(ProfileController))
         || requestType == typeof(UpsertHeartRateRequest)
-        || requestType == typeof(UpsertStepCountRequest);
+        || requestType == typeof(UpsertStepCountRequest)
+        || requestType == typeof(CreateStateSpanRequest);
 
     private static Type ElementTypeOf(Type enumerable, ControllerActionDescriptor action)
     {

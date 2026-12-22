@@ -95,6 +95,18 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// none of these locks, so a write that caps what the subject made under one of them has committed before
 /// the deletion writes those rows.
 /// </para>
+/// <para>
+/// A write made for a member reads that caller's own membership again, takes no lock for it
+/// (<see cref="Repositories.TenantMembershipRepository.RequireCallerAsync"/>), and so adds nothing to this order: two
+/// people who change each other at once, or one who changes themselves, wait for the site's owners lock and nothing
+/// of each other's. Those two locks are enough. Every change to what a direct reason gives, and to a role, holds the
+/// site's owners lock, and every change to a team's reason holds its team access lock, so whoever holds both reads a
+/// caller no one can change before the commit. A lapse takes only the membership lock, but it stores what the
+/// reasons already give. A member's invite holds its maker's membership lock instead, which every change to their
+/// reasons takes; an edit of a role they hold can commit beside it, and then counts as made after the invite. The
+/// deactivation of a caller's account, or the deletion of an inactive one, takes none of these, and counts as made
+/// after the change unless the read sees it.
+/// </para>
 /// </remarks>
 internal static class MembershipLock
 {

@@ -37,7 +37,11 @@
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      (realtimeStore?.currentReadingLoaded ?? true) && !isStale && !isDisconnected
+    )
   );
   const statusText = $derived(
     isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
@@ -86,7 +90,7 @@
 
   <!-- Current BG display on the right -->
   {#if realtimeStore}
-    <div class="flex items-center gap-2">
+    <div class="first-reading flex items-center gap-2">
       {#if value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"

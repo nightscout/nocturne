@@ -72,8 +72,9 @@ describe("AlertCard button values", () => {
 });
 
 describe("AlertCard for a rule that cannot run", () => {
-  const owner: AlertRecipient = { canSetTherapy: true, hasFullAccess: true };
-  const writer: AlertRecipient = { canSetTherapy: true, hasFullAccess: false };
+  const owner: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: true };
+  const writer: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
+  const caretaker: AlertRecipient = { canSetTherapy: false, canChangeRule: true, hasFullAccess: false };
   const notice: AlertPayload = {
     ...payload,
     kind: "unevaluable",
@@ -84,7 +85,7 @@ describe("AlertCard for a rule that cannot run", () => {
   };
 
   it("names the rule, says it cannot run, and shows no reading or action", () => {
-    const card = AlertCard({ payload: notice });
+    const card = AlertCard({ payload: notice, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -95,7 +96,7 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says a rule whose repeat settings cannot run sends each alert one time", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" } });
+    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" }, recipient: caretaker });
 
     expect(cardTexts(card)).toEqual([
       "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
@@ -104,7 +105,7 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says the first alert of a rule with no level 0 channel that sends goes to the next level", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" } });
+    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" }, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -112,6 +113,25 @@ describe("AlertCard for a rule that cannot run", () => {
     ]);
     expect(cardFields(card)).toHaveLength(0);
     expect(cardButtons(card)).toHaveLength(0);
+  });
+
+  it.each([
+    ["who cannot change the rule", { canSetTherapy: true, canChangeRule: false, hasFullAccess: false }],
+    ["who is not known", undefined],
+  ])("tells a recipient %s only what is wrong with the rule", (_who, recipient) => {
+    const text = (kind: AlertPayload["kind"]) => cardTexts(AlertCard({ payload: { ...notice, kind }, recipient }));
+
+    expect(text("unevaluable")).toEqual(["This rule cannot run as set, so it sends no alerts."]);
+    expect(text("partly_unevaluable")).toEqual([
+      "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set.",
+    ]);
+    expect(text("repeat_unevaluable")).toEqual([
+      "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only.",
+    ]);
+    expect(text("no_level_zero_channel")).toEqual([
+      "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
+    ]);
+    expect(text("forecast_off")).toEqual([CARD_TEXT.forecastOff]);
   });
 
   it.each([
@@ -143,7 +163,7 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it.each([
-    ["who cannot set therapy", { canSetTherapy: false, hasFullAccess: false }],
+    ["who cannot set therapy", caretaker],
     ["who is not known", undefined],
   ])("tells a recipient %s only what is missing", (_who, recipient) => {
     const text = (missingSetting?: MissingTherapySetting) =>
@@ -177,11 +197,11 @@ describe("AlertCard for a rule that cannot run", () => {
       recipient: owner,
     });
 
-    expect(cardTexts(card)).toEqual([CARD_TEXT.forecastOff]);
+    expect(cardTexts(card)).toEqual([`${CARD_TEXT.forecastOff} Open the rule to see which setting.`]);
   });
 
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
+    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" }, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([

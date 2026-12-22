@@ -73,16 +73,26 @@ public class AccessRequestController(
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        var result = await accessRequests.ApproveAsync(
-            subjectId,
-            tenantAccessor.Context?.TenantId,
-            request.RoleIds,
-            request.DirectPermissions,
-            HttpContext.InheritGivenHistoryClamp(request.LimitTo24Hours),
-            HttpContext.InheritAccessEnd(null),
-            ceiling.Scopes,
-            HttpContext.GetSubjectId(),
-            ct);
+        ApproveAccessRequestResult result;
+        try
+        {
+            result = await accessRequests.ApproveAsync(
+                subjectId,
+                tenantAccessor.Context?.TenantId,
+                request.RoleIds,
+                request.DirectPermissions,
+                HttpContext.InheritGivenHistoryClamp(request.LimitTo24Hours),
+                HttpContext.InheritAccessEnd(null),
+                ceiling.Scopes,
+                HttpContext.GetSubjectId(),
+                HttpContext.MemberCaller(),
+                ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return (ActionResult)await this.JudgeAgainAsync(
+                lowered, requiredScope: null, async () => await Approve(subjectId, request, ct));
+        }
 
         switch (result.Outcome)
         {

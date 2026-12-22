@@ -18,6 +18,9 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
+/// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
+public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
+
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
 
@@ -353,6 +356,26 @@ public static class DuplicateGroupServing
         NocturneDbContext ctx, Guid recordId, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
         (await ServedPrimaryIdsAsync<TEntity>(ctx, [recordId], ct)).TryGetValue(recordId, out var primary) ? primary : null;
+
+    /// <summary>
+    /// The live duplicate group of each of <paramref name="recordIds"/> that is a live member of one with a live
+    /// primary, each group once, as stored.
+    /// </summary>
+    public static async Task<IReadOnlyList<LiveDuplicateGroup<TEntity>>> GroupsOfAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
+            return [];
+
+        var groups = await LiveMembersAsync(ctx, table, [.. recordIds.Distinct()], ct);
+        return
+        [
+            .. groups.Values.Distinct()
+                .Where(g => g.Primary is not null)
+                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Members)),
+        ];
+    }
 
     /// <summary>
     /// The legacy id of a live copy <paramref name="source"/> stored in the duplicate group of
