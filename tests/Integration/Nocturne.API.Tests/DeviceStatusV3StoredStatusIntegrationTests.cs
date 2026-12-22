@@ -403,6 +403,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData("[]")]
     [InlineData("""{"multiplier":"most"}""")]
+    [InlineData("""{"active":true,"name":"Exercise","multiplier":1e29}""")]
     [InlineData(null)]
     public async Task A_permanent_delete_keeps_an_override_the_status_stored_no_readable_copy_of(string? overrideJson)
     {

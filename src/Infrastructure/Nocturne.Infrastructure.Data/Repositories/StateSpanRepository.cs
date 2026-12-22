@@ -1523,7 +1523,7 @@ public class StateSpanRepository : IStateSpanRepository
                 found.Add(new DeletedStatusOverride(
                     new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser),
                     span,
-                    openers.Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
+                    openers.OrderByDescending(r => r.Id).Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
         }
 
         return found;

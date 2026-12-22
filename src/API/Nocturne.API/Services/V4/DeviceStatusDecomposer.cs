@@ -468,15 +468,25 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             return false;
 
         var observed = BuildOverrideMetadata(sent);
-        return NamesOverride(candidate.Span.Metadata, observed)
-            && SameBound("currentCorrectionRange.minValue")
-            && SameBound("currentCorrectionRange.maxValue");
+        try
+        {
+            return candidate.Span.Metadata is { } stored
+                && stored.TryReadString("name") == observed.TryReadString("name")
+                && Rounded(stored.OverrideScaleFactor()) == Rounded(observed.OverrideScaleFactor())
+                && SameBound(stored, "currentCorrectionRange.minValue")
+                && SameBound(stored, "currentCorrectionRange.maxValue");
+        }
+        catch (OverflowException)
+        {
+            // A sent number that no decimal holds cannot be compared.
+            return false;
+        }
 
-        // A bound converted from mmol/L has more digits as stored JSON than TryReadDecimal keeps of a double.
-        bool SameBound(string key) => Bound(candidate.Span.Metadata, key) == Bound(observed, key);
+        bool SameBound(Dictionary<string, object> stored, string key) =>
+            Rounded(stored.TryReadDecimal(key)) == Rounded(observed.TryReadDecimal(key));
 
-        static decimal? Bound(Dictionary<string, object>? metadata, string key) =>
-            ((double?)metadata.TryReadDecimal(key))?.ToDecimal();
+        // A computed number has more digits as stored JSON than TryReadDecimal keeps of a double.
+        static decimal? Rounded(decimal? value) => ((double?)value)?.ToDecimal();
     }
 
     /// <summary>Whether a stored status of the span's device has the time the span starts at.</summary>
