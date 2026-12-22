@@ -21,7 +21,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import {
     ChannelType,
     AlertRuleSeverity,
@@ -81,6 +81,8 @@
     requirement,
   }: Props = $props();
 
+  const canEdit = $derived(canChangeAlertRules(page.data.effectivePermissions));
+
   const linkedPlatformsQuery = getLinkedPlatforms();
   const linkedPlatforms = $derived<string[]>(linkedPlatformsQuery.current?.platforms ?? []);
 
@@ -107,9 +109,10 @@
 
   // The server decides what a rule needs of its channels on the relay; asked only when a kind goes
   // through it, and once the person stops editing. Until it answers for the condition shown, or
-  // when it cannot answer, the strictest requirement holds.
+  // when it cannot answer, the strictest requirement holds. It refuses a reader who cannot change
+  // the rule, so that reader is told nothing rather than the strictest guess.
   const requirementInput = $derived(
-    requirement === undefined && anyRelayed && condition
+    canEdit && requirement === undefined && anyRelayed && condition
       ? JSON.stringify({ ...conditionBody(condition), severity })
       : null
   );
@@ -200,9 +203,6 @@
   const SAVER = "saver";
 
   const mySubjectId = $derived(page.data.user?.subjectId);
-  const canEdit = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
-  );
   const hasInApp = $derived(channels.some((c) => c.channelType === ChannelType.InApp));
   const recipientsQuery = $derived(canEdit && hasInApp ? getInAppRecipients() : null);
   const others = $derived<InAppRecipientResponse[]>(
@@ -292,7 +292,7 @@
       art="chat-bubble"
       size="compact"
       title="No channels configured"
-      body="Add at least one to receive this alert."
+      body={canEdit ? "Add at least one to receive this alert." : undefined}
     />
   {/if}
 
@@ -410,9 +410,9 @@
                 {/each}
               </Select.Content>
             </Select.Root>
-            {#if unavailable}
+            {#if unavailable && canEdit}
               <p class="text-xs text-status-warning">Saving the rule sends this channel to you.</p>
-            {:else}
+            {:else if !unavailable}
               <p class="text-xs text-muted-foreground">
                 Shown in this person's Nocturne notification center.
               </p>
@@ -520,8 +520,10 @@
     >
       <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
-        An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that
-        does not use Nocturne Relay first.
+        An urgent low alert needs a channel that does not use Nocturne Relay.
+        {#if canEdit}
+          Add a channel that does not use Nocturne Relay first.
+        {/if}
       </span>
     </p>
   {:else if relayRequirement === RelayChannelRequirement.Warn && allOnRelay}

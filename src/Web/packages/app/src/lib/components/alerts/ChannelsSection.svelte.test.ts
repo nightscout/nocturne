@@ -224,6 +224,19 @@ describe("ChannelsSection", () => {
     expect(getInAppRecipients).not.toHaveBeenCalled();
   });
 
+  it("asks for a channel only from a reader who can change the rule", async () => {
+    const add = () => page.getByText("Add at least one to receive this alert.");
+    const channels = $state<ChannelDef[]>([]);
+    const { unmount } = render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+    await expect.element(add()).toBeVisible();
+    unmount();
+
+    pageState.data = { effectivePermissions: ["alerts.read"] } as unknown as typeof pageState.data;
+    render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+    await expect.element(page.getByText("No channels configured")).toBeVisible();
+    expect(add().elements()).toHaveLength(0);
+  });
+
   it("disables every option until the channel-status query resolves", async () => {
     statusCurrent = undefined;
     const channels = $state<ChannelDef[]>([]);
@@ -721,6 +734,23 @@ describe("ChannelsSection", () => {
       await expect.element(page.getByTestId("relay-non-relay-first")).toBeVisible();
       await new Promise((r) => setTimeout(r, 600));
       expect(classifyRelayChannelRequirement).not.toHaveBeenCalled();
+    });
+
+    it("tells a reader who cannot change the rule nothing the server did not say", async () => {
+      pageState.data = {
+        effectivePermissions: ["alerts.read"],
+      } as unknown as typeof pageState.data;
+      const channels = $state<ChannelDef[]>([discord()]);
+      render(ChannelsSection, {
+        channels,
+        severity: AlertRuleSeverity.Critical,
+        condition: defaultPayload("threshold"),
+      });
+
+      await expect.element(page.getByTestId("channel-via-relay")).toBeVisible();
+      await new Promise((r) => setTimeout(r, 600));
+      expect(classifyRelayChannelRequirement).not.toHaveBeenCalled();
+      expect(page.getByTestId("relay-non-relay-first").elements()).toHaveLength(0);
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

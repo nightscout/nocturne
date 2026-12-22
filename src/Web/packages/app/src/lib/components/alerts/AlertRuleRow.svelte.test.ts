@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AlertChannelState,
   AlertRuleSeverity,
@@ -10,6 +10,7 @@ import {
   type AlertRuleSettingOptionsResponse,
 } from "@nocturne/api-client";
 import AlertRuleRow from "./AlertRuleRow.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 function channel(
   id: string,
@@ -36,17 +37,26 @@ function show(
   extra: {
     conditionIssues?: AlertRuleResponse["conditionIssues"];
     options?: AlertRuleSettingOptionsResponse;
+    reviewReason?: string;
+    leftOnRelay?: boolean;
+    canManage?: boolean;
+    onOpen?: () => void;
   } = {}
 ) {
   return render(AlertRuleRow, {
-    rule: { ...rule(channels), conditionIssues: extra.conditionIssues },
+    rule: {
+      ...rule(channels),
+      conditionIssues: extra.conditionIssues,
+      reviewReason: extra.reviewReason,
+      leftOnRelay: extra.leftOnRelay,
+    },
     options: extra.options,
-    canManage: true,
+    canManage: extra.canManage ?? true,
     isToggling: false,
     isDeleting: false,
     isTesting: false,
     onToggleEnabled: () => {},
-    onEdit: () => {},
+    onOpen: extra.onOpen ?? (() => {}),
     onDelete: () => {},
     onTestFire: () => {},
   });
@@ -125,7 +135,7 @@ describe("AlertRuleRow hold", () => {
       isDeleting: false,
       isTesting: false,
       onToggleEnabled: () => {},
-      onEdit: () => {},
+      onOpen: () => {},
       onDelete: () => {},
       onTestFire: () => {},
     });
@@ -177,5 +187,55 @@ describe("AlertRuleRow stored repeat issue", () => {
     await expect
       .element(page.getByText(/The minutes between alerts are out of range\./))
       .toBeVisible();
+  });
+});
+
+describe("AlertRuleRow for each kind of reader", () => {
+  const needsWork = {
+    reviewReason: "condition_type_unrecognized",
+    conditionIssues: [{ path: "", reason: "field_missing", field: "value" }],
+    leftOnRelay: true,
+  };
+  const wrong = [
+    "Nocturne does not know the condition type of this rule, so the rule does not run.",
+    "A condition is missing a setting it needs.",
+    "This urgent low alert first goes only to channels that use Nocturne Relay.",
+  ];
+  const fixes = [
+    "Edit its conditions and save it.",
+    "Fill it in and save again.",
+    "Add a channel that does not use Nocturne Relay.",
+  ];
+
+  it("tells a reader who can change the rule what is wrong and what to do", async () => {
+    await page.viewport(1280, 900);
+    show([], needsWork);
+
+    for (const sentence of [...wrong, ...fixes])
+      await expect.element(page.getByText(words(sentence))).toBeVisible();
+    await page.getByRole("button", { name: "Row actions" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+  });
+
+  it("tells a reader who cannot change the rule only what is wrong", async () => {
+    await page.viewport(1280, 900);
+    show([], { ...needsWork, canManage: false });
+
+    await expect.element(page.getByText("Needs review")).toBeVisible();
+    for (const sentence of wrong)
+      await expect.element(page.getByText(words(sentence))).toBeVisible();
+    for (const sentence of fixes)
+      expect(page.getByText(words(sentence)).elements()).toHaveLength(0);
+  });
+
+  it("shows no actions to a reader who cannot change the rule, and still opens it", async () => {
+    await page.viewport(1280, 900);
+    const onOpen = vi.fn();
+    show([], { canManage: false, onOpen });
+
+    await page.getByRole("button", { name: "Low", exact: true }).click();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(page.getByRole("button", { name: "Row actions" }).elements()).toHaveLength(0);
+    expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
 });

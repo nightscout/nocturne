@@ -2,6 +2,7 @@
   import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { beforeNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
@@ -88,6 +89,7 @@
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
+  const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
   let deleting = $state(false);
@@ -333,51 +335,68 @@
   <title>{editor.name || "Alert"} · Nocturne</title>
 </svelte:head>
 
-<div class="@container container mx-auto p-3 @md:p-6 max-w-7xl max-md:pb-24">
+{#snippet heading()}
+  <Button
+    type="button"
+    variant="ghost"
+    size="icon"
+    onclick={() => goto(resolve("alerts"))}
+    aria-label="Back to alerts"
+  >
+    <ArrowLeft class="h-4 w-4" />
+  </Button>
+  <div class="min-w-0">
+    <h1 class="text-2xl font-bold truncate">
+      {editor.name || "Alert"}
+    </h1>
+    <p class="text-sm text-muted-foreground">{canChange ? "Edit alert" : "View alert"}</p>
+  </div>
+{/snippet}
+
+<div class="@container container mx-auto p-3 @md:p-6 max-w-7xl {canChange ? 'max-md:pb-24' : ''}">
   <!-- Header -->
-  <EditorActionBar>
-    {#snippet leading()}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onclick={() => goto(resolve("alerts"))}
-        aria-label="Back to alerts"
-      >
-        <ArrowLeft class="h-4 w-4" />
-      </Button>
-      <div class="min-w-0">
-        <h1 class="text-2xl font-bold truncate">
-          {editor.name || "Alert"}
-        </h1>
-        <p class="text-sm text-muted-foreground">Edit alert</p>
-      </div>
-    {/snippet}
-    {#snippet actions()}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onclick={() => (confirmingDelete = true)}
-        disabled={deleting}
-      >
-        {#if deleting}
-          <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-        {:else}
-          <Trash2 class="h-4 w-4 mr-2" />
-        {/if}
-        Delete
-      </Button>
-      <Button type="button" onclick={requestSave} disabled={saving || loading || !isDirty}>
-        {#if saving}
-          <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-        {:else}
-          <Save class="h-4 w-4 mr-2" />
-        {/if}
-        Save
-      </Button>
-    {/snippet}
-  </EditorActionBar>
+  {#if canChange}
+    <EditorActionBar>
+      {#snippet leading()}
+        {@render heading()}
+      {/snippet}
+      {#snippet actions()}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onclick={() => (confirmingDelete = true)}
+          disabled={deleting}
+        >
+          {#if deleting}
+            <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+          {:else}
+            <Trash2 class="h-4 w-4 mr-2" />
+          {/if}
+          Delete
+        </Button>
+        <Button type="button" onclick={requestSave} disabled={saving || loading || !isDirty}>
+          {#if saving}
+            <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+          {:else}
+            <Save class="h-4 w-4 mr-2" />
+          {/if}
+          Save
+        </Button>
+      {/snippet}
+    </EditorActionBar>
+  {:else}
+    <div class="mb-6 flex min-w-0 items-center gap-2">
+      {@render heading()}
+    </div>
+    <p
+      class="mb-4 rounded-md border p-3 text-sm text-muted-foreground"
+      data-testid="rule-read-only"
+    >
+      You can see this alert but you cannot change it. Changing it needs the alerts.readwrite
+      permission.
+    </p>
+  {/if}
 
   {#if error}
     <div
@@ -408,8 +427,14 @@
   {/if}
 
   <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:items-start">
-    <!-- Main editor column -->
-    <div class="min-w-0 space-y-6">
+    <!-- Main editor column. The fieldset disables every control in it natively; a select, a menu and
+         a drag start on pointer events, which a disabled control can still get, so those are off too.
+         Links stay usable. -->
+    <fieldset
+      disabled={!canChange}
+      class="min-w-0 space-y-6 disabled:pointer-events-none disabled:[&_a]:pointer-events-auto"
+      data-testid="alert-rule-fields"
+    >
       {#if loading}
         <Card>
           <CardHeader>
@@ -531,7 +556,7 @@
               condition={editor.condition}
               {ruleId}
             />
-            <OpenOnlyWarning channels={editor.channels} />
+            <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
         </Card>
 
@@ -549,6 +574,7 @@
               bind:channels={editor.channels}
               options={settingOptionsQuery.current}
               {intervalRefusal}
+              canEdit={canChange}
             />
           </CardContent>
         </Card>
@@ -582,6 +608,7 @@
               bind:condition={editor.autoResolveCondition}
               firingCondition={editor.condition}
               {availableRules}
+              canEdit={canChange}
             />
           </CardContent>
         </Card>
@@ -589,7 +616,7 @@
         <!-- Advanced -->
         <Card data-testid="alert-advanced-card">
           <CardContent class="pt-6">
-            <AdvancedSection bind:editor />
+            <AdvancedSection bind:editor canEdit={canChange} />
           </CardContent>
         </Card>
 
@@ -654,7 +681,7 @@
           </CardContent>
         </Card>
       {/if}
-    </div>
+    </fieldset>
 
     <!-- Right rail: test alert + historic firings -->
     <aside
@@ -675,31 +702,33 @@
               onOpenReplay={openReplay}
             />
           {/if}
-          <Button
-            type="button"
-            variant="outline"
-            class="w-full justify-start"
-            onclick={fireSaved}
-            disabled={testingSaved || loading}
-          >
-            {#if testingSaved}
-              <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-            {:else}
-              <Send class="h-4 w-4 mr-2" />
+          {#if canChange}
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full justify-start"
+              onclick={fireSaved}
+              disabled={testingSaved || loading}
+            >
+              {#if testingSaved}
+                <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+              {:else}
+                <Send class="h-4 w-4 mr-2" />
+              {/if}
+              Send a test alert
+            </Button>
+            {#if testSent && testNotSent.length > 0}
+              <ChannelsNotSent messages={testNotSent} />
+            {:else if testSent}
+              <p class="flex items-center gap-1.5 text-sm text-success" role="status">
+                <Check class="size-4" aria-hidden="true" />
+                Test alert sent. Make sure that it arrived.
+              </p>
+            {:else if isDirty && !loading}
+              <p class="text-sm text-muted-foreground">
+                The test uses the saved alert. Save your changes first to test them.
+              </p>
             {/if}
-            Send a test alert
-          </Button>
-          {#if testSent && testNotSent.length > 0}
-            <ChannelsNotSent messages={testNotSent} />
-          {:else if testSent}
-            <p class="flex items-center gap-1.5 text-sm text-success" role="status">
-              <Check class="size-4" aria-hidden="true" />
-              Test alert sent. Make sure that it arrived.
-            </p>
-          {:else if isDirty && !loading}
-            <p class="text-sm text-muted-foreground">
-              The test uses the saved alert. Save your changes first to test them.
-            </p>
           {/if}
           <Button
             type="button"
