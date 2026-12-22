@@ -42,6 +42,12 @@ public sealed class SummarySnapshot
 
     /// <summary>How long the basal still holds, in milliseconds. Negative when it has ended, null when there is none.</summary>
     internal long? BasalHoldsForMills => Summary.Basal?.HoldsUntilMills - ServerNowMills;
+
+    /// <summary>
+    /// Whether the server answered no later than the end of the basal it sent, so that it can have a newer one
+    /// after that end. A server that answered after the end has none.
+    /// </summary>
+    internal bool AnsweredBeforeBasalEnd => Summary.ServerMills <= Summary.Basal?.HoldsUntilMills;
 }
 
 /// <summary>The outcome of a read.</summary>

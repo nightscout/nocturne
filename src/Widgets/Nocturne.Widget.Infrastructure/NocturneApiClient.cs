@@ -58,19 +58,21 @@ public class NocturneApiClient : INocturneApiClient, ILiveSummarySource
 
     /// <inheritdoc />
     public Task<PaginatedResponse<ApsSnapshot>?> GetLoopStatusAsync() =>
-        GetJsonAsync<PaginatedResponse<ApsSnapshot>>("/api/v4/device-status/aps?limit=1&sort=timestamp_desc");
+        GetJsonAsync<PaginatedResponse<ApsSnapshot>>(
+            "/api/v4/device-status/aps?limit=1&sort=timestamp_desc", LiveSummary.ReadLimit);
 
     /// <summary>
     /// Issues an authorized GET to <paramref name="path"/> and deserializes the JSON body. Returns default on any
-    /// failure.
+    /// failure, and when there is no answer within <paramref name="limit"/>.
     /// </summary>
-    private async Task<T?> GetJsonAsync<T>(string path)
+    private async Task<T?> GetJsonAsync<T>(string path, TimeSpan? limit = null)
     {
         try
         {
-            using var response = await _oauthService.GetAsync(path, CancellationToken.None);
+            using var cut = new CancellationTokenSource(limit ?? Timeout.InfiniteTimeSpan);
+            using var response = await _oauthService.GetAsync(path, cut.Token);
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<T>();
+            return await response.Content.ReadFromJsonAsync<T>(cut.Token);
         }
         catch (Exception ex)
         {

@@ -38,6 +38,13 @@ public sealed class LiveSummary : IAsyncDisposable
     /// <summary>When a read that has not answered counts as failed.</summary>
     public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long after the end of a basal the summary is read for the next one. The end is timed by
+    /// <see cref="SummarySnapshot.Age"/>, which counts from the request and so runs ahead of the server's clock by
+    /// the time the request took to arrive: a read at the end itself can reach the server before it.
+    /// </summary>
+    public static readonly TimeSpan BasalEndMargin = TimeSpan.FromSeconds(1);
+
     /// <summary>How long a stop waits for connections to close before it leaves them behind.</summary>
     public static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
 
@@ -277,13 +284,19 @@ public sealed class LiveSummary : IAsyncDisposable
     /// <summary>
     /// Asks for the next read once the wait after <paramref name="failures"/> is over or the basal of
     /// <paramref name="latest"/> has ended, whichever is first, unless disposed first. Null when the poll comes before.
+    /// After a failure a basal that has already ended does not count, so that it does not shorten the waits.
     /// </summary>
     private ITimer? CueBeforePoll(Session session, int failures, SummarySnapshot? latest)
     {
         var wait = failures == 0 ? PollInterval : LiveRetry.Wait(failures, Random.Shared.NextDouble());
-        if (latest?.BasalHoldsForMills is { } left && left >= 0 && left < wait.TotalMilliseconds)
-            wait = TimeSpan.FromMilliseconds(left + 1);
-        else if (failures == 0)
+        if (latest is { AnsweredBeforeBasalEnd: true, BasalHoldsForMills: { } left } && (failures == 0 || left > 0))
+        {
+            var end = Math.Max(left, 0) + BasalEndMargin.TotalMilliseconds;
+            if (end < wait.TotalMilliseconds)
+                wait = TimeSpan.FromMilliseconds(end);
+        }
+
+        if (failures == 0 && wait >= PollInterval)
             return null;
 
         return _time.CreateTimer(
