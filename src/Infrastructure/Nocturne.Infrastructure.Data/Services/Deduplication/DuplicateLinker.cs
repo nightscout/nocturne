@@ -84,14 +84,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             return new DeduplicationBatchResult(0, 0, 0, 0);
 
         await using var db = await contexts.CreateAsync(ct);
-        return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+        var (result, startedByNow) = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
         {
             await db.PlanForEachArrayAsync(records.Count, token);
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
-            return await LinkChunkAsync(db, recordType, records, started, token);
+            // A copy per attempt: a retry judges again the groups an attempt that rolled back started.
+            var attempt = new HashSet<Guid>(started);
+            return (await LinkChunkAsync(db, recordType, records, attempt, token), attempt);
         }, ct);
+        started.UnionWith(startedByNow);
+        return result;
     }
 
     /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>

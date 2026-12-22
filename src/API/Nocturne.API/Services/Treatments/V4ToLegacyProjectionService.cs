@@ -351,13 +351,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .Concat(members.Where(m => write.Inserted.Contains(m.Id)).Select(m => (m.Record as IV4Record)?.LegacyId))
             .ToHashSet();
         // Clients were told of a group left out here under another id, before the older row was linked to it.
-        var byHeld = served.ToLookup(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id));
-        records.ExceptWith(byHeld[false].Select(c => c.Served.RecordId).OfType<Guid>().Where(joined.Contains));
+        var byTold = served.ToLookup(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id));
+        records.ExceptWith(byTold[false].Select(c => c.Served.RecordId).OfType<Guid>().Where(joined.Contains));
         var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
         return new ServedCopies(
             records,
             [
-                .. byHeld[true],
+                .. byTold[true],
                 .. emptied.Select(carbs => new ServedChange(LegacyTreatmentTables.Emptied(carbs), Created: false)),
             ],
             untold);
