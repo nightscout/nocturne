@@ -10,7 +10,9 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// </summary>
 /// <remarks>
 /// The tables are those of <see cref="V4RecordTables"/> and <see cref="OtherUploadTables"/>. A new upload table
-/// outside both is not seen, and neither is whether a reason is true. The V4 bodies are guarded by
+/// outside both is not seen, and neither is whether a reason is true. Three tables are left out because no legacy
+/// upload writes them: <c>patient_devices</c> and <c>device_clock_observations</c>, whose texts a connector takes from
+/// its service unchecked, so a longer one fails that publish, and <c>timezone_timeline</c>, which holds zone ids. The V4 bodies are guarded by
 /// <c>ValidatorColumnCapTests</c>.
 /// </remarks>
 [Trait("Category", "Unit")]
@@ -49,13 +51,14 @@ public class UploadedTextLengthGuardTests
         "therapy_settings.timezone", "therapy_settings.units", "therapy_settings.start_date",
         "profile_activations.base_profile_name",
         "foods.external_id",
+        "connector_food_entries.external_entry_id", "connector_food_entries.external_food_id",
+        "system_events.original_id",
         "settings.key", "settings.created_at",
     ];
 
     private const string ParsedValue = "the name of a value the upload is parsed to";
     private const string ObjectId = "only a 24-character ObjectId is stored in it";
     private const string ConnectorConstant = "a constant of the connector";
-    private const string ServiceId = "an id the connector's service assigns";
     private const string SleepLabel = "written by a health import or a V4 body, not by a legacy upload";
 
     /// <summary>Columns no text of an upload reaches at a length of its sender's choice, each with the reason.</summary>
@@ -87,7 +90,7 @@ public class UploadedTextLengthGuardTests
         ["site_placements.orientation"] = ParsedValue,
         ["profile_activations.phase"] = ParsedValue,
         ["profile_activations.origin"] = ParsedValue,
-        ["profile_activations.ended_by"] = "the key of the stored record that ended the activation",
+        ["profile_activations.ended_by"] = "the name of the person who ended it, from subjects.name, which holds one character less",
         ["heart_rates.original_id"] = ObjectId,
         ["step_counts.original_id"] = ObjectId,
         ["fluid_intakes.original_id"] = ObjectId,
@@ -97,13 +100,10 @@ public class UploadedTextLengthGuardTests
         ["body_weights.created_at"] = "a time a connector formats, or a V4 body",
         ["foods.external_source"] = ConnectorConstant,
         ["connector_food_entries.connector_source"] = ConnectorConstant,
-        ["connector_food_entries.external_entry_id"] = ServiceId,
-        ["connector_food_entries.external_food_id"] = ServiceId,
         ["system_events.event_type"] = ParsedValue,
         ["system_events.category"] = ParsedValue,
         ["system_events.code"] = "a code of the connector's service, or a V4 body",
         ["system_events.source"] = ConnectorConstant,
-        ["system_events.original_id"] = ServiceId,
         ["sleep_sessions.timezone"] = SleepLabel,
         ["sleep_sessions.source_device"] = SleepLabel,
         ["sleep_sessions.source_app"] = SleepLabel,

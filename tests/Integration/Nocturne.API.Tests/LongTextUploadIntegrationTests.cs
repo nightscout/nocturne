@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -96,6 +97,58 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         basals[0].DeviceId.Should().BeNull();
         basals[1].DeviceId.Should().NotBeNull();
         (await db.Set<DeviceEntity>().Select(d => d.Serial).ToListAsync()).Should().Equal("SN-1");
+    }
+
+    [Fact]
+    public async Task A_long_food_type_is_stored_cut_as_the_food_line_of_its_treatment()
+    {
+        await PostAsync("/api/v1/treatments", new[]
+        {
+            new { eventType = "Meal Bolus", carbs = 30, foodType = Long('f'), created_at = At(20) },
+            new { eventType = "Meal Bolus", carbs = 20, foodType = "toast", created_at = At(10) },
+        });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<TreatmentFoodEntity>().OrderByDescending(l => l.Carbs).Select(l => l.Note).ToListAsync())
+            .Should().Equal(Long('f', 1000), "toast");
+    }
+
+    [Theory]
+    [InlineData("devicestatus", "find[device]={0}")]
+    [InlineData("devicestatus", "find[device]={0}&find[uploader.battery]=70")]
+    [InlineData("devicestatus", "find[device][$in][]={0}")]
+    [InlineData("devicestatus", "find[device][$ne]=phone")]
+    [InlineData("devicestatus", "find[_id]=65f0000000000000000000d0&find[device]={0}")]
+    [InlineData("entries", "find[device]={0}")]
+    public async Task A_find_by_the_whole_long_device_name_lists_and_counts_the_same_records(string collection, string find)
+    {
+        var device = Long('d', 300);
+        await PostAsync("/api/v1/devicestatus", new[] { device, "phone" }.Select((name, i) =>
+            new { _id = $"65f0000000000000000000d{i}", device = name, created_at = At(10 - i), uploader = new { battery = 70 } }));
+        await PostAsync("/api/v1/entries", new[] { device, "phone" }.Select((name, i) =>
+            new { type = "sgv", sgv = 120, date = MillsAt(10 - i), dateString = At(10 - i), device = name }));
+        var query = string.Format(find, device);
+
+        var listed = JsonDocument.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/{collection}.json?count=10&{query}"));
+        var counted = JsonDocument.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/count/{collection}/where?{query}"));
+
+        listed.RootElement.EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("device").GetString().Should().Be(Long('d', 256));
+        counted.RootElement[0].GetProperty("count").GetInt64().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Deleting_statuses_by_the_whole_long_device_name_deletes_only_its_own()
+    {
+        var device = Long('d', 300);
+        await PostAsync("/api/v1/devicestatus", new[] { device, "phone" }.Select((name, i) =>
+            new { device = name, created_at = At(10 - i), uploader = new { battery = 70 } }));
+
+        var deleted = await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/*?find[device]={device}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<UploaderSnapshotEntity>().Select(u => u.Device).ToListAsync()).Should().Equal("phone");
     }
 
     [Fact]

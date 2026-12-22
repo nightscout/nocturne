@@ -78,13 +78,13 @@ public static class ColumnLengths
         public const int OriginalId = 255;
     }
 
-    /// <summary>The string columns of a system event.</summary>
     /// <summary>The string column of a page view count.</summary>
     public static class PageViewCount
     {
         public const int RouteId = 200;
     }
 
+    /// <summary>The string columns of a system event.</summary>
     public static class SystemEvent
     {
         public const int Code = 100;

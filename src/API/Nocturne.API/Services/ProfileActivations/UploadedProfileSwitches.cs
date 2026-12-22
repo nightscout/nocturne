@@ -169,8 +169,8 @@ public sealed class UploadedProfileSwitches
         && stored.RequestedDurationMs == sent.RequestedDurationMs
         && stored.EnteredBy == sent.EnteredBy
         && stored.UtcOffset == sent.UtcOffset
-        && stored.Device == ColumnText.DeviceOrApp(sent.Device)
-        && stored.App == ColumnText.DeviceOrApp(sent.App)
+        && stored.Device == sent.Device
+        && stored.App == sent.App
         && stored.PatientDeviceId == sent.PatientDeviceId
         && Notes(stored) == Notes(sent);
 
