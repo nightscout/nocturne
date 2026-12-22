@@ -17,7 +17,7 @@ import type { ChannelDef } from "./types";
 const channels: ChannelDef[] = [{ _uid: "a", channelType: ChannelType.InApp, destination: "" }];
 
 const warning = () => page.getByText(/Nocturne cannot wake you with this\./);
-const add = () => page.getByText(/add a place such as Telegram, WhatsApp or email/);
+const add = () => page.getByText(/add a place such as Telegram, WhatsApp\s+or\s+email/);
 
 describe("OpenOnlyWarning", () => {
   it("tells a reader who can change the rule what to add", async () => {
