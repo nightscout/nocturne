@@ -2,13 +2,14 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { time } from "#lib/utils/formatting.js";
 
 const store = reactiveFields({ lastUpdated: null as number | null });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({ getRealtimeStore: () => store }));
 vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
-  getCurrentBatteryStatus: () => Promise.resolve(null),
+  getCurrentBatteryStatus: () => remoteQuery(() => null),
 }));
 
 import LastUpdatedWidget from "./LastUpdatedWidget.svelte";
