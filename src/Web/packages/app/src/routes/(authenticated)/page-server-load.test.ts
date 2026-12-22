@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
   renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
@@ -8,7 +8,7 @@ const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
     summary.reads++;
-    if (summary.pending) return new Promise(() => {});
+    if (summary.pending) return pendingQuery();
     return summary.error
       ? remoteQueryError(summary.error)
       : remoteQuery(() => ({ current: { mills: 1_000, sgv: 104 } }));
