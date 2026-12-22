@@ -96,4 +96,11 @@ internal interface IDeviceStatusDecomposer
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>Total number of v4 records deleted; 0 when nothing is stored under the id.</returns>
     Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The deleted override spans an erasure of a device status takes with it: of the spans stored under the key of
+    /// its deleted <paramref name="snapshots"/>, those that hold only what the status sent.
+    /// </summary>
+    Task<IReadOnlyList<StoredTombstone>> GetErasableOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default);
 }

@@ -224,6 +224,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     private static bool IsUploaderSpan(StateSpan span, string? device) =>
         span.Source == device && !span.Metadata.IsFromTreatment();
 
+    private static bool NamesOverride(Dictionary<string, object>? metadata, Dictionary<string, object> observed) =>
+        metadata is not null
+        && metadata.TryReadString("name") == observed.TryReadString("name")
+        && metadata.OverrideScaleFactor() == observed.OverrideScaleFactor();
+
     /// <summary>
     /// Moves a span's start to a status and keys the span to that status. Upserts match on
     /// OriginalId, so a span keyed to a status inside it would be overwritten when that status's
@@ -431,6 +436,69 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         }
 
         return deleted;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A copy from another source that the delete took with the span is not among them, since the status did not send it.
+    /// </remarks>
+    public async Task<IReadOnlyList<StoredTombstone>> GetErasableOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots, CancellationToken ct = default)
+    {
+        var erasable = new List<StoredTombstone>();
+        foreach (var candidate in await _stateSpanService.GetDeletedStatusOverridesAsync(snapshots, ct))
+        {
+            if (IsAsSent(candidate) && !await AnotherStatusAtAsync(candidate.Span, ct))
+                erasable.Add(candidate.Tombstone);
+        }
+
+        return erasable;
+    }
+
+    /// <summary>
+    /// Whether the span is known to still hold the override the status sent. A person's edit leaves no mark on the
+    /// row, so one of the name, scale factor, target range or state is read from the difference. Any other edit is
+    /// not seen: a changed end reads as an end a later status gave. With no readable override there is nothing to
+    /// compare, and an erasure cannot be undone, so the answer is no.
+    /// </summary>
+    private bool IsAsSent(DeletedStatusOverride candidate)
+    {
+        if (candidate.Span.State != nameof(OverrideState.Custom)
+            || DeviceStatusProjectionService.DeserializeOrNull<OverrideStatus>(candidate.SentOverrideJson, Logger) is not { } sent)
+            return false;
+
+        var observed = BuildOverrideMetadata(sent);
+        try
+        {
+            return candidate.Span.Metadata is { } stored
+                && stored.TryReadString("name") == observed.TryReadString("name")
+                && Rounded(stored.OverrideScaleFactor()) == Rounded(observed.OverrideScaleFactor())
+                && SameBound(stored, "currentCorrectionRange.minValue")
+                && SameBound(stored, "currentCorrectionRange.maxValue");
+        }
+        catch (OverflowException)
+        {
+            // A sent number that no decimal holds cannot be compared.
+            return false;
+        }
+
+        bool SameBound(Dictionary<string, object> stored, string key) =>
+            Rounded(stored.TryReadDecimal(key)) == Rounded(observed.TryReadDecimal(key));
+
+        // A computed number has more digits as stored JSON than TryReadDecimal keeps of a double.
+        static decimal? Rounded(decimal? value) => ((double?)value)?.ToDecimal();
+    }
+
+    /// <summary>Whether a stored status of the span's device has the time the span starts at.</summary>
+    private async Task<bool> AnotherStatusAtAsync(StateSpan span, CancellationToken ct)
+    {
+        return await AnyAsync(_apsRepo) || await AnyAsync(_pumpRepo) || await AnyAsync(_uploaderRepo);
+
+        async Task<bool> AnyAsync<TRecord>(IV4Repository<TRecord> repository) where TRecord : class, V4Models.IV4Record =>
+            (await repository.GetAsync(
+                span.StartTimestamp, span.StartTimestamp, span.Source, source: null,
+                limit: int.MaxValue, offset: 0, descending: false, ct))
+            .Any(r => r.Device == span.Source && r.Timestamp == span.StartTimestamp);
     }
 
     #endregion
@@ -1022,9 +1090,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             observed is not null
             && (!IsUploaderSpan(span, device)
                 ? span.Metadata.IsSameOverrideAs(observed)
-                : span.Metadata is { } metadata
-                  && metadata.TryReadString("name") == observed.TryReadString("name")
-                  && metadata.OverrideScaleFactor() == observed.OverrideScaleFactor());
+                : NamesOverride(span.Metadata, observed));
 
         var covered = false;
         var conflicted = false;
