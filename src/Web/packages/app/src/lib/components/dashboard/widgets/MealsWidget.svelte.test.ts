@@ -2,6 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
 
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./MealsWidgetHarness.test.svelte";
 
 describe("MealsWidget", () => {
@@ -26,6 +28,43 @@ describe("MealsWidget", () => {
     render(Harness, { grams: [7.5, 0.1, 0.2] });
 
     await expect.element(page.getByText("7.8g", { exact: true })).toBeVisible();
+  });
+
+  describe("while the carbs have a gap", () => {
+    const NOTICE = "Could not load all data.";
+
+    it("shows no total, count or last meal, until a read covers the gap", async () => {
+      let store!: RealtimeStore;
+      render(Harness, { failed: true, grams: [10, 20], onstore: (s) => (store = s) });
+
+      await expect.element(page.getByText(NOTICE)).toBeVisible();
+      await expect.element(page.getByText("---g", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Last: ---")).toBeVisible();
+      expect(page.getByText("30g", { exact: true }).elements()).toHaveLength(0);
+      expect(page.getByText("2 meals").elements()).toHaveLength(0);
+      expect(page.getByText("10g", { exact: true }).elements()).toHaveLength(1);
+
+      setListRead(store, "carbIntakes", "loaded");
+
+      await expect.element(page.getByText("30g", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("2 meals")).toBeVisible();
+      expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+      expect(page.getByText("Last: ---").elements()).toHaveLength(0);
+    });
+
+    it("shows the last meal when the gap ended before it", async () => {
+      render(Harness, { failed: true, grams: [10], gapEndedMinutesAgo: 60 });
+
+      await expect.element(page.getByText(NOTICE)).toBeVisible();
+      await expect.element(page.getByText(/Last: \d/)).toBeVisible();
+    });
+
+    it("shows the total when the gap ended before the hours it covers", async () => {
+      render(Harness, { failed: true, grams: [10, 20], gapEndedMinutesAgo: 7 * 60 });
+
+      await expect.element(page.getByText("30g", { exact: true })).toBeVisible();
+      expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+    });
   });
 
   it("shows the empty state when the carbs loaded with none", async () => {

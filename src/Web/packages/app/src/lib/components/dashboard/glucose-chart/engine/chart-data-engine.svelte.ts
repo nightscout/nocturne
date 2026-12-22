@@ -477,7 +477,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // mills value must never appear twice — even if base or realtimeStore
   // emit duplicates.
   //
-  // Keyed on its four inputs rather than merged on each evaluation. A derived
+  // Keyed on its inputs rather than merged on each evaluation. A derived
   // Svelte has flagged dirty stays dirty for as long as more than one batch is
   // alive — the whole time a page-level `<svelte:boundary>` is awaiting — so it
   // is re-executed on every read, not once per change. This is the most-read
@@ -496,7 +496,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       realtimeStore.entries,
       dataRange.from.getTime(),
       dataRange.to.getTime(),
-      realtimeThresholds
+      realtimeThresholds,
+      realtimeOnly ? realtimeStore.glucoseGap : null
     )
   );
 

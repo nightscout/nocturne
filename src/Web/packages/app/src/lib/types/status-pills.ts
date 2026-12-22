@@ -20,13 +20,15 @@ export interface IOBPillData {
   source?: string;
   /** The device that uploaded the IOB. */
   device?: string;
-  lastBolus?: { mills: number; insulin: number };
+  /** Null when a missed read can hide a later one. */
+  lastBolus?: { mills: number; insulin: number } | null;
 }
 
 export interface COBPillData {
   display: string;
   source?: string;
-  lastCarbs?: { mills: number; carbs: number };
+  /** Null when a missed read can hide a later one. */
+  lastCarbs?: { mills: number; carbs: number } | null;
 }
 
 export interface BasalPillData {

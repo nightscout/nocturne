@@ -136,6 +136,7 @@ type TestStore = StoreInternals &
     | "setShownInBell"
     | "readFailed"
     | "grantedScopes"
+    | "lacksRowsSince"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -2333,6 +2334,10 @@ describe("RealtimeStore backfill", () => {
     expect(store.readFailed("boluses")).toBe(true);
     store.handleCreate(event("bolus", "live"));
     vi.setSystemTime(NOW + 130 * MINUTE);
+    expect(store.lacksRowsSince(NOW + 119 * MINUTE, "boluses")).toBe(true);
+    expect(store.lacksRowsSince(NOW + 120 * MINUTE, "boluses")).toBe(false);
+    expect(store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(store.lacksRowsSince(0, "carbIntakes", "boluses")).toBe(true);
 
     await store.performBackfillIfNeeded(true);
 
@@ -2344,6 +2349,7 @@ describe("RealtimeStore backfill", () => {
       deviceEvents: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
+    expect(store.lacksRowsSince(0, "boluses")).toBe(false);
     store.destroy();
   });
 

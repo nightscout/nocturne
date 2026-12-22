@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
@@ -23,7 +24,9 @@
     const items: PillInfoItem[] = [];
 
     // Last carbs info
-    if (data.lastCarbs) {
+    if (data.lastCarbs === null) {
+      items.push({ label: "Last carbs", value: readGapText() });
+    } else if (data.lastCarbs) {
       const when = new Date(data.lastCarbs.mills);
       const timeStr = when.toLocaleString(formatLocale(), {
         month: "short",

@@ -9,6 +9,7 @@ import {
   entryRecordId,
   newestCapped,
   newestFirst,
+  type ReadGap,
   type StorageAction,
 } from "./window-list.svelte";
 import {
@@ -197,6 +198,9 @@ function createLists() {
 
 type StoreLists = ReturnType<typeof createLists>;
 
+/** The lists that know which period a missed read left open. */
+export type RowList = keyof StoreLists;
+
 /** The list a native record broadcast lands in, by its `recordType`; the store holds no other. */
 const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "glucose">>> = {
   bolus: "boluses",
@@ -273,6 +277,22 @@ export class RealtimeStore {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
     return lists.some((list) => held[list]?.failed ?? others[list]);
+  }
+
+  /**
+   * Whether a missed read can hide a row of these lists later than `sinceMs`. A total of the rows
+   * from then on is then not known, nor is the row at `sinceMs` known to be the last one.
+   */
+  lacksRowsSince(sinceMs: number, ...lists: RowList[]): boolean {
+    return lists.some((list) => {
+      const { gap } = this.lists[list];
+      return gap !== null && gap.toMs > sinceMs;
+    });
+  }
+
+  /** The period the held readings may lack some of, null when they are whole. */
+  get glucoseGap(): ReadGap | null {
+    return this.lists.glucose.gap;
   }
 
   private markLoaded(list: StoreRead): void {

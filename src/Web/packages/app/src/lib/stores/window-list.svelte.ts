@@ -27,6 +27,12 @@ export interface WindowListOptions<T> {
   };
 }
 
+/** The period a missed read leaves unproven: rows with a time in it may be missing. */
+export interface ReadGap {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
 type RecordId<T> = (row: T) => string | undefined;
 
 /**
@@ -72,11 +78,17 @@ export abstract class WindowList<T extends { mills?: number }> {
   rows = $state.raw<T[]>([]);
 
   /**
-   * Whether the list lacks what a read missed: one that failed, or one refused after an earlier
-   * read answered. Only a later read that answers clears it. A list refused from the start is not
-   * failed, since its reader may never see it.
+   * What the list lacks after a read it missed: one that failed, or one refused after an earlier
+   * read answered. It runs from the point reads have brought every row up to, to when the latest
+   * missed read was asked for. Only a later read that answers clears it. A list refused from the
+   * start has none, since its reader may never see it.
    */
-  failed = $state(false);
+  gap = $state.raw<ReadGap | null>(null);
+
+  /** Whether the list has a {@link gap}. */
+  get failed(): boolean {
+    return this.gap !== null;
+  }
 
   /** Whether the latest read was refused, so asking again soon is of no use. */
   refused = false;
@@ -149,11 +161,13 @@ export abstract class WindowList<T extends { mills?: number }> {
     this.inFlight++;
     return rows.then((answer) => () => {
       try {
-        if (answer === null || answer === "refused") return this.miss(nth, answer === "refused");
+        if (answer === null || answer === "refused") {
+          return this.miss(nth, nowMs, answer === "refused");
+        }
         return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole });
       } catch (error) {
         console.error(`Failed to merge ${this.options.name}:`, error);
-        return this.miss(nth, false);
+        return this.miss(nth, nowMs, false);
       } finally {
         if (--this.inFlight === 0) this.arrived = [];
       }
@@ -170,7 +184,11 @@ export abstract class WindowList<T extends { mills?: number }> {
 
   /** Marks a list no read has answered as failed. */
   failUnread(): void {
-    if (this.coveredTo === null) this.failed = true;
+    if (this.coveredTo === null) this.openGap(Date.now());
+  }
+
+  private openGap(toMs: number): void {
+    this.gap = { fromMs: this.readUpTo, toMs: Math.max(toMs, this.gap?.toMs ?? 0) };
   }
 
   /** The point up to which reads have brought every row: an uploader can store rows late. */
@@ -211,11 +229,12 @@ export abstract class WindowList<T extends { mills?: number }> {
   }
 
   /** Marks the list for a read that brought no answer. It added no rows. */
-  private miss(nth: number, refused: boolean): number {
+  private miss(nth: number, askedMs: number, refused: boolean): number {
     if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
     this.lastMissed = nth;
     this.refused = refused;
-    this.failed = !refused || this.coveredTo !== null;
+    if (refused && this.coveredTo === null) this.gap = null;
+    else this.openGap(askedMs);
     return 0;
   }
 
@@ -262,8 +281,10 @@ export abstract class WindowList<T extends { mills?: number }> {
       this.wholeDue = true;
     }
     if (nth > this.lastMissed) {
-      this.failed = false;
+      this.gap = null;
       this.refused = false;
+    } else if (this.gap) {
+      this.openGap(this.gap.toMs);
     }
     return first ? 0 : added;
   }

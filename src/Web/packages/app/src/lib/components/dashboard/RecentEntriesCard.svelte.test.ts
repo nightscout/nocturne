@@ -1,7 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentEntriesCardHarness.test.svelte";
 
 const FAILED = "Could not load the glucose readings. Reload the page to try again.";
@@ -26,5 +28,49 @@ describe("RecentEntriesCard", () => {
 
     await expect.element(page.getByText("No recent entries")).toBeVisible();
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
+  });
+
+  describe("while the readings have a gap", () => {
+    const NOTICE = "Could not load all data.";
+    const held = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        _id: `reading-${i}`,
+        type: "sgv",
+        sgv: 100 + i,
+        mills: Date.now() - (i + 1) * 5 * 60_000,
+      }));
+
+    it("says so beside the readings it lists, until a read covers the gap", async () => {
+      let store!: RealtimeStore;
+      render(Harness, { failed: true, held: held(5), onstore: (s) => (store = s) });
+
+      await expect.element(page.getByText(NOTICE)).toBeVisible();
+      expect(page.getByRole("listitem").elements()).toHaveLength(5);
+
+      setListRead(store, "glucose", "loaded");
+
+      await vi.waitFor(() => expect(page.getByText(NOTICE).elements()).toHaveLength(0));
+      expect(page.getByRole("listitem").elements()).toHaveLength(5);
+    });
+
+    it("says nothing when the gap ended before the oldest reading of a full list", async () => {
+      render(Harness, { failed: true, held: held(5), gapEndedMinutesAgo: 30 });
+
+      await expect.element(page.getByRole("listitem").first()).toBeVisible();
+      expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+    });
+
+    it("says so for a list that is not full, whenever the gap ended", async () => {
+      render(Harness, { failed: true, held: held(4), gapEndedMinutesAgo: 30 });
+
+      await expect.element(page.getByText(NOTICE)).toBeVisible();
+    });
+
+    it("says nothing about the readings it was given", async () => {
+      render(Harness, { failed: true, entries: held(2) });
+
+      await expect.element(page.getByRole("listitem").first()).toBeVisible();
+      expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+    });
   });
 });

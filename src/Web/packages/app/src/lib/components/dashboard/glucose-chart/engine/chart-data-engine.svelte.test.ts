@@ -45,6 +45,7 @@ import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getPredictions, getPredictionStatus } from "#lib/api/predictions.remote.js";
 import { transformChartData } from "@nocturne/charts/core";
 import type { Entry } from "#lib/websocket/types.js";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./chart-data-engine-harness.test.svelte";
 import type { ChartDataView } from "@nocturne/charts";
 import type { ChartDataEngineOptions } from "./chart-data-engine.svelte";
@@ -224,6 +225,24 @@ describe("chart data engine — realtime glucose source", () => {
     store.entries = store.entries.filter((e) => e.sgv !== 400);
     flushSync();
     expect(axisMax()).toBeCloseTo(250 * 1.05);
+  });
+
+  it("breaks the line over a gap a missed read left, until a read covers it", () => {
+    let store!: RealtimeStore;
+    const engine = mountSidebar(sidebar, (s) => {
+      store = s;
+      setListRead(s, "glucose", "failed", {
+        fromMs: Date.now() - 2 * HOUR,
+        toMs: Date.now() - 15 * MINUTE,
+      });
+    });
+    const runStarts = () => engine.glucoseData.filter((p) => p.startsRun).map((p) => p.sgv);
+
+    expect(runStarts()).toEqual([110]);
+
+    setListRead(store, "glucose", "loaded");
+    flushSync();
+    expect(runStarts()).toEqual([]);
   });
 
   it("makes no remote call at all", async () => {

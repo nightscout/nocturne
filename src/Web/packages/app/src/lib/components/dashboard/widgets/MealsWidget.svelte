@@ -4,17 +4,18 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
-  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
 
   const realtimeStore = getRealtimeStore();
 
-  // Get recent carb intakes from the last 6 hours
-  const windowMeals = $derived.by(() => {
-    const sixHoursAgo = realtimeStore.nowMinute - 6 * 60 * 60 * 1000;
-    return realtimeStore.carbIntakes
+  const sixHoursAgo = $derived(realtimeStore.nowMinute - 6 * 60 * 60 * 1000);
+
+  const windowMeals = $derived(
+    realtimeStore.carbIntakes
       .filter((c) => (c.mills ?? 0) > sixHoursAgo && (c.carbs ?? 0) > 0)
-      .sort((a, b) => (b.mills ?? 0) - (a.mills ?? 0));
-  });
+      .sort((a, b) => (b.mills ?? 0) - (a.mills ?? 0))
+  );
+  const lacksMeals = $derived(realtimeStore.lacksRowsSince(sixHoursAgo, "carbIntakes"));
 
   // Total carbs in the period
   const totalCarbs = $derived(
@@ -23,19 +24,26 @@
 
   // Last meal time
   const lastMealTime = $derived(windowMeals[0]?.mills);
+  const lacksLastMeal = $derived(realtimeStore.lacksRowsSince(lastMealTime ?? 0, "carbIntakes"));
 </script>
 
 <WidgetCard title="Recent meals">
   {#if windowMeals.length > 0}
     <div class="space-y-2">
       <div class="flex items-center justify-between">
-        <span class="text-2xl font-bold">{totalCarbs}g</span>
-        <Badge variant="secondary">
-          {plural(windowMeals.length, ["# meal", "# meals"])}
-        </Badge>
+        <span class="text-2xl font-bold">{lacksMeals ? "---" : totalCarbs}g</span>
+        {#if lacksMeals}
+          <ReadGapNote />
+        {:else}
+          <Badge variant="secondary">
+            {plural(windowMeals.length, ["# meal", "# meals"])}
+          </Badge>
+        {/if}
       </div>
       <div class="text-xs text-muted-foreground">
-        {#if lastMealTime}
+        {#if lacksLastMeal}
+          Last: ---
+        {:else if lastMealTime}
           Last: {time(lastMealTime)}
         {/if}
       </div>
@@ -47,7 +55,7 @@
         {/each}
       </div>
     </div>
-  {:else if realtimeStore.readFailed("carbIntakes")}
+  {:else if lacksMeals}
     <ReadFailed compact message="Could not load the recent meals. Reload the page to try again." />
   {:else}
     <EmptyState art="apple" size="compact" title="No recent meals" />

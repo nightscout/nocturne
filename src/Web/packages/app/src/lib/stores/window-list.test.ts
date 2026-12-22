@@ -431,6 +431,52 @@ describe("RecordList", () => {
     });
   });
 
+  describe("the period of a gap", () => {
+    it("runs from the newest row a read brought to when the latest missed read was asked for", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW - HOUR)]);
+      expect(list.gap).toBeNull();
+
+      await readAt(NOW + 30 * MINUTE, offline());
+      expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + 30 * MINUTE });
+      await readAt(NOW + HOUR, offline());
+      expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + HOUR });
+
+      await readAt(NOW + 2 * HOUR);
+      expect(list.gap).toBeNull();
+    });
+
+    it("does not reach over the live rows that came after it", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      await readAt(NOW + 30 * MINUTE, offline());
+
+      list.apply("create", { doc: row("live", NOW + 40 * MINUTE) });
+
+      expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
+    });
+
+    it("has no known start before any read answers", async () => {
+      const { list, readAt } = makeList();
+
+      await readAt(NOW, offline());
+
+      expect(list.gap).toEqual({ fromMs: 0, toMs: NOW });
+    });
+
+    it("shrinks to what an earlier read that answers after it leaves", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      vi.setSystemTime(NOW + HOUR);
+      const early = ask();
+      await readAt(NOW + 2 * HOUR, offline());
+
+      await early([row("b", NOW + HOUR), row("a", NOW)]);
+
+      expect(list.gap).toEqual({ fromMs: NOW + HOUR, toMs: NOW + 2 * HOUR });
+    });
+  });
+
   it("takes an empty answer as one, which clears the mark", async () => {
     const { list, readAt } = makeList();
     await readAt(NOW, offline());

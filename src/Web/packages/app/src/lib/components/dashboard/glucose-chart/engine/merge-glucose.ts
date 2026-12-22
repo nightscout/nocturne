@@ -2,6 +2,8 @@ import type { Entry } from "#lib/websocket/types.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { getGlucoseColor, markGlucoseRuns, type GlucoseThresholds } from "@nocturne/charts/core";
 import type { GlucosePoint } from "@nocturne/charts";
+import { staleAfterMs } from "@nocturne/ui/glucose";
+import type { ReadGap } from "#lib/stores/window-list.svelte.js";
 
 /**
  * The server's glucose series with the realtime readings in [fromMs, toMs] it lacks, by time. Added
@@ -9,13 +11,18 @@ import type { GlucosePoint } from "@nocturne/charts";
  * to colour by and the series is empty. `thresholds` with no `chartData` draws the realtime
  * readings alone. A reading further than the payload's gap limit from the one before it starts a
  * run, as the server's own marks do.
+ *
+ * `gap` is the period the entries may lack readings of. Live readings fill it when only a read
+ * failed, so a run starts in it only where two readings are further apart than a reading stays
+ * current.
  */
 export function mergeRealtimeGlucose(
   chartData: TransformedChartData | null,
   entries: readonly Entry[],
   fromMs: number,
   toMs: number,
-  thresholds?: GlucoseThresholds
+  thresholds?: GlucoseThresholds,
+  gap: ReadGap | null = null
 ): GlucosePoint[] {
   const base = chartData?.glucoseData ?? [];
   const colourBy = thresholds ?? chartData?.thresholds;
@@ -45,5 +52,16 @@ export function mergeRealtimeGlucose(
   }
 
   const merged = [...byMills.values()].sort((a, b) => a.time.getTime() - b.time.getTime());
-  return markGlucoseRuns(merged, chartData?.glucoseGapLimitMinutes ?? 0);
+  const points = markGlucoseRuns(merged, chartData?.glucoseGapLimitMinutes ?? 0);
+  return gap ? breakAcross(points, gap) : points;
+}
+
+function breakAcross(points: GlucosePoint[], { fromMs, toMs }: ReadGap): GlucosePoint[] {
+  return points.map((point, i) => {
+    if (i === 0 || point.startsRun) return point;
+    const previous = points[i - 1].time.getTime();
+    const time = point.time.getTime();
+    const crosses = previous < toMs && time > fromMs && time - previous > staleAfterMs();
+    return crosses ? { ...point, startsRun: true } : point;
+  });
 }
