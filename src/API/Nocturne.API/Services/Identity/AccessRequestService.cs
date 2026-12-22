@@ -74,7 +74,7 @@ public class AccessRequestService(
                                 : ApproveAccessRequestOutcome.NotFound);
 
                     var username = await AccessRequestUsername.ChooseAsync(writers.Members, tenant, requester, token);
-                    await writers.Subjects.UpdateAsync(
+                    await writers.Accounts.UpdateAsync(
                         subjectId, SubjectEdit.AccessApproved with { Username = username }, token);
                     return new NewTenantMember(
                         tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours,

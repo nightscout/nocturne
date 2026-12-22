@@ -64,7 +64,7 @@ public sealed class DirectMembership(
         {
             await CommitAsync(tenantId, subjectId, at: null, async (writers, now, token) =>
             {
-                var subject = await writers.Subjects.GetAsync(subjectId, token)
+                var subject = await writers.Accounts.GetAsync(subjectId, token)
                     ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.SubjectGone);
                 var member = await admit(writers, subject, token);
 
@@ -267,7 +267,7 @@ public sealed class DirectMembership(
 }
 
 /// <summary>What a caller of <see cref="DirectMembership.JoinAsync"/> reads and stages on inside its commit.</summary>
-public sealed record DirectMembershipWriters(DbUnitOfWork Unit, TenantMembershipRepository Members, SubjectRepository Subjects);
+public sealed record DirectMembershipWriters(DbUnitOfWork Unit, TenantMembershipRepository Members, SubjectRepository Accounts);
 
 /// <summary>What <see cref="DirectMembership.JoinAsync"/> did.</summary>
 public enum DirectJoin

@@ -176,7 +176,7 @@ public class MembershipRequestService : IMembershipRequestService
                     if (requester is { ApprovalStatus: nameof(ApprovalStatus.Pending), IsActive: false })
                     {
                         username = await AccessRequestUsername.ChooseAsync(writers.Members, tenantId, requester, token);
-                        await writers.Subjects.UpdateAsync(
+                        await writers.Accounts.UpdateAsync(
                             request.SubjectId, SubjectEdit.AccessApproved with { Username = username }, token);
                         activated = true;
                     }
