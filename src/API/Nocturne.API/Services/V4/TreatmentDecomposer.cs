@@ -3794,6 +3794,45 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default)
+    {
+        var kept = new Dictionary<Treatment, StoredTreatmentKey>(ReferenceEqualityComparer.Instance);
+        var keeps = treatments
+            .Where(t => t.UnreadDoses != UnreadDoses.None)
+            .Select(t => (Treatment: t, Id: LegacyIdCase.Stored(StoredUnder(t)), ClassifyTreatment(t).Keeps))
+            .Where(k => k.Id is { Length: > 0 })
+            .ToList();
+        if (keeps.Count == 0)
+            return kept;
+
+        var times = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            string[] ids = [.. keeps.Where(k => k.Keeps.Contains(table.Model)).Select(k => k.Id!).Distinct(StringComparer.Ordinal)];
+            if (ids.Length == 0)
+                continue;
+
+            foreach (var row in await table.StoredFromSourceAsync(db, source, ids, ct))
+                times[row.LegacyId] = times.TryGetValue(row.LegacyId, out var at) ? TimeBounds.Later(at, row.At) : row.At;
+        }
+
+        foreach (var (treatment, id, _) in keeps)
+        {
+            if (times.TryGetValue(id!, out var at))
+                kept[treatment] = new StoredTreatmentKey(id!, at);
+        }
+
+        return kept;
+
+        // The create rewrites a treatment's id to its row's uuid; the plan still holds the id the row is stored under.
+        string? StoredUnder(Treatment treatment) =>
+            _identities.TryGetValue(treatment, out var identity) ? identity.Planned.Id : treatment.Id;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {

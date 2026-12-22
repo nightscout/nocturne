@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -47,6 +48,28 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             ("watch", At(4)), ("watch", At(5)),
         ], "the phone takes its own two after the window, and every device's first two follow for the null device");
         watch.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task GetNextMarkAsync_ReadsTheDevicesFirstMarkBetweenTheTimesInOneStatement()
+    {
+        await using var store = await OpenAsync();
+        var aps = store.Aps;
+        var phone = await SeedApsAsync(aps, "phone", [1, 2, 3, 9]);
+        await SeedApsAsync(aps, "watch", [2]);
+        store.Recorder.Clear();
+
+        var next = await aps.GetNextMarkAsync("phone", At(1), before: null, leaving: null, excluded: []);
+        store.Recorder.Count("SELECT").Should().Be(1);
+
+        next!.Timestamp.Should().Be(At(2), "the start is not within the times");
+        (await aps.GetNextMarkAsync("phone", At(1), null, null, [phone[At(2)]]))!.Timestamp.Should().Be(At(3));
+        (await aps.GetNextMarkAsync("phone", At(3), At(9), null, [])).Should().BeNull("nor is the end");
+        (await aps.GetNextMarkAsync("phone", At(1), null, RecordSelector.ForSource("phone"), []))
+            .Should().BeNull("a source's selector names its device");
+        (await aps.GetNextMarkAsync("phone", At(1), null, RecordSelector.ForWriters([Guid.CreateVersion7()]), []))!
+            .Timestamp.Should().Be(At(2), "a row with no writer is not one of a writer's");
+        (await aps.GetNextMarkAsync(null, At(0), null, null, [])).Should().BeNull("no device is not every device");
     }
 
     [Fact]

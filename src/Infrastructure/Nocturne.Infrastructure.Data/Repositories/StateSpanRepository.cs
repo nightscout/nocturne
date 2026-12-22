@@ -1588,21 +1588,11 @@ public class StateSpanRepository : IStateSpanRepository
 
         Guid[] ids = [.. snapshots.Select(t => t.Id)];
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        List<StatusSnapshotRow> rows =
-        [
-            .. await db.ApsSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, e.OverrideJson))
-                .ToListAsync(cancellationToken),
-            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
-                .ToListAsync(cancellationToken),
-            .. await db.UploaderSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
-                .ToListAsync(cancellationToken),
-        ];
+        var rows = await StatusOverrideSpans.ReadSnapshotRowsAsync(
+            db.ApsSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            db.PumpSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            db.UploaderSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            cancellationToken);
         if (rows.Count == 0)
             return [];
 
@@ -1618,23 +1608,12 @@ public class StateSpanRepository : IStateSpanRepository
         foreach (var deleted in spans)
         {
             var span = StateSpanMapper.ToDomainModel(deleted.Row);
-            var openers = rows
-                .Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(deleted.Row.LegacyId)
-                    && r.Device == span.Source && r.Timestamp == span.StartTimestamp)
-                .ToList();
-            if (openers.Count > 0 && !span.Metadata.IsFromTreatment())
+            if (span.IsOpenedByOneOf(rows, out var sent))
                 found.Add(new DeletedStatusOverride(
-                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser),
-                    span,
-                    openers.OrderByDescending(r => r.Id).Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
+                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser), span, sent));
         }
 
         return found;
-    }
-
-    private sealed record StatusSnapshotRow(Guid Id, string? LegacyId, string? Device, DateTime Timestamp, string? OverrideJson)
-    {
-        public string Key => LegacyId ?? MongoObjectId.FromGuid(Id);
     }
 
     /// <inheritdoc />

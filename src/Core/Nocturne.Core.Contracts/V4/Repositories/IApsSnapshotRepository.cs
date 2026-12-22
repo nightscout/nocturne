@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
@@ -131,5 +132,15 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// </summary>
     Task<IReadOnlyList<ApsSnapshotMark>> GetMarksAsync(
         IReadOnlyCollection<string?> devices, DateTime after, DateTime through, int following,
+        IReadOnlyCollection<Guid> excluded, CancellationToken ct = default);
+
+    /// <summary>
+    /// The mark of the first snapshot of <paramref name="device"/> after <paramref name="after"/> and before
+    /// <paramref name="before"/>, leaving out those <paramref name="leaving"/> names and <paramref name="excluded"/>,
+    /// or null when there is none. A null device is the snapshots with no device, and a null
+    /// <paramref name="before"/> no bound.
+    /// </summary>
+    Task<ApsSnapshotMark?> GetNextMarkAsync(
+        string? device, DateTime after, DateTime? before, RecordSelector? leaving,
         IReadOnlyCollection<Guid> excluded, CancellationToken ct = default);
 }

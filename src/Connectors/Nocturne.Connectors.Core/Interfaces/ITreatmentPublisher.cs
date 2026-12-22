@@ -164,6 +164,12 @@ public interface ITreatmentPublisher
         DateTime to,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetKeptDosesAsync"/>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source,
+        IReadOnlyCollection<Treatment> treatments,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
         string source,

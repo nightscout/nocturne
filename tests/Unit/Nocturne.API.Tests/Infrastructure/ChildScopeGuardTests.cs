@@ -126,6 +126,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.KeepHeldInTenantAsync",
 
         // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
         // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing

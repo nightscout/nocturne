@@ -5,9 +5,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
-using Nocturne.API.Controllers.V4.Health;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Base;
@@ -58,11 +56,9 @@ public class RootArrayBodyValidationTests
             .Which.Detail.Should().EndWith($" at index {(IsValidated(elementType) ? 1 : 0)} is invalid: it must not be null");
     }
 
-    public static TheoryData<Type, string> UnvalidatedRootArrayActions() => new()
-    {
-        { typeof(PatientRecordController), nameof(PatientRecordController.ReorderDevices) },
-        { typeof(StateSpansController), nameof(StateSpansController.BulkRestoreStateSpans) },
-    };
+    /// <summary>The actions whose items have no validator and can be null.</summary>
+    public static TheoryData<Type, string> UnvalidatedRootArrayActions() =>
+        ActionsWithItems(element => !element.IsValueType && !IsValidated(element));
 
     private static Task<IActionResult> PostAsync(Type controllerType, MethodInfo action, ParameterInfo body, Array items)
     {
@@ -74,7 +70,9 @@ public class RootArrayBodyValidationTests
         return ResultOf(action.Invoke(controller, arguments));
     }
 
-    public static TheoryData<Type, string> RootArrayActions()
+    public static TheoryData<Type, string> RootArrayActions() => ActionsWithItems(IsValidated);
+
+    private static TheoryData<Type, string> ActionsWithItems(Func<Type, bool> matches)
     {
         var data = new TheoryData<Type, string>();
         foreach (var (controller, action) in typeof(V4BulkValidation).Assembly.GetTypes()
@@ -82,7 +80,7 @@ public class RootArrayBodyValidationTests
                                  && typeof(ControllerBase).IsAssignableFrom(t)
                                  && t.Namespace?.StartsWith("Nocturne.API.Controllers.V4", StringComparison.Ordinal) == true)
                      .SelectMany(c => c.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                         .Where(m => BodyOf(m) is { } body && ElementTypeOf(body.ParameterType) is { } element && IsValidated(element))
+                         .Where(m => BodyOf(m) is { } body && ElementTypeOf(body.ParameterType) is { } element && matches(element))
                          .Select(m => (c, m.Name)))
                      .Distinct()
                      .OrderBy(a => a.c.Name, StringComparer.Ordinal)

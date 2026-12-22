@@ -211,6 +211,9 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
+        if (await this.ValidateEachAsync(entries, "Sensor glucose", cancellationToken) is { } rejected)
+            return rejected;
+
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         return Ok(_statisticsService.CalculateAveragedStats(await CountedAsync(entries, cancellationToken), clock.Zone));
     }
@@ -239,14 +242,19 @@ public class StatisticsController : ControllerBase
     /// Calculate overall averages across multiple days
     /// </summary>
     /// <param name="dailyDataPoints">Array of daily data points</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Overall averages or null if no data</returns>
     [HttpPost("overall-averages")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    public ActionResult<OverallAverages> CalculateOverallAverages(
-        [FromBody] DayData[] dailyDataPoints
+    public async Task<ActionResult<OverallAverages>> CalculateOverallAverages(
+        [FromBody] DayData[] dailyDataPoints,
+        CancellationToken cancellationToken = default
     )
     {
+        if (await this.ValidateEachAsync(dailyDataPoints, "Daily data point", cancellationToken) is { } rejected)
+            return rejected;
+
         var result = _statisticsService.CalculateOverallAverages(dailyDataPoints);
         if (result == null)
         {
@@ -609,14 +617,19 @@ public class StatisticsController : ControllerBase
     /// Clean and filter treatment data
     /// </summary>
     /// <param name="treatments">Array of treatments to clean</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Cleaned collection of treatments</returns>
     [HttpPost("clean/treatments")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    public ActionResult<IEnumerable<Treatment>> CleanTreatmentData(
-        [FromBody] Treatment[] treatments
+    public async Task<ActionResult<IEnumerable<Treatment>>> CleanTreatmentData(
+        [FromBody] Treatment[] treatments,
+        CancellationToken cancellationToken = default
     )
     {
+        if (await this.ValidateEachAsync(treatments, "Treatment", cancellationToken) is { } rejected)
+            return rejected;
+
         var result = _statisticsService.CleanTreatmentData(treatments);
         return Ok(result);
     }
