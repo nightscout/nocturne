@@ -159,6 +159,50 @@ describe("PatientDeviceManager", () => {
     expect(form.get("catalogId")).toBeNull();
   });
 
+  describe("usage dates", () => {
+    const reason = "The end date is before the start date.";
+
+    it("shows the reason at the end date and offers no save until it is corrected", async () => {
+      render(PatientDeviceManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add device" }).click();
+      const save = page.getByRole("button", { name: "Add Device", exact: true });
+      const end = page.getByLabelText("End date");
+      await page.getByLabelText("Start date").fill("2026-03-10");
+      await expect.element(save).toBeEnabled();
+
+      await end.fill("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(end).toHaveAttribute("aria-invalid", "true");
+      await expect.element(end).toHaveAccessibleDescription(reason);
+      await expect.element(save).toBeDisabled();
+
+      await end.fill("2026-03-10");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+
+    it("opens a stored device that ends before it starts, and lets the person correct it", async () => {
+      devicesCurrent = [
+        makeDevice("11111111-1111-1111-1111-111111111111", {
+          startDate: "2026-03-10",
+          endDate: "2026-03-09",
+        }),
+      ];
+      render(PatientDeviceManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit device" }).click();
+      const save = page.getByRole("button", { name: "Update Device", exact: true });
+      await expect.element(page.getByLabelText("End date")).toHaveValue("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(save).toBeDisabled();
+
+      await page.getByLabelText("End date").fill("");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+  });
+
   describe("inline variant", () => {
     it("names a device with no manufacturer or model as unknown", async () => {
       devicesCurrent = [

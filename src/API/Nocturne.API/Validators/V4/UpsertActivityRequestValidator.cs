@@ -15,5 +15,7 @@ public class UpsertActivityRequestValidator : AbstractValidator<UpsertActivityRe
     {
         RuleFor(x => x.Type).MaximumLength(ColumnLengths.StateSpan.State);
         RuleFor(x => x.EnteredBy).MaximumLength(ColumnLengths.StateSpan.Source);
+        RuleFor(x => x.Duration).GreaterThanOrEqualTo(0).When(x => x.Duration is not null)
+            .WithMessage("Duration must be >= 0");
     }
 }

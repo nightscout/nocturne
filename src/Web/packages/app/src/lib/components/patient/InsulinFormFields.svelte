@@ -19,6 +19,7 @@
     insulinRoleLabels,
     insulinRoleDescriptions,
   } from "./labels";
+  import UsageDateFields from "./UsageDateFields.svelte";
 
   interface Props {
     /** The fields of the form the controls submit to: updateInsulin nests them under `request`. */
@@ -303,27 +304,13 @@
   </div>
 
   {#if showExtendedFields}
-    <!-- Start/End Dates -->
-    <div class="grid gap-4 @sm:grid-cols-2">
-      <div class="space-y-2">
-        <Label for="insulin-start">Start date</Label>
-        <Input
-          name={fields.startDate.as("date").name}
-          id="insulin-start"
-          type="date"
-          bind:value={startDate}
-        />
-      </div>
-      <div class="space-y-2">
-        <Label for="insulin-end">End date</Label>
-        <Input
-          name={fields.endDate.as("date").name}
-          id="insulin-end"
-          type="date"
-          bind:value={endDate}
-        />
-      </div>
-    </div>
+    <UsageDateFields
+      idPrefix="insulin"
+      startName={fields.startDate.as("date").name}
+      endName={fields.endDate.as("date").name}
+      bind:startDate
+      bind:endDate
+    />
 
     <!-- Checkboxes -->
     <div class="flex items-center gap-4">

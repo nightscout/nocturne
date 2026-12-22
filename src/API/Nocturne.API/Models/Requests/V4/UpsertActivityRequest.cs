@@ -27,7 +27,7 @@ public class UpsertActivityRequest
     public string? Description { get; set; }
 
     /// <summary>
-    /// Duration of the activity in minutes.
+    /// Duration of the activity in minutes, 0 or more. 0 is the same as none.
     /// </summary>
     public double? Duration { get; set; }
 
