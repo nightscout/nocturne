@@ -505,7 +505,8 @@ public partial class TenantService : ITenantService
                         Label: null,
                         credential.AaGuid,
                         _time.GetUtcNow().UtcDateTime),
-                    token);
+                    token,
+                    auditTenantId: tenantId);
             }
             else if (oidcIdentity is not null)
             {

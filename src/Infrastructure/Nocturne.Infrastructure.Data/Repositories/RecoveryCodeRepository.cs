@@ -37,6 +37,7 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
             });
         }
 
+        CredentialAudit.StageRecoveryCodesCreated(db, subjectId, codeHashes.Count, replaced: existing.Count > 0);
         await db.SaveChangesAsync(ct);
     }
 
@@ -68,6 +69,8 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
         foreach (var code in live)
             code.InvalidatedAt = now;
 
+        if (live.Count > 0)
+            CredentialAudit.StageRecoveryCodesCancelled(db, subjectId, live.Count);
         await db.SaveChangesAsync(ct);
         return live.Count;
     }

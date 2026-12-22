@@ -286,7 +286,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await subjectService.TryRemovePasskeyCredentialAsync(subjectId, credentialId);
+        var result = await subjectService.TryRemovePasskeyCredentialAsync(subjectId, credentialId, auditTenantId: id);
         return result == FactorRemovalResult.Removed ? NoContent() : this.FactorRemovalRefusal(result, "Passkey");
     }
 

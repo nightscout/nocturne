@@ -398,7 +398,15 @@ public interface ISubjectRepository
     /// identity of another provider and a Nocturne Relay identity of the relay's current client id, enabled
     /// or not (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
     /// </remarks>
-    Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct);
+    /// <param name="subjectId">The subject who holds the factor.</param>
+    /// <param name="factor">The factor to remove.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="auditTenantId">
+    /// The tenant a passkey's removal is recorded on. Defaults to the request's; pass one for a removal made
+    /// for another tenant. A provider identity's removal is recorded by the caller.
+    /// </param>
+    Task<FactorRemovalResult> TryRemoveFactorAsync(
+        Guid subjectId, SignInFactor factor, CancellationToken ct, Guid? auditTenantId = null);
 
     /// <summary>What the Nocturne Relay passkey rule asks of the subject now.</summary>
     Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct);

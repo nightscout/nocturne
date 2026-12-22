@@ -35,6 +35,7 @@ public class TotpCredentialRepository : ITotpCredentialRepository
             LastUsedAt = credential.LastUsedAt,
         };
         db.TotpCredentials.Add(entity);
+        CredentialAudit.StageAuthenticatorAdded(db, entity.SubjectId, entity.Id);
         await db.SaveChangesAsync(ct);
         return entity.Id;
     }
@@ -88,6 +89,7 @@ public class TotpCredentialRepository : ITotpCredentialRepository
             return false;
 
         db.TotpCredentials.Remove(new TotpCredentialEntity { Id = existingId.Value });
+        CredentialAudit.StageAuthenticatorRemoved(db, subjectId, credentialId);
         await db.SaveChangesAsync(ct);
         return true;
     }

@@ -14,9 +14,13 @@ public interface ITotpService
     Task<TotpSetupResult> GenerateSetupAsync(Guid subjectId, string username);
 
     /// <summary>Verifies a TOTP code against the pending setup challenge and registers the credential.</summary>
+    /// <param name="code">The code the authenticator shows.</param>
+    /// <param name="label">The name the person gives the authenticator.</param>
+    /// <param name="challengeToken">The challenge <see cref="GenerateSetupAsync"/> returned.</param>
+    /// <param name="expectedSubjectId">The subject completing the setup. A challenge made for another subject is refused.</param>
     /// <exception cref="TotpSetupException">The code or the challenge token was refused; the
     /// exception names which check refused it.</exception>
-    Task<TotpCredentialResult> CompleteSetupAsync(string code, string label, string challengeToken);
+    Task<TotpCredentialResult> CompleteSetupAsync(string code, string label, string challengeToken, Guid expectedSubjectId);
 
     /// <summary>
     /// Mints a short-lived single-use token recording that a primary factor (passkey or linked
@@ -120,7 +124,10 @@ public enum TotpSetupFailure
     /// <summary>The submitted code did not match the secret the challenge carries.</summary>
     InvalidCode,
 
-    /// <summary>The challenge token could not be decrypted or read — tampered, or from another key ring.</summary>
+    /// <summary>
+    /// The challenge token could not be decrypted or read (tampered, or from another key ring), or it was
+    /// made for a subject other than the one completing the setup.
+    /// </summary>
     ChallengeUnreadable,
 
     /// <summary>The challenge token was readable but past its expiry.</summary>
