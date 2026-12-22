@@ -65405,3 +65405,15 @@ msgstr "u/day"
 #: src/routes/(authenticated)/tools/packing/+page.svelte
 msgid "Wait until your dose history loads."
 msgstr "Wait until your dose history loads."
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# dose was not added because it has no insulin and no carbs."
+msgid_plural "# doses were not added because they have no insulin and no carbs."
+msgstr[0] "# dose was not added because it has no insulin and no carbs."
+msgstr[1] "# doses were not added because they have no insulin and no carbs."
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# dose of insulin was left out because Nocturne could not read the amount from Nightscout."
+msgid_plural "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
+msgstr[0] "# dose of insulin was left out because Nocturne could not read the amount from Nightscout."
+msgstr[1] "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
