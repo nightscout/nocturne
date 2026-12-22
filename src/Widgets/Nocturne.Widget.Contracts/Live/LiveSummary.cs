@@ -61,8 +61,8 @@ public sealed class LiveSummary : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
 
-    // Held while ReadFinished and ConnectionChanged are raised, so that nothing of an ended session follows
-    // the events of its end.
+    // Held while ReadFinished, BasalEnded and ConnectionChanged are raised, so that nothing of an ended session
+    // follows the events of its end.
     private readonly Lock _gate = new();
     private volatile Session? _session;
     private SummaryRead? _lastRead;
@@ -89,6 +89,13 @@ public sealed class LiveSummary : IAsyncDisposable
     /// <summary>Raised after every read, failed ones included, so that a display can age what it shows.</summary>
     public event Action<SummaryRead>? ReadFinished;
 
+    /// <summary>
+    /// Raised when the basal of the last summary stops holding (<see cref="SummarySnapshot.HeldBasal"/> is null from
+    /// then on), so that a display can take it away before any read answers. The read for the next basal starts
+    /// <see cref="BasalEndMargin"/> later, or is running.
+    /// </summary>
+    public event Action? BasalEnded;
+
     /// <summary>Raised for each alarm event, before the read it causes.</summary>
     public event Action<LiveAlarm>? AlarmRaised;
 
@@ -114,6 +121,9 @@ public sealed class LiveSummary : IAsyncDisposable
                 return _lastRead;
         }
     }
+
+    /// <summary>The link in use, or null while stopped. Every start and restart makes a new one.</summary>
+    public LiveLink? Link => _session?.Link;
 
     /// <summary>Starts reading and connecting, and returns at once. Does nothing while running.</summary>
     public void Start()
@@ -165,13 +175,13 @@ public sealed class LiveSummary : IAsyncDisposable
                 Begin();
         }
 
-        if (ended is not null && !await ended.EndAsync(StopLimit, _time))
+        if (ended is not null && !await ended.EndAsync(StopLimit))
             _logger.LogWarning("The live connections did not close within {Limit}", StopLimit);
     }
 
     private void Begin()
     {
-        var session = new Session();
+        var session = new Session(_time);
         _session = session;
         var data = new LiveHubLoop("data", "/hubs/data", _source, _hubs, _time, _logger)
         {
@@ -250,6 +260,7 @@ public sealed class LiveSummary : IAsyncDisposable
 
     private async Task ReadLoopAsync(Session session, CancellationToken cancellationToken)
     {
+        ITimer? basalEnd = null;
         try
         {
             long? lastStart = null;
@@ -257,7 +268,7 @@ public sealed class LiveSummary : IAsyncDisposable
             SummarySnapshot? latest = null;
             while (true)
             {
-                using (CueBeforePoll(session, failures, latest))
+                using (CueBeforePoll(session, failures))
                     await session.Cues.WaitToReadAsync(cancellationToken);
 
                 if (lastStart is { } started)
@@ -267,40 +278,94 @@ public sealed class LiveSummary : IAsyncDisposable
                         await Task.Delay(rest, _time, cancellationToken);
                 }
 
+                session.Reading = true;
                 session.Cues.TryRead(out _);
                 lastStart = _time.GetTimestamp();
                 var fresh = await ReadAsync(failures > 0, latest, cancellationToken);
+                session.Reading = false;
                 failures = fresh is null ? failures + 1 : 0;
                 latest = fresh ?? latest;
                 Publish(session, fresh);
+                if (fresh is not null)
+                {
+                    basalEnd?.Dispose();
+                    basalEnd = FollowBasal(session, fresh);
+                }
             }
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug(ex, "Summary reads stopped");
         }
+        finally
+        {
+            basalEnd?.Dispose();
+        }
     }
 
     /// <summary>
-    /// Asks for the next read once the wait after <paramref name="failures"/> is over or the basal of
-    /// <paramref name="latest"/> has ended, whichever is first, unless disposed first. Null when the poll comes before.
-    /// After a failure a basal that has already ended does not count, so that it does not shorten the waits.
+    /// Asks for the next read once the wait after <paramref name="failures"/> is over, unless disposed first. Null
+    /// when the last read succeeded.
     /// </summary>
-    private ITimer? CueBeforePoll(Session session, int failures, SummarySnapshot? latest)
+    private ITimer? CueBeforePoll(Session session, int failures)
     {
-        var wait = failures == 0 ? PollInterval : LiveRetry.Wait(failures, Random.Shared.NextDouble());
-        if (latest is { AnsweredBeforeBasalEnd: true, BasalHoldsForMills: { } left } && (failures == 0 || left > 0))
-        {
-            var end = Math.Max(left, 0) + BasalEndMargin.TotalMilliseconds;
-            if (end < wait.TotalMilliseconds)
-                wait = TimeSpan.FromMilliseconds(end);
-        }
-
-        if (failures == 0 && wait >= PollInterval)
+        if (failures == 0)
             return null;
 
+        var wait = LiveRetry.Wait(failures, Random.Shared.NextDouble());
         return _time.CreateTimer(
             _ => session.Cue(), null, wait < PollInterval ? wait : PollInterval, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>
+    /// Raises <see cref="BasalEnded"/> when the basal of <paramref name="summary"/> stops holding, also during a read,
+    /// and asks for a read <see cref="BasalEndMargin"/> later when the server can have a newer basal. Null when
+    /// there is no basal.
+    /// </summary>
+    private ITimer? FollowBasal(Session session, SummarySnapshot summary)
+    {
+        if (summary.BasalHoldsForMills is null)
+            return null;
+
+        var ended = false;
+        ITimer? timer = null;
+        timer = _time.CreateTimer(_ => Step(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        WaitForEnd();
+        return timer;
+
+        // Capped, because a timer refuses a wait of more than 49 days.
+        void WaitForEnd()
+        {
+            var left = Math.Clamp((summary.BasalHoldsForMills ?? 0) + 1.0, 0, PollInterval.TotalMilliseconds);
+            timer!.Change(TimeSpan.FromMilliseconds(left), Timeout.InfiniteTimeSpan);
+        }
+
+        void Step()
+        {
+            if (ended)
+            {
+                // The answer of a running read sets a timer of its own, and its failure has its own wait.
+                if (!session.Reading)
+                    session.Cue();
+                return;
+            }
+
+            // A timer can fire a little before its time, when a display would still find the basal held.
+            if (summary.BasalHoldsForMills >= 0)
+            {
+                WaitForEnd();
+                return;
+            }
+
+            ended = true;
+            if (summary.AnsweredBeforeBasalEnd)
+                timer!.Change(BasalEndMargin, Timeout.InfiniteTimeSpan);
+            lock (_gate)
+            {
+                if (_session == session)
+                    Raise(() => BasalEnded?.Invoke());
+            }
+        }
     }
 
     private async Task<SummarySnapshot?> ReadAsync(
@@ -354,7 +419,7 @@ public sealed class LiveSummary : IAsyncDisposable
     }
 
     /// <summary>What runs between a start and a stop.</summary>
-    private sealed class Session
+    private sealed class Session(TimeProvider time)
     {
         private readonly CancellationTokenSource _stopping = new();
 
@@ -364,6 +429,11 @@ public sealed class LiveSummary : IAsyncDisposable
 
         private ITimer? _poll;
         private Task _loops = Task.CompletedTask;
+
+        /// <summary>Whether a read has started and not ended.</summary>
+        public volatile bool Reading;
+
+        public LiveLink Link { get; } = new(time);
 
         public ChannelReader<bool> Cues => _cues.Reader;
 
@@ -377,7 +447,7 @@ public sealed class LiveSummary : IAsyncDisposable
         }
 
         /// <summary>Returns false when the loops outlast <paramref name="limit"/>.</summary>
-        public async Task<bool> EndAsync(TimeSpan limit, TimeProvider time)
+        public async Task<bool> EndAsync(TimeSpan limit)
         {
             _poll?.Dispose();
             await _stopping.CancelAsync();
