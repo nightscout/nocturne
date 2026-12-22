@@ -82,12 +82,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             return;
         }
 
-        var latestCredibleMills = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime).ToMills();
-        var current = visibleCreated
-            .Where(r => r.Mills <= latestCredibleMills && (lastReadingAt is not { } last || r.Timestamp > last))
+        var current = Credible(visibleCreated, _time.GetUtcNow().UtcDateTime)
+            .Where(r => lastReadingAt is not { } last || r.Timestamp > last)
             .ToList();
         if (current.Count > 0)
             await _readingBroadcaster.BroadcastAsync(current, ct);
+    }
+
+    /// <summary>The readings dated no later than <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
+    private static IEnumerable<SensorGlucose> Credible(IEnumerable<SensorGlucose> readings, DateTime now)
+    {
+        var latestCredibleMills = DeviceClockSkew.LatestCredible(now).ToMills();
+        return readings.Where(r => r.Mills <= latestCredibleMills);
     }
 
     /// <inheritdoc />
@@ -498,18 +504,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     private async Task AdvanceTenantLastReadingAsync(
         IReadOnlyCollection<SensorGlucose> written, CancellationToken ct)
     {
-        if (written.Count == 0)
-            return;
-
-        var newest = written.Max(r => r.Timestamp);
+        // A reading stamped far ahead does not say when data last arrived, so counting it as now would
+        // hold off signal loss. One within the tolerance is held at now, or the column, which only
+        // advances, would stay ahead of the clock.
+        var now = _time.GetUtcNow().UtcDateTime;
+        var newest = Credible(written, now).Select(r => r.Timestamp).DefaultIfEmpty().Max();
         if (newest == default)
             return;
 
-        // Clamp to wall clock: advance-only means a single future-dated reading (device clock
-        // skew, a double-applied timezone offset) would otherwise pin the column ahead of now
-        // for good — and the staleness/signal-loss evaluators compare "now - LastReadingAt",
-        // so a pinned-future value silently disables the alerts that watch for silence.
-        newest = TimeBounds.Earlier(_time.GetUtcNow().UtcDateTime, newest);
+        newest = TimeBounds.Earlier(now, newest);
 
         try
         {
