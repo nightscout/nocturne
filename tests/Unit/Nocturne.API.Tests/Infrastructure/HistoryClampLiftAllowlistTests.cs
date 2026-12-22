@@ -47,7 +47,7 @@ public class HistoryClampLiftAllowlistTests
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
         // read untracked and never written or answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HiddenMembersAsync",
-        // The supersession a removed or arrived span leaves (this and SupersedeByArrivedAsync) sets the end and pointer of the spans it ends from a lifted read of their successors. It answers them only to a restore and an upload, which take them onto the rows they give back.
+        // The supersession a removed or arrived span leaves (this and SupersedeByArrivedAsync) sets the end and pointer of the spans it ends from a lifted read of their successors. It answers them only to a restore, an upload, a fold and an edit, which take them onto the rows they give back.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.ReopenSupersededAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.SupersedeByArrivedAsync",
         // A retried clear of a do-not-disturb window the caller names by id, cleared before the clamp's window, answers with that window as the first clear did. It is the one lifted read that returns a row the clamp hides.
