@@ -66,12 +66,12 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         var snapshots = ctx.PumpSnapshots.AsNoTracking();
         if (storedBy is { } by)
             snapshots = snapshots.Where(e => e.SysCreatedAt <= by);
-        var entities = await snapshots
+        var timeline = snapshots
             .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp < from).Max(p => (DateTime?)p.Timestamp))
             .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= through))
             .Concat(snapshots
-                .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
-            .ToListAsync(ct);
+                .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)));
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(token => timeline.ToListAsync(token), ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 
@@ -103,7 +103,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         }
 
         var tenant = ctx.TenantId;
-        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(lifted => ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
             return await ctx.PumpSnapshots.FromSql(LiveRows.Apply(tenant, $"""
@@ -119,7 +119,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
                 """,
                 // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 "p")).AsNoTracking().ToListAsync(token);
-        }, ct: ct);
+        }, ct: lifted), ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 

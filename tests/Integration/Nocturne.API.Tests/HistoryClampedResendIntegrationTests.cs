@@ -1166,22 +1166,50 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime?>(SuspensionEnds, Id(suspended))).Should().Equal(stored);
     }
 
+    /// <summary>
+    /// Two statuses of one suspension that ended before the window, then with them a suspension running now, whose
+    /// upload does not hold the resume between.
+    /// </summary>
     [Fact]
-    public async Task A_batch_of_a_resent_suspension_from_before_the_window_and_one_running_now_opens_the_running_one()
+    public async Task Resent_statuses_of_a_suspension_from_before_the_window_open_nothing_and_do_not_cover_one_running_now()
     {
         var at = ThreeDaysAgo().AddDays(-3);
-        var old = PumpStatus(at, suspended: true);
-        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", old);
+        var first = PumpStatus(at, suspended: true);
+        var still = PumpStatus(at.AddMinutes(5), suspended: true);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", first);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", still);
         await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(20), suspended: false));
-        var stored = await ColumnAsync<DateTime?>(SuspensionEnds, Id(old));
+        var stored = await ColumnAsync<DateTime?>(SuspensionEnds, Id(first));
         stored.Should().ContainSingle().Which.Should().NotBeNull();
         var running = PumpStatus(DateTime.UtcNow.AddMinutes(-10), suspended: true);
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
-        await PostAsync(clamped, "/api/v1/devicestatus", new[] { old, running });
+        await PostAsync(clamped, "/api/v1/devicestatus", still);
+        await PostAsync(clamped, "/api/v1/devicestatus", new[] { first, still });
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(still))).Should().BeEmpty();
+
+        await PostAsync(clamped, "/api/v1/devicestatus", new[] { first, still, running });
 
         (await ColumnAsync<DateTime?>(SuspensionEnds, Id(running))).Should().ContainSingle().Which.Should().BeNull();
-        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(old))).Should().Equal(stored);
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(still))).Should().BeEmpty();
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(first))).Should().Equal(stored);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_and_its_resume_from_before_the_window_sent_for_the_first_time_end_at_the_resume(bool together)
+    {
+        var at = ThreeDaysAgo().AddDays(together ? -4 : -5);
+        var suspend = PumpStatus(at, suspended: true);
+        var resume = PumpStatus(at.AddMinutes(20), suspended: false);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        foreach (var body in together ? new object[] { new[] { suspend, resume } } : [suspend, resume])
+            await PostAsync(clamped, "/api/v1/devicestatus", body);
+
+        (await ColumnAsync<DateTime?>(SuspensionEnds, Id(suspend))).Should().ContainSingle()
+            .Which.Should().BeCloseTo(at.AddMinutes(20), TimeSpan.FromSeconds(1));
     }
 
     /// <summary>The ends of the suspensions the status stored under <c>@key</c> opened.</summary>

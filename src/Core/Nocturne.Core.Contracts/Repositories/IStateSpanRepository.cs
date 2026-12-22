@@ -168,13 +168,14 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Those of <paramref name="originalIds"/> held by a live span of <paramref name="category"/> that the
-    /// caller's history clamp hides, none for a caller without one. They decide what a fold writes and are never
-    /// part of an answer.
+    /// <see cref="GetStateSpansKeyedOrEndingAsync"/>, the spans the caller's history clamp hides included. They
+    /// decide what a fold writes and are never part of an answer.
     /// </summary>
-    Task<IEnumerable<string>> GetKeysHiddenByHistoryClampAsync(
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>

@@ -44,15 +44,12 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.GetStateSpansKeyedOrEndingAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, IReadOnlyCollection<string> originalIds,
-                IReadOnlyCollection<DateTime> endingAt, IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken _) =>
-            {
-                var (entities, rowsById) = Mapped(rows);
-                return (IReadOnlyList<StateSpan>)[.. StateSpanRepository.KeyedOrEnding(
-                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
-                        firstSuspensionAfter)
-                    .Select(e => Copy(rowsById[e.Id]))];
-            });
+            .Returns(KeyedOrEnding);
+        mock
+            .Setup(s => s.GetStateSpansKeyedOrEndingPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
+            .Returns(KeyedOrEnding);
         mock
             .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Upsert(rows, deleted, spans));
@@ -60,6 +57,17 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
         return rows;
+
+        Task<IReadOnlyList<StateSpan>> KeyedOrEnding(
+            StateSpanCategory category, IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,
+            IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+        {
+            var (entities, rowsById) = Mapped(rows);
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. StateSpanRepository.KeyedOrEnding(
+                    [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
+                    firstSuspensionAfter)
+                .Select(e => Copy(rowsById[e.Id]))]);
+        }
     }
 
     /// <summary>

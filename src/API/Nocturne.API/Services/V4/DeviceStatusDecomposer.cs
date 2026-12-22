@@ -1153,7 +1153,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             folds.Add((pump, prior));
         }
 
-        var hiddenKeys = await ReadGuardedSpansAsync(folds, spans, ct);
+        await ReadGuardedSpansAsync(folds, spans, ct);
         var openerOf = await OpenersAsync(spans, timeline, ct);
         var suspends = priors.Where((p, i) => p.Suspended == true && i > 0 && priors[i - 1].Suspended != true)
             .Select(p => TransitionOf(p).At)
@@ -1163,8 +1163,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         foreach (var (pump, before) in folds)
         {
             var owner = successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
-            var folded = FoldSuspension(pump, before, spans, hiddenKeys, openerOf, ends)
-                .Concat(FoldPumpMode(pump, before, spans, hiddenKeys, openerOf));
+            var folded = FoldSuspension(pump, before, spans, openerOf, ends).Concat(FoldPumpMode(pump, before, spans, openerOf));
             foreach (var span in folded)
                 owners[span] = owner.CorrelationId ?? Guid.Empty;
         }
@@ -1210,9 +1209,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// suspend opens (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
-    /// and the open span.</remarks>
-    /// <returns>The keys of a snapshot or its prior held by a span the caller's history clamp hides.</returns>
-    private async Task<IReadOnlySet<string>> ReadGuardedSpansAsync(
+    /// and the open span. The spans the caller's history clamp hides are read too: a fold that could not see one
+    /// would open again a suspension that ended, or open a second one for it. An update of one writes nothing.</remarks>
+    private async Task ReadGuardedSpansAsync(
         IReadOnlyList<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)> folds, SpanState spans, CancellationToken ct)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
@@ -1232,13 +1231,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             .Distinct()
             .ToList();
         var heldIds = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var read = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
+        var read = await _stateSpanService.GetStateSpansKeyedOrEndingPastClampAsync(
             StateSpanCategory.PumpMode, keys, [.. ends], suspends, ct);
         pumpModes.AddRange(read.Where(s => s.Id is not { } id || !heldIds.Contains(id)));
-
-        var unseen = keys.Except(read.Select(s => s.OriginalId).OfType<string>(), StringComparer.Ordinal).ToList();
-        return (await _stateSpanService.GetKeysHiddenByHistoryClampAsync(StateSpanCategory.PumpMode, unseen, ct))
-            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1298,7 +1293,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </remarks>
     /// <returns>The spans the transition opened or changed.</returns>
     private List<StateSpan> FoldSuspension(
-        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans, IReadOnlySet<string> hiddenKeys,
+        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
         Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, PumpSuspensionEnds ends)
     {
         var priorSuspended = prior?.Suspended ?? false;
@@ -1314,10 +1309,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (nowSuspended)
         {
             // A span already keyed to this snapshot was opened by it, and upserting it again would
-            // reopen a suspension a later resume closed. One the history clamp hides has ended, and opened again
-            // in memory it would cover a suspension running now.
+            // reopen a suspension a later resume closed.
             var key = $"{SuspendedSpanKey}{snapshot.Id}";
-            if (hiddenKeys.Contains(key) || pumpModes.Any(s => s.OriginalId == key))
+            if (pumpModes.Any(s => s.OriginalId == key))
                 return [];
 
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
@@ -1387,7 +1381,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         // A span keyed to the prior snapshot already records this suspension.
         var backfillKey = $"{SuspendedSpanKey}{prior.Id}";
-        if (hiddenKeys.Contains(backfillKey) || pumpModes.Any(s => s.OriginalId == backfillKey))
+        if (pumpModes.Any(s => s.OriginalId == backfillKey))
             return ended;
 
         var suspend = TransitionOf(prior);
@@ -1424,7 +1418,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </remarks>
     /// <returns>The spans the transition opened or changed.</returns>
     private static List<StateSpan> FoldPumpMode(
-        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans, IReadOnlySet<string> hiddenKeys,
+        V4Models.PumpSnapshot snapshot, V4Models.PumpSnapshot? prior, SpanState spans,
         Func<StateSpan, PumpModeSpanClock.Transition?> openerOf)
     {
         if (ParsePumpMode(snapshot.PumpMode) is not { } mode || ParsePumpMode(prior?.PumpMode) == mode)
@@ -1437,7 +1431,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         // A span already keyed to this snapshot was opened by it; upserting it again would reopen it.
         var key = $"{ModeSpanKey}{snapshot.Id}";
-        var folded = hiddenKeys.Contains(key) || pumpModes.Any(s => s.OriginalId == key);
+        var folded = pumpModes.Any(s => s.OriginalId == key);
 
         // One read of the line: a span of this mode ended at its own start releases the line-mates it ended,
         // which this transition then ends like any other.

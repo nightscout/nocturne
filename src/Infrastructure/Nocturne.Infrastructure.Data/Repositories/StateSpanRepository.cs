@@ -384,7 +384,8 @@ public class StateSpanRepository : IStateSpanRepository
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
         var changed = ChangedOf(db, updated.OfType<StateSpanEntity>());
-        await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
+        await settlement.SaveAsync(
+            token => db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token), cancellationToken);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
         await PublishCommittedAsync(
             RecordsChanged.Of<StateSpan>(origin, updated: [.. changed.Select(settlement.Answer)], deleted: vacated),
@@ -488,6 +489,31 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
     {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadKeyedOrEndingAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken)
+    {
         if (originalIds.Count == 0 && endingAt.Count == 0 && firstSuspensionAfter.Count == 0)
             return [];
 
@@ -495,7 +521,6 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
         DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
         var keys = LegacyIdCase.LookupForms(originalIds);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
             var candidates = await FoldRows(db, category)
@@ -540,26 +565,6 @@ public class StateSpanRepository : IStateSpanRepository
             "s"));
         var rows = await FoldRows(db, category, chain).ToListAsync(cancellationToken);
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
-    }
-
-    /// <inheritdoc />
-    public async Task<IEnumerable<string>> GetKeysHiddenByHistoryClampAsync(
-        StateSpanCategory category,
-        IReadOnlyCollection<string> originalIds,
-        CancellationToken cancellationToken = default)
-    {
-        if (originalIds.Count == 0)
-            return [];
-
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        if (!db.HistoryClamped)
-            return [];
-
-        var keys = FoldRows(db, category)
-            .Where(s => s.LegacyId != null && originalIds.Contains(s.LegacyId))
-            .Select(s => s.LegacyId!);
-        var held = await db.WriteWithHistoryClampLiftedAsync(token => keys.ToListAsync(token), cancellationToken);
-        return held.Except(await keys.ToListAsync(cancellationToken));
     }
 
     /// <summary>
