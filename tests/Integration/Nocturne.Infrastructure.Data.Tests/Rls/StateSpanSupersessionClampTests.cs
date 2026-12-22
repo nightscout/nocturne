@@ -167,6 +167,44 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         (await ReadAsync(restored)).SupersededById.Should().Be(later);
     }
 
+    /// <summary>The span that ends the restored one still runs, so the member can read it.</summary>
+    [Fact]
+    public async Task ClampedMemberRestore_IsAnsweredTheEndASpanItCanReadGave()
+    {
+        var now = DateTime.UtcNow;
+        var later = Guid.NewGuid();
+        var restored = Legacy(Guid.NewGuid(), "tt-restored", now.AddDays(-3), null, null);
+        restored.DeletedAt = now.AddHours(-1);
+        await SeedAsync(Legacy(later, "tt-later", now.AddDays(-2), null, null), restored);
+
+        var announced = new List<StateSpan>();
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope, Publisher(announced)).RestoreAsync(restored.Id, WriteOrigin.Live);
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddDays(-2), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(later.ToString());
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
+    }
+
+    /// <summary>The restored span's end is its own: the deleted span it still names starts elsewhere.</summary>
+    [Fact]
+    public async Task ClampedMemberRestore_OfASpanThatNamesADeletedOne_IsAnsweredItsOwnEnd()
+    {
+        var now = DateTime.UtcNow;
+        var deleted = Legacy(Guid.NewGuid(), "tt-deleted", now.AddDays(-3), now.AddDays(-2.5), null);
+        var restored = Legacy(Guid.NewGuid(), "tt-restored", now.AddDays(-5), now.AddHours(-2), deleted.Id);
+        deleted.DeletedAt = restored.DeletedAt = now.AddHours(-1);
+        await SeedAsync(deleted, restored);
+
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope).RestoreAsync(restored.Id, WriteOrigin.Live);
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddHours(-2), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(deleted.Id.ToString());
+    }
+
     /// <summary>The clamped member is answered the pointer of the span it can read, and not of the one it cannot.</summary>
     [Fact]
     public async Task ClampedMemberBulkRestore_IsAnsweredOnlyTheEndsItCanRead()
@@ -263,6 +301,28 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         answered.Id.Should().Be("tt-backfill");
         answered.EndTimestamp.Should().BeNull();
         answered.SupersededById.Should().BeNull();
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
+    }
+
+    /// <summary>
+    /// The span that ends the backfill still runs, so the writer can read it, though the clamp hides the backfill
+    /// once it has ended.
+    /// </summary>
+    [Fact]
+    public async Task ClampedWriterUpsert_OfAnOldOpenSpan_IsAnsweredTheEndASpanItCanReadGave()
+    {
+        var now = DateTime.UtcNow;
+        var successor = Guid.NewGuid();
+        await SeedAsync(Legacy(successor, "tt-successor", now.AddDays(-3), null, null));
+
+        var announced = new List<StateSpan>();
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = (await ClampedRepository(scope, Publisher(announced)).BulkUpsertAsync(
+                [Sent("tt-backfill", now.AddDays(-5), null)], WriteOrigin.Live)).Single().Span;
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(successor.ToString());
         announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
     }
 

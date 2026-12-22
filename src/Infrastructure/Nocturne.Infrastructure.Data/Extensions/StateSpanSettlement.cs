@@ -123,19 +123,23 @@ internal sealed class StateSpanSettlement(
             changed.UnionWith(released.Keys);
             changed.UnionWith(settled.Keys);
             changed.ExceptWith(_taken.Keys.Select(r => r.Id));
-            Guid[] settledTaken = ctx.HistoryClamped
-                ? [.. _taken.Keys.Select(r => r.Id).Where(id => released.ContainsKey(id) || settled.ContainsKey(id))]
+            Dictionary<Guid, Guid> endedBy = ctx.HistoryClamped
+                ? _taken.Keys
+                    .Where(r => r.SupersededById is not null && (released.ContainsKey(r.Id) || settled.ContainsKey(r.Id)))
+                    .ToDictionary(r => r.Id, r => r.SupersededById!.Value)
                 : [];
-            var readable = await ReadableAsync([.. changed, .. settledTaken], token);
-            _endHidden.UnionWith(settledTaken.Except(readable.Select(s => s.Id)));
-            return [.. readable.Where(s => changed.Contains(s.Id))];
+            var readable = await ReadableAsync([.. changed.Union(endedBy.Values)], token);
+            var readableIds = readable.Select(s => s.Id).ToHashSet();
+            _endHidden.UnionWith(endedBy.Where(e => !readableIds.Contains(e.Value)).Select(e => e.Key));
+            List<StateSpanEntity> neighbours = [.. readable.Where(s => changed.Contains(s.Id))];
+            return neighbours;
         }, ct: ct);
     }
 
     /// <summary>
     /// What the writer is answered, and what is published, for a row it took, once saved: the row as stored.
-    /// A row the settle ended out of a history-clamped writer's sight has the end it sent and no pointer, since
-    /// the stored ones are the start and id of a span the writer cannot read.
+    /// A row the settle ended at a span a history-clamped writer cannot read has the end it sent and no pointer,
+    /// since the stored ones are that span's start and id.
     /// </summary>
     public StateSpan Answer(StateSpanEntity row) =>
         Answer(row, _endHidden.Contains(row.Id), _taken.GetValueOrDefault(row)?.EndTimestamp);

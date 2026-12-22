@@ -1503,17 +1503,22 @@ public class StateSpanRepository : IStateSpanRepository
     /// </summary>
     /// <remarks>
     /// A clamped member can restore only a span it can read, so one it can no longer read was ended by the
-    /// restore. That span had no end of its own.
+    /// restore and had no end of its own. Its end is answered when the member can read the span that gave it.
+    /// One it can still read is answered as stored, even where it names a deleted span: its end is its own.
     /// </remarks>
     private static async Task<IReadOnlyList<StateSpan>> AnswerRestoredAsync(
         NocturneDbContext db, IReadOnlyList<StateSpanEntity> rows, CancellationToken ct)
     {
-        Guid[] ended = db.HistoryClamped ? [.. rows.Where(r => r.SupersededById is not null).Select(r => r.Id)] : [];
-        HashSet<Guid> hidden = [.. ended];
-        if (ended.Length > 0)
+        List<StateSpanEntity> ended = db.HistoryClamped ? [.. rows.Where(r => r.SupersededById is not null)] : [];
+        HashSet<Guid> hidden = [];
+        if (ended.Count > 0)
         {
-            await db.PlanForEachArrayAsync(ended.Length, ct);
-            hidden.ExceptWith(await db.StateSpans.Where(s => ended.Contains(s.Id)).Select(s => s.Id).ToListAsync(ct));
+            Guid[] ids = [.. ended.Select(r => r.Id).Union(ended.Select(r => r.SupersededById!.Value))];
+            await db.PlanForEachArrayAsync(ids.Length, ct);
+            var readable = await db.StateSpans.Where(s => ids.Contains(s.Id)).Select(s => s.Id).ToHashSetAsync(ct);
+            hidden = [.. ended
+                .Where(r => !readable.Contains(r.Id) && !readable.Contains(r.SupersededById!.Value))
+                .Select(r => r.Id)];
         }
 
         return [.. rows.Select(r => StateSpanSettlement.Answer(r, hidden.Contains(r.Id), ownEnd: null))];
