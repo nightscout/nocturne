@@ -19,6 +19,7 @@
     "e2e:overlap": "node scripts/migration-overlap.ts",
     "test:api": "vitest run",
     "test:web": "playwright test",
+    "test:setup": "playwright test --config playwright.setup.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

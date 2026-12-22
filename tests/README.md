@@ -109,6 +109,17 @@ runtime's WebSocket for realtime specs. `src/helpers/http.ts` is a thin typed fe
 client lives inside the SvelteKit app and is gitignored). `src/helpers/data.ts` builds CGM series
 and treatments.
 
+**Passkeys.** `src/helpers/virtual-authenticator.ts` exports a `test` whose page holds a Chromium
+virtual authenticator until the test ends. The authenticator belongs to that page, so a spec
+registers and signs in on the same one. `src/web/passkey-registration.e2e-spec.ts` completes the
+passkey flows that can run beside other specs: adding a passkey, a member invite, a site creation
+link and an access request. First-run setup exists once per instance, so
+`src/setup/first-run-setup.e2e-spec.ts` runs alone (`playwright.setup.config.ts`), before the other
+suites of `pnpm e2e` and `pnpm e2e:web`, and deletes its site after each attempt, which opens setup
+again. The account it made stays, with its passkey and its platform administrator right, so the suites
+that follow start with one administrator who belongs to no site. By hand, `pnpm test:setup` needs a
+stack with no sites, which one from `pnpm e2e:up` is not.
+
 **Fake vendors.** `e2e/mocks/server.ts` serves each vendor under a path prefix; a connector is
 pointed at `http://mocks:8080/<vendor>`. Every vendor also answers `GET /<vendor>/__requests`
 with the requests it served (and `DELETE` to clear them), for asserting what a connector called.
@@ -139,7 +150,9 @@ transport also requires dev-only endpoints to be enabled. Production defaults ke
 HTTPS destinations unchanged.
 The Google browser spec uses the test-only Caddy TLS proxy on port 1635 (`E2E_WEB_TLS_PORT`),
 with Chromium accepting its internal CA. It serves the apex as well as tenant hosts, so the
-HTTPS redirect URI and the relay to the tenant host run as they do in production; other browser specs retain their HTTP origin. The upgrade stack uses port 1645.
+HTTPS redirect URI and the relay to the tenant host run as they do in production. The setup and
+creation-link specs use it too, since the setup wizard refuses plain HTTP. Other browser specs
+retain their HTTP origin. The upgrade stack uses port 1645.
 
 **Migration upgrade.** `pnpm e2e:upgrade` starts the latest release
 (`ghcr.io/nightscout/nocturne/nocturne-api:latest`; override with `E2E_PREVIOUS_API_IMAGE`) on a
