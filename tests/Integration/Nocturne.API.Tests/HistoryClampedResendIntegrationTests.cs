@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Helpers;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -454,9 +455,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<double>(LiveGroupCarbs, refusedGroup)).Should().Equal([20.0]);
         (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 3.25)).Should().BeEmpty("nothing more of a rejected treatment is written");
         (await ColumnAsync<double>(LiveGroupCarbs, acceptedGroup)).Should().Equal([30.0]);
-        (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 4.25)).Should().ContainSingle();
-        TreatmentAnnouncements(broadcasts).Should().Contain(s => s.Contains(accepted));
-        NeitherHolds("[]", broadcasts, Key(refused));
+        var stored = (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 4.25)).Should().ContainSingle().Subject;
+        TreatmentAnnouncements(broadcasts).Should().Contain(s => s.Contains(MongoObjectId.FromGuid(stored)));
+        NeitherHolds("[]", broadcasts, Amount("3.25"), Amount("77.5"));
     }
 
     [Fact]
