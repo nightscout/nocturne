@@ -30,7 +30,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -485,7 +484,7 @@ public class TotalIobAgreementTests
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
             entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
-            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<INotificationV1Service>(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);

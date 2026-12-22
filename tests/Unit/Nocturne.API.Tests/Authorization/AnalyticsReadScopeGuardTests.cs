@@ -320,7 +320,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IChartDataService>();
         service
             .Setup(s => s.GetDashboardChartDataAsync(
-                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneRecordPerCategory());
 
         var controller = new ChartDataController(service.Object)
@@ -463,14 +463,14 @@ public partial class AnalyticsReadScopeGuardTests
         carbs
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var tempBasals = new Mock<ITempBasalRepository>();
         tempBasals
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var iob = new Mock<IIobCalculator>();
@@ -714,6 +714,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CobKnown.Should().BeFalse();
         data.BasalInjection.Should().BeNull();
         data.Alarm.Should().BeNull();
+        data.AlarmKnown.Should().BeFalse();
     }
 
     [Fact]
@@ -722,6 +723,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.AlertsRead));
 
         data.Alarm.Should().NotBeNull();
+        data.AlarmKnown.Should().BeTrue();
         data.Current.Should().BeNull();
         data.History.Should().BeEmpty();
         data.Predictions.Should().BeNull();
@@ -898,7 +900,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.TreatmentsRead));
@@ -936,7 +938,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.GlucoseRead));
@@ -1075,7 +1077,7 @@ public partial class AnalyticsReadScopeGuardTests
         var stateSpans = new Mock<IStateSpanService>();
         stateSpans.Setup(s => s.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan
             {
                 Category = StateSpanCategory.PumpMode,
@@ -1117,7 +1119,7 @@ public partial class AnalyticsReadScopeGuardTests
         var stateSpans = new Mock<IStateSpanService>();
         stateSpans.Setup(s => s.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan
             {
                 Category = StateSpanCategory.PumpMode,

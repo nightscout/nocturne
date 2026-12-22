@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Widget;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -56,6 +57,14 @@ public interface IEngineAlarmRelay
 
     /// <summary>The alarm of the most severe, most recent excursion still alarming, or null.</summary>
     Task<EngineAlarm?> HighestAlarmingAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The open alarm of a warning or critical rule that a display shows <paramref name="subjectId"/>, or
+    /// null: one that sounds before one that does not, then the most severe, then the newest. An
+    /// acknowledged, snoozed or suppressed alarm is given as silenced, and so is one this subject muted.
+    /// </summary>
+    /// <param name="subjectId">Whose mutes apply; null when the caller has no account.</param>
+    Task<V4AlarmState?> DisplayedAlarmAsync(Guid? subjectId, CancellationToken ct);
 }
 
 internal sealed class EngineAlarmRelay(
@@ -163,6 +172,75 @@ internal sealed class EngineAlarmRelay(
             Severity = AlertRuleMapper.Readable(top.Severity),
         };
         return Map(payload, fresh is not null && await glucoseUnits.UsesMmolAsync(ct), now);
+    }
+
+    public async Task<V4AlarmState?> DisplayedAlarmAsync(Guid? subjectId, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        await using var db = await contextFactory.CreateAsync(ct);
+
+        var open = await db.AlertExcursions
+            .AsNoTracking()
+            .Include(e => e.AlertRule)
+            .Include(e => e.Instances)
+            .OfCondition()
+            .Where(e => e.EndedAt == null && e.Instances.Any(i => i.ResolvedAt == null))
+            .Where(AlertRuleMapper.SeverityReadsAs<AlertExcursionEntity>(e => e.AlertRule!.Severity, AlarmSeverities))
+            .ToListAsync(ct);
+        if (open.Count == 0) return null;
+
+        var openIds = open.Select(e => e.Id).ToList();
+        var muted = subjectId is { } subject
+            ? await db.AlertExcursionMutes
+                .AsNoTracking()
+                .Where(m => m.SubjectId == subject && openIds.Contains(m.AlertExcursionId))
+                .Select(m => m.AlertExcursionId)
+                .ToHashSetAsync(ct)
+            : [];
+
+        bool SoundsAtTime(AlertExcursionEntity e, DateTime at) => !muted.Contains(e.Id) && IsAlarming(e, at);
+
+        var shown = open
+            .OrderByDescending(e => SoundsAtTime(e, now))
+            .ThenByDescending(e => IsCritical(e.AlertRule!.Severity))
+            .ThenByDescending(e => e.StartedAt)
+            .ThenBy(e => e.Id)
+            .First();
+
+        // Only the end of a snooze that nothing else outlasts: an acknowledged alarm stays silent past it.
+        var soundsFrom = shown.Instances
+            .Where(i => i.ResolvedAt == null)
+            .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
+            .Where(until => until is { } end && SoundsAtTime(shown, end))
+            .Min();
+        var silenced = !SoundsAtTime(shown, now);
+
+        return new V4AlarmState
+        {
+            Level = LevelOf(shown.AlertRule!.Severity),
+            Type = DisplayTypeOf(shown.AlertRule),
+            Message = shown.AlertRule.Name,
+            TriggeredMills = shown.StartedAt.ToMills(),
+            IsAcknowledged = shown.AcknowledgedAt is not null,
+            IsSilenced = silenced,
+            SilenceExpiresMills = silenced ? soundsFrom?.ToMills() : null,
+        };
+    }
+
+    private static bool IsCritical(AlertRuleSeverity stored) =>
+        AlertRuleMapper.Readable(stored) == AlertRuleSeverity.Critical;
+
+    private static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
+
+    private static string DisplayTypeOf(AlertRuleEntity rule)
+    {
+        var critical = IsCritical(rule.Severity);
+        return AlertRuleMapper.Readable(rule.ScopeClass) switch
+        {
+            RuleScopeClass.Low => critical ? "urgent_low" : "low",
+            RuleScopeClass.High => critical ? "urgent_high" : "high",
+            _ => AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(rule.ConditionType)),
+        };
     }
 
     private sealed record AlarmingExcursion(
@@ -282,7 +360,7 @@ internal sealed class EngineAlarmRelay(
             critical ? EngineAlarmEvents.UrgentAlarm : EngineAlarmEvents.Alarm,
             new NotificationBase
             {
-                Level = critical ? 2 : 1,
+                Level = LevelOf(payload.Severity),
                 Title = payload.RuleName,
                 Message = message,
                 Group = payload.ExcursionId.ToString(),
