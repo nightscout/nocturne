@@ -13,9 +13,9 @@ namespace Nocturne.API.Tests.Integration;
 /// A v1 304 ends at its headers and leaves the poller's keep-alive connection open.
 /// </summary>
 /// <remarks>
-/// Kestrel throws on a body written to a 304 after it has sent the headers, then closes the connection.
-/// <see cref="HttpClient"/> never shows the body of a 304, and quietly opens another connection when it notices the
-/// close in time, so these tests count the connections it opened.
+/// <see cref="Nocturne.API.Extensions.NotModifiedExtensions.NotModified"/> says what a body costs. <see cref="HttpClient"/>
+/// never shows the body of a 304, and quietly opens another connection when it notices the close in time, so these
+/// tests count the connections it opened.
 /// </remarks>
 [Collection(ApiIntegrationShards.Two)]
 [Trait("Category", "Integration")]
