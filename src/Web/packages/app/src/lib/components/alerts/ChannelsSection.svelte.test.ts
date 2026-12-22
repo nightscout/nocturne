@@ -7,6 +7,7 @@ import {
   AlertRuleSeverity,
   ChannelStatus,
   ChannelType,
+  ChannelUnavailableReason,
   RelayChannelRequirement,
 } from "@nocturne/api-client";
 import type {
@@ -71,7 +72,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
 
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";
-import { defaultPayload } from "./types";
+import { defaultPayload, toChannelDef } from "./types";
 
 /** Mirrors the server's UserSupplied destination modes. */
 const REQUIRES_DESTINATION = new Set<ChannelType>([
@@ -637,6 +638,80 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    describe("for a stored channel whose state the API writes as null, as setup does", () => {
+      const NO_STATE = null as unknown as undefined;
+
+      it("still says to an editor that its platform is not linked", async () => {
+        const channels = $state<ChannelDef[]>([
+          toChannelDef({ id: "stored", channelType: ChannelType.TelegramDm, state: NO_STATE }),
+        ]);
+        render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+        await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
+        expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+      });
+
+      it("does not say that an in-app channel does not send", async () => {
+        const channels = $state<ChannelDef[]>([
+          toChannelDef({
+            id: "stored",
+            channelType: ChannelType.InApp,
+            destination: SAM,
+            state: NO_STATE,
+          }),
+        ]);
+        render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+        await expect.element(page.getByTestId("in-app-recipient-trigger")).toHaveTextContent("Sam");
+        expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+      });
+    });
+
+    describe("for email on a server with no mail service", () => {
+      beforeEach(() => {
+        statusCurrent = {
+          channels: loadedStatuses().channels?.map((c) =>
+            c.channelType === ChannelType.ResendEmail
+              ? {
+                  ...c,
+                  status: ChannelStatus.Unavailable,
+                  reason: ChannelUnavailableReason.AdapterNotConfigured,
+                }
+              : c
+          ),
+        };
+      });
+
+      it.each([
+        ["new", {}],
+        ["stored", { id: "stored", state: AlertChannelState.Active }],
+      ])("says that a %s channel delivers nothing", async (_kind, over) => {
+        const channels = $state<ChannelDef[]>([
+          {
+            _uid: "email",
+            channelType: ChannelType.ResendEmail,
+            destination: "someone@example.com",
+            destinationLabel: "",
+            ...over,
+          },
+        ]);
+        render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+        await expect
+          .element(page.getByText("Email is not set up on this server. Nothing is delivered."))
+          .toBeVisible();
+      });
+
+      it("marks email in the list of channels to add", async () => {
+        const channels = $state<ChannelDef[]>([]);
+        render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+        await page.getByRole("button", { name: "Add channel" }).click();
+        await expect.element(page.getByRole("menuitem", { name: /Not set up/ })).toBeVisible();
+        expect(page.getByRole("menuitem", { name: /Not set up/ }).elements()).toHaveLength(1);
+      });
     });
 
     it("states nothing for a channel with no state", async () => {

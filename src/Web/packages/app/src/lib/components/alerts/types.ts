@@ -1237,7 +1237,8 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
 
 export function channelStateOf(c: AlertRuleChannelResponse): ChannelState {
   return {
-    state: c.state,
+    // The API writes an unset state as null, which the generated type does not say.
+    state: c.state ?? undefined,
     memberName: c.memberName,
     addedByName: c.addedByName,
     stopsAt: c.stopsAt,

@@ -26,6 +26,7 @@
     ChannelType,
     AlertRuleSeverity,
     AlertChannelState,
+    ChannelUnavailableReason,
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
@@ -163,6 +164,17 @@
    */
   function lacksLink(ch: ChannelDef, opt: ChannelMetaEntry): boolean {
     return ch.state === undefined && (canEdit || ch.id === undefined) && !isLinked(opt);
+  }
+
+  /**
+   * Email needs a mail service on the server, and no account link or channel state says it is
+   * absent.
+   */
+  function lacksMailService(channelType: ChannelType | undefined): boolean {
+    return (
+      channelType === ChannelType.ResendEmail &&
+      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
+    );
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -350,6 +362,11 @@
             {#if opt?.platform && lacksLink(ch, opt)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
+              </div>
+            {/if}
+            {#if lacksMailService(ch.channelType)}
+              <div class="text-xs text-status-warning mt-0.5">
+                Email is not set up on this server. Nothing is delivered.
               </div>
             {/if}
             {#if line}
@@ -570,6 +587,7 @@
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
+        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -609,6 +627,12 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
+                </span>
+              {:else if noMailService}
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
+                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span
