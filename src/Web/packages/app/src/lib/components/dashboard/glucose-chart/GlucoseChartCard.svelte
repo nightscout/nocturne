@@ -50,8 +50,9 @@
   interface Props {
     dateRange?: { from: Date | string; to: Date | string };
     initialChartData?: TransformedChartData | null;
+    /** Whether `initialChartData` is still on its way behind the page. */
+    initialDataPending?: boolean;
     initialWindowStart?: number;
-    streamedHistoricalData?: Promise<TransformedChartData | null>;
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -79,8 +80,8 @@
   let {
     dateRange,
     initialChartData,
+    initialDataPending = false,
     initialWindowStart,
-    streamedHistoricalData,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -162,11 +163,11 @@
     get initialChartData() {
       return initialChartData;
     },
+    get initialDataPending() {
+      return initialDataPending;
+    },
     get initialWindowStart() {
       return initialWindowStart;
-    },
-    get streamedHistoricalData() {
-      return streamedHistoricalData;
     },
     get externalPredictionData() {
       return externalPredictionData;
@@ -378,7 +379,11 @@
     >
       {#snippet placeholder()}
         {#if plotSnapshot}
-          <div class="h-full w-full overflow-hidden" data-testid="plot-snapshot" aria-hidden="true">
+          <div
+            class="first-reading h-full w-full overflow-hidden"
+            data-testid="plot-snapshot"
+            aria-hidden="true"
+          >
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
             {@html plotSnapshot}
           </div>

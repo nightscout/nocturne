@@ -71,7 +71,7 @@
 <!-- Expanded state -->
 <div class="group-data-[collapsible=icon]:hidden">
   <div class="flex flex-col justify-center gap-2">
-    <div class="flex items-center justify-center gap-2">
+    <div class="first-reading flex items-center justify-center gap-2">
       {#if !hasData && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
@@ -130,7 +130,7 @@
 </div>
 
 <!-- Collapsed state: BG + small arrow + delta -->
-<div class="hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
+<div class="first-reading hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
   {#if !hasData && !isLoading}
     <GlucoseUnavailable class="sr-only" failed={glucose.readFailed} empty="No glucose reading" />
   {/if}

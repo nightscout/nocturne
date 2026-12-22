@@ -593,7 +593,7 @@ describe("chart data engine — SSR data refresh", () => {
     data.bolusMarkers = [{ time: new Date(Date.now() - MINUTE), insulin }] as never;
     return data;
   };
-  const reactiveOptions = (initialChartData: Served) => {
+  const reactiveOptions = (initialChartData: Served | null) => {
     const options = $state<ChartDataEngineOptions>({
       focusHours: 3,
       enablePredictions: false,
@@ -615,6 +615,34 @@ describe("chart data engine — SSR data refresh", () => {
 
     expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
     expect(calls()).toBe(0);
+  });
+
+  it("waits for data still on its way behind the page, and reads none", async () => {
+    const options = reactiveOptions(null);
+    options.initialDataPending = true;
+    const { engine } = await mount(undefined, undefined, options);
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    expect(calls()).toBe(0);
+
+    options.initialChartData = pageData(7);
+    options.initialDataPending = false;
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(calls()).toBe(0);
+  });
+
+  it("reads the window itself when the data on its way does not come", async () => {
+    const options = reactiveOptions(null);
+    options.initialDataPending = true;
+    await mount(undefined, undefined, options);
+
+    options.initialDataPending = false;
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls()).toBe(1);
   });
 
   it("adopts page data from the window the server loaded, not from the client clock", async () => {

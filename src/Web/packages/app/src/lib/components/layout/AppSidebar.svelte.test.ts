@@ -224,6 +224,21 @@ describe("AppSidebar", () => {
     await expect.element(page.getByRole("link", { name: "Wrapped New" })).not.toBeInTheDocument();
   });
 
+  it("renders a group's items once it is opened, and keeps them when it closes", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    render(Harness, { user: MEMBER });
+    await expect.element(group("Reports")).toBeVisible();
+    const items = () => document.querySelectorAll('[data-slot="sidebar-menu-sub-item"]').length;
+    expect(items()).toBe(0);
+
+    await group("Reports").click();
+    await expect.poll(items).toBeGreaterThan(0);
+    const opened = items();
+
+    await group("Reports").click();
+    expect(items()).toBe(opened);
+  });
+
   it("reads the Do not disturb state the first time the alerts group opens", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
