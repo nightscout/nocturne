@@ -8,7 +8,6 @@ public interface IFirstPartyTokenRepository
 {
     Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default);
     Task<RefreshTokenRecord?> FindByHashAsync(string tokenHash, CancellationToken ct = default);
-    Task RevokeAsync(Guid tokenId, string reason, Guid? replacedByTokenId = null, CancellationToken ct = default);
 
     /// <summary>
     /// Atomically marks an active token as rotated (revokes it and links it to its

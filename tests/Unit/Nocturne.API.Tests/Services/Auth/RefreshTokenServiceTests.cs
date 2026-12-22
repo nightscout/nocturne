@@ -175,16 +175,13 @@ public class RefreshTokenServiceTests
         // Assert
         result.Should().Be("new-token");
 
-        // Rotation is claimed atomically with the successor (not via the unconditional RevokeAsync).
+        // Rotation is claimed atomically with the successor.
         _repository.Verify(r => r.TryRotateAsync(
             oldTokenId,
             It.Is<RefreshTokenRecord>(rec =>
                 rec.TokenHash == "hash-new" &&
                 rec.SubjectId == _subjectId),
             default));
-        _repository.Verify(
-            r => r.RevokeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), default),
-            Times.Never);
         _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
 
         // The successor is published for the grace window so concurrent requests still

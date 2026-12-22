@@ -306,16 +306,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task A_session_signed_out_of_is_not_live()
-    {
-        var current = AddToken(_subjectId, "signed-out");
-
-        await _repository.RevokeAsync(current.Id, "User logout");
-
-        (await IsLiveAsync("signed-out")).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task Ending_every_other_session_leaves_the_current_one_live()
     {
         AddToken(_subjectId, "current");

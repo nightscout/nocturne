@@ -25,6 +25,21 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// locks of a subject it did not lock first gives up before writing and runs again.
 /// </para>
 /// <para>
+/// A subject's sessions (<c>refresh_tokens</c>) are ordered by the subject's row, which comes before any row of
+/// theirs. A refresh takes it <c>FOR KEY SHARE</c>, the lock its successor's foreign key would take later, and
+/// then revokes the presented token and inserts the successor
+/// (<see cref="Repositories.EfFirstPartyTokenRepository.TryRotateAsync"/>). An end of all the subject's sessions,
+/// of one or of all others, and the delete of their tokens, take it <c>FOR UPDATE</c> before they read the tokens.
+/// So an end waits for each refresh or sign-in under way and then reads the token it stored, and a refresh that
+/// waits for an end finds its token revoked and stores none. Setup's adoption is the exception: it is serializable,
+/// so it reads as of before its wait for the row. A refresh that commits during the wait changed the token the
+/// adoption revokes, which fails it as a serialization failure, and its retry reads the successor. A sign-in that
+/// commits during the wait changed nothing the adoption writes and stays unseen, so the adoption ends the holder's
+/// sessions once more, read committed, after its commit
+/// (<see cref="Repositories.SubjectRepository.AdoptForSetupAsync"/>). Taken after the token, the row would make a refresh wait
+/// for an account deletion that waits for the token.
+/// </para>
+/// <para>
 /// The writes, each in that order: an approval of a team's access takes the subject rows of the approver
 /// and the team's staff, the owners lock, the manager lock and the team access lock, so the approver's
 /// owner role, end and limit hold still from its check to its commit. An owner's edit of a team's access and
@@ -75,16 +90,6 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// memberships after a team write that removes one of their reasons commits. Only then does it stop what the subject made, which takes
 /// none of these locks, so a write that caps what the subject made under one of them has committed before
 /// the deletion writes those rows.
-/// </para>
-/// <para>
-/// A subject's sessions (<c>refresh_tokens</c>) are ordered by the subject's row, which comes before any row of
-/// theirs. A refresh takes it <c>FOR KEY SHARE</c>, the lock its successor's foreign key would take later, and
-/// then revokes the presented token and inserts the successor
-/// (<see cref="Repositories.EfFirstPartyTokenRepository.TryRotateAsync"/>). An end of all the subject's sessions,
-/// of one or of all others, and the delete of their tokens, take it <c>FOR UPDATE</c> before they read the tokens.
-/// So an end waits for each refresh or sign-in under way and then reads the token it stored, and a refresh that
-/// waits for an end finds its token revoked and stores none. Taken after the token, the row would make a refresh wait
-/// for an account deletion that waits for the token.
 /// </para>
 /// </remarks>
 internal static class MembershipLock

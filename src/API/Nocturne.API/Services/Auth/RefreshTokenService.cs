@@ -158,12 +158,7 @@ public class RefreshTokenService : IRefreshTokenService
         var claimed = await _repository.TryRotateAsync(oldRecord.Id, newRecord);
         if (!claimed)
         {
-            // The session ended between our read and our claim: a revoked token, not a race.
-            var current = await _repository.FindByHashAsync(tokenHash);
-            if (current is null or { RevokedAt: not null, ReplacedByTokenId: null })
-                return null;
-
-            // A concurrent request rotated this token between our read and our claim. Treat
+            // Usually a concurrent request rotated this token between our read and our claim. Treat
             // it as a benign race: don't create a second successor (no fork) and don't revoke
             // the family. If the winner has already published its successor, hand that back so
             // this request authenticates with the same pair the client is converging on.
@@ -175,6 +170,11 @@ public class RefreshTokenService : IRefreshTokenService
                     oldRecord.SubjectId);
                 return await LiveOrNullAsync(racedSuccessor);
             }
+
+            // The session ended between our read and our claim: a revoked token, not a race.
+            var current = await _repository.FindByHashAsync(tokenHash);
+            if (current is null or { RevokedAt: not null, ReplacedByTokenId: null })
+                return null;
 
             _logger.LogDebug(
                 "Lost refresh-token rotation race for subject {SubjectId} — a concurrent request rotated first.",
@@ -285,10 +285,10 @@ public class RefreshTokenService : IRefreshTokenService
             return true; // Already revoked
         }
 
-        await _repository.RevokeAsync(record.Id, reason);
+        await _repository.RevokeSessionForSubjectAsync(record.SubjectId, SessionKeyOf(record), reason);
 
         _logger.LogInformation(
-            "Revoked refresh token {TokenId} for subject {SubjectId}. Reason: {Reason}",
+            "Ended the session of refresh token {TokenId} for subject {SubjectId}. Reason: {Reason}",
             record.Id, record.SubjectId, reason);
 
         return true;

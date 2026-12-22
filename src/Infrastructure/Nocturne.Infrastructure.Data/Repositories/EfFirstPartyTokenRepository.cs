@@ -144,28 +144,6 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task RevokeAsync(
-        Guid tokenId,
-        string reason,
-        Guid? replacedByTokenId = null,
-        CancellationToken ct = default)
-    {
-        await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.RefreshTokens
-            .Where(t => t.Id == tokenId)
-            .FirstOrDefaultAsync(ct);
-
-        if (entity is null)
-            return;
-
-        entity.RevokedAt = DateTime.UtcNow;
-        entity.RevokedReason = reason;
-        entity.ReplacedByTokenId = replacedByTokenId;
-
-        await db.SaveChangesAsync(ct);
-    }
-
-    /// <inheritdoc />
     public async Task<bool> TryRotateAsync(
         Guid tokenId,
         RefreshTokenRecord successor,

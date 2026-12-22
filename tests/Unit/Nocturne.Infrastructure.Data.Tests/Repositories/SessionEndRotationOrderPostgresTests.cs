@@ -152,6 +152,37 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         (await IsLiveAsync(subjectId, Current)).Should().Be(end == End.Others);
     }
 
+    [Theory]
+    [InlineData(End.All)]
+    [InlineData(End.One)]
+    [InlineData(End.Others)]
+    public async Task An_end_that_starts_during_a_sign_in_ends_that_session(End end)
+    {
+        var subjectId = await SubjectAsync();
+        if (end == End.Others)
+            await SignInAsync(subjectId, Current);
+        await using var signIn = TestContexts.Context(database.AppConnectionString);
+        await using var uncommitted = await signIn.Database.BeginTransactionAsync(Ct);
+        signIn.RefreshTokens.Add(new RefreshTokenEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TokenHash = Guid.NewGuid().ToString("N"),
+            SubjectId = subjectId,
+            OidcSessionId = Refreshed,
+            IssuedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(7),
+        });
+        await signIn.SaveChangesAsync(Ct);
+
+        var ending = EndAsync(Tokens(), end, subjectId);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, ending);
+        await uncommitted.CommitAsync(Ct);
+
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await IsLiveAsync(subjectId, Refreshed)).Should().BeFalse();
+        (await IsLiveAsync(subjectId, Current)).Should().Be(end == End.Others);
+    }
+
     [Fact]
     public async Task A_sign_in_that_waits_for_an_end_or_follows_it_stays_live()
     {
