@@ -43,6 +43,13 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// suspension: a stored suspend whose span is not stored, since that suspension covered it when it was folded.
         /// </summary>
         public bool OnlyInsideACut { get; init; }
+
+        /// <summary>
+        /// Whether it is a stored record folded again because one of the upload is now its prior
+        /// (<see cref="PumpFoldSuccessors"/>). Dated inside what this fold cut from a suspension, that suspension
+        /// covered it, so its span starts inside the cut too, however late the source sent it.
+        /// </summary>
+        public bool FoldedAgain { get; init; }
     }
 
     /// <summary>A record that says the pump delivers.</summary>
@@ -81,4 +88,8 @@ internal interface IPumpTransitionRecords
     /// </summary>
     Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
         IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct);
+
+    /// <summary>Those of <paramref name="suspends"/>, of the batch, whose span a person deleted, so the store refuses it.</summary>
+    Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
+        IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct);
 }

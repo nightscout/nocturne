@@ -40,6 +40,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
     private readonly AuditContext _audit = new();
+    private readonly StatementRecorder _statements = new();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(Now));
     private readonly Mock<ILogger<TreatmentDecomposer>> _logger = new();
@@ -49,7 +50,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     public TreatmentDecomposerPumpSuspensionStoreTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor(), _statements).WithClock(_clock);
         _context = _db.CreateContext();
         _factory = new TestNocturneDbContextFactory(_context);
         _spans = new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance);
@@ -1474,6 +1475,65 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             ("pump-suspended-tx:suspend", Now.AddMinutes(10), (DateTime?)Now.AddMinutes(40)),
             ("pump-suspended-tx:next", Now.AddMinutes(70), null),
         ]);
+    }
+
+    /// <summary>
+    /// The span of a suspend sent again after a person deleted it stays deleted and is counted as skipped, though the
+    /// fold leaves it out.
+    /// </summary>
+    [Fact]
+    public async Task ASuspendWhoseSpanWasDeleted_SentAgainAfterAnotherSuspend_IsCountedAsSkipped()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(20)));
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(80)));
+
+        var result = await DecomposeAsync(
+            PumpEvent("suspend", "Pump Suspend", Now.AddMinutes(10)),
+            PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(40)));
+
+        result.SkippedDeleted.Should().Be(1);
+        (await SuspensionsAsync()).Should().Equal(
+            [("pump-suspended-tx:suspend", Now.AddMinutes(10), (DateTime?)Now.AddMinutes(40))]);
+    }
+
+    /// <summary>
+    /// The fold asks which spans a person deleted once, and only for an upload whose suspend can end another
+    /// suspension: a second one of the upload, or one that is open. The stored events end five minutes before it.
+    /// </summary>
+    [Theory]
+    [InlineData("", "S", 0)]
+    [InlineData("S R", "S", 0)]
+    [InlineData("S R", "S R", 0)]
+    [InlineData("S", "R", 0)]
+    [InlineData("S", "S", 1)]
+    [InlineData("S", "S R", 1)]
+    [InlineData("", "S R S", 1)]
+    public async Task AnUpload_AsksForDeletedSpansOnlyWhenItsSuspendCanEndAnotherSuspension(
+        string stored, string upload, int expected)
+    {
+        await DecomposeAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
+        foreach (var treatment in Events(stored, "stored", Now.AddMinutes(-30)))
+            await DecomposeAsync(treatment);
+        _statements.Clear();
+        await DecomposeAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
+        var withNoSuspend = HeldSpanLookups();
+        _statements.Clear();
+
+        await DecomposeAsync(Events(upload, "upload", Now.AddMinutes(-5)));
+
+        (HeldSpanLookups() - withNoSuspend).Should().Be(expected);
+
+        static Treatment[] Events(string letters, string id, DateTime from) =>
+            [.. letters.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((letter, i) =>
+                PumpEvent($"{id}-{i}", letter == "S" ? "Pump Suspend" : "Pump Resume", from.AddMinutes(i)))];
+
+        int HeldSpanLookups() =>
+            _statements.Count("SELECT", s => s.Contains("\"state_spans\"") && s.Contains("AS \"Live\""));
     }
 
     /// <summary>

@@ -1767,6 +1767,92 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A late resume cuts a suspension that covered a stored suspended status, on a pump whose clock jumps. The status
+    /// after the resume is folded again, and an earlier status opened a suspension that ends after the cut. The status
+    /// opens at its own time and runs to the old end, and nothing opens past it.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_OpensTheStatusAfterItInsideTheCut_NotAfterALaterSuspension()
+    {
+        await FoldAsync(
+            T.AddMinutes(120),
+            Suspension("suspend", T.AddMinutes(41), suspended: true, clock: T.AddMinutes(40)),
+            Suspension("suspend-before", T.AddMinutes(31), suspended: true, clock: T.AddMinutes(30)),
+            Suspension("resume", T.AddMinutes(100), suspended: false));
+        await FoldAsync(T.AddMinutes(121), Suspension("resume-ahead", T.AddMinutes(80), suspended: false, clock: T.AddMinutes(110)));
+        await FoldAsync(T.AddMinutes(122), Suspension("covered", T.AddMinutes(60), suspended: true));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(30), (DateTime?)T.AddMinutes(100)), (T.AddMinutes(100), (DateTime?)T.AddMinutes(110))]);
+
+        await FoldAsync(T.AddMinutes(124), Suspension("late-resume", T.AddMinutes(50), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T.AddMinutes(30), (DateTime?)T.AddMinutes(50)),
+            (T.AddMinutes(60), (DateTime?)T.AddMinutes(100)),
+            (T.AddMinutes(100), (DateTime?)T.AddMinutes(110)),
+        ]);
+    }
+
+    /// <summary>
+    /// Two resumes dated a day ahead in one upload, both ending a suspension when they arrive. The one sent last also
+    /// ends the suspension sent between them, and each still finds the end it gave when the upload is sent again.
+    /// </summary>
+    [Fact]
+    public async Task TwoResumesDatedAheadInOneUpload_TheSecondEndsTheSuspensionBetweenThem_AndSentAgainWriteNothing()
+    {
+        DeviceStatus[] upload =
+        [
+            Suspension("second-resume", T.AddMinutes(70), suspended: false, clock: DayAhead.AddMinutes(70)),
+            Suspension("suspend", T.AddMinutes(10), suspended: true),
+            Suspension("first-resume", T.AddMinutes(20), suspended: false, clock: DayAhead.AddMinutes(20)),
+            Suspension("between", T.AddMinutes(40), suspended: true, clock: DayAhead.AddMinutes(40)),
+        ];
+        List<(DateTime, DateTime?)> expected =
+        [
+            (T.AddMinutes(10), T.AddMinutes(71)),
+            (DayAhead.AddMinutes(40), DayAhead.AddMinutes(40)),
+        ];
+
+        await FoldAsync(T.AddMinutes(71), upload);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddMinutes(80), upload));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// A suspended status whose span a person deleted, sent again with the one after it. It still covers that one, so
+    /// the resume after both leaves no suspension open.
+    /// </summary>
+    [Fact]
+    public async Task AStatusWhoseSpanWasDeleted_SentAgain_LeavesTheResumeOfTheNextOne()
+    {
+        await FoldAsync(
+            T.AddMinutes(120),
+            Suspension("resume", T.AddMinutes(100), suspended: false, clock: T.AddMinutes(70)),
+            Suspension("suspend", T.AddMinutes(80), suspended: true),
+            Suspension("deleted", T.AddMinutes(60), suspended: true, clock: T.AddMinutes(90)));
+        await FoldAsync(
+            T.AddMinutes(121),
+            Suspension("resume-before", T.AddMinutes(30), suspended: false),
+            Suspension("resume-between", T.AddMinutes(70), suspended: false));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(90), (DateTime?)T.AddMinutes(100)), (T.AddMinutes(100), (DateTime?)null)]);
+        await _context.StateSpans.Where(s => s.StartTimestamp == T.AddMinutes(90)).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(121))
+            .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+
+        await FoldAsync(
+            T.AddMinutes(130),
+            Suspension("deleted", T.AddMinutes(60), suspended: true, clock: T.AddMinutes(90)),
+            Suspension("suspend", T.AddMinutes(80), suspended: true));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddMinutes(100), (DateTime?)T.AddMinutes(120))]);
+    }
+
+    /// <summary>
     /// A backfill that ended where a stored suspension starts. A later late resume cuts it, as it cuts one a resume
     /// ended, but an end a person set a minute before that suspension stays.
     /// </summary>

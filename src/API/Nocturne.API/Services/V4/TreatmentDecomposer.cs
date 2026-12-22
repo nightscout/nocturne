@@ -2804,13 +2804,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (inside.Count == 0)
                 return [];
 
-            var held = await new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
-                .GetHeldLegacyIdsAsync([.. inside.SelectMany(s => PumpSuspensionSpanKeys.LookupForms(s.Suspend.Key))], ct);
+            var held = (await HeldSpansAsync(inside.Select(s => s.Suspend), ct)).Held;
             inside.RemoveAll(s => PumpSuspensionSpanKeys.LookupForms(s.Suspend.Key).Any(held.Contains));
             foreach (var (suspend, by) in inside)
                 Owners[suspend] = Owners[by];
             return [.. inside.Select(s => s.Suspend)];
         }
+
+        public async Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
+            IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct)
+        {
+            var deleted = (await HeldSpansAsync(suspends, ct)).DeletedByUser;
+            return suspends.Where(s => PumpSuspensionSpanKeys.LookupForms(s.Key).Any(deleted.Contains)).ToHashSet();
+        }
+
+        private Task<HeldLegacyIds> HeldSpansAsync(IEnumerable<PumpTransition.Suspend> suspends, CancellationToken ct) =>
+            new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
+                .GetHeldLegacyIdsAsync([.. suspends.SelectMany(s => PumpSuspensionSpanKeys.LookupForms(s.Key))], ct);
 
         private static PumpModeSpanClock.Transition ClockOf(V4Models.DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
     }

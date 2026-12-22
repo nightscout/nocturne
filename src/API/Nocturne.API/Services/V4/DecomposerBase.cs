@@ -211,7 +211,7 @@ public abstract class DecomposerBase
     /// </summary>
     protected static KeyedTable Table(StateSpanLegacyKeys spans, WireForms forms)
         => new(
-            spans.GetHeldLegacyIdsAsync,
+            async (ids, ct) => (await spans.GetHeldLegacyIdsAsync(ids, ct)).Held,
             Resolvers(
                 forms,
                 spans.ResolveUuidLegacyIdsAsync,

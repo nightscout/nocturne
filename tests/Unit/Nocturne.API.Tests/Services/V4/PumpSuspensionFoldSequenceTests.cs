@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -188,6 +189,31 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// An upload that sends a suspend again whose span a person deleted (<c>DEL</c>). The span stays deleted, and the
+    /// suspend ends neither another suspend of the upload nor a stored suspension, in or out of a cut.
+    /// </summary>
+    [Theory]
+    [InlineData("20 S20 | DEL S20 | 80 S10 S20 R40", "10-40")]
+    [InlineData("120 S0 | 121 S30 | DEL S30 | 122 S60 | 123 R10 S20 S30 R40", "0-10 20-40 60-open")]
+    [InlineData("61 R60 | 62 S-20 S20 | DEL S20 | 63 R50 S20 R20 S30", "-20-20 30-50")]
+    [InlineData("0 S0 | 20 S20 | DEL S20 | 41 S20 R40", "0-40")]
+    public async Task ASuspendWhoseSpanWasDeleted_SentAgain_EndsNoOtherSuspension(string steps, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var step in steps.Split(" | "))
+        {
+            var (when, events) = (step[..step.IndexOf(' ')], step[(step.IndexOf(' ') + 1)..]);
+            if (when == "DEL")
+                await pump.DeleteAsync(events);
+            else
+                await pump.ArriveAsync(int.Parse(when), events);
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>
@@ -300,6 +326,7 @@ public class PumpSuspensionFoldSequenceTests
         private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T.AddDays(-1)));
         private readonly SqliteTestDatabase _db;
         private readonly NocturneDbContext _context;
+        private readonly AuditContext _audit = new();
         private readonly StateSpanRepository _spans;
         private readonly Func<IReadOnlyList<Treatment>, Task> _uploadTreatments;
         private readonly Func<IReadOnlyList<DeviceStatus>, Task> _uploadStatuses;
@@ -307,15 +334,14 @@ public class PumpSuspensionFoldSequenceTests
         public Pump(Source source)
         {
             _source = source;
-            _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+            _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
             _context = _db.CreateContext();
             var contexts = new TestNocturneDbContextFactory(_context);
             var dedup = Mock.Of<IDuplicateLinker>();
-            var audit = new AuditContext();
-            _spans = new StateSpanRepository(contexts, dedup, audit, NullLogger<StateSpanRepository>.Instance);
+            _spans = new StateSpanRepository(contexts, dedup, _audit, NullLogger<StateSpanRepository>.Instance);
             var service = new StateSpanService(_spans, NullLogger<StateSpanService>.Instance);
-            _uploadTreatments = TreatmentDecomposerDoubles.StoredUploads(contexts, dedup, audit, service, _clock);
-            _uploadStatuses = DeviceStatusDecomposerDoubles.StoredUploads(contexts, audit, service, _clock);
+            _uploadTreatments = TreatmentDecomposerDoubles.StoredUploads(contexts, dedup, _audit, service, _clock);
+            _uploadStatuses = DeviceStatusDecomposerDoubles.StoredUploads(contexts, _audit, service, _clock);
         }
 
         public void Dispose()
@@ -374,6 +400,15 @@ public class PumpSuspensionFoldSequenceTests
                 Source = "other",
                 OriginalId = id,
             }, WriteOrigin.Live);
+        }
+
+        /// <summary>Deletes the span of the treatment <paramref name="suspend"/>, as a person does.</summary>
+        public async Task DeleteAsync(string suspend)
+        {
+            var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfTreatment(suspend));
+            _context.ActingAs(_audit);
+            (await _spans.DeleteStateSpanAsync(span.Id!, WriteOrigin.Live)).Should().ContainSingle();
         }
 
         /// <summary>Ends the suspension <paramref name="id"/>, or the only one, as a person does.</summary>
