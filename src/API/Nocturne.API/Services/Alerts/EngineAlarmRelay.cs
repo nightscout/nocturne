@@ -218,7 +218,7 @@ internal sealed class EngineAlarmRelay(
         return new V4AlarmState
         {
             Level = LevelOf(shown.AlertRule!.Severity),
-            Type = DisplayTypeOf(shown.AlertRule),
+            Type = DisplayTypeOf(shown.AlertRule.ScopeClass, shown.AlertRule.ConditionType, shown.AlertRule.Severity),
             Message = shown.AlertRule.Name,
             TriggeredMills = shown.StartedAt.ToMills(),
             IsAcknowledged = shown.AcknowledgedAt is not null,
@@ -232,14 +232,15 @@ internal sealed class EngineAlarmRelay(
 
     private static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
 
-    private static string DisplayTypeOf(AlertRuleEntity rule)
+    private static string DisplayTypeOf(
+        RuleScopeClass scope, AlertConditionType condition, AlertRuleSeverity severity)
     {
-        var critical = IsCritical(rule.Severity);
-        return AlertRuleMapper.Readable(rule.ScopeClass) switch
+        var critical = IsCritical(severity);
+        return AlertRuleMapper.Readable(scope) switch
         {
             RuleScopeClass.Low => critical ? "urgent_low" : "low",
             RuleScopeClass.High => critical ? "urgent_high" : "high",
-            _ => AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(rule.ConditionType)),
+            _ => AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(condition)),
         };
     }
 
