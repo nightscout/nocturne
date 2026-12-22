@@ -858,7 +858,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                     NextReasonLapseAt = m.NextReasonLapseAt,
                     LastUsedAt = m.LastUsedAt,
                     Reasons = m.Reasons.AsQueryable()
-                        .Where(r => r.TenantMember.NextReasonLapseAt == null || r.TenantMember.NextReasonLapseAt > now)
+                        .Where(MembershipReasonColumns.InForceOf(now))
                         .Select(MembershipReasonColumns.Of).ToList(),
                 })
             .FirstOrDefaultAsync(ct);
