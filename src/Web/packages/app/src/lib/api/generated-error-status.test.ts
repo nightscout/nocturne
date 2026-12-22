@@ -224,7 +224,7 @@ describe("the status a generated remote function lets through", () => {
     const crossed = await crossTheBoundary({ status: 410 });
 
     expect(errorStatus(crossed)).toBe(410);
-    expect(errorMessage(crossed)).toBe("Request rejected");
+    expect(errorMessage(crossed)).toBe("Request failed (410)");
   });
 
   it.each([
@@ -519,7 +519,7 @@ describe("a generated function refused as unauthenticated", () => {
     }
   );
 
-  it.each(["query", "command", "form"])(
+  it.each(["query", "command", "form"] as const)(
     "tells a browser whose guest link has ended that it expired, from a %s",
     async (kind) => {
       const thrown = await answerTo401(kind, false, true);

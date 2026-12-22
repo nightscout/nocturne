@@ -145,10 +145,11 @@ describe("describeSubmitError", () => {
     [405, "Method Not Allowed"],
     [408, "Request Timeout"],
     [410, "Gone"],
+    [413, "Content Too Large"],
     [413, "Payload Too Large"],
     [415, "Unsupported Media Type"],
     [422, "Unprocessable Entity"],
-    [413, "Request rejected"],
+    [410, "Request failed (410)"],
   ])("answers a %i that says only %j with the caller's sentence", (status, message) => {
     expect(describeSubmitError(httpError(status, message), "The clock face is not saved.")).toBe(
       "The clock face is not saved."

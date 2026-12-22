@@ -134,7 +134,7 @@ export default {
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
       `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
-      `    if (status >= 400 && status < 500) throw error(status, message ?? 'Request rejected', coded);\n` +
+      `    if (status >= 400 && status < 500) throw error(status, message ?? \`Request failed (\${status})\`, coded);\n` +
       `    ${logError};\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,
   },
