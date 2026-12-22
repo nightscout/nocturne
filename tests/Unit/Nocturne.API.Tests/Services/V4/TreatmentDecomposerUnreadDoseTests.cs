@@ -72,7 +72,9 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
     }
 
     /// <summary>Writes a document as the pull's publish does, its rows stamped with its fingerprint.</summary>
-    private async Task PullAsync(Treatment document)
+    private Task PullAsync(Treatment document) => PullAsync(document, Decomposer());
+
+    private async Task PullAsync(Treatment document, TreatmentDecomposer decomposer)
     {
         _context.ChangeTracker.Clear();
         using (NightscoutPull.Begin())
@@ -80,7 +82,7 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         {
             [(Source, Key)] = TreatmentDecomposer.UpstreamFingerprint(document),
         }))
-            await Decomposer().DecomposeBatchAsync([document], WriteOrigin.Live);
+            await decomposer.DecomposeBatchAsync([document], WriteOrigin.Live);
         _context.ChangeTracker.Clear();
     }
 
@@ -335,10 +337,11 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         (await CarbsAsync()).Should().BeEmpty();
     }
 
-    private async Task<IReadOnlyDictionary<string, DateTime>> KeptAsync(Treatment document, string source = Source)
+    private async Task<StoredTreatmentKey?> KeptAsync(
+        Treatment document, string source = Source, TreatmentDecomposer? decomposer = null)
     {
         _context.ChangeTracker.Clear();
-        return await Decomposer().GetKeptDoseTimesAsync(source, [document]);
+        return (await (decomposer ?? Decomposer()).GetKeptDosesAsync(source, [document])).GetValueOrDefault(document);
     }
 
     /// <summary>Only the row of the dose that cannot be read is kept; the document's other rows follow it.</summary>
@@ -349,9 +352,23 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         var unread = Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, at: Later);
         await PullAsync(unread);
 
-        (await KeptAsync(unread)).Should().Equal(new Dictionary<string, DateTime> { [Key] = Time(At) });
-        (await KeptAsync(unread, DataSources.DexcomConnector)).Should().BeEmpty();
-        (await KeptAsync(Document("Meal Bolus", insulin: 2, carbs: 45, at: Later))).Should().BeEmpty();
+        (await KeptAsync(unread)).Should().Be(new StoredTreatmentKey(Key, Time(At)));
+        (await KeptAsync(unread, DataSources.DexcomConnector)).Should().BeNull();
+        (await KeptAsync(Document("Meal Bolus", insulin: 2, carbs: 45, at: Later))).Should().BeNull();
+    }
+
+    /// <summary>The create gives the treatment its row's uuid as id, which no row is stored under.</summary>
+    [Fact]
+    public async Task The_row_kept_for_a_treatment_the_create_renamed_is_named_by_the_id_it_is_stored_under()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30));
+        var unread = Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, at: Later);
+        var decomposer = Decomposer();
+        await decomposer.ResolveStoredIdentitiesAsync([unread]);
+        await PullAsync(unread, decomposer);
+        unread.Id = Guid.CreateVersion7().ToString();
+
+        (await KeptAsync(unread, decomposer: decomposer)).Should().Be(new StoredTreatmentKey(Key, Time(At)));
     }
 
     [Fact]
@@ -361,7 +378,7 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         await PullAsync(unread);
         (await CarbsAsync()).Should().ContainSingle();
 
-        (await KeptAsync(unread)).Should().BeEmpty();
+        (await KeptAsync(unread)).Should().BeNull();
     }
 
     /// <summary>The edit is recorded as applied under a fingerprint of its own, so removing the dose after it is an edit again.</summary>

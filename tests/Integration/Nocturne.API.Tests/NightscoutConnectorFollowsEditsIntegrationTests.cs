@@ -299,6 +299,30 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         return id;
     }
 
+    /// <summary>The write gives the document's treatment another id, so the row has to be found by the one it is stored under.</summary>
+    [Fact]
+    public async Task The_sync_that_writes_a_document_records_the_dose_it_keeps()
+    {
+        var id = await KeepBolusFarFromItsDocumentAsync();
+
+        KeptDosesRecorded().Should().Contain(id);
+    }
+
+    [Fact]
+    public async Task A_kept_dose_stays_recorded_when_its_document_is_written_again()
+    {
+        var id = await KeepBolusFarFromItsDocumentAsync();
+
+        _upstream.Edit(id, t => t["carbs"] = 45);
+        _state.Resume.Remove("TreatmentsFullReconcile");
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Carbs.Should().ContainSingle().Which.Amount.Should().Be(45);
+        KeptDosesRecorded().Should().Contain(id);
+    }
+
+    private string KeptDosesRecorded() => _state.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.ToJsonString();
+
     /// <summary>The document is out of the window and out of reach of a lookup around the bolus, but the source holds it.</summary>
     [Fact]
     public async Task A_kept_dose_stays_when_its_document_leaves_the_window()

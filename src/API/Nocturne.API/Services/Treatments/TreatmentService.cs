@@ -267,9 +267,9 @@ internal class TreatmentService : ITreatmentService
         _decomposer.GetLegacyIdsFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, DateTime>> GetKeptDoseTimesAsync(
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
         string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) =>
-        _decomposer.GetKeptDoseTimesAsync(source, treatments, cancellationToken);
+        _decomposer.GetKeptDosesAsync(source, treatments, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(

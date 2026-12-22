@@ -1202,7 +1202,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     can differ from its created_at. The lookup is trusted only once it finds a record the
     ///     read did return, so a source that cannot answer it deletes nothing. A failed lookup also
     ///     deletes nothing and leaves the sync's result alone, as does more missing than
-    ///     <see cref="MaxLookupsPerSync"/> or <see cref="FewMissing"/> allow.
+    ///     <see cref="MaxLookupsPerSync"/> or <see cref="FewMissing"/> allow. A failed lookup of a row in
+    ///     <paramref name="kept"/> keeps only that row, so one that fails each time does not stop the others.
     /// </summary>
     /// <param name="read">
     ///     The keys the read returned, each with its time, as <see cref="RecentRecords{T}.Served"/> holds them.
@@ -1211,7 +1212,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="kept">
     ///     The rows that keep an unread dose, whose document can be far from them in time. Each is gone only once
     ///     <see cref="KeptDocumentHeldAsync"/> does not find its document either. One stored before the window is
-    ///     looked up as well while its document's last known time is in the window.
+    ///     looked up as well while its document's last known time is in the window. They count towards
+    ///     <see cref="KeptDoseLookupsPerSync"/> and not towards the limits on missing records.
     /// </param>
     /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
     private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
@@ -1228,11 +1230,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id) && !LookedUpRecently(id, now);
 
         var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
-        var candidates = stored.Where(s => Missing(s.Key)).Select(s => (Id: s.Key, At: s.Value)).ToList();
         var missingKept = kept
             .Where(k => Missing(k.Id) && Missing(LegacyIdCase.Stored(k.SourceId)!)
                 && (stored.ContainsKey(k.Id) || k.DocumentAt >= windowStart))
             .ToDictionary(k => k.Id, StringComparer.Ordinal);
+        var candidates = stored
+            .Where(s => Missing(s.Key) && !missingKept.ContainsKey(s.Key))
+            .Select(s => (Id: s.Key, At: s.Value))
+            .ToList();
 
         if (candidates.Count == 0 && missingKept.Count == 0)
             return none;
@@ -1245,27 +1250,38 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             return none;
         }
 
-        candidates.AddRange(missingKept.Values.Where(k => !stored.ContainsKey(k.Id)).Select(k => (k.Id, k.DocumentAt)));
+        var present = read.Where(r => gone.CanLookUp(r.Key)).Select(r => (Id: r.Key, At: r.Value)).ToList();
+        var asked = await KeptDosesToLookUpAsync(
+            [.. kept.Where(k => missingKept.ContainsKey(k.Id))], present, cancellationToken);
+        candidates.AddRange(asked.Select(k => (k.Id, stored.TryGetValue(k.Id, out var at) ? at : k.DocumentAt)));
         if (missingKept.Count > KeptDoseLookupsPerSync)
         {
-            var left = missingKept.Keys.Skip(KeptDoseLookupsPerSync).ToHashSet(StringComparer.Ordinal);
-            candidates.RemoveAll(c => left.Contains(c.Id));
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} stored {Collection} with a dose kept for an unread one are missing from the source; looking {Asked} up and keeping {Left} until a later sync",
-                ConnectorSource, missingKept.Count, gone.Collection, KeptDoseLookupsPerSync, left.Count);
+                ConnectorSource, missingKept.Count, gone.Collection, asked.Count, missingKept.Count - asked.Count);
         }
 
         var goneIds = await ConfirmGoneByShapeAsync(
             gone.Collection,
             candidates,
-            read.Where(r => gone.CanLookUp(r.Key)).Select(r => (r.Key, r.Value)),
+            present,
             gone.ExistsAsync,
             async (id, at, ct) =>
             {
-                if (!await gone.ExistsAsync(id, at, ct)
-                    && !(missingKept.TryGetValue(id, out var dose) && await KeptDocumentHeldAsync(gone, dose, ct))
-                    && !await gone.FoundAroundAsync(id, at, ct))
-                    return false;
+                try
+                {
+                    if (!await gone.ExistsAsync(id, at, ct)
+                        && !(missingKept.TryGetValue(id, out var dose) && await KeptDocumentHeldAsync(gone, dose, ct))
+                        && !await gone.FoundAroundAsync(id, at, ct))
+                        return false;
+                }
+                catch (Exception ex) when (missingKept.ContainsKey(id) && ConnectorFaults.IsSourceFailure(ex, ct))
+                {
+                    _logger.LogWarning(ex,
+                        "[{ConnectorSource}] Looking one of the stored {Collection} with a kept dose up by id failed; keeping it until a later sync",
+                        ConnectorSource, gone.Collection);
+                    return true;
+                }
 
                 _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
                 return true;
