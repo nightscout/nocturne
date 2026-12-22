@@ -17,14 +17,18 @@ namespace Nocturne.API.Services.V4;
 /// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
 /// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
 /// dated inside the cut then open. An end a person set stays.</para>
-/// <para>Events of one instant fold in the order they were uploaded, but inside a suspension a record already ended the
-/// resumes fold first, so the order of the upload does not decide what the pump did after it
-/// (<see cref="FoldAll"/>).</para>
-/// <para>Records give the same spans in any order of arrival, whichever kind they are, when no suspend is repeated during
-/// a suspension. When one is, they give the same suspended time, which the spans may split differently: a repeated
-/// suspend event is a new suspension when it is folded while the first is open, and opens nothing once that one ended,
-/// and a repeated status is no transition. Two statuses of one instant are outside this: each is read against the status
-/// before both.</para>
+/// <para>Events of one instant fold in the order they were uploaded, but inside a suspension a record already ended, or
+/// what this fold cut from one, the resumes fold first, so the order of the upload does not decide what the pump did
+/// after it (<see cref="FoldAll"/>).</para>
+/// <para>Records of different instants give the same spans in any order of arrival and any split into uploads, whichever
+/// kind they are, when none repeats the state the one before it reports. When a suspend is repeated during a suspension,
+/// they give the same suspended time, which the spans may split differently: a repeated suspend event is a new
+/// suspension when it is folded while the first is open, and opens nothing once that one ended, and a repeated status is
+/// no transition.</para>
+/// <para>One order of events gives suspended time that the others do not. A suspend event folded inside a suspension that
+/// already ended runs from that end to the first resume after it that ended none, when no suspend is known between
+/// (<see cref="PumpSuspensionEnds.StartPastEnded"/>). A record that arrives after it and dates a delivery before that
+/// end, or a suspend before that resume, does not take that time back.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
@@ -104,7 +108,8 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// Folds every transition, with the stored suspends that open again. Of those at one instant inside a suspension a
-    /// record already ended, the resumes fold first. For events, whose order at one instant is only the upload's.
+    /// record already ended, or a cut of one, the resumes fold first. For events, whose order at one instant is only the
+    /// upload's.
     /// </summary>
     public IReadOnlyList<Folded> FoldAll()
     {
@@ -114,8 +119,9 @@ internal sealed class PumpSuspensionFold
             var at = _transitions[i].At;
             var together = _transitions.Skip(i).TakeWhile(t => t.At == at).ToList();
             i += together.Count;
-            var resumesFirst = together.Count > 1 && _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
-                && s.StartTimestamp < at && s.EndTimestamp > at && _ends.EndedByARecord(s, _openerOf(s)));
+            var resumesFirst = together.Count > 1 && (_ends.CarriedEnd(at) is not null
+                || _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
+                    && s.StartTimestamp < at && s.EndTimestamp > at && _ends.EndedByARecord(s, _openerOf(s))));
             folded.AddRange((resumesFirst ? together.OrderBy(t => t is PumpTransition.Suspend) : together.AsEnumerable()).Select(Fold));
         }
 
@@ -147,6 +153,10 @@ internal sealed class PumpSuspensionFold
         var overtaken = End(open, Overtaken);
         if (_ends.StartPastEnded(PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf), transition, _openerOf)
             is not var (opensAt, resume))
+            return new(suspend, overtaken);
+
+        // Moved past the cut, it would read a later resume as its own.
+        if (suspend.OnlyInsideACut && _ends.CarriedEnd(opensAt) is null)
             return new(suspend, overtaken);
 
         // An open suspension this one was sent before is a newer one: when this one is dated before it, it opens its own

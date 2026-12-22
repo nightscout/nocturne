@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -101,23 +102,47 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
-    /// A late resume that cuts a suspension covering a suspend whose span a person deleted leaves that suspend
-    /// closed, and a save of it answers with the resume, not as one that saved nothing.
+    /// A late resume that cuts a suspension covering a suspend whose span a person deleted leaves that span deleted
+    /// and opens no other for it. The save is answered as the same one a day later, where no span was deleted.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_late_resume_past_a_suspend_whose_span_was_deleted_is_answered_as_saved(bool post)
     {
-        var deleted = await SendAsync("Pump Suspend", At(50), post: true);
-        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/pump-suspended-tx:{deleted.Id}")).EnsureSuccessStatusCode();
+        const int day = 24 * 60;
+        var key = $"pump-suspended-tx:{(await SendAsync("Pump Suspend", At(50), post: true)).Id}";
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{key}")).EnsureSuccessStatusCode();
         await SendAsync("Pump Suspend", At(0), post: true);
         await SendAsync("Pump Resume", At(60), post: true);
+        await SendAsync("Pump Suspend", At(day), post: true);
+        await SendAsync("Pump Resume", At(day + 60), post: true);
+        await SendAsync("Pump Suspend", At(day + 50), post: true);
 
         var late = await SendAsync("Pump Resume", At(40), post);
+        var withNoneDeleted = await SendAsync("Pump Resume", At(day + 40), post);
 
-        late.Answer.Should().Contain(late.Id);
-        (await SuspensionsAsync(Fixture.TenantId)).Should().Equal([(At(0), (DateTime?)At(40))]);
+        Saved(late.Answer, At(40)).Should().Be(Saved(withNoneDeleted.Answer, At(day + 40)));
+        (await SuspensionsAsync(Fixture.TenantId)).Should().Equal(
+            [(At(0), (DateTime?)At(40)), (At(day), (DateTime?)At(day + 40)), (At(day + 50), (DateTime?)At(day + 60))]);
+        await using var conn = await OpenPostgresAsync();
+        (await conn.QueryAsync(
+            "SELECT deleted_at IS NOT NULL, deleted_by_user FROM state_spans WHERE tenant_id = @tenant AND original_id = @key",
+            r => (Deleted: r.GetBoolean(0), ByUser: r.GetBoolean(1)),
+            ("tenant", Fixture.TenantId), ("key", key))).Should().Equal([(true, true)]);
+    }
+
+    /// <summary>
+    /// The one treatment <paramref name="answer"/> holds, dated <paramref name="at"/>, less its ids and times.
+    /// </summary>
+    private static string Saved(string answer, DateTime at)
+    {
+        var parsed = JsonNode.Parse(answer)!;
+        var treatment = (parsed is JsonArray saved ? saved.Should().ContainSingle().Subject! : parsed).AsObject();
+        treatment["created_at"]!.GetValue<string>().Should().Be(Iso(at));
+        foreach (var name in (string[])["_id", "identifier", "srvModified", "srvCreated", "mills", "created_at", "date"])
+            treatment.Remove(name).Should().BeTrue(answer);
+        return treatment.ToJsonString();
     }
 
     /// <summary>Saves a pump event through the v1 API.</summary>

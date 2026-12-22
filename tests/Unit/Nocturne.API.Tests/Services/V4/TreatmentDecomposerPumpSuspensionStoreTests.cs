@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -48,7 +49,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     public TreatmentDecomposerPumpSuspensionStoreTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
         _context = _db.CreateContext();
         _factory = new TestNocturneDbContextFactory(_context);
         _spans = new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance);
@@ -1429,6 +1430,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(50)));
         await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(50)));
         var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
         await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
         await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));

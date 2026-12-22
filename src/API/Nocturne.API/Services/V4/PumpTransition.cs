@@ -39,8 +39,8 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         public bool KeepsStoredSource { get; init; }
 
         /// <summary>
-        /// Whether it opens a span only inside a suspension this fold cuts: a stored suspend that opened nothing when
-        /// it was folded, since that suspension covered it.
+        /// Whether it opens a span only when it is dated, and the span starts, inside what this fold cut from a
+        /// suspension: a stored suspend whose span is not stored, since that suspension covered it when it was folded.
         /// </summary>
         public bool OnlyInsideACut { get; init; }
     }

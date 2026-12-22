@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
@@ -69,6 +68,100 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// The histories whose late events come in uploads of their own or together: the events stored one by one, the
+    /// late ones, and the suspended time they leave.
+    /// </summary>
+    private static readonly (string[] Stored, string[] Late, (int, int)[] Expected)[] SplitOverUploads =
+    [
+        (["S0"], ["R20", "R40"], [(0, 20)]),
+        (["S0"], ["R40", "S50", "R60"], [(0, 40), (50, 60)]),
+        (["S0"], ["S20", "R40"], [(0, 40)]),
+        (["S0"], ["S20", "S30", "R40"], [(0, 40)]),
+        (["S0", "R60"], ["S50", "S55", "R40"], [(0, 40), (50, 60)]),
+        (["S0", "R60", "S50", "S55"], ["R40", "R90"], [(0, 40), (50, 60)]),
+        (["S0", "S60", "R90", "S50", "S55"], ["R40", "R57"], [(0, 40), (50, 57), (60, 90)]),
+    ];
+
+    /// <summary>
+    /// The same, only together. Apart, a suspend that comes with the resume after the suspension and before the one
+    /// that cuts it is taken for a new suspension (<see cref="PumpSuspensionFold"/>).
+    /// </summary>
+    private static readonly (string[] Stored, string[] Late, (int, int)[] Expected)[] InOneUpload =
+    [
+        (["S0", "R60", "S50"], ["R40", "S45", "R90"], [(0, 40), (45, 60)]),
+    ];
+
+    /// <summary>With a suspend and a resume at one instant, which two statuses do not order.</summary>
+    private static readonly (string[] Stored, string[] Late, (int, int)[] Expected)[] AtOneInstant =
+    [
+        (["S0", "S60", "R90", "S50"], ["R40", "S55", "R55"], [(0, 40), (50, 90)]),
+    ];
+
+    public static TheoryData<Source, string, string> LateUploads
+    {
+        get
+        {
+            var data = new TheoryData<Source, string, string>();
+            foreach (var source in Enum.GetValues<Source>())
+            {
+                Add(source, SplitOverUploads, Splits);
+                Add(source, InOneUpload, late => [string.Join(' ', late)]);
+            }
+
+            Add(Source.Treatments, AtOneInstant, Splits);
+            return data;
+
+            void Add(
+                Source source, (string[] Stored, string[] Late, (int, int)[] Expected)[] histories,
+                Func<string[], IEnumerable<string>> uploadsOf)
+            {
+                foreach (var (stored, late, expected) in histories)
+                {
+                    foreach (var uploads in Permutations(late).SelectMany(uploadsOf))
+                        data.Add(source, $"{string.Join(" | ", stored)} | {uploads}", Text(expected));
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(LateUploads))]
+    public async Task LateEvents_InAnySplitIntoUploads_GiveTheSameSuspendedTime(Source source, string uploads, string expected)
+    {
+        using var pump = new Pump(source);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        var spans = await pump.SuspensionsAsync();
+        Text(Joined(spans)).Should().Be(expected);
+        spans.Zip(spans.Skip(1)).Where(pair => !(pair.First.End <= pair.Second.Start)).Should().BeEmpty("no suspension overlaps the next");
+    }
+
+    /// <summary>
+    /// The spans of an upload that holds a late resume and other events. A stored suspend opens nothing past the cut,
+    /// where a later resume of the upload would end it. At one instant the resume folds first, in either order of the
+    /// upload, whether a resume or the store ended the suspension that was cut. The last upload cuts nothing: of its
+    /// two suspends before a stored suspension, the first ends where the second starts.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 | R60 | S50 | S55 | R40 R90", "0-40 50-60")]
+    [InlineData("S0 | R60 | S50 | R40 S45 R90", "0-40 45-60")]
+    [InlineData("S0 | S60 | R90 | S50 | R40 S55 R55", "0-40 50-55 55-60 60-90")]
+    [InlineData("S0 | S60 | R90 | S50 | R40 R55 S55", "0-40 50-55 55-60 60-90")]
+    [InlineData("S0 | R60 | R40 S55 R55", "0-40 55-60")]
+    [InlineData("S0 | R60 | R40 R55 S55", "0-40 55-60")]
+    [InlineData("S0 | S60 | R90 | S50 | S55 | R40 R57", "0-40 50-55 55-57 60-90")]
+    [InlineData("S70 | S10 S20 R40", "10-20 20-40 70-open")]
+    public async Task ALateUploadOfSeveralEvents_GivesTheseSpans(string uploads, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>
@@ -132,7 +225,7 @@ public class PumpSuspensionFoldSequenceTests
             foreach (var (events, expected) in histories)
             {
                 foreach (var order in Permutations(events))
-                    data.Add(source, string.Join(' ', order), Text([.. expected.Select(e => (e.Item1, (int?)e.Item2))]));
+                    data.Add(source, string.Join(' ', order), Text(expected));
             }
         }
 
@@ -144,6 +237,15 @@ public class PumpSuspensionFoldSequenceTests
             ? [events]
             : events.SelectMany((first, i) =>
                 Permutations([.. events.Where((_, other) => other != i)]).Select(rest => (string[])[first, .. rest]));
+
+    /// <summary>Every split of <paramref name="events"/>, in their order, into uploads.</summary>
+    private static IEnumerable<string> Splits(string[] events) =>
+        events.Length == 1
+            ? events
+            : Splits(events[1..]).SelectMany(rest => (string[])[$"{events[0]} {rest}", $"{events[0]} | {rest}"]);
+
+    private static string Text((int Start, int End)[] spans) =>
+        Text([.. spans.Select(s => (s.Start, (int?)s.End))]);
 
     private static string Text(IReadOnlyList<(int Start, int? End)> spans) =>
         string.Join(' ', spans.Select(s => $"{s.Start}-{s.End?.ToString() ?? "open"}"));
@@ -173,8 +275,8 @@ public class PumpSuspensionFoldSequenceTests
         private readonly SqliteTestDatabase _db;
         private readonly NocturneDbContext _context;
         private readonly StateSpanRepository _spans;
-        private readonly TreatmentDecomposer _treatments;
-        private readonly DeviceStatusDecomposer _statuses;
+        private readonly Func<IReadOnlyList<Treatment>, Task> _uploadTreatments;
+        private readonly Func<IReadOnlyList<DeviceStatus>, Task> _uploadStatuses;
 
         public Pump(Source source)
         {
@@ -186,8 +288,8 @@ public class PumpSuspensionFoldSequenceTests
             var audit = new AuditContext();
             _spans = new StateSpanRepository(contexts, dedup, audit, NullLogger<StateSpanRepository>.Instance);
             var service = new StateSpanService(_spans, NullLogger<StateSpanService>.Instance);
-            _treatments = TreatmentDecomposerDoubles.Stored(contexts, dedup, audit, stateSpans: service, time: _clock);
-            _statuses = DeviceStatusDecomposerDoubles.Stored(contexts, audit, stateSpans: service, time: _clock);
+            _uploadTreatments = TreatmentDecomposerDoubles.StoredUploads(contexts, dedup, audit, service, _clock);
+            _uploadStatuses = DeviceStatusDecomposerDoubles.StoredUploads(contexts, audit, service, _clock);
         }
 
         public void Dispose()
@@ -196,38 +298,43 @@ public class PumpSuspensionFoldSequenceTests
             _db.Dispose();
         }
 
-        /// <summary>Sends each event on its own, all after the last of them happened.</summary>
-        public async Task ArriveLateAsync(params string[] events)
+        /// <summary>Sends each upload, all after the last event of them happened.</summary>
+        public async Task ArriveLateAsync(params string[] uploads)
         {
-            foreach (var (pumpEvent, i) in events.Select((e, i) => (e, i)))
-                await ArriveAsync(120 + (10 * i), pumpEvent);
+            foreach (var (upload, i) in uploads.Select((u, i) => (u, i)))
+                await ArriveAsync(120 + (10 * i), upload);
         }
 
-        public async Task ArriveAsync(int arrived, string pumpEvent)
+        /// <summary>Sends <paramref name="upload"/>, its events separated by spaces.</summary>
+        public async Task ArriveAsync(int arrived, string upload)
         {
             _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(arrived)));
-            var suspend = pumpEvent[0] == 'S';
-            var mills = new DateTimeOffset(T.AddMinutes(int.Parse(pumpEvent[1..]))).ToUnixTimeMilliseconds();
+            var events = upload.Split(' ');
             if (_source == Source.Treatments)
-            {
-                await _treatments.DecomposeBatchAsync(
-                    [new Treatment { Id = pumpEvent, EventType = suspend ? "Pump Suspend" : "Pump Resume", Mills = mills }],
-                    WriteOrigin.Live, default, new TreatmentDecomposition());
-                return;
-            }
-
-            await _statuses.DecomposeBatchAsync(
-                [
-                    new DeviceStatus
-                    {
-                        Id = pumpEvent,
-                        Mills = mills,
-                        Device = "openaps://test",
-                        Pump = new PumpStatus { Status = new PumpStatusDetails { Suspended = suspend } },
-                    },
-                ],
-                null, WriteOrigin.Live);
+                await _uploadTreatments([.. events.Select(TreatmentOf)]);
+            else
+                await _uploadStatuses([.. events.Select(StatusOf)]);
         }
+
+        private static Treatment TreatmentOf(string pumpEvent) => new()
+        {
+            Id = pumpEvent,
+            EventType = IsSuspend(pumpEvent) ? "Pump Suspend" : "Pump Resume",
+            Mills = MillsOf(pumpEvent),
+        };
+
+        private static DeviceStatus StatusOf(string pumpEvent) => new()
+        {
+            Id = pumpEvent,
+            Mills = MillsOf(pumpEvent),
+            Device = "openaps://test",
+            Pump = new PumpStatus { Status = new PumpStatusDetails { Suspended = IsSuspend(pumpEvent) } },
+        };
+
+        private static bool IsSuspend(string pumpEvent) => pumpEvent[0] == 'S';
+
+        private static long MillsOf(string pumpEvent) =>
+            new DateTimeOffset(T.AddMinutes(int.Parse(pumpEvent[1..]))).ToUnixTimeMilliseconds();
 
         /// <summary>Stores an open suspension as another writer does.</summary>
         public async Task StoreOtherSuspensionAsync(string id, int arrived, int start)

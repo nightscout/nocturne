@@ -134,7 +134,8 @@ internal sealed class PumpSuspensionEnds(
 
     /// <summary>
     /// Records the ends the store gives when it inserts <paramref name="span"/>, a suspension the fold opens: each
-    /// open suspension before it ends at its start, and it ends at the first suspension that follows it. When a
+    /// suspension before it that is open at its start (<see cref="OpenAt"/>) ends there, one the store was to end later
+    /// included, and it ends at the first suspension that follows it. When a
     /// record's end comes sooner, or no suspension follows it, it takes that end instead: its
     /// <see cref="CarriedEnd"/>, which the record that ended the cut suspension gave it, or where
     /// <paramref name="resume"/>, its own resume, ends a span <paramref name="suspend"/> opened
@@ -143,7 +144,7 @@ internal sealed class PumpSuspensionEnds(
     public void Open(
         StateSpan span, PumpModeSpanClock.Transition suspend, PumpModeSpanClock.Transition? resume = null)
     {
-        foreach (var open in pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp < span.StartTimestamp).ToList())
+        foreach (var open in pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp < span.StartTimestamp && OpenAt(s, span.StartTimestamp)).ToList())
             _storeEnds[open] = span.StartTimestamp;
 
         var storeEnd = StoreEnd(span.State, span.StartTimestamp);

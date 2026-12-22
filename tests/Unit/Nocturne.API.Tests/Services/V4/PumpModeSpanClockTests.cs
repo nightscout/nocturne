@@ -392,6 +392,30 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>
+    /// A suspension the fold opens ends one it opened before, which the store was to end at a later suspension, where
+    /// it starts.
+    /// </summary>
+    [Fact]
+    public void AnOpenedSuspension_EndsOneTheStoreWasToEndLater()
+    {
+        var next = Ended(Suspended);
+        next.StartTimestamp = Arrived.AddMinutes(60);
+        next.EndTimestamp = Arrived.AddMinutes(90);
+        var pumpModes = new List<StateSpan> { next };
+        var ends = new PumpSuspensionEnds(pumpModes, [], []);
+        var first = Span(Arrived.AddMinutes(10), Arrived.AddHours(2));
+        ends.Open(first, new(first.StartTimestamp, Arrived.AddHours(2)));
+        pumpModes.Add(first);
+        ends.EndOf(first).Should().Be(Arrived.AddMinutes(60));
+
+        var second = Span(Arrived.AddMinutes(20), Arrived.AddHours(2));
+        ends.Open(second, new(second.StartTimestamp, Arrived.AddHours(2)));
+
+        ends.EndOf(first).Should().Be(Arrived.AddMinutes(20));
+        ends.EndOf(second).Should().Be(Arrived.AddMinutes(60));
+    }
+
+    /// <summary>
     /// A suspension the fold ends at its own start ends nothing: the store releases a suspension it ended there,
     /// and ends one it was to end there at the next suspension after it instead.
     /// </summary>
