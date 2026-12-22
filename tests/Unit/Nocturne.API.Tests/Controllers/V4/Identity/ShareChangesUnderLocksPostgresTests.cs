@@ -409,6 +409,27 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await StateAsync(s)).Should().Be(before);
     }
 
+    [Theory]
+    [InlineData(Act.Rotate)]
+    [InlineData(Act.GiveFullHistory)]
+    public async Task A_caller_can_only_share_the_categories_they_can_read_when_the_link_gained_one_meanwhile(Act act)
+    {
+        var s = await SeedAsync("gained", [Scope.SharingManage, Scope.GlucoseRead]);
+        var hash = (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash;
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(
+            s, s.Public,
+            async () => await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]),
+            () => RunAsync(act, request));
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be(GrantCeilingViolation.ExceedsGranter);
+        (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash.Should().Be(hash);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).FullHistory.Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_limited_caller_turns_on_a_link_that_had_full_history_before_it_was_turned_off()
     {

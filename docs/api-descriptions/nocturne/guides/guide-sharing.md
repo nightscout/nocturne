@@ -24,6 +24,7 @@ A share link is a host name: `https://<token>.share.<base-domain>`. A request to
 - The link shows the last 24 hours, unless the owner turns on full history.
 - `POST /api/v4/share/rotate` replaces the token. The old link stops working.
 - `DELETE /api/v4/share` turns the link off. While it is off, `fullHistory` is false. If you turn it on again, the new link does not keep the categories or the full history of the old link.
+- A person can only share the categories that they can read. If the link shares another category, they cannot show the link, replace it or turn on full history. `GET /api/v4/share` lists those categories in `callerMayNotShareScopes`.
 
 ## Guest link
 

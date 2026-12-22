@@ -12,8 +12,8 @@ public static class ShareChanges
     public static Task<ShareLinkDto> DisableAsync(this IShareLinkService shares, Guid tenantId) =>
         shares.DisableAsync(tenantId, caller: null);
 
-    public static Task<ShareLinkDto> SetFullHistoryAsync(this IShareLinkService shares, Guid tenantId, bool fullHistory) =>
-        shares.SetFullHistoryAsync(tenantId, fullHistory, caller: null);
+    public static async Task<ShareLinkDto> SetFullHistoryAsync(this IShareLinkService shares, Guid tenantId, bool fullHistory) =>
+        (await shares.SetFullHistoryAsync(tenantId, fullHistory, allows: null, caller: null))!;
 
     public static async Task<ShareLinkDto> SetScopesAsync(
         this IShareLinkService shares, Guid tenantId, IReadOnlyList<string> scopes) =>

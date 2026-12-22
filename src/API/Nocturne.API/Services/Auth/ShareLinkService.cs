@@ -69,9 +69,11 @@ public interface IShareLinkService : ITenantAppearanceReader
     /// <inheritdoc cref="SetScopesAsync" path="/exception"/>
     Task<ShareLinkDto> DisableAsync(Guid tenantId, CallerStanding? caller, CancellationToken ct = default);
 
-    /// <inheritdoc cref="SetScopesAsync" path="/exception"/>
-    Task<ShareLinkDto> SetFullHistoryAsync(
-        Guid tenantId, bool fullHistory, CallerStanding? caller, CancellationToken ct = default);
+    /// <summary>Choose whether anonymous viewers see full history or only the last 24 hours.</summary>
+    /// <inheritdoc cref="SetScopesAsync"/>
+    Task<ShareLinkDto?> SetFullHistoryAsync(
+        Guid tenantId, bool fullHistory, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Replace the data categories anonymous viewers can see. <paramref name="scopes"/> must be a
@@ -168,13 +170,12 @@ public sealed class ShareLinkService : IShareLinkService
             await share.TenantRows.SetShareTokenAsync(
                 tenantId, new ShareTokenState(CredentialHash.ShareToken(minted), EncryptToken(minted), now), token);
 
-            // On first enable, seed the default public scopes (glucose reads alone) as direct
-            // permissions on the Public subject, and default to a 24-hour window. Re-rotation only
-            // swaps the token: the owner's chosen scopes and window are preserved.
+            // On first enable, leave the Public subject with the default public scopes alone, and
+            // default to a 24-hour window. Re-rotation only swaps the token: the owner's chosen
+            // scopes and window are preserved.
             if (share.Tenant.ShareTokenHash is null)
             {
-                await share.Members.SetDirectPermissionsAsync(
-                    tenantId, publicMemberId, [.. Scope.DefaultPublicShareScopes], now, token);
+                await ReplaceAccessAsync(share, Scope.DefaultPublicShareScopes, token);
                 await share.Members.SetLimitTo24HoursAsync(tenantId, publicMemberId, true, now, token);
             }
 
@@ -193,14 +194,15 @@ public sealed class ShareLinkService : IShareLinkService
         }, ct))!;
 
     /// <inheritdoc />
-    public async Task<ShareLinkDto> SetFullHistoryAsync(
-        Guid tenantId, bool fullHistory, CallerStanding? caller, CancellationToken ct = default) =>
-        (await ChangeAsync(tenantId, allows: null, caller, async (share, token) =>
+    public Task<ShareLinkDto?> SetFullHistoryAsync(
+        Guid tenantId, bool fullHistory, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default) =>
+        ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
             await share.Members.SetLimitTo24HoursAsync(
                 tenantId, share.PublicMemberId, !fullHistory, DateTime.UtcNow, token);
             return null;
-        }, ct))!;
+        }, ct);
 
     /// <inheritdoc />
     public async Task<ShareLinkDto?> SetScopesAsync(

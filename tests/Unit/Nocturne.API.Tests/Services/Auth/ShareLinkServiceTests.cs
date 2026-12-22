@@ -438,6 +438,18 @@ public sealed class ShareLinkServiceTests : IDisposable
         (await GetPublicMemberAsync()).LimitTo24Hours.Should().BeTrue();
     }
 
+    /// <summary>The seeded Public subject holds the Clinician role, which reads more than a new link shares.</summary>
+    [Fact]
+    public async Task A_new_link_shares_the_default_categories_alone_when_the_public_member_held_a_role()
+    {
+        var read = await _service.GetAsync(TenantId);
+
+        var on = await _service.RotateAsync(TenantId);
+
+        on.Scopes.Should().BeEquivalentTo(read.NewLinkScopes);
+        (await GetPublicMemberAsync()).MemberRoles.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Full_history_chosen_while_the_link_is_off_does_not_reach_the_next_link()
     {

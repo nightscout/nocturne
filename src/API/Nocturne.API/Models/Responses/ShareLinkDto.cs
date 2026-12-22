@@ -71,4 +71,11 @@ public class ShareLinkDto
     /// take a category away from it but not add one. Set by the plain read only.
     /// </summary>
     public bool CallerMayNotAddScopes { get; set; }
+
+    /// <summary>
+    /// The categories of <see cref="ShareableScopes"/> that the caller cannot share, since a caller can only share the
+    /// categories they can read. While the link shares one of them, or a new link would, the caller cannot show the
+    /// link, make a new one or give it full history. Set by the plain read only.
+    /// </summary>
+    public List<string> CallerMayNotShareScopes { get; set; } = [];
 }
