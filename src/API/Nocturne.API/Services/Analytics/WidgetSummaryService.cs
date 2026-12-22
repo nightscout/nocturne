@@ -53,6 +53,12 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     private const long MinuteMills = 60_000;
 
+    /// <summary>
+    /// The most readings read for an hour of history, the newest kept: twice those of a one-minute sensor, as
+    /// the chart allows (<see cref="Nocturne.API.Services.ChartData.Stages.DataFetchStage"/>).
+    /// </summary>
+    private const int MaxReadingsPerHour = 120;
+
     /// <summary>How old the newest cycle may be before the tenant is read as having no loop.</summary>
     private const long LoopRecentMills = 6 * 60 * MinuteMills;
 
@@ -109,19 +115,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        var entryCount = hours > 0 ? (hours * 12) + 1 : 1; // 12 readings per hour (5-minute intervals)
-        // Meter and calibration entries are not CGM readings, so they never become the current reading.
-        var entries = (await _entryService.QueryEntriesAsync(
-            new EntryQuery
-            {
-                Type = "sgv",
-                Count = entryCount,
-                ToMills = DeviceClockSkew.LatestCredible(currentTime.ToUtcDateTime()).ToMills(),
-            },
-            cancellationToken)).ToList();
-
-        // Process glucose readings
-        ProcessGlucoseReadings(response, entries, hours, currentTime);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken));
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
         await FillCurrentDeltaAsync(response, cancellationToken);
 
@@ -159,37 +153,49 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// Process glucose readings into the widget format
+    /// The sensor readings of the last <paramref name="hours"/>, newest first. The newest reading alone when
+    /// <paramref name="hours"/> is 0 or holds none, since the current reading is served however old it is.
     /// </summary>
-    private void ProcessGlucoseReadings(
-        V4SummaryResponse response,
-        List<Entry> entries,
-        int hours,
-        long currentTime
-    )
+    private async Task<List<Entry>> ReadGlucoseAsync(int hours, long now, CancellationToken cancellationToken)
+    {
+        // Meter and calibration entries are not CGM readings, so they never become the current reading.
+        var newest = new EntryQuery
+        {
+            Type = "sgv",
+            Count = 1,
+            ToMills = DeviceClockSkew.LatestCredible(now.ToUtcDateTime()).ToMills(),
+        };
+        if (hours > 0)
+        {
+            var window = newest with { FromMills = now - (hours * 60 * MinuteMills), Count = hours * MaxReadingsPerHour };
+            var readings = (await _entryService.QueryEntriesAsync(window, cancellationToken)).ToList();
+            if (readings.Count > 0)
+            {
+                return readings;
+            }
+        }
+
+        return (await _entryService.QueryEntriesAsync(newest, cancellationToken)).ToList();
+    }
+
+    /// <summary>
+    /// Sets the newest of <paramref name="entries"/> as the current reading and the others as the history.
+    /// </summary>
+    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries)
     {
         if (!entries.Any())
         {
             return;
         }
 
-        // Entries are typically ordered newest first, so the first entry is current
         var currentEntry = entries.First();
         response.Current = MapEntryToGlucoseReading(currentEntry);
 
-        // If hours > 0, include history (excluding current)
-        if (hours > 0)
-        {
-            var cutoffMills = currentTime - (hours * 60 * 60 * 1000L);
-
-            // Filter entries within the time range and exclude the current reading
-            var historyEntries = entries
-                .Where(e => e.Mills >= cutoffMills && e.Id != currentEntry.Id)
-                .OrderBy(e => e.Mills) // Order oldest to newest for history
-                .ToList();
-
-            response.History = historyEntries.Select(MapEntryToGlucoseReading).ToList();
-        }
+        response.History = entries
+            .Where(e => e.Id != currentEntry.Id)
+            .OrderBy(e => e.Mills)
+            .Select(MapEntryToGlucoseReading)
+            .ToList();
     }
 
     private async Task ClassifyCurrentReadingAsync(

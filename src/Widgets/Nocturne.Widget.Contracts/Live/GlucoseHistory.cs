@@ -9,10 +9,10 @@ public static class GlucoseHistory
     /// The readings of <paramref name="summary"/>, oldest first, in place of every shown reading in their range.
     /// </summary>
     /// <remarks>
-    /// The server sends at most twelve readings per hour asked for, plus one. A sensor that reads each minute
-    /// fills that in far less than <paramref name="hours"/>, so when the summary is full, the shown readings
-    /// from before its first one stay. They are for drawing only: a correction to one of them is not seen, so
-    /// no number may be taken from them.
+    /// An older server sends the newest twelve readings per hour asked for, plus one, and never more. A sensor
+    /// that reads each minute fills that in far less than <paramref name="hours"/>, so when the summary holds
+    /// exactly that many, the shown readings from before its first one stay. They are for drawing only: a
+    /// correction to one of them is not seen, so no number may be taken from them.
     /// </remarks>
     public static IReadOnlyList<V4GlucoseReading> Merge(
         IReadOnlyList<V4GlucoseReading> shown, V4SummaryResponse summary, int hours)
@@ -27,7 +27,7 @@ public static class GlucoseHistory
         }
 
         fresh.Sort((a, b) => a.Mills.CompareTo(b.Mills));
-        if (fresh.Count == 0 || sent < (hours * 12) + 1)
+        if (fresh.Count == 0 || sent != (hours * 12) + 1)
             return fresh;
 
         var windowStart = summary.ServerMills - (hours * 60 * 60 * 1000L);

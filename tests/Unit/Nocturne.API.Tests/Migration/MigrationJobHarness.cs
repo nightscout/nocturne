@@ -114,6 +114,7 @@ internal static class MigrationJobHarness
     /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
     /// <param name="activityPages">Receives every activity the import hands the decomposer.</param>
     /// <param name="processing">The purifier the import writes through; a mock that changes nothing when omitted.</param>
+    /// <param name="activityOutcome">What the activity decomposer reports for each page; empty when omitted.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
@@ -124,7 +125,8 @@ internal static class MigrationJobHarness
         Action<DbContextOptionsBuilder>? database = null,
         List<string?>? deviceStatusSources = null,
         List<Activity>? activityPages = null,
-        IDocumentProcessingService? processing = null)
+        IDocumentProcessingService? processing = null,
+        Func<IReadOnlyList<Activity>, ActivityDecomposition>? activityOutcome = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -162,7 +164,7 @@ internal static class MigrationJobHarness
             .ReturnsAsync((IReadOnlyList<Activity> page, WriteOrigin _, CancellationToken _) =>
             {
                 activityPages?.AddRange(page);
-                return new ActivityDecomposition();
+                return activityOutcome?.Invoke(page) ?? new ActivityDecomposition();
             });
 
         return new ServiceCollection()

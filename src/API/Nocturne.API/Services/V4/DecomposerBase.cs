@@ -344,6 +344,13 @@ public abstract class DecomposerBase
     protected static bool CountsInsulinNotTaken => NightscoutImport.IsUnderWay;
 
     /// <summary>
+    /// Whether the write under way leaves out and counts a record that carries no time of its own
+    /// (<see cref="DecompositionResult.SkippedUndated"/>), as an import does: the time it arrives is not the
+    /// record's. An upload or a connector's read is dated by its receipt.
+    /// </summary>
+    protected static bool SkipsUndated => NightscoutImport.IsUnderWay;
+
+    /// <summary>
     /// Points each incoming document at the stored record it came from, before the legacy-id
     /// upserts run: <see cref="PlanStoredIdentitiesAsync"/>, then
     /// <see cref="ApplyStoredIdentitiesAsync"/>.
