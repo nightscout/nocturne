@@ -12,19 +12,15 @@ export type Block = {
 
 // A fence of three or more backticks, indented at most three spaces, closed by a fence at least
 // as long. A page that fences a block another way is rendered by Scalar but not found here, and
-// the plugin then leaves the blocks of that name alone.
-const FENCE = new RegExp(
-  String.raw`^ {0,3}(\`{3,})(${BLOCK_NAMES.join('|')})(?:[ \t]+([^\n]*))?\n([\s\S]*?)^ {0,3}\1\`*[ \t]*$`,
-  'gm',
-);
+// the plugin then leaves the blocks of that name alone. The names are those of BLOCK_NAMES.
+const FENCE = /^ {0,3}(`{3,})(callout|scopes|resources)(?![^ \t\n])([^\n]*)\n([\s\S]*?)^ {0,3}\1`*[ \t]*$/gm;
 
 /** The blocks of a markdown source, in order. Scalar keeps that order in the rendered page. */
 export function parseBlocks(source: string): Block[] {
-  return [...source.replace(/\r\n/g, '\n').matchAll(FENCE)].map(([, , name, argument, body]) => ({
-    name: name as BlockName,
-    argument: (argument ?? '').trim(),
-    body: body.trim(),
-  }));
+  return [...source.replace(/\r\n/g, '\n').matchAll(FENCE)].flatMap(([, , language, argument, body]) => {
+    const name = BLOCK_NAMES.find((candidate) => candidate === language);
+    return name ? [{ name, argument: argument.trim(), body: body.trim() }] : [];
+  });
 }
 
 /**
