@@ -104,7 +104,7 @@ public sealed class CurrentBasalReader(
         var piece = StatisticsService
             .ClipOverlappingTempBasals(tempBasals, suspensions, now + 1)
             .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
-        var pumpRate = piece?.Origin == TempBasalOrigin.Suspended ? 0 : piece?.Rate;
+        var pumpRate = piece?.DeliveredRate();
         if (piece is not null && pumpRate is null)
         {
             return null;

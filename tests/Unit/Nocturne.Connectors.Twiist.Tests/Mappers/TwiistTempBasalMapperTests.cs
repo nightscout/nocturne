@@ -87,12 +87,29 @@ public class TwiistTempBasalMapperTests
     [Theory]
     [InlineData("0.4", 0.4)]
     [InlineData("1.25", 1.25)]
-    [InlineData(null, 0.0)]
-    [InlineData("", 0.0)]
-    [InlineData("not-a-number", 0.0)]
-    public void ParseScheduledRate_HandlesStringifiedNumbersAndJunk(string? input, double expected)
+    [InlineData("0", 0.0)]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("not-a-number", null)]
+    [InlineData("NaN", null)]
+    [InlineData("-0.4", null)]
+    public void ParseScheduledRate_HandlesStringifiedNumbersAndJunk(string? input, double? expected)
     {
-        _mapper.ParseScheduledRate(input).Should().BeApproximately(expected, 0.0001);
+        _mapper.ParseScheduledRate(input).Should().Be(expected);
+    }
+
+    [Fact]
+    public void MapTempBasals_WithoutAScheduledRate_LeavesTheRateUnknown()
+    {
+        var start = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var blob = BuildBlob((start, start.AddMinutes(5), -0.40));
+
+        var basal = _mapper.MapTempBasals(blob, scheduledRate: null).Should().ContainSingle().Subject;
+
+        basal.Rate.Should().BeNull();
+        basal.ScheduledRate.Should().BeNull();
+        basal.EndTimestamp.Should().Be(start.AddMinutes(5));
+        basal.Origin.Should().Be(TempBasalOrigin.Algorithm);
     }
 
     /// <summary>

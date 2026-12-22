@@ -279,6 +279,32 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     }
 
     /// <remarks>
+    ///     The temporary basal at 11:00 comes back with no rate and no duration, at the start of a scheduled one, so
+    ///     it is left out of the batch. The one at 11:30 is gone from Glooko.
+    /// </remarks>
+    [Theory]
+    [InlineData(Api.V2)]
+    [InlineData(Api.V3)]
+    [InlineData(Api.Ssv2)]
+    public async Task A_record_left_out_for_a_known_one_keeps_its_stored_span_and_stops_no_other_delete(Api api)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11, 12];
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5, 11, 11.5];
+        await SyncAsync(api, ranged: true);
+
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5];
+        _unreadable[GlookoConstants.TemporaryBasalsPath] =
+            api == Api.V3 ? new { x = Unix(11) } : new { timestamp = Wall(11) };
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        string TemporaryId(double hour) => api == Api.V3
+            ? GlookoTempBasalId.V3Temporary.Of(Unix(hour))
+            : Id(GlookoTempBasalId.V2Temporary, hour);
+        (await IdsAsync(deleted: true)).Should().Equal(TemporaryId(11.5));
+        (await IdsAsync(deleted: false)).Should().HaveCount(5).And.Contain(TemporaryId(11));
+    }
+
+    /// <remarks>
     ///     Sydney is 11 hours ahead, so the second read asks from hour -13 and does not hold the span at -20, whose
     ///     stored time lies among the times of the spans it does hold.
     /// </remarks>

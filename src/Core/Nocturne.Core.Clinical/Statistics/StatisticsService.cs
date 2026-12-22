@@ -2612,7 +2612,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var bound = tb.EndMills is null
                     ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
                     : untilMills;
-                var isOpenUnknown = tb is { EndMills: null, Rate: null, Origin: not TempBasalOrigin.Suspended };
+                var isOpenUnknown = tb.EndMills is null && tb.DeliveredRate() is null;
                 if (isOpenUnknown)
                     bound = Math.Min(bound, suspensions.NextRecordedChange(tb.StartMills));
                 var declaredEnd = tb.EndMills ?? Math.Max(bound, tb.StartMills);
