@@ -19,7 +19,7 @@ public class TenantLoggingJobsTests
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TenantContext Tenant = new(Guid.CreateVersion7(), "clinic-a", "Clinic A", true, IsDemo: false);
 
-    private static JobRun RunFor(TenantContext? tenant, params (Type Service, object Instance)[] services)
+    private static JobRun RunFor(TenantContext tenant, params (Type Service, object Instance)[] services)
     {
         var collection = new ServiceCollection();
         foreach (var (service, instance) in services)
@@ -47,15 +47,6 @@ public class TenantLoggingJobsTests
             RunFor(Tenant, (typeof(IDuplicateReconciler), Reconciler().Object)), CancellationToken.None);
 
         logger.Messages.Should().ContainSingle().Which.Should().Contain("clinic-a").And.Contain("3 groups merged");
-    }
-
-    [Fact]
-    public async Task The_reconciliation_job_finishes_a_run_with_no_tenant()
-    {
-        var outcome = await new DeduplicationReconciliationJob(new ListLogger<DeduplicationReconciliationJob>()).RunAsync(
-            RunFor(null, (typeof(IDuplicateReconciler), Reconciler().Object)), CancellationToken.None);
-
-        outcome.Should().Be(JobOutcome.Resume(null, Now + DeduplicationReconciliationJob.Interval));
     }
 
     [Fact]
@@ -87,19 +78,6 @@ public class TenantLoggingJobsTests
     }
 
     [Fact]
-    public async Task The_flag_audit_job_finishes_a_run_with_no_tenant()
-    {
-        var reconciler = new Mock<IDuplicateReconciler>();
-        reconciler.Setup(r => r.AuditDuplicateFlagsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new DuplicateFlagDrift(RecordType.SensorGlucose, 1, 0, 1)]);
-
-        var outcome = await new DuplicateFlagAuditJob(new ListLogger<DuplicateFlagAuditJob>()).RunAsync(
-            RunFor(null, (typeof(IDuplicateReconciler), reconciler.Object)), CancellationToken.None);
-
-        outcome.Should().Be(JobOutcome.Resume(null, Now + DuplicateFlagAuditJob.Interval));
-    }
-
-    [Fact]
     public async Task The_stream_recompute_job_logs_the_tenant_slug_when_readings_changed()
     {
         var glucose = new Mock<ISensorGlucoseRepository>();
@@ -113,14 +91,14 @@ public class TenantLoggingJobsTests
     }
 
     [Fact]
-    public async Task The_stream_recompute_job_logs_nothing_when_no_reading_changed_and_finishes_with_no_tenant()
+    public async Task The_stream_recompute_job_logs_nothing_when_no_reading_changed()
     {
         var glucose = new Mock<ISensorGlucoseRepository>();
         glucose.Setup(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(0);
         var logger = new ListLogger<GlucoseStreamRecomputeJob>();
 
         var outcome = await new GlucoseStreamRecomputeJob(logger).RunAsync(
-            RunFor(null, (typeof(ISensorGlucoseRepository), glucose.Object)), CancellationToken.None);
+            RunFor(Tenant, (typeof(ISensorGlucoseRepository), glucose.Object)), CancellationToken.None);
 
         logger.Messages.Should().BeEmpty();
         outcome.Should().Be(JobOutcome.Resume(null, Now + GlucoseStreamRecomputeJob.Interval));

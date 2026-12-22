@@ -36,7 +36,7 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var encryption = run.Services.GetRequiredService<ISecretEncryptionService>();
         if (!encryption.IsConfigured)
             return JobOutcome.Resume(null, run.StartedAt + MissingKeyRetryAfter);

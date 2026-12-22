@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -27,7 +28,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
     private readonly Mock<IStateSpanRepository> _store = new();
     private readonly Mock<IDeviceStatusService> _statuses = new();
     private readonly Mock<ITreatmentService> _treatments = new();
-    private readonly Mock<ILogger<RefoldCareLinkPumpClockSpansJob>> _logger = new();
+    private readonly ListLogger<RefoldCareLinkPumpClockSpansJob> _written = new();
     private readonly List<string> _calls = [];
     private DateTime? _windowFrom;
 
@@ -85,11 +86,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
             JobOutcome.Resume(null, new DateTimeOffset(Now) + PumpModeSpanRefold.PendingRecheck));
 
         _calls.Should().BeEmpty();
-        _logger.Verify(
-            l => l.Log(
-                LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+        _written.Warnings.Should().ContainSingle();
     }
 
     /// <summary>
@@ -168,6 +165,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         outcome.Should().Be(JobOutcome.Resume(new JobCursor(Id: last, Page: FromMinute), Now));
         _statuses.Verify(s => s.CorrectCareLinkClocksAsync(after, 3, It.IsAny<CancellationToken>()));
         _calls.Should().BeEmpty("the spans are rebuilt once every clock is corrected");
+        _written.Messages.Should().Equal($"Corrected 2 CareLink pump clock(s) for tenant {Tenant.TenantId}");
     }
 
     [Fact]
@@ -248,7 +246,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .AddSingleton(_statuses.Object)
             .AddSingleton(_treatments.Object)
             .BuildServiceProvider();
-        return await new RefoldCareLinkPumpClockSpansJob(_logger.Object, clocksPerRun: clocksPerRun)
+        return await new RefoldCareLinkPumpClockSpansJob(_written, clocksPerRun: clocksPerRun)
             .RunAsync(new JobRun(Tenant, cursor, attempts, provider, new DateTimeOffset(Now)), CancellationToken.None);
     }
 }

@@ -33,7 +33,7 @@ internal sealed class SensorSessionCleanupJob(ILogger<SensorSessionCleanupJob> l
 
         logger.LogInformation(
             "Withdrew {NearRecorded} inferred sensor start(s) beside a recorded one and {OnlyGap} resting on a gap alone for tenant {TenantId}",
-            withdrawn.NearRecorded, withdrawn.OnlyGap, run.Tenant!.TenantId);
+            withdrawn.NearRecorded, withdrawn.OnlyGap, run.RequiredTenant.TenantId);
 
         return JobOutcome.Done;
     }

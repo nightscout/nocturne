@@ -109,8 +109,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
-        if (!run.Tenant.IsActive)
+        var tenantId = run.RequiredTenant.TenantId;
+        if (!run.RequiredTenant.IsActive)
         {
             _wallClock.TryRemove(tenantId, out _);
             _usableLookbacks.TryRemove(tenantId, out _);
