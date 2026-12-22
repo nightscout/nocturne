@@ -290,7 +290,7 @@ public class NightscoutMealCarbsTests
     [Fact]
     public async Task The_retry_one_record_at_a_time_asks_the_source_nothing_again()
     {
-        var harness = new Harness { MealTime = Now.AddHours(-3), CarbsAt = Now.AddHours(-3), SyncFrom = Now.AddHours(-1), RefusesRecentBatches = true };
+        var harness = new Harness { MealTime = Now.AddHours(-3), CarbsAt = Now.AddHours(-3), SyncFrom = Now.AddHours(-1), StoredLatest = Now.AddHours(-1), RefusesRecentBatches = true };
         harness.Upstream.Add(ObjectIdKey, harness.CarbsAt, Carbs);
 
         await harness.SyncAsync();
@@ -313,6 +313,9 @@ public class NightscoutMealCarbsTests
         public DateTime MealTime { get; init; } = MealAt;
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
+
+        /// <summary>The newest treatment stored; with none the sync crawls the whole history and reconciles nothing below it.</summary>
+        public DateTime? StoredLatest { get; init; }
 
         /// <summary>Whether the stored record has carbs, and not only fat or protein.</summary>
         public bool HasCarbs { get; init; } = true;
@@ -393,6 +396,9 @@ public class NightscoutMealCarbsTests
         private NightscoutConnectorService NewService()
         {
             var treatments = new Mock<ITreatmentPublisher>();
+            treatments
+                .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(StoredLatest);
             treatments
                 .Setup(p => p.PublishTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<Treatment> batch, string _, WriteOrigin _, CancellationToken ct) => TakesAsync([.. batch], ct));
