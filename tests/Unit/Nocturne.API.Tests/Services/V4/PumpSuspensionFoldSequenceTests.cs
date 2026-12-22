@@ -216,6 +216,94 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// A suspend folded late, inside a suspension that ended, runs from that end to its own resume. A later upload with
+    /// a resume that cuts that suspension, or a suspend dated in the moved span, takes that time back, and the suspend
+    /// opens again at its own time when the cut leaves it uncovered.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90", "0-60 60-90")]
+    [InlineData("S0 R60 | S50 R90 | R40", "0-40 50-60")]
+    [InlineData("S0 | R60 | S50 | R90 | R40", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | R55", "0-55 60-60")]
+    [InlineData("S0 R60 | S50 R90 | S80", "0-60 60-60 80-90")]
+    [InlineData("S0 R60 | S50 R90 | S80 | S80 S50", "0-60 60-60 80-90")]
+    [InlineData("S0 R60 | S50 R90 | R40 S50", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | S50 R40", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | R40 S70", "0-40 50-60 70-90")]
+    [InlineData("S0 R60 | S50 R90 | S70 R40", "0-40 50-60 70-90")]
+    [InlineData("S0 R60 | S50 R90 | R40 R55", "0-40 50-55")]
+    [InlineData("S0 R60 | S50 R90 | R40 R75", "0-40 50-60")]
+    [InlineData("S0 R60 | S55 | S50 R90 | R40 R52", "0-40 50-52 55-60")]
+    [InlineData("S0 R60 | S50 R90 | R40 | R40 S50 R90 S0 R60", "0-40 50-60")]
+    public async Task ASpanMovedPastASuspension_GivesItsTimeUpWhenALaterRecordContradictsIt(string uploads, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// The two orders in which several uploads leave other suspended time than one upload of the same records, which
+    /// <see cref="PumpSuspensionFold"/> names.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90 | S80 | R40", "0-40 60-60 80-90")]
+    [InlineData("R70 | S60 | S0 | S40 R80 | R10", "0-10 60-70 70-80")]
+    public async Task ASpanMovedPastASuspension_InTheOrdersThatStillDiffer_GivesTheseSpans(string uploads, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>A moved span a person ended keeps its time, whichever record contradicts it.</summary>
+    [Theory]
+    [InlineData(75, "R40", "0-40 60-75")]
+    [InlineData(95, "S80", "0-60 60-95")]
+    public async Task ASpanMovedPastASuspension_EndedByHand_KeepsItsTime(int endedAt, string late, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(120, "S0 R60");
+        await pump.ArriveAsync(130, "S50 R90");
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S50"), endedAt);
+
+        await pump.ArriveAsync(140, late);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A late suspend before a stored suspend whose span a person deleted (<c>DEL</c>) ends at the first stored resume
+    /// after both, or at a suspension or a resume of its upload that comes sooner. With no resume stored it stays open.
+    /// </summary>
+    [Theory]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10", "10-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 | 81 S10", "10-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 S40", "10-40 40-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 R15", "10-15")]
+    [InlineData("20 S20 | DEL S20 | 50 S50 | 70 R70 | 80 S10", "10-50 50-70")]
+    [InlineData("20 S20 | DEL S20 | 80 S10", "10-open")]
+    public async Task ALateSuspend_BeforeASuspendWhoseSpanWasDeleted_EndsAtTheStoredResumeAfterIt(string steps, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var step in steps.Split(" | "))
+        {
+            var (when, events) = (step[..step.IndexOf(' ')], step[(step.IndexOf(' ') + 1)..]);
+            if (when == "DEL")
+                await pump.DeleteAsync(events);
+            else
+                await pump.ArriveAsync(int.Parse(when), events);
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>
