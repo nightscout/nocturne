@@ -14,7 +14,8 @@ public interface ISourceOwnedDataPurge
     /// delete so no sync re-imports it, and records one bulk summary per table under the selector's
     /// <see cref="RecordSelector.Scope"/>. The result counts records as
     /// <see cref="ISourceOwnedDataReader.CountsBySourceAsync"/> does, so a profile store that several
-    /// tables hold parts of counts once and every other table counts by its rows.
+    /// tables hold parts of counts once and every other table counts by its rows. An override span that a
+    /// deleted device status opened goes with it, unless a status that stays still carries it.
     /// </summary>
     Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct);
 

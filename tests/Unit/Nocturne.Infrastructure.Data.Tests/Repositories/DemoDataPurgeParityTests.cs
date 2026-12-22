@@ -81,14 +81,14 @@ public class DemoDataPurgeParityTests : IDisposable
 
         return new DemoDataPurgeRepository(
             TenantlessScopeFactory(), TimeProvider.System,
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>());
     }
 
     private DemoDataPurgeRepository ScopePurge() =>
-        new(NewContext().AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), _scopeReads.Object);
+        new(NewContext().AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>(), _scopeReads.Object);
 
     private DemoDataPurgeRepository ScopePurgeOver(NocturneDbContext context) =>
-        new(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), _scopeReads.Object);
+        new(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>(), _scopeReads.Object);
 
     /// <summary>One demo row in every table the demo purge reaches.</summary>
     private void SeedOneDemoRowOfEveryType(bool softDeleted = false)
