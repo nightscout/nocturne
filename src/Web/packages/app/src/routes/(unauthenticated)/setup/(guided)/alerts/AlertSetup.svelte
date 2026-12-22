@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import Check from "@lucide/svelte/icons/check";
@@ -61,7 +62,7 @@
 
   // A test alert reaches this page the way a real alert reaches the app: as an alert on the
   // owner's account that the page raises as a system notification.
-  onMount(listenForAlertNotifications);
+  onMount(() => listenForAlertNotifications(() => page.data.effectivePermissions));
 
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));

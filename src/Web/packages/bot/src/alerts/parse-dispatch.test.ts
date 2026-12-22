@@ -31,19 +31,26 @@ describe("parseChatAlertDispatch", () => {
   });
 
   it("reads what the recipient may change", () => {
-    const recipient = { canSetTherapy: true, hasFullAccess: false };
+    const recipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
 
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
+  });
+
+  it("reads a fact an older API does not send as one the recipient lacks", () => {
+    const recipient = { canSetTherapy: true, hasFullAccess: true };
+
+    expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({ ...recipient, canChangeRule: false });
   });
 
   it.each([
     ["that is absent, as an older API leaves it", undefined],
     ["that is null", null],
     ["with no fields", {}],
-    ["whose fields are not booleans", { canSetTherapy: "true", hasFullAccess: 1 }],
+    ["whose fields are not booleans", { canSetTherapy: "true", canChangeRule: "true", hasFullAccess: 1 }],
   ])("reads a recipient %s as one who can change nothing", (_what, recipient) => {
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({
       canSetTherapy: false,
+      canChangeRule: false,
       hasFullAccess: false,
     });
   });

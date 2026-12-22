@@ -1,5 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { formatLongDate, relativeAge } from "#lib/utils/formatting.js";
@@ -54,9 +56,10 @@
     notification.type === InAppNotificationType.AlertChannelNotSending
   );
   const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
+  const canOpenRule = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read"));
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
-      resolveNotificationLabel(notification.subtitle)
+      resolveNotificationLabel(notification.subtitle, page.data.effectivePermissions)
   );
   const forecastOffSetting = $derived.by(() => {
     const setting = notification.metadata?.["missingSetting"]?.toString();
@@ -228,7 +231,7 @@
         Open the team
       </Button>
     {/if}
-    {#if channelNotice && noticeRuleId}
+    {#if channelNotice && noticeRuleId && canOpenRule}
       <Button
         variant="outline"
         size="sm"
