@@ -6,7 +6,8 @@ namespace Nocturne.API.Services.Treatments;
 /// <summary>
 /// The write-back echoes a pull left out of the treatments it hands on, by the legacy id of the record each
 /// names. The source still serves those records, so a batch written while a scope is open removes none of them
-/// for being absent from it. Ambient for the reason <see cref="UpstreamFingerprintScope"/> is.
+/// for being absent from it. Ambient, so that the service, the store and the decomposer between the publisher
+/// and the batch do not each pass it on.
 /// </summary>
 internal static class EchoedTreatments
 {
