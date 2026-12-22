@@ -309,7 +309,8 @@ internal sealed class GlookoEndpointHandler(
     bool withHistoryMeals = false,
     ExpiredSessionAnswer? expiredFirstSession = null,
     bool withBolusAndGlucose = false,
-    bool withGuidlessFoods = false) : HttpMessageHandler
+    bool withGuidlessFoods = false,
+    bool withoutLgsPlgs = false) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -411,7 +412,7 @@ internal sealed class GlookoEndpointHandler(
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -478,13 +479,15 @@ internal sealed class GlookoEndpointHandler(
     /// change (a device event) and one pump alarm (a system event). The other basal series are sent empty, as
     /// Glooko sends a series without points.
     /// </summary>
-    private static string GraphPayload(Window window, bool withBolusAndGlucose)
+    private static string GraphPayload(Window window, bool withBolusAndGlucose, bool withoutLgsPlgs)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
             Property("reservoirChange", window, at => $"{{\"x\":{Unix(at)},\"label\":\"Reservoir change\"}}"),
             Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"),
-            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]", "\"lgsPlgs\":[]");
+            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]");
+        if (!withoutLgsPlgs)
+            series += ",\"lgsPlgs\":[]";
 
         if (withBolusAndGlucose)
             series += "," + string.Join(",",

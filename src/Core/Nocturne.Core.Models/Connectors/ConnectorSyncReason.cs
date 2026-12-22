@@ -8,7 +8,8 @@ namespace Nocturne.Core.Models.Connectors;
 /// </summary>
 /// <remarks>
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
-/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>).
+/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
+/// recorded by the Glooko connector alone, so its text can name Glooko.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -109,6 +110,18 @@ public enum ConnectorSyncReason
 
     /// <summary>The requested date range is not valid.</summary>
     InvalidRange,
+
+    /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
+    GlookoInsulinHeld,
+
+    /// <summary>The list of time zones the connector keeps for the account does not read, so nothing is stored.</summary>
+    GlookoTimeZonesUnreadable,
+
+    /// <summary>Glooko refused the account profile, and nothing else names the time zone of the account.</summary>
+    GlookoTimeZoneUnknown,
+
+    /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
+    GlookoGlucoseUnitUnknown,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,
