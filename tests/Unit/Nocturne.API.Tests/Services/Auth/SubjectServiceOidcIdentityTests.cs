@@ -165,6 +165,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         row.LastUsedAt.Should().NotBeNull();
         row.Email.Should().Be("new@x");
 
+        (await _db.AuthAuditLog.CountAsync()).Should().Be(0, "the link was there already");
         var count = await _db.SubjectOidcIdentities.CountAsync();
         count.Should().Be(1);
     }

@@ -289,7 +289,10 @@ public interface ISubjectRepository
     Task<OidcIdentityMatch?> FindByOidcIdentityAsync(string oidcSubjectId, string issuer, CancellationToken ct);
 
     /// <summary>Links an OIDC identity to an existing subject and returns its id.</summary>
-    Task<Guid> AddOidcIdentityAsync(NewSubjectOidcIdentity identity, CancellationToken ct);
+    /// <param name="identity">The identity to link.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="audit">What the link's audit row records beyond the identity, when it is not a plain link of the request's tenant.</param>
+    Task<Guid> AddOidcIdentityAsync(NewSubjectOidcIdentity identity, CancellationToken ct, OidcLinkAudit? audit = null);
 
     /// <summary>
     /// Links the first-run setup owner's provider identity as the first credential store, which
@@ -347,7 +350,8 @@ public interface ISubjectRepository
     /// The tenant-scoped tables are read tenant by tenant. A reader whose history is clamped could
     /// not see every row, so for one the answer is always null.
     /// </remarks>
-    Task<Guid?> TakeUnclaimedOidcIdentityAsync(Guid identityId, Guid subjectId, string? email, CancellationToken ct);
+    Task<Guid?> TakeUnclaimedOidcIdentityAsync(
+        Guid identityId, Guid subjectId, string? email, CancellationToken ct, OidcLinkAudit? audit = null);
 
     /// <summary>
     /// Records a sign-in with identity <paramref name="identityId"/> at <paramref name="now"/>, and
@@ -377,10 +381,13 @@ public interface ISubjectRepository
 
     /// <summary>
     /// Removes identity <paramref name="identityId"/> whatever factors its subject is left with,
-    /// for an identity the provider says can never sign in again. A removal the subject asks for
+    /// for an identity Apple says can never sign in again. A removal the subject asks for
     /// goes through <see cref="TryRemoveFactorAsync"/>. False when there is no such identity.
     /// </summary>
-    Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, CancellationToken ct);
+    /// <param name="identityId">The identity to remove.</param>
+    /// <param name="appleEvent">The type of the notification that said so, for the audit row.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, string appleEvent, CancellationToken ct);
 
     /// <summary>
     /// How many primary sign-in factors the subject holds: passkeys plus OIDC identities whose
@@ -402,8 +409,8 @@ public interface ISubjectRepository
     /// <param name="factor">The factor to remove.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <param name="auditTenantId">
-    /// The tenant a passkey's removal is recorded on. Defaults to the request's; pass one for a removal made
-    /// for another tenant. A provider identity's removal is recorded by the caller.
+    /// The tenant the removal is recorded on. Defaults to the request's; pass one for a removal made
+    /// for another tenant.
     /// </param>
     Task<FactorRemovalResult> TryRemoveFactorAsync(
         Guid subjectId, SignInFactor factor, CancellationToken ct, Guid? auditTenantId = null);

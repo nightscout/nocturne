@@ -181,12 +181,16 @@ public static class AuthAuditEventType
     public const string SessionExpired = "session_expired";
 
     /// <summary>
-    /// Event type when an OIDC identity is linked to a subject.
+    /// Event type when an OIDC identity is linked to a subject. The details name the identity's row under
+    /// <c>identityId</c> and its provider's under <c>providerId</c>, never the account at the provider, and
+    /// how it was linked under <c>method</c> when a value of
+    /// <see cref="Nocturne.Core.Models.Authorization.OidcIdentityAuditMethod"/> applies.
     /// </summary>
     public const string OidcIdentityLinked = "oidc_identity_linked";
 
     /// <summary>
-    /// Event type when an OIDC identity is unlinked from a subject.
+    /// Event type when an OIDC identity is unlinked from a subject, recorded as <see cref="OidcIdentityLinked"/>
+    /// is. One removed on a notification from Apple also holds the event under <c>appleEvent</c>.
     /// </summary>
     public const string OidcIdentityUnlinked = "oidc_identity_unlinked";
 

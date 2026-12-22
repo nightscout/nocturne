@@ -181,13 +181,20 @@ public class AppleNotificationService(
         {
             case ConsentRevoked:
                 await subjects.SetProviderRefreshTokenAsync(notification.Sub, provider.IssuerUrl, null, ct);
-                await EndSessionsAsync(identity, notification.Type, AuthAuditEventType.TokenRevoked, ct);
+                await EndSessionsAsync(identity, notification.Type, ct);
+                await auditService.LogAsync(AuthAuditEventType.TokenRevoked, identity.SubjectId, success: true,
+                    detailsJson: JsonSerializer.Serialize(new
+                    {
+                        method = OidcIdentityAuditMethod.AppleNotification,
+                        appleEvent = notification.Type,
+                        identityId = identity.Id,
+                    }));
                 break;
 
             case AccountDeleted:
             case AccountDelete:
-                await subjects.RemoveDeadOidcIdentityAsync(identity.Id, ct);
-                await EndSessionsAsync(identity, notification.Type, AuthAuditEventType.OidcIdentityUnlinked, ct);
+                await subjects.RemoveDeadOidcIdentityAsync(identity.Id, notification.Type, ct);
+                await EndSessionsAsync(identity, notification.Type, ct);
                 break;
 
             case EmailEnabled when !string.IsNullOrEmpty(notification.Email):
@@ -201,13 +208,9 @@ public class AppleNotificationService(
         }
     }
 
-    private async Task EndSessionsAsync(
-        SubjectOidcIdentity identity, string appleEvent, string auditEvent, CancellationToken ct)
+    private async Task EndSessionsAsync(SubjectOidcIdentity identity, string appleEvent, CancellationToken ct)
     {
         var revoked = await sessions.RevokeAllSessionsForSubjectAsync(identity.SubjectId, $"Apple {appleEvent}", ct);
-
-        await auditService.LogAsync(auditEvent, identity.SubjectId, success: true,
-            detailsJson: JsonSerializer.Serialize(new { method = "apple_notification", appleEvent, identityId = identity.Id }));
 
         logger.LogInformation(
             "Apple {Event} notification for subject {SubjectId}: ended {Count} sessions",

@@ -244,6 +244,30 @@ public sealed record NewSubjectOidcIdentity(
     OidcAccountName? AccountName = null,
     string? UpstreamProvider = null);
 
+/// <summary>What the audit row of a link records beside the subject, the actor and the identity.</summary>
+/// <param name="TenantId">The tenant the link is made for, when it is not the request's.</param>
+/// <param name="Method">
+/// How the identity came to be linked (<see cref="OidcIdentityAuditMethod"/>); null for a link the person or
+/// an administrator asked for, and for the identity a new subject is made with.
+/// </param>
+public sealed record OidcLinkAudit(Guid? TenantId = null, string? Method = null);
+
+/// <summary>The values of <c>method</c> in the audit row of a provider identity linked or unlinked.</summary>
+public static class OidcIdentityAuditMethod
+{
+    /// <summary>Linked under a recovery session.</summary>
+    public const string Recovery = "recovery";
+
+    /// <summary>Linked by the account's answer to an offer made because its confirmed address matched.</summary>
+    public const string EmailMatch = "email_match";
+
+    /// <summary>Unlinked because Apple said its account is deleted.</summary>
+    public const string AppleNotification = "apple_notification";
+
+    /// <summary>Unlinked because a new Nocturne Relay identity took the place of one of an earlier client id.</summary>
+    public const string RelayReplaced = "relay_replaced";
+}
+
 /// <summary>An OIDC identity with the subject it links to.</summary>
 public sealed record OidcIdentityMatch(SubjectOidcIdentity Identity, SubjectRecord Subject);
 

@@ -541,6 +541,8 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             .Should().BeNull();
 
         (await SnapshotAsync()).Should().Be(before, "a refused take changes nothing");
+        await using var db = _db.CreateContext();
+        (await db.AuthAuditLog.AsNoTracking().AnyAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked)).Should().BeFalse();
     }
 
     [Fact]
@@ -548,7 +550,8 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
     {
         var (holder, taker, identity) = TakeScene(h => GlobalRole(h, _publicRole));
 
-        var taken = await Subjects().TakeUnclaimedOidcIdentityAsync(identity, taker, "t@x.example", CancellationToken.None);
+        var taken = await Subjects().TakeUnclaimedOidcIdentityAsync(
+            identity, taker, "t@x.example", CancellationToken.None, new OidcLinkAudit(Method: OidcIdentityAuditMethod.Recovery));
 
         taken.Should().NotBeNull();
         (await SubjectExistsAsync(holder)).Should().BeFalse("nothing but its own roles named the holder");
@@ -558,6 +561,9 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         {
             Id = taken, SubjectId = taker, OidcSubjectId = "ext-holder", Email = "t@x.example", ProviderId = _provider,
         });
+        var row = await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked);
+        row.TargetSubjectId.Should().Be(taker);
+        row.DetailsJson.Should().Be($$"""{"identityId":"{{taken}}","providerId":"{{_provider}}","method":"recovery"}""");
     }
 
     [Theory]
