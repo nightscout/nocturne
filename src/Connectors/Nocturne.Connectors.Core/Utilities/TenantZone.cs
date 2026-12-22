@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 
 namespace Nocturne.Connectors.Core.Utilities;
@@ -50,9 +51,21 @@ public sealed record TenantZone(TimezoneTimeline? Timeline, string? ZoneId)
     }
 
     /// <summary>The instant a wall-clock time names in this tenant's zone, or null when the tenant has none for it.</summary>
-    public TimelineInstant? Resolve(DateTime wallClock) =>
-        Resolve(
-            Timeline,
-            TimeZoneHelper.TryGetTimeZoneInfoFromId(ZoneId?.Trim(), out var zone) ? zone : null,
-            wallClock);
+    public TimelineInstant? Resolve(DateTime wallClock) => Resolve(Timeline, ProfileZone, wallClock);
+
+    /// <summary>The profile's zone, or null when it names none or an id that does not resolve.</summary>
+    public TimeZoneInfo? ProfileZone =>
+        TimeZoneHelper.TryGetTimeZoneInfoFromId(ZoneId?.Trim(), out var zone) ? zone : null;
+
+    /// <summary>Whether <see cref="Resolve(DateTime)"/> has no zone for some wall-clock time.</summary>
+    public bool LeavesTimesUncovered => ProfileZone is null && Timeline?.ZoneAt(DateTime.MinValue) is null;
+
+    /// <summary>The zone in effect at <paramref name="asOf"/> and which of the two named it; UTC when neither does.</summary>
+    public ConnectorTimeZone InUseAt(DateTime asOf) =>
+        Timeline?.ZoneAt(asOf) is { } covering ? ConnectorTimeZone.Of(covering, ConnectorTimeZoneSource.TenantTimeline)
+        : ProfileZone is { } zone ? ConnectorTimeZone.Of(zone.Id, ConnectorTimeZoneSource.TenantZone)
+        : new ConnectorTimeZone { Id = "UTC", Source = ConnectorTimeZoneSource.Utc };
+
+    /// <summary>A connector's fixed offset setting in whole minutes, the finest an offset can be.</summary>
+    public static TimeSpan FixedOffset(double offsetHours) => TimeSpan.FromMinutes(Math.Round(offsetHours * 60));
 }

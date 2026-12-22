@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -32,6 +33,13 @@ public abstract partial class BaseConnectorService<TConfig>
     ///     source now reads.
     /// </summary>
     protected bool Recorrecting => _recorrecting;
+
+    /// <summary>
+    ///     Whether the run moves the stored rows of the records it publishes to the time it reads for them
+    ///     (<see cref="PublishRoute{T}.Redate"/>), as a re-correction does, and publishes as any other run. A
+    ///     connector sets it once it knows that it reads its source in a zone the stored rows were not read in.
+    /// </summary>
+    protected bool MovesStoredRecords { get; set; }
 
     private readonly HashSet<Type> _redatedRecordTypes = [];
 
@@ -205,6 +213,20 @@ public abstract partial class BaseConnectorService<TConfig>
             return false;
         }
     }
+
+    /// <summary>Keeps the zone the run reads its source's clock in where the connection list finds it.</summary>
+    protected Task RememberTimeZoneAsync(ConnectorTimeZone zone, CancellationToken cancellationToken) =>
+        WriteStateBestEffortAsync(
+            "record the time zone in use",
+            async () =>
+            {
+                if (await VendorStateAsync<ConnectorTimeZone>(ConnectorTimeZone.VendorStateKey, cancellationToken) is { } known
+                    && known.Id == zone.Id && known.Source == zone.Source)
+                    return;
+
+                await SetVendorStateAsync(ConnectorTimeZone.VendorStateKey, zone, cancellationToken);
+            },
+            cancellationToken);
 
     /// <summary>
     ///     Whether a cursor reset that re-pulls every data type the connector fetches also clears its
