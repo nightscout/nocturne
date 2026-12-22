@@ -38,6 +38,7 @@
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { openDayInReview } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -328,7 +329,11 @@
             : ''}"
         >
           {#if forecastOff}
-            <ForecastOffNote setting={forecastOff} class="text-xs text-muted-foreground" />
+            <ForecastOffNote
+              setting={forecastOff}
+              profileManager={activeProfileManager}
+              class="text-xs text-muted-foreground"
+            />
           {:else}
             <PredictionSettings
               showPredictions={effectiveShowPredictions}

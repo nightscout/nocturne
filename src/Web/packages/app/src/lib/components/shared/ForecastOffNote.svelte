@@ -4,20 +4,23 @@
   import {
     missingTherapySettingCopy,
     type MissingTherapySettingValue,
+    type ProfileManagerReader,
   } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
 
   let {
     setting,
+    profileManager,
     ...rest
   }: {
     /** The setting the server says the forecast lacks. */
     setting: MissingTherapySettingValue;
+    /** Left out where nothing can ask who manages the profile; the note then only links to it. */
+    profileManager?: ProfileManagerReader;
   } & HTMLAttributes<HTMLParagraphElement> = $props();
 
   const granted = $derived(page.data.effectivePermissions);
   const copy = $derived(
-    missingTherapySettingCopy(setting, granted, activeProfileManager([setting], granted))
+    missingTherapySettingCopy(setting, granted, profileManager?.([setting], granted))
   );
 </script>
 

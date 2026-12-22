@@ -21,6 +21,16 @@ export interface ProfileManager {
   profileName: string | null;
 }
 
+/**
+ * How a component learns who manages the profile: `activeProfileManager` in the app, which asks the
+ * server. A component that the browser extension also renders takes it as a prop, because the
+ * extension has no remote functions.
+ */
+export type ProfileManagerReader = (
+  settings: readonly MissingTherapySettingValue[],
+  granted: readonly string[] | undefined
+) => ProfileManager | null | undefined;
+
 interface ProfileView {
   text: string;
   href: string;
