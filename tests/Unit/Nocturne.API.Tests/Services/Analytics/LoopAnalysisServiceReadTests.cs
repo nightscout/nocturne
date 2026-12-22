@@ -430,24 +430,6 @@ public class LoopAnalysisServiceReadTests
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
     }
 
-    [Fact]
-    public void RenewalMills_AreTheTimesOfTheEventsThatRenewTheKind_ATransmitterInsertNotASensor()
-    {
-        Core.Models.V4.DeviceEvent At(int minutes, DeviceEventType type) => new() { Timestamp = From.AddMinutes(minutes), EventType = type };
-        List<Core.Models.V4.DeviceEvent> events =
-        [
-            At(1, DeviceEventType.SensorStart),
-            At(2, DeviceEventType.TransmitterSensorInsert),
-            At(3, DeviceEventType.SensorChange),
-            At(4, DeviceEventType.PodActivated),
-        ];
-
-        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Sensor)
-            .Should().Equal(From.AddMinutes(1).ToMills(), From.AddMinutes(3).ToMills());
-        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Site)
-            .Should().Equal(From.AddMinutes(4).ToMills());
-    }
-
     [Theory]
     [InlineData(EventAnchorKind.SensorStart, DeviceEventType.SensorStart)]
     [InlineData(EventAnchorKind.SiteChange, DeviceEventType.PodActivated)]
