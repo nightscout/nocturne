@@ -1476,6 +1476,65 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
+        CancellationToken cancellationToken = default)
+    {
+        if (snapshots.Count == 0)
+            return [];
+
+        Guid[] ids = [.. snapshots.Select(t => t.Id)];
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        List<StatusSnapshotRow> rows =
+        [
+            .. await db.ApsSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, e.OverrideJson))
+                .ToListAsync(cancellationToken),
+            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
+                .ToListAsync(cancellationToken),
+            .. await db.UploaderSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
+                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
+                .ToListAsync(cancellationToken),
+        ];
+        if (rows.Count == 0)
+            return [];
+
+        const string category = nameof(StateSpanCategory.Override);
+        var forms = LegacyIdCase.LookupForms(rows.Select(r => r.Key).Distinct());
+        var spans = await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == category && s.LegacyId != null && forms.Contains(s.LegacyId))
+            .Select(s => new { Row = s, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
+            .ToListAsync(cancellationToken);
+
+        var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
+        var found = new List<DeletedStatusOverride>();
+        foreach (var deleted in spans)
+        {
+            var span = StateSpanMapper.ToDomainModel(deleted.Row);
+            var openers = rows
+                .Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(deleted.Row.LegacyId)
+                    && r.Device == span.Source && r.Timestamp == span.StartTimestamp)
+                .ToList();
+            if (openers.Count > 0 && !span.Metadata.IsFromTreatment())
+                found.Add(new DeletedStatusOverride(
+                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser),
+                    span,
+                    openers.Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
+        }
+
+        return found;
+    }
+
+    private sealed record StatusSnapshotRow(Guid Id, string? LegacyId, string? Device, DateTime Timestamp, string? OverrideJson)
+    {
+        public string Key => LegacyId ?? MongoObjectId.FromGuid(Id);
+    }
+
+    /// <inheritdoc />
     public async Task<StateSpan> RestoreAsync(
         Guid id, WriteOrigin origin, CancellationToken cancellationToken = default)
     {

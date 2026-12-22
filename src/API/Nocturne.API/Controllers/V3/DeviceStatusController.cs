@@ -344,16 +344,30 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         [FromQuery] string? permanent,
         [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    ) =>
-        V3DeleteAsync(
+    )
+    {
+        var erases = IsPermanent(permanent);
+        IReadOnlyList<RetractedOverride> retracted = [];
+        return V3DeleteAsync(
             tombstones,
             V3Collection.DeviceStatus,
             permanent,
-            ct => _deviceStatuses.DeleteDeviceStatusAsync(id, ct),
-            ct => _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
+            async ct =>
+            {
+                if (!erases)
+                    return await _deviceStatuses.DeleteDeviceStatusAsync(id, ct);
+
+                var overrides = await _deviceStatuses.DeleteDeviceStatusForErasureAsync(id, ct);
+                retracted = overrides ?? [];
+                return overrides is not null;
+            },
+            ct => erases
+                ? _deviceStatuses.GetErasableRowsAsync(id, retracted, ct)
+                : _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
             "Device status not found",
             $"Device status with ID '{id}' was not found",
             cancellationToken);
+    }
 
     private Task<ActionResult> DeviceStatusMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct), "Device status not found");
