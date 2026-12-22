@@ -13,13 +13,14 @@ namespace Nocturne.Infrastructure.Data;
 /// or malformed (22007, 22008), and text the database encoding cannot hold (22021, 22P05). Every
 /// other state, a missing required value (23502) or a malformed cast (22P02) among them, means a
 /// Nocturne bug or a store fault, and must not be answered as the client's data. The reason is a
-/// fixed sentence: PostgreSQL's own message can name tables and columns.
+/// fixed sentence: PostgreSQL's own message can name tables and columns. A
+/// <see cref="HistoryClampRefusalException"/>, which Nocturne raises itself, is refused the same way.
 /// </remarks>
 public static class StoreRefusal
 {
     /// <returns>A reason fit to show the client for a refused write, otherwise <c>null</c>.</returns>
     public static string? ReasonFor(DbUpdateException ex) =>
-        (ex.InnerException as PostgresException)?.SqlState switch
+        ex is HistoryClampRefusalException ? ex.Message : (ex.InnerException as PostgresException)?.SqlState switch
         {
             "22001" => "A text value is longer than Nocturne can store",
             "22003" => "A number is outside the range Nocturne can store",

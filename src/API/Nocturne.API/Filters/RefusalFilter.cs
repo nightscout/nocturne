@@ -9,13 +9,14 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Filters;
 
 /// <summary>
 /// Answers the refusals a service throws on purpose: an <see cref="InputRefusedException"/> as a 400
-/// and a <see cref="ConflictRefusedException"/> as a 409, each with the service's own text, which is
-/// written for people, and a <see cref="SecretEncryptionNotConfiguredException"/> as the coded 400
+/// and a <see cref="ConflictRefusedException"/> or a <see cref="HistoryClampRefusalException"/> as a 409, each
+/// with its own text, which is written for people, and a <see cref="SecretEncryptionNotConfiguredException"/> as the coded 400
 /// <see cref="V4Problems.SecretEncryptionNotConfiguredCode"/> with a fixed detail, since its message is
 /// written for the operator. An <see cref="ErrorEnvelopeAttribute"/> action on a V1 or V3 route gets the
 /// Nightscout envelope, as <see cref="RecreationBlockedFilter"/> answers it; V2 and V4 answer the
@@ -41,6 +42,7 @@ public sealed class RefusalFilter(
         var (status, title, detail, code) = context.Exception switch
         {
             ConflictRefusedException refusal => (StatusCodes.Status409Conflict, "Conflict", refusal.Message, null),
+            HistoryClampRefusalException refusal => (StatusCodes.Status409Conflict, "Conflict", refusal.Message, null),
             InputRefusedException refusal => (StatusCodes.Status400BadRequest, "Bad Request", refusal.Message, null),
             SecretEncryptionNotConfiguredException => (
                 StatusCodes.Status400BadRequest,

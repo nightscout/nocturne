@@ -74,11 +74,13 @@ internal sealed class StateSpanSettlement(
     /// </remarks>
     /// <param name="save">Saves the tracked changes.</param>
     /// <param name="ct">The cancellation token.</param>
+    /// <param name="check">Judges the rows once their ends are final, and throws to leave the store as it was.</param>
     /// <returns>
     /// The neighbours the settle changed, as stored, by start: the spans it released, ended or moved that the
     /// write did not take. They are read under the caller's own history clamp, so one it hides is not among them.
     /// </returns>
-    public async Task<IReadOnlyList<StateSpanEntity>> SaveAsync(Func<CancellationToken, Task<int>> save, CancellationToken ct)
+    public async Task<IReadOnlyList<StateSpanEntity>> SaveAsync(
+        Func<CancellationToken, Task<int>> save, CancellationToken ct, Action? check = null)
     {
         HashSet<Guid> moved = [.. _taken.Keys
             .Where(r => _before.TryGetValue(r.Id, out var before) && Moved(before, r))
@@ -102,6 +104,7 @@ internal sealed class StateSpanSettlement(
             .Select(e => e.Entity)];
         if (moved.Count == 0 && arrived.Length == 0 && ending.Count == 0 && reopened.Count == 0)
         {
+            check?.Invoke();
             await save(ct);
             return [];
         }
@@ -119,6 +122,7 @@ internal sealed class StateSpanSettlement(
             await save(token);
             var settled = await ctx.SupersedeByArrivedAsync(arrived, asGiven: false, token);
             ctx.AcceptWrittenEnds(settled, [.. ctx.ChangeTracker.Entries<StateSpanEntity>().Select(e => e.Entity)]);
+            check?.Invoke();
 
             changed.UnionWith(released.Keys);
             changed.UnionWith(settled.Keys);

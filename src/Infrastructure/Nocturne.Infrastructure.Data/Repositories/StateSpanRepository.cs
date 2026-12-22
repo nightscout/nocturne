@@ -601,7 +601,9 @@ public class StateSpanRepository : IStateSpanRepository
     /// <remarks>
     /// Each span's end is decided against the rows as the spans before it left them
     /// (<see cref="StateSpanSettlement.Take"/>). Every row the batch moves, inserts or changes then settles
-    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes.
+    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes. A batch
+    /// that leaves a row the writer's history clamp hides inside the window writes nothing
+    /// (<see cref="HistoryClampRefusalException"/>).
     /// </remarks>
     /// <param name="stateSpans">The spans to write.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
@@ -709,7 +711,14 @@ public class StateSpanRepository : IStateSpanRepository
             ? await db.SaveChangesAsync(token)
             : await db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token);
 
-        await settlement.SaveAsync(SaveAsync, cancellationToken);
+        void RefuseMovedIntoWindow()
+        {
+            var windowStart = db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window;
+            if (hidden.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= windowStart)))
+                throw new HistoryClampRefusalException();
+        }
+
+        await settlement.SaveAsync(SaveAsync, cancellationToken, RefuseMovedIntoWindow);
 
         IReadOnlyList<StateSpanUpsert> committed =
             [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
