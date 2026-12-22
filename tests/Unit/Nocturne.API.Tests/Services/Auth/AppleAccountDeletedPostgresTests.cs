@@ -3,6 +3,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -76,26 +77,26 @@ public class AppleAccountDeletedPostgresTests(AppleAccountDeletedPostgresTests.D
             PublicKey = [1],
             CreatedAt = DateTime.UtcNow,
         });
-        for (var i = 0; i < 2; i++)
-        {
-            db.RefreshTokens.Add(new RefreshTokenEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TokenHash = Guid.NewGuid().ToString("N"),
-                SubjectId = subject,
-                IssuedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.AddDays(7),
-            });
-        }
+        db.RefreshTokens.AddRange(Session(subject), Session(subject));
 
         await db.SaveChangesAsync();
         return person;
     }
 
+    private static RefreshTokenEntity Session(Guid subject) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TokenHash = Guid.NewGuid().ToString("N"),
+        SubjectId = subject,
+        IssuedAt = DateTime.UtcNow,
+        ExpiresAt = DateTime.UtcNow.AddDays(7),
+    };
+
+    private static SubjectRepository Subjects(Func<NocturneDbContext> context) =>
+        new(new SuppliedContextFactory(context), AccountLinkRoutes.Off, time: TimeProvider.System);
+
     private Task<bool> NotifyAsync(Person person) =>
-        _apple.Service(
-                new SubjectRepository(new SuppliedContextFactory(Context), AccountLinkRoutes.Off, time: TimeProvider.System),
-                _sessions.Object, Mock.Of<IAuthAuditService>())
+        _apple.Service(Subjects(Context), _sessions.Object, Mock.Of<IAuthAuditService>())
             .HandleAsync(_apple.Notification("account-deleted", sub: person.AppleSub));
 
     private async Task<Held> HeldAsync(Person person)
@@ -149,14 +150,7 @@ public class AppleAccountDeletedPostgresTests(AppleAccountDeletedPostgresTests.D
         (await NotifyAsync(person)).Should().BeTrue();
         await using (var db = Context())
         {
-            db.RefreshTokens.Add(new RefreshTokenEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TokenHash = Guid.NewGuid().ToString("N"),
-                SubjectId = person.Subject,
-                IssuedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.AddDays(7),
-            });
+            db.RefreshTokens.Add(Session(person.Subject));
             await db.SaveChangesAsync();
         }
 
@@ -173,5 +167,57 @@ public class AppleAccountDeletedPostgresTests(AppleAccountDeletedPostgresTests.D
         (await NotifyAsync(person)).Should().BeTrue();
 
         (await HeldAsync(other)).Should().Be(Untouched);
+    }
+
+    [Fact]
+    public async Task ASignInUnderWay_IsWaitedForAndEnded()
+    {
+        var person = await PersonAsync();
+        await using var signIn = Context();
+        await using var tx = await signIn.Database.BeginTransactionAsync();
+        await signIn.LockSubjectRowSharedAsync(person.Subject, CancellationToken.None);
+        signIn.RefreshTokens.Add(Session(person.Subject));
+        await signIn.SaveChangesAsync();
+
+        var notified = NotifyAsync(person);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, notified);
+        await tx.CommitAsync();
+
+        (await notified).Should().BeTrue();
+        (await HeldAsync(person)).Should().Be(Done);
+    }
+
+    [Fact]
+    public async Task TwoNotificationsAtOnce_AreBothAccepted_AndRemoveTheIdentityOnce()
+    {
+        var person = await PersonAsync();
+        await using var holder = Context();
+        await using var tx = await holder.Database.BeginTransactionAsync();
+        await holder.LockSubjectRowAsync(person.Subject, CancellationToken.None);
+
+        Task<bool>[] notified = [NotifyAsync(person), NotifyAsync(person)];
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, notified);
+        await tx.CommitAsync();
+
+        (await Task.WhenAll(notified)).Should().Equal(true, true);
+        (await HeldAsync(person)).Should().Be(Done);
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.SaveChanges)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task ARemovalWhoseConnectionDrops_IsDoneOnceAndReportedAsDone(TransactionFault failure)
+    {
+        var person = await PersonAsync();
+        var fault = new FirstTransactionFault(failure);
+        var dropping = Subjects(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var removed = await dropping.RemoveDeadOidcIdentityAsync(person.Identity, "account-deleted", CancellationToken.None);
+
+        fault.Fired.Should().BeTrue();
+        removed.Should().BeTrue();
+        (await HeldAsync(person)).Should().Be(Done);
     }
 }
