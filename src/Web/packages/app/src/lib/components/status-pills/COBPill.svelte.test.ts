@@ -1,10 +1,18 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { MissingTherapySetting } from "@nocturne/charts";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { COBPillData } from "#lib/types/status-pills.js";
 import COBPill from "./COBPill.svelte";
+
+const SET_HERE = { name: "Default", isExternallyManaged: false };
+const profile = vi.hoisted(() => ({ inUse: undefined as object | undefined }));
+
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
+  getActivationStatus: () => remoteQuery(() => ({ profileInUse: profile.inUse })),
+}));
 
 const withCarbs = (): COBPillData => ({ display: "12g" });
 
@@ -25,6 +33,7 @@ const SETTINGS = [
 describe("COBPill with an unknown COB", () => {
   beforeEach(() => {
     pageState.data = { effectivePermissions: ["*"] };
+    profile.inUse = SET_HERE;
   });
   afterEach(() => {
     pageState.data = {};
@@ -54,6 +63,28 @@ describe("COBPill with an unknown COB", () => {
       await expect.element(page.getByText(label)).toBeVisible();
       await expect.element(page.getByText(help)).toBeVisible();
     }
+  });
+
+  it("says that the app that manages the profile did not send the carb ratio", async () => {
+    profile.inUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
+
+    await page.getByRole("button", { name: /COB/ }).click();
+    await expect
+      .element(page.getByText("MyLife manages this profile and did not send a carb ratio."))
+      .toBeVisible();
+    expect(page.getByText(/^Set a carb ratio/).elements()).toHaveLength(0);
+  });
+
+  it("only links to the profile while it is not known who manages it", async () => {
+    profile.inUse = undefined;
+    render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
+
+    await page.getByRole("button", { name: /COB/ }).click();
+    await expect
+      .element(page.getByRole("link", { name: "View the therapy profile." }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+    expect(page.getByText(/^Set a carb ratio/).elements()).toHaveLength(0);
   });
 
   it("gives no reason when there is simply no data", async () => {

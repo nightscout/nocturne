@@ -48,6 +48,7 @@ public sealed class NativeProfileSwitches
     private readonly IProfileActivationRepository _activations;
     private readonly ProfileActivationWriter _writer;
     private readonly IProfileActivationResolver _resolver;
+    private readonly IActiveProfileResolver _profiles;
     private readonly ITherapySettingsRepository _therapySettings;
     private readonly IBasalScheduleRepository _basal;
     private readonly ICarbRatioScheduleRepository _carbRatio;
@@ -60,6 +61,7 @@ public sealed class NativeProfileSwitches
         IProfileActivationRepository activations,
         ProfileActivationWriter writer,
         IProfileActivationResolver resolver,
+        IActiveProfileResolver profiles,
         ITherapySettingsRepository therapySettings,
         IBasalScheduleRepository basal,
         ICarbRatioScheduleRepository carbRatio,
@@ -71,6 +73,7 @@ public sealed class NativeProfileSwitches
         _activations = activations;
         _writer = writer;
         _resolver = resolver;
+        _profiles = profiles;
         _therapySettings = therapySettings;
         _basal = basal;
         _carbRatio = carbRatio;
@@ -158,6 +161,23 @@ public sealed class NativeProfileSwitches
             Recorded = recorded is null ? null : ProfileActivationDto.From(recorded),
             RecordedSwitchesApply = reported is null,
             RecordedProfileChanged = changed,
+            ProfileInUse = await ProfileInUseAsync(now, ct),
+        };
+    }
+
+    private async Task<ProfileInUse> ProfileInUseAsync(DateTime now, CancellationToken ct)
+    {
+        var name = await _profiles.GetProfileNameAsync(now.ToMills(), ct);
+        // Before a profile's first version the resolvers read its newest, so this does too.
+        var settings = await _therapySettings.GetActiveAtAsync(name, now, ct)
+            ?? (await _therapySettings.GetByProfileNameAsync(name, ct)).MaxBy(s => s.Timestamp);
+
+        return new ProfileInUse
+        {
+            Name = name,
+            IsExternallyManaged = settings?.IsExternallyManaged ?? false,
+            DataSource = settings?.DataSource,
+            EnteredBy = settings?.EnteredBy,
         };
     }
 

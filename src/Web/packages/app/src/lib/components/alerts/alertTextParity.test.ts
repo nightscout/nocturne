@@ -81,13 +81,15 @@ describe("the app's and the bot's alert text", () => {
     }
   });
 
-  it("names the same missing therapy settings, with the app's phrase and its help for an owner", () => {
+  it("names the same missing therapy settings, with the app's sentence and its help for an owner", () => {
     const settings = Object.values<MissingTherapySetting>(MissingTherapySetting);
     expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
     expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
     for (const setting of settings) {
-      const copy = missingTherapySettingCopy(setting, ["*"]);
-      expect(MISSING_SETTING_PHRASES[setting], setting).toBe(copy.phrase);
+      const copy = missingTherapySettingCopy(setting, ["*"], null);
+      expect(`Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`, setting).toBe(
+        copy.forecastOff
+      );
       expect(MISSING_SETTING_HELP[setting], setting).toBe(copy.fix?.help);
     }
   });
@@ -99,13 +101,13 @@ describe("the app's and the bot's alert text", () => {
     "words the forecast-off card as the app's notice to $reader for each missing setting",
     ({ granted, hasFullAccess }) => {
       for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-        const copy = missingTherapySettingCopy(setting, granted);
+        const copy = missingTherapySettingCopy(setting, granted, null);
         expect(copy.fix, setting).not.toBeNull();
         expect(
           forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
           setting
         ).toBe(
-          `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.fix?.help}`
+          `This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`
         );
       }
     }
