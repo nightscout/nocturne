@@ -259,6 +259,30 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     [Fact]
+    public async Task A_batch_sends_each_treatment_by_what_became_of_its_own_records()
+    {
+        const long hour = 3_600_000;
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var carbs = _v1.Single(d => d.Id != bolus).Id;
+        await UploadAsync(Dose("Correction Bolus", Pump, At + 6 * hour));
+        Forget();
+
+        var answered = (await _service.CreateTreatmentsAsync(
+        [
+            Dose("Correction Bolus", OtherPump, At + 6 * hour),
+            Resent(Meal(OtherPump), key, carbs: 30),
+            Dose("Correction Bolus", OtherPump, At + 12 * hour),
+        ])).Select(t => t.Id!).ToList();
+
+        _sent.Should().Equal(("create", answered[2]), ("update", carbs));
+        _writeBack.Should().Equal(("create", answered[0]), ("create", answered[2]), ("update", answered[1]));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
     public async Task A_meal_whose_bolus_is_hidden_creates_its_carbs()
     {
         var bolus = await UploadAsync(Dose("Correction Bolus", Pump));

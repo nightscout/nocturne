@@ -443,7 +443,9 @@ internal class TreatmentService : ITreatmentService
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            _logger.LogWarning(ex, "The treatments {Count} hidden copies changed could not be read", hiddenRows.Count);
+            _logger.LogWarning(
+                ex, "The duplicate groups of {Count} treatment records could not be read",
+                hiddenRows.Union(unshown.Select(row => row.Id)).Count());
             copies = new ServedCopies(new HashSet<Guid>(), []);
             readFailed = true;
         }
