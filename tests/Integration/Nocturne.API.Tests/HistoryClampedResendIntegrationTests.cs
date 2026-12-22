@@ -427,6 +427,71 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().ContainSingle("unkeyed carbs take the meal's key, as an unclamped re-send gives them");
     }
 
+    /// <summary>The bolus is sent as it is stored, so only the delete of its carbs changes the meal.</summary>
+    [Theory]
+    [InlineData("/api/v1/treatments", false, false)]
+    [InlineData("/api/v1/treatments", true, false)]
+    [InlineData("/api/v1/treatments", true, true)]
+    [InlineData("/api/v3/treatments/bulk", false, false)]
+    [InlineData("/api/v3/treatments/bulk", true, false)]
+    [InlineData("/api/v3/treatments/bulk", true, true)]
+    public async Task A_meal_resent_without_carbs_loses_those_stored_without_a_key(string path, bool clamped, bool hidden)
+    {
+        var at = hidden ? ThreeDaysAgo() : ThreeDaysAgo().AddDays(3).AddHours(-2);
+        var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 58.43);
+        using var limited = clamped ? await CreateHistoryClampedClientAsync("Clamped Uploader") : null;
+        var broadcasts = Broadcasts();
+
+        var response = await (limited ?? AuthenticatedClient).PostAsJsonAsync(path, new[]
+        {
+            new { _id = bolusKey, eventType = "Meal Bolus", insulin = 2.0, created_at = Iso(at), enteredBy = "loop" },
+        });
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(answer);
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().BeEmpty();
+        (await ColumnAsync<bool>(DeletedGroupCarbsByUser, group)).Should().Equal([true], "the delete is the writer's own");
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", bolusKey))
+            .Should().Equal([2.0]);
+        NeitherAnswersNorAnnounces(answer, broadcasts, Amount("58.43"));
+    }
+
+    [Fact]
+    public async Task Hidden_carbs_stored_without_a_key_stay_when_another_bolus_of_their_group_is_resent()
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, correction, group) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 40);
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@id, @tenant, @key, 'loop', @group, 0.5, false, @at)
+            """,
+            correction, ("id", Guid.CreateVersion7()), ("group", group), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = correction, eventType = "Correction Bolus", insulin = 0.5, created_at = Iso(at), enteredBy = "loop" },
+        });
+
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([40.0]);
+    }
+
+    [Fact]
+    public async Task A_v3_patch_that_takes_the_carbs_out_of_a_meal_deletes_those_stored_without_a_key()
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 40);
+
+        var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{bolusKey}", new { carbs = 0 });
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Hidden_meal_carbs_the_store_refuses_reject_only_their_own_treatment()
     {
@@ -1198,6 +1263,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     private const string DeletedCarbsByUser =
         "SELECT deleted_by_user FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NOT NULL";
+
+    private const string DeletedGroupCarbsByUser =
+        "SELECT deleted_by_user FROM carb_intakes WHERE correlation_id = @key AND deleted_at IS NOT NULL";
 
     private const string ExtrasAt =
         "SELECT correlation_id FROM device_status_extras WHERE \"timestamp\" = @key AND deleted_at IS NULL";

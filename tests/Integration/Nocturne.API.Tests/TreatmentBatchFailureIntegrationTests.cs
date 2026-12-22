@@ -379,6 +379,48 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         (await db.Set<CarbIntakeEntity>().SingleAsync()).Id.Should().Be(carbs);
     }
 
+    /// <summary>
+    /// A meal whose carbs hold no legacy id is sent without them, and is refused, holds carbs that could not be read, or
+    /// has the half that carries its carbs refused.
+    /// </summary>
+    [Theory]
+    [InlineData("refused", 0)]
+    [InlineData("unread carbs", null)]
+    [InlineData("refused split half", 1)]
+    public async Task Unkeyed_meal_carbs_stay_when_the_meal_did_not_lose_them(string meal, int? rejected)
+    {
+        const long at = 1_790_800_000_000;
+        var carbs = await SeedMealAsync("unkeyed-meal", carbsId: null, at, carbs: 40);
+        var sent = new Treatment { Id = "unkeyed-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at };
+        List<Treatment> batch = [sent];
+        switch (meal)
+        {
+            case "refused":
+                (sent.Notes, sent.SyncIdentifier) = ("a note the store refuses", new string('s', 300));
+                break;
+            case "unread carbs":
+                sent.UnreadDoses = UnreadDoses.Carbs;
+                break;
+            default:
+                batch.Add(new Treatment
+                {
+                    Id = "unkeyed-meal-half", PreBolusMealId = "unkeyed-meal", EventType = "Meal Bolus", Carbs = 40,
+                    Mills = at + 900_000, SyncIdentifier = new string('s', 300),
+                });
+                break;
+        }
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
+            .CreateTreatmentsAsync(batch, WriteOrigin.Live);
+
+        result.Rejected.Select(r => (int?)r.Index).Should().Equal(rejected is null ? [] : new[] { rejected });
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var kept = await db.Set<CarbIntakeEntity>().SingleAsync();
+        (kept.Id, kept.Carbs).Should().Be((carbs, 40.0));
+    }
+
     /// <summary>A stored bolus of 3 U and its carbs in one group, the carbs under <paramref name="carbsId"/>.</summary>
     /// <returns>The row id of the carbs.</returns>
     private async Task<Guid> SeedMealAsync(string mealId, string? carbsId, long at, double carbs, bool carbsHidden = false)

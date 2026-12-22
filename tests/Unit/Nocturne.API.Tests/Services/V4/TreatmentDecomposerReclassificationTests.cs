@@ -584,6 +584,135 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.CountAsync()).Should().Be(0);
     }
 
+    /// <summary>Records the names of the methods called on what it wraps.</summary>
+    private sealed class RecordsCalls : IInterceptor
+    {
+        public List<string> Names { get; } = [];
+
+        public void Intercept(IInvocation invocation)
+        {
+            Names.Add(invocation.Method.Name);
+            invocation.Proceed();
+        }
+    }
+
+    /// <summary>
+    /// The carbs of an echoed meal are read only for a batch that deletes carbs: beside the re-typed copy they are, and
+    /// stay, and a pull of echoes alone reads the carbs under its own ids and no group's.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task The_carbs_of_an_echoed_meal_are_read_only_when_the_batch_deletes_carbs(bool retypesCopy, bool leftOut)
+    {
+        var mealCarbs = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        await _context.Boluses.ExecuteUpdateAsync(b => b.SetProperty(x => x.WrittenLive, true));
+        await DecomposeAsync(Carbs("retyped", "aaps"));
+        await _context.CarbIntakes.ExecuteUpdateAsync(c => c.SetProperty(x => x.WrittenLive, false));
+        var copy = await _context.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == "retyped").Select(c => c.Id).SingleAsync();
+        await LinkAsync(RecordType.CarbIntake, primary: copy, mealCarbs);
+        var calls = new RecordsCalls();
+        var decomposer = TreatmentDecomposerDoubles.Stored(
+            _factory, _dedup, _audit, stateSpans: _stateSpans.Object,
+            carbIntakes: new ProxyGenerator().CreateInterfaceProxyWithTarget<ICarbIntakeRepository>(
+                new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance), calls));
+        List<Treatment> batch = leftOut ? [] : [InsulinAlone("meal-keyed")];
+        if (retypesCopy)
+            batch.Add(RetypedNote("retyped"));
+        else if (leftOut)
+            batch.Add(RetypedNote("new-note"));
+
+        using (NightscoutPull.Begin())
+        using (EchoedTreatments.Open(leftOut ? ["meal-keyed"] : []))
+            await decomposer.DecomposeBatchAsync(batch, WriteOrigin.Live);
+
+        calls.Names.Count(n => n == nameof(ICarbIntakeRepository.GetGroupCarbsAsync)).Should().Be(retypesCopy ? 1 : 0);
+        if (!retypesCopy)
+            calls.Names.Count(n => n == nameof(ICarbIntakeRepository.GetByLegacyIdsAsync)).Should().BeLessThanOrEqualTo(1);
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.LegacyId).ToListAsync())
+            .Should().BeEquivalentTo(retypesCopy ? ["meal-keyed-carbs"] : new[] { "meal-keyed-carbs", "retyped" });
+    }
+
+    /// <summary>
+    /// Carbs with no legacy id were entered in Nocturne. A pull of their bolus without carbs takes them out only when
+    /// write-back had sent them and the bolus was edited upstream since.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_pull_deletes_unkeyed_meal_carbs_only_when_the_source_was_sent_them(bool carbsSent)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
+        var sentMeal = InsulinAlone("meal-keyed");
+        sentMeal.Carbs = 40;
+        var sent = WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(sentMeal)], DateTimeOffset.UtcNow);
+        await _context.Boluses.ExecuteUpdateAsync(b => b
+            .SetProperty(x => x.WrittenLive, true).SetProperty(x => x.WriteBackSentFingerprint, sent));
+        if (carbsSent)
+            await _context.CarbIntakes.ExecuteUpdateAsync(c => c.SetProperty(x => x.WriteBackSentFingerprint, sent));
+
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(carbsSent ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Reads serve a group's carbs with one of its boluses, so the other is sent without carbs that no one took out.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unkeyed_carbs_two_boluses_share_go_only_when_both_are_sent_without_carbs(bool bothSent)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
+        var group = await _context.CarbIntakes.AsNoTracking().Select(c => c.CorrelationId).SingleAsync();
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "correction", DataSource = "loop",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 1.5, CorrelationId = group,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        List<Treatment> batch = [Dose("correction", "loop")];
+        if (bothSent)
+            batch.Add(InsulinAlone("meal-keyed"));
+
+        await Decomposer().DecomposeBatchAsync(batch, WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(bothSent ? 0 : 1);
+    }
+
+    /// <summary>No client is served a held food log, so a meal sent without its carbs does not take them out.</summary>
+    [Fact]
+    public async Task Held_food_log_carbs_in_a_meals_group_stay_when_the_meal_is_sent_without_carbs()
+    {
+        var held = await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "", carbsSync: FoodLogCarbs.Held(Guid.CreateVersion7()));
+
+        await DecomposeAsync(InsulinAlone("meal-keyed"));
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task Unkeyed_meal_carbs_stay_as_the_record_the_same_batch_writes_onto_their_row()
+    {
+        var row = await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "", carbsSync: "sync-1");
+
+        await Decomposer().DecomposeBatchAsync(
+            [InsulinAlone("meal-keyed"), Carbs("new-carbs", "loop", "sync-1", grams: 45)], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        var kept = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (kept.Id, kept.Carbs).Should().Be((row, 45.0));
+    }
+
     [Fact]
     public async Task A_retyped_span_leaves_a_linked_span_the_same_batch_sends_again()
     {
