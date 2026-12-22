@@ -157,6 +157,10 @@ Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
   `RepoTree` or a helper over it is a guard: it carries `[Trait("Category", "Guard")]` beside
   `Unit`, on the class or on each such method, and lives under `tests/Unit`. `GuardTraitTests`
   fails on one without it
+- A source guard whose rule names a type, a member or a module asks what a node resolves to, not
+  how it is spelt, and fails on a node it relies on that does not bind: a C# guard binds through
+  `RepoCompilation` and `SymbolMatching`, a TypeScript guard of the app through `typeProgram`
+  (`src/Web/packages/app/src/lib/test-utils/type-program.ts`)
 - Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
   (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
   Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
