@@ -41,7 +41,7 @@ public class ClientAddressPolicyCoverageTests
     {
         var applied = AppliedPolicies();
 
-        ClientAddressPolicyNames()
+        FixedWindowPolicyLookup.ClientAddressPolicyNames()
             // The documentation surface is mapped rather than a controller action, so it carries
             // its policy through RequireRateLimiting in Program.cs.
             .Where(policy => policy != ServiceRegistrationExtensions.DocsRateLimitPolicy)
@@ -57,13 +57,10 @@ public class ClientAddressPolicyCoverageTests
         context.Connection.RemoteIpAddress = IPAddress.Parse("10.0.1.7");
         context.SetClientAddress(IPAddress.Parse("203.0.113.4"));
 
-        ClientAddressPolicyNames()
+        FixedWindowPolicyLookup.ClientAddressPolicyNames()
             .Where(policy => keys[policy](context) != "203.0.113.4")
             .Should().BeEmpty("the client is the address ClientAddressMiddleware resolved, not the SvelteKit container");
     }
-
-    private static List<string> ClientAddressPolicyNames() =>
-        ServiceRegistrationExtensions.ClientAddressPolicies.Select(p => p.Policy).ToList();
 
     private static List<string> AppliedPolicies() =>
         typeof(ServiceRegistrationExtensions).Assembly

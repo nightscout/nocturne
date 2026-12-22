@@ -423,6 +423,33 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    [Fact]
+    public async Task SplittingAMealKeyedApart_KeepsTheConnectorFromStoringItsCarbsAgain()
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DistinctTime();
+        var id = await StoreMealAsync(MealOrigin.GlookoPair, at);
+        var carbsKey = "glooko_carbs_" + at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var split = Edited(id, at);
+        split["preBolus"] = 15;
+
+        var response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        var carbsAt = at.UtcDateTime.AddMinutes(15);
+        var (left, moved, tombstones) = await WithTenantScopeAsync(async sp =>
+        {
+            var repository = sp.GetRequiredService<ICarbIntakeRepository>();
+            return (
+                await repository.GetAsync(at.UtcDateTime, at.UtcDateTime.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
+                await repository.GetAsync(carbsAt, carbsAt.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
+                await repository.GetTombstonesAsync(carbsKey));
+        });
+        left.Should().BeEmpty();
+        moved.Should().ContainSingle().Which.Carbs.Should().Be(55);
+        tombstones.Should().Contain(t => t.DeletedByUser, "the connector would store the meal's carbs beside the split half");
+    }
+
     [Theory]
     [InlineData(MealOrigin.NativeMeal, "v1")]
     [InlineData(MealOrigin.NativeMeal, "v3")]

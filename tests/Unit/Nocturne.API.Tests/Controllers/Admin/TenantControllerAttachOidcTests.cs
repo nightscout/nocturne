@@ -219,7 +219,7 @@ public class TenantControllerAttachOidcTests
         var tenantId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
         var factorId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.LastPrimaryFactor);
         _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId))
             .ReturnsAsync(FactorRemovalResult.LastPrimaryFactor);
@@ -243,7 +243,7 @@ public class TenantControllerAttachOidcTests
         var tenantId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
         var factorId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.NotFound);
         _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId))
             .ReturnsAsync(FactorRemovalResult.NotFound);

@@ -103,7 +103,7 @@ public class TotpServiceTests : IDisposable
         // from the base32 secret. Instead, use the challenge token flow end-to-end.
         var code = GenerateValidCode(setup.Base32Secret);
 
-        var result = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken);
+        var result = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken, _subjectId);
 
         result.SubjectId.Should().Be(_subjectId);
         result.CredentialId.Should().NotBeEmpty();
@@ -121,7 +121,7 @@ public class TotpServiceTests : IDisposable
         var service = CreateService();
         var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
 
-        var act = () => service.CompleteSetupAsync("000000", "Label", setup.ChallengeToken);
+        var act = () => service.CompleteSetupAsync("000000", "Label", setup.ChallengeToken, _subjectId);
 
         (await act.Should().ThrowAsync<TotpSetupException>())
             .Which.Failure.Should().Be(TotpSetupFailure.InvalidCode);
@@ -133,10 +133,30 @@ public class TotpServiceTests : IDisposable
     {
         var service = CreateService();
 
-        var act = () => service.CompleteSetupAsync("123456", "Label", "tampered-token");
+        var act = () => service.CompleteSetupAsync("123456", "Label", "tampered-token", _subjectId);
 
         (await act.Should().ThrowAsync<TotpSetupException>())
             .Which.Failure.Should().Be(TotpSetupFailure.ChallengeUnreadable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Unit")]
+    public async Task CompleteSetupAsync_AcceptsAChallengeOnlyFromTheSubjectItWasMadeFor(bool codeMatches)
+    {
+        var service = CreateService();
+        SeedSubject(TestUsername, _subjectId);
+        var other = SeedSubject("otheruser");
+        var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
+        var code = codeMatches ? GenerateValidCode(setup.Base32Secret) : "not-a-code";
+
+        var act = () => service.CompleteSetupAsync(code, "Label", setup.ChallengeToken, expectedSubjectId: other.Id);
+
+        (await act.Should().ThrowAsync<TotpSetupException>())
+            .Which.Failure.Should().Be(TotpSetupFailure.ChallengeUnreadable);
+        (await _dbContext.TotpCredentials.AsNoTracking().AnyAsync()).Should().BeFalse();
+        (await _dbContext.AuthAuditLog.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
 
     /// <summary>
@@ -170,7 +190,7 @@ public class TotpServiceTests : IDisposable
 
         // A code the verifier accepts, so the expiry is the only thing that can refuse.
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        var act = () => service.CompleteSetupAsync(code, "Label", challenge);
+        var act = () => service.CompleteSetupAsync(code, "Label", challenge, _subjectId);
 
         if (expectRefusal)
         {
@@ -593,7 +613,7 @@ public class TotpServiceTests : IDisposable
         var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
         var code = GenerateValidCode(setup.Base32Secret);
 
-        var created = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken);
+        var created = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken, _subjectId);
 
         var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(_subjectId, null, false), code);
 

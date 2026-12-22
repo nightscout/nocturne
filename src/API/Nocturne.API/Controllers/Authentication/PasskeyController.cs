@@ -285,7 +285,13 @@ public class PasskeyController : ControllerBase
         }
 
         if (result is null)
+        {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, registering.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "passkey_registration" }));
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
+        }
 
         return Ok(new PasskeyRegisterCompleteResponse
         {

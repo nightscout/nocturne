@@ -99,6 +99,7 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// person's delete, which a table with its own rule for one defers to (device events:
     /// <see cref="DeviceEventRepository.PersonsDeleteOfAsync"/>).
     /// </param>
+    /// <param name="kept">The ids of rows the delete leaves (<see cref="AuditedBulkDeleteExtensions.SparingAsync{T}"/>).</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <remarks>
     /// A legacy id fans out to a handful of correlated rows, so even a batch's ids reach few. The
@@ -107,7 +108,7 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// </remarks>
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
-        DuplicateDelete duplicates, CancellationToken ct);
+        DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
@@ -190,10 +191,17 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
-        DuplicateDelete duplicates, CancellationToken ct)
+        DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct)
     {
-        var rows = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
-        return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), ct: ct);
+        var matched = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
+        List<AuditedSoftDeleteResult<Guid>> deletes = [];
+        foreach (var (rows, copies) in await db.SparingAsync(matched, kept, duplicates, ct))
+            deletes.Add(await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, copies, ct), ct: ct));
+        return deletes is [var only]
+            ? only
+            : new AuditedSoftDeleteResult<Guid>(
+                deletes.Sum(d => d.Count), [.. deletes.SelectMany(d => d.Entities)], [.. deletes.SelectMany(d => d.Promoted)],
+                [.. deletes.SelectMany(d => d.Reidentified)], [.. deletes.SelectMany(d => d.StreamPromoted)]);
     }
 
     private async Task<DuplicateDelete> CopiesAsync(
