@@ -172,6 +172,7 @@ describe("dashboard page load", () => {
       expect(await loading).toMatchObject({
         initialUiSettings: null,
         initialPredictionsAvailable: true,
+        plotSnapshot: null,
       });
     } finally {
       vi.useRealTimers();
@@ -188,6 +189,7 @@ describe("dashboard page load", () => {
       expect(await loading).toMatchObject({
         initialUiSettings: { features: { display: { focusHours: 6 } } },
         initialPredictionsAvailable: null,
+        plotSnapshot: null,
       });
     } finally {
       vi.useRealTimers();

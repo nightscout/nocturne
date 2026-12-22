@@ -81,10 +81,12 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     statistics && ready(statistics),
   ]);
 
-  // A share or guest viewer reads the owner's presentation, which this load does not fetch.
+  // A share or guest viewer reads the owner's presentation, which this load does not fetch. Without
+  // both settings the snapshot could change its window or its forecast room once they are read.
   const plotSnapshot =
     chartData !== PENDING &&
-    settings &&
+    settings?.uiSettings &&
+    settings.predictionsAvailable !== null &&
     !locals.isShareHost &&
     !locals.isGuestSession &&
     hasPlotSize(cookies)
@@ -92,9 +94,8 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
           chartData,
           nowMs: Date.now(),
           lookbackHours:
-            settings.uiSettings?.features?.display?.focusHours ?? DEFAULT_LOOKBACK_HOURS,
-          predictions:
-            settings.predictionsAvailable === true && showsPredictions(settings.uiSettings),
+            settings.uiSettings.features?.display?.focusHours ?? DEFAULT_LOOKBACK_HOURS,
+          predictions: settings.predictionsAvailable && showsPredictions(settings.uiSettings),
           cookies,
           preferenceLayers: displayPreferenceLayers(
             displayPreferenceSources(locals, cookies, null)
