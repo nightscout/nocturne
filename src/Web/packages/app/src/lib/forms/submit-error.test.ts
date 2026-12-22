@@ -156,9 +156,11 @@ describe("describeSubmitError", () => {
     );
   });
 
-  it("shows a reason the server wrote that only starts with a status phrase", () => {
-    const reason = "Gone: this share link has ended.";
-
+  it.each([
+    "Gone: this share link has ended.",
+    "This share link is gone",
+    "Glooko: request failed (410)",
+  ])("shows %j, a reason the server wrote around a status phrase", (reason) => {
     expect(describeSubmitError(httpError(410, reason), "The link is not saved.")).toBe(reason);
   });
 

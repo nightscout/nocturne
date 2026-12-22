@@ -11,8 +11,6 @@ export async function compileArm<Arm extends (...args: never[]) => never>(
   parameters: string,
   source: string
 ): Promise<Arm> {
-  const compiled = await transformWithEsbuild(`(${parameters}) => { ${source}; }`, "arm.ts", {
-    loader: "ts",
-  });
-  return new Function(`return ${compiled.code.trim().replace(/;$/, "")}`)();
+  const compiled = await transformWithEsbuild(`(${parameters}) => { ${source}; }`, "arm.ts");
+  return new Function(`return ${compiled.code}`)();
 }
