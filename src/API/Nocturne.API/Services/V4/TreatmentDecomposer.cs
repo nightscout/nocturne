@@ -2852,7 +2852,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var edit = batched.Edits;
         var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit);
         var addedFrom = id;
-        if (added is null && edit && treatment.PreBolusMealId is { Length: > 0 } mealId)
+        var splitFrom = edit ? LegacyIdCase.Stored(treatment.PreBolusMealId) : null;
+        if (added is null && splitFrom is { Length: > 0 } mealId)
         {
             // A split's new half can lie inside the window its meal is hidden before, and whoever reads the half
             // reads its key, so it takes the key of a meal row the clamp shows only.
@@ -2921,6 +2922,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (edit)
                     TakeKey(carbs, storedCarbs, id);
             }
+            else if (splitFrom is not null && mealCarbs.GetValueOrDefault(splitFrom) is { Hidden: false, Record: var replaced })
+                // The half replaces the meal's carbs, which a connector that keys them apart from the bolus sends
+                // again under their own key.
+                SetKey(carbs, KeyHeldBy(replaced));
             else if (!(isStored && mealCarbs.ContainsKey(id!)))
                 TakeKey(carbs, added, addedFrom);
             if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)

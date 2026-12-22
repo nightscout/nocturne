@@ -424,7 +424,7 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task SplittingAMealKeyedApart_KeepsTheConnectorFromStoringItsCarbsAgain()
+    public async Task SplittingAMealKeyedApart_LeavesTheConnectorsNextSendTheHalfToFind()
     {
         var client = CreateAuthenticatedClient();
         var at = DistinctTime();
@@ -436,18 +436,30 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         var response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
 
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        var carbsAt = at.UtcDateTime.AddMinutes(15);
-        var (left, moved, tombstones) = await WithTenantScopeAsync(async sp =>
-        {
-            var repository = sp.GetRequiredService<ICarbIntakeRepository>();
-            return (
-                await repository.GetAsync(at.UtcDateTime, at.UtcDateTime.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
-                await repository.GetAsync(carbsAt, carbsAt.AddMilliseconds(1), device: null, source: null, limit: 10, offset: 0, descending: true),
-                await repository.GetTombstonesAsync(carbsKey));
-        });
-        left.Should().BeEmpty();
-        moved.Should().ContainSingle().Which.Carbs.Should().Be(55);
-        tombstones.Should().Contain(t => t.DeletedByUser, "the connector would store the meal's carbs beside the split half");
+        var half = (await CarbsAroundAsync()).Should().ContainSingle("the split moves the carbs and adds none").Which;
+        (half.Timestamp, half.Carbs).Should().Be((at.UtcDateTime.AddMinutes(15), 55.0));
+        (half.DataSource, half.SyncIdentifier).Should().Be(("glooko-connector", carbsKey));
+
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().BulkUpsertAsync(
+            [
+                new V4Models.CarbIntake
+                {
+                    Timestamp = at.UtcDateTime,
+                    LegacyId = carbsKey,
+                    SyncIdentifier = carbsKey,
+                    Device = "glooko-connector",
+                    DataSource = "glooko-connector",
+                    Carbs = 40.0,
+                },
+            ], WriteOrigin.Live));
+
+        (await CarbsAroundAsync()).Should().ContainSingle("the connector finds the half by its key and stores no second one")
+            .Which.Id.Should().Be(half.Id);
+
+        async Task<IReadOnlyList<V4Models.CarbIntake>> CarbsAroundAsync() =>
+            [.. (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
+                at.UtcDateTime, at.UtcDateTime.AddMinutes(16), device: null, source: null, limit: 100, offset: 0, descending: true)))
+                .Where(c => c.SyncIdentifier == carbsKey || c.LegacyId == PreBolusSplit.CarbsId(id) || c.LegacyId == carbsKey)];
     }
 
     [Theory]

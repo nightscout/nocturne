@@ -299,6 +299,56 @@ public class TreatmentDecomposerOneSourceTests : IDisposable
         (await _context.Boluses.AsNoTracking().Select(b => b.DataSource).ToListAsync()).Should().Equal(stored);
     }
 
+    private const string Connector = "nightscout-connector";
+
+    /// <summary>A meal whose carbs a connector keyed apart from its bolus, each half under its own sync key.</summary>
+    private async Task StoreMealKeyedApartAsync()
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
+        var meal = Guid.CreateVersion7();
+        _context.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "t-1", CorrelationId = meal, DataSource = Connector, SyncIdentifier = "s-bolus", Insulin = 2, Timestamp = at });
+        _context.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "t-1-carbs", CorrelationId = meal, DataSource = Connector, SyncIdentifier = "s-carbs", Carbs = 30, Timestamp = at });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private static IReadOnlyList<Treatment> SplitMeal(string? source)
+    {
+        var meal = Meal(source);
+        meal.PreBolus = 15;
+        return PreBolusSplit.Split(meal, _ => { });
+    }
+
+    [Fact]
+    public async Task AnEditThatSplitsAMealWhoseCarbsAreKeyedApart_KeysTheHalfAsTheCarbsItReplaces()
+    {
+        await StoreMealKeyedApartAsync();
+
+        var result = await _decomposer.EditBatchAsync(SplitMeal(Sender), WriteOrigin.Live);
+
+        result.ThrowIfRejected(0);
+        result.ThrowIfRejected(1);
+        _context.ChangeTracker.Clear();
+        var half = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        half.LegacyId.Should().Be(PreBolusSplit.CarbsId("t-1"));
+        (half.DataSource, half.SyncIdentifier).Should().Be((Connector, "s-carbs"), "the connector sends the carbs again under their own key");
+        var note = await _context.Notes.AsNoTracking().SingleAsync();
+        (note.DataSource, note.SyncIdentifier).Should().Be((Connector, "s-bolus"), "the note replaces none of the meal's carbs");
+    }
+
+    [Fact]
+    public async Task AnUploadThatSplitsAMealWhoseCarbsAreKeyedApart_KeysTheHalfAsItsOwn()
+    {
+        await StoreMealKeyedApartAsync();
+
+        var result = await _decomposer.DecomposeBatchAsync(SplitMeal(Sender), WriteOrigin.Live);
+
+        result.ThrowIfRejected(1);
+        _context.ChangeTracker.Clear();
+        var half = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (half.DataSource, half.SyncIdentifier).Should().Be((Sender, null));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("aaps")]

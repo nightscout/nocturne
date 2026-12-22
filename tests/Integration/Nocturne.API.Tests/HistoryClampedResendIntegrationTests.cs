@@ -714,16 +714,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var id = NewLegacyId();
         var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
         var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
-        await ExecuteAsync(
-            """
-            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
-            VALUES (@bolus, @tenant, @key, @source, @sync, @group, @insulin, false, @at);
-            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
-            VALUES (@carb, @tenant, @key, @source, @sync, @group, @carbs, @at);
-            """,
-            id,
-            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
-            ("insulin", insulin), ("carbs", carbs), ("source", source), ("sync", syncIdentifier), ("at", at));
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         var broadcasts = Broadcasts();
         var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
@@ -749,16 +740,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var id = NewLegacyId();
         var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
         var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
-        await ExecuteAsync(
-            """
-            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
-            VALUES (@bolus, @tenant, @key, @source, @sync, @group, @insulin, false, @at);
-            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
-            VALUES (@carb, @tenant, @key, @source, @sync, @group, @carbs, @at);
-            """,
-            id,
-            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
-            ("insulin", insulin), ("carbs", carbs), ("source", source), ("sync", syncIdentifier), ("at", at));
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
         meal["_id"] = id;
@@ -768,6 +750,61 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
         (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "the half of a meal the clamp shows takes the meal's key");
     }
+
+    /// <summary>The carbs half lies before its bolus, so the clamp hides it while it shows the meal it is split from.</summary>
+    [Fact]
+    public async Task A_put_that_splits_a_meal_onto_a_half_before_the_window_keys_the_half_under_the_shown_meal()
+    {
+        var at = DateTime.UtcNow.AddHours(-24).AddMinutes(10);
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
+        await SeedMealAsync(at, id, source, syncIdentifier, insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "the clamp shows the meal the half is split from");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal([$"{source}|{syncIdentifier}"], "an edit keeps the key of the stored half");
+    }
+
+    [Fact]
+    public async Task A_put_that_splits_a_meal_stored_before_the_window_onto_an_earlier_half_takes_no_hidden_key()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await SeedMealAsync(at, id, $"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}", insulin, carbs);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PutSplitAsync(clamped, id, at, insulin, carbs);
+
+        (await CarbKeysOfAmountAsync(carbs)).Should().Equal(["loop|-"], "a split half takes the key of a meal row the clamp shows only");
+    }
+
+    /// <summary>Puts the meal back with its carbs 15 minutes before its bolus.</summary>
+    private static async Task PutSplitAsync(HttpClient client, string id, DateTime at, double insulin, double carbs)
+    {
+        var meal = Sourced(PreBolusMeal(at, insulin, carbs), "loop");
+        meal["_id"] = id;
+        meal["preBolus"] = -15;
+        var put = await client.PutAsJsonAsync("/api/v1/treatments", meal);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>A meal stored whole: its bolus and carbs under one legacy id, sync key and group.</summary>
+    private Task SeedMealAsync(DateTime at, string id, string source, string syncIdentifier, double insulin, double carbs) =>
+        ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, @source, @sync, @group, @insulin, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, sync_identifier, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, @source, @sync, @group, @carbs, @at);
+            """,
+            id,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("insulin", insulin), ("carbs", carbs), ("source", source), ("sync", syncIdentifier), ("at", at));
 
     [Fact]
     public async Task A_put_that_splits_a_meal_stored_whole_before_the_window_leaves_one_carb_intake()
