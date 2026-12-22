@@ -40,6 +40,8 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private readonly Mock<IBasalScheduleRepository> _schedules = new();
     private readonly Mock<IPatientRecordRepository> _patient = new();
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
+    private readonly Mock<ITrackerRepository> _trackers = new();
+    private readonly Mock<INotificationV1Service> _notifications = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private StateSpan[] _spans = [];
     private IobResult _iob = new() { Iob = 0 };
@@ -114,13 +116,13 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             EnactedBolusVolume = bolus,
         };
 
-    private async Task<V4SummaryResponse> SummaryAsync(IBasalSegmentService? segments = null)
+    private async Task<V4SummaryResponse> SummaryAsync(
+        IBasalSegmentService? segments = null, bool isShare = false, bool includePredictions = false)
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        var trackers = new Mock<ITrackerRepository>();
-        trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -129,6 +131,10 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             {
                 InsulinInWindow = true,
             });
+        reader
+            .Setup(r => r.ReadDeviceTotalsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new IobCobReading(
+                new IobResult { Iob = 0 }, null, new IobCobInputs([], _temps, [], PumpSuspensions.None)));
 
         segments ??= new BasalSegmentService(
             _activeProfile.Object, _schedules.Object, Mock.Of<ITherapySettingsRepository>(), _patient.Object,
@@ -141,15 +147,141 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             InsulinDeliveryReaders.Over(
                 time: time, stateSpans: MockStateSpans.With(_spans).Object, basalSegments: segments),
             _aps.Object,
-            trackers.Object,
-            Mock.Of<INotificationV1Service>(),
+            _trackers.Object,
+            _notifications.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
-            Mock.Of<ICategoryReadContext>(),
+            Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);
 
-        return await service.GetSummaryAsync();
+        return await service.GetSummaryAsync(includePredictions: includePredictions);
+    }
+
+    public enum BasalCase
+    {
+        Nothing, ScheduleOnly, Record, RecordWithNoRate, RecordThatEnded, SuspendedRecord, RecordUnderASuspension,
+        SuspensionAlone, EnactedTemp, EnactedTempUnderASuspension, TwoSources, TwoSourcesUnderASuspension,
+    }
+
+    private void Arrange(BasalCase basal)
+    {
+        if (basal != BasalCase.Nothing)
+            Schedule("Default", (0, 0.8));
+
+        switch (basal)
+        {
+            case BasalCase.Record or BasalCase.RecordUnderASuspension:
+                _temps.Add(Temp(30, 20, 1.4));
+                break;
+            case BasalCase.RecordWithNoRate:
+                _temps.Add(Temp(30, 20, null));
+                break;
+            case BasalCase.RecordThatEnded:
+                _temps.Add(Temp(40, -10, 1.4));
+                break;
+            case BasalCase.SuspendedRecord:
+                _temps.Add(Temp(30, 20, 0, TempBasalOrigin.Suspended));
+                break;
+            case BasalCase.EnactedTemp or BasalCase.EnactedTempUnderASuspension:
+                _cycles.Add(Cycle(10, enacted: true, rate: 1.4, duration: 30));
+                break;
+            case BasalCase.TwoSources or BasalCase.TwoSourcesUnderASuspension:
+                foreach (var (device, start, rate) in new[] { ("pump", 50, 0.6), ("pump", 25, 0.7), ("mirror", 30, 2.1) })
+                {
+                    var temp = Temp(start, 20, rate);
+                    temp.Device = device;
+                    _temps.Add(temp);
+                }
+                break;
+        }
+
+        if (basal is BasalCase.SuspensionAlone or BasalCase.RecordUnderASuspension
+            or BasalCase.EnactedTempUnderASuspension or BasalCase.TwoSourcesUnderASuspension)
+        {
+            _spans = [MockStateSpans.Suspension(NowMills - 15 * Minute, null)];
+        }
+    }
+
+    [Theory]
+    [InlineData(BasalCase.Nothing, null)]
+    [InlineData(BasalCase.ScheduleOnly, null)]
+    [InlineData(BasalCase.Record, 1.4)]
+    [InlineData(BasalCase.RecordWithNoRate, null)]
+    [InlineData(BasalCase.RecordThatEnded, null)]
+    [InlineData(BasalCase.SuspendedRecord, 0.0)]
+    [InlineData(BasalCase.RecordUnderASuspension, 1.4)]
+    [InlineData(BasalCase.SuspensionAlone, null)]
+    [InlineData(BasalCase.EnactedTemp, null)]
+    [InlineData(BasalCase.EnactedTempUnderASuspension, null)]
+    [InlineData(BasalCase.TwoSources, 0.7)]
+    [InlineData(BasalCase.TwoSourcesUnderASuspension, 0.7)]
+    public async Task AShare_IsServedTheOwnersRate_OrNone(BasalCase basal, double? expected)
+    {
+        Arrange(basal);
+
+        var owner = (await SummaryAsync()).Basal;
+        var share = (await SummaryAsync(isShare: true)).Basal;
+
+        share?.Rate.Should().Be(expected);
+        (share is null).Should().Be(expected is null);
+        if (share is not null)
+        {
+            share.Rate.Should().Be(owner!.Rate);
+            share.Origin.Should().Be(owner.Origin);
+            share.StartMills.Should().Be(owner.StartMills);
+            share.EndMills.Should().Be(owner.EndMills);
+            share.ScheduledRate.Should().BeNull();
+            share.ProfileName.Should().BeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(null, 30)]
+    [InlineData(90, 30)]
+    public async Task ASharesBasal_HoldsToItsEnd_AndNoLongerThanThirtyMinutes(int? endsInMinutes, int holdsMinutes)
+    {
+        _temps.Add(Temp(10, endsInMinutes, 1.4));
+
+        (await SummaryAsync(isShare: true)).Basal!.HoldsUntilMills.Should().Be(NowMills + holdsMinutes * Minute);
+    }
+
+    [Fact]
+    public async Task AShare_ReadsNoScheduleNoTrackersAndNoAlarm_AndIsServedNoPredictions()
+    {
+        var segments = new Mock<IBasalSegmentService>(MockBehavior.Strict);
+        _temps.Add(Temp(10, 20, 1.4));
+        var cycle = Cycle(4);
+        cycle.PredictedIobJson = "[120,118]";
+        _cycles.Add(cycle);
+
+        var summary = await SummaryAsync(segments.Object, isShare: true, includePredictions: true);
+
+        summary.Basal!.Rate.Should().Be(1.4);
+        summary.Loop.Should().NotBeNull();
+        summary.Trackers.Should().BeEmpty();
+        summary.Alarm.Should().BeNull();
+        summary.Predictions.Should().BeNull();
+        segments.VerifyNoOtherCalls();
+        _trackers.VerifyNoOtherCalls();
+        _notifications.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AShareWithNoDeviceTotals_HasAnUnknownIobAndCob_AndNoMissingSetting()
+    {
+        _iob = new IobResult { Iob = 1.2 };
+        _temps.Add(Temp(10, 20, 1.4));
+
+        var summary = await SummaryAsync(isShare: true);
+
+        summary.IobKnown.Should().BeFalse();
+        summary.IobDetail.Should().BeNull();
+        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.CobKnown.Should().BeFalse();
+        summary.CobDetail.Should().BeNull();
+        summary.CobMissingSettings.Should().BeNull();
     }
 
     [Fact]

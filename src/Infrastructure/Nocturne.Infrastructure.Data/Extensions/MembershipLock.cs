@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
@@ -7,11 +9,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every write that takes more than one of these locks takes them in one order: the site's owners lock
-/// (<see cref="TenantOwnerLock"/>), then a team's manager lock (<see cref="TeamManagerLock"/>), then
-/// sites' team access locks (<see cref="TeamAccessLock"/>) in ascending tenant id, then membership locks,
-/// several at once through <see cref="LockMembershipsAsync"/>. No path waits for one of them while it
-/// holds one that comes later, so no two of them can each hold what the other waits for.
+/// Every write that takes more than one of these locks takes them in the order <see cref="LockRank"/> gives,
+/// which <see cref="LockOrder"/> checks: several memberships at once go through <see cref="LockMembershipsAsync"/>.
+/// No path waits for one of them while it holds one that comes later, so no two of them can each hold what
+/// the other waits for.
 /// </para>
 /// <para>
 /// Every write that may insert a row naming a subject it did not create takes that subject's row
@@ -67,9 +68,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// direct reason and updates the credential another member made (<see cref="Repositories.MemberCreations.LockKeeperAsync"/>).
 /// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
 /// row, then the owners locks of its sites (only an active subject's, unless it removes even a last owner),
-/// then the manager locks of its teams, then the team access locks of every site the teams it will remove
-/// have access to, then its memberships' locks, so it reads the subject's memberships after a team write
-/// that removes one of their reasons commits. Only then does it stop what the subject made, which takes
+/// then the manager locks of its teams, then the platform-admin lock
+/// (<see cref="PlatformAdminFilter.IsLastActivePlatformAdminAsync"/>), then the team access locks of every
+/// site the teams it will remove have access to, then its memberships' locks, so it reads the subject's
+/// memberships after a team write that removes one of their reasons commits. Only then does it stop what the subject made, which takes
 /// none of these locks, so a write that caps what the subject made under one of them has committed before
 /// the deletion writes those rows.
 /// </para>
@@ -79,11 +81,20 @@ internal static class MembershipLock
     internal const int Class = 0x4E4D_4252;
 
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static Task LockMembershipAsync(this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct) =>
-        db.LockForTransactionAsync(Class, tenantId, subjectId, ct);
+    internal static Task LockMembershipAsync(
+        this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        db.TakeInOrderAsync(
+            new RankedLock(LockRank.Membership, AdvisoryLockExtensions.LockKey(tenantId, subjectId), tenantId, subjectId),
+            () => db.LockForTransactionAsync(Class, tenantId, subjectId, ct), file, line);
 
+    /// <summary><see cref="LockMembershipAsync"/> for each of <paramref name="memberships"/>, in ascending key.</summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static Task LockMembershipsAsync(
-        this NocturneDbContext db, IEnumerable<(Guid TenantId, Guid SubjectId)> memberships, CancellationToken ct) =>
-        db.LockAllForTransactionAsync(Class, memberships, ct);
+    internal static async Task LockMembershipsAsync(
+        this NocturneDbContext db, IEnumerable<(Guid TenantId, Guid SubjectId)> memberships, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        foreach (var (tenantId, subjectId) in memberships.Distinct().OrderBy(m => AdvisoryLockExtensions.LockKey(m.TenantId, m.SubjectId)))
+            await db.LockMembershipAsync(tenantId, subjectId, ct, file, line);
+    }
 }

@@ -36,6 +36,14 @@ public interface IIobCobReader
     /// unless that one is of a later instant.
     /// </summary>
     Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
+
+    /// <summary>
+    /// The totals a device reported that hold at <paramref name="now"/>, as the live <see cref="ReadTotalAsync"/>
+    /// prefers them, and the temp basals it reads. For a reader the database hides the pump suspensions and the
+    /// therapy settings from, whose calculated total would differ from the owner's: where no device reported a
+    /// total it is unknown, never calculated. <see cref="IobCobReading.Inputs"/> holds nothing but the temp basals.
+    /// </summary>
+    Task<IobCobReading> ReadDeviceTotalsAsync(long now, CancellationToken ct = default);
 }
 
 /// <summary>The treatments the totals are calculated from.</summary>

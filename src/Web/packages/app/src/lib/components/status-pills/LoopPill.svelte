@@ -64,7 +64,7 @@
       }
       items.push({
         label: "Error",
-        value: value ?? "The loop gave no reason",
+        value: value ?? "No reason available",
         tone: "destructive",
       });
     }

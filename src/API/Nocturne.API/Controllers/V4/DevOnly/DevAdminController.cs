@@ -348,6 +348,12 @@ public class DevAdminController : ControllerBase
             var allSubjectIds = allSubjectDtos.Select(s => s.Id).Distinct().ToList();
             var allPasskeyIds = allPasskeyDtos.Select(p => p.Id).Distinct().ToList();
 
+            await DevSnapshotMemberships.LockMembersAsync(
+                db,
+                snapshot.Tenants.Select(t => t.Tenant.Id),
+                snapshot.Tenants.SelectMany(t => t.Members).Select(m => (m.TenantId, m.SubjectId)),
+                token);
+
             // Phase 1: Per-tenant scoped cleanup (must happen before subject deletion to avoid FK violations)
             foreach (var ts in snapshot.Tenants)
             {
@@ -815,6 +821,7 @@ public class DevAdminController : ControllerBase
             // Phase 1: Clean existing scoped data for this tenant
             await db.PinTenantAsync(id, token);
 
+            await DevSnapshotMemberships.LockMembersAsync(db, [id], snapshot.Members.Select(m => (id, m.SubjectId)), token);
             await DevSnapshotMemberships.RemoveMembersOfTenantAsync(db, id, token);
 
             var existingRoles = await db.TenantRoles.Where(r => r.TenantId == id).ToListAsync(token);

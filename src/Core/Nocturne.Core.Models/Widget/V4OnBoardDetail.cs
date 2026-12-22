@@ -27,7 +27,7 @@ public class V4OnBoardDetail
     [JsonPropertyName("algorithm")]
     public AidAlgorithm? Algorithm { get; set; }
 
-    /// <summary>The device that uploaded the figure. Null for a calculated one.</summary>
+    /// <summary>The device that uploaded the figure. Null for a calculated one, on a public share, and when the caller may not read devices.</summary>
     [JsonPropertyName("device")]
     public string? Device { get; set; }
 

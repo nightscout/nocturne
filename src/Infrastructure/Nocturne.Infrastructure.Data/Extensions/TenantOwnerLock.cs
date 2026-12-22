@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -17,8 +18,11 @@ internal static class TenantOwnerLock
 {
     internal const int Class = 0x4E4F_574E;
 
-    internal static Task LockTenantOwnersAsync(this NocturneDbContext db, Guid tenantId, CancellationToken ct) =>
-        db.LockForTransactionAsync(Class, tenantId, ct);
+    internal static Task LockTenantOwnersAsync(
+        this NocturneDbContext db, Guid tenantId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        db.TakeInOrderAsync(
+            RankedLock.On(LockRank.Owners, tenantId), () => db.LockForTransactionAsync(Class, tenantId, ct), file, line);
 
     /// <summary>
     /// Holds the subject's row <c>FOR UPDATE</c> to the commit, against every write that inserts a row
@@ -26,15 +30,10 @@ internal static class TenantOwnerLock
     /// any other lock (<see cref="MembershipLock"/>).
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static async Task LockSubjectRowAsync(this NocturneDbContext db, Guid subjectId, CancellationToken ct)
-    {
-        if (!db.Database.IsNpgsql())
-            return;
-        if (db.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("A row lock is taken inside a transaction");
-
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM subjects WHERE id = {subjectId} FOR UPDATE", ct);
-    }
+    internal static Task LockSubjectRowAsync(
+        this NocturneDbContext db, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        LockRowAsync(db, subjectId, exclusive: true, $"SELECT 1 FROM subjects WHERE id = {subjectId} FOR UPDATE", file, line, ct);
 
     /// <summary>
     /// Holds the subject's row against its deletion and against the <c>FOR UPDATE</c> that
@@ -44,15 +43,25 @@ internal static class TenantOwnerLock
     /// not conflict with another <c>KEY SHARE</c>.
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static async Task LockSubjectRowSharedAsync(this NocturneDbContext db, Guid subjectId, CancellationToken ct)
-    {
-        if (!db.Database.IsNpgsql())
-            return;
-        if (db.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("A row lock is taken inside a transaction");
+    internal static Task LockSubjectRowSharedAsync(
+        this NocturneDbContext db, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        LockRowAsync(db, subjectId, exclusive: false, $"SELECT 1 FROM subjects WHERE id = {subjectId} FOR KEY SHARE", file, line, ct);
 
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM subjects WHERE id = {subjectId} FOR KEY SHARE", ct);
-    }
+    private static Task LockRowAsync(
+        NocturneDbContext db, Guid subjectId, bool exclusive, FormattableString sql, string file, int line, CancellationToken ct) =>
+        db.TakeInOrderAsync(
+            RankedLock.On(LockRank.SubjectRow, subjectId, exclusive),
+            async () =>
+            {
+                if (!db.Database.IsNpgsql())
+                    return;
+                if (db.Database.CurrentTransaction is null)
+                    throw new InvalidOperationException("A row lock is taken inside a transaction");
+
+                await db.Database.ExecuteSqlAsync(sql, ct);
+            },
+            file, line);
 
     /// <summary>
     /// <see cref="LockSubjectRowSharedAsync"/> for each of <paramref name="subjectIds"/>, in ascending id, so
@@ -60,10 +69,11 @@ internal static class TenantOwnerLock
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     internal static async Task LockSubjectRowsSharedAsync(
-        this NocturneDbContext db, IEnumerable<Guid> subjectIds, CancellationToken ct)
+        this NocturneDbContext db, IEnumerable<Guid> subjectIds, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         foreach (var subjectId in subjectIds.Distinct().Order())
-            await db.LockSubjectRowSharedAsync(subjectId, ct);
+            await db.LockSubjectRowSharedAsync(subjectId, ct, file, line);
     }
 
     /// <summary>

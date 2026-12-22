@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
@@ -26,8 +25,10 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// most recent reading. Setting <c>includePredictions</c> to <c>true</c> appends the
 /// configured prediction curve (see <see cref="IPredictionService"/>).
 ///
-/// This endpoint requires authentication. Callers that do not supply a valid bearer token
-/// receive <c>401 Unauthorized</c>.
+/// A public share link that shares glucose, treatments or device data reads it too, with fewer values: no
+/// trackers, alarm or predictions, no names of devices, profiles or insulins, a basal only from a pump record,
+/// and IOB and COB only as a device reported them. Any other caller without a credential receives
+/// <c>401 Unauthorized</c>.
 /// </remarks>
 /// <seealso cref="IWidgetSummaryService"/>
 /// <seealso cref="V4SummaryResponse"/>
@@ -66,25 +67,24 @@ public class SummaryController : ControllerBase
     /// <returns>Widget summary response with aggregated diabetes management data</returns>
     [HttpGet]
     [RemoteQuery]
-    [Authorize]
-    [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.AlertsRead)]
+    [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.AlertsRead)]
     [ProducesResponseType(typeof(V4SummaryResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<V4SummaryResponse>> GetSummary(
         [FromQuery, Range(MinHours, MaxHours)] int hours = 0,
         [FromQuery] bool includePredictions = false
     )
     {
-        var userId = HttpContext.GetSubjectIdString();
-
-        if (string.IsNullOrEmpty(userId))
+        var scopes = HttpContext.GetGrantedScopes();
+        var isShare = HttpContext.IsShareAccess();
+        if (!WidgetSummaryReadScopeGuard.Admits(scopes, isShare))
         {
-            return Unauthorized();
+            return this.ForbiddenForAnyScope(WidgetSummaryReadScopeGuard.ShareAdmissionScopes);
         }
 
         _logger.LogDebug(
-            "V4 Summary requested by user {UserId} with hours={Hours}, includePredictions={IncludePredictions}",
-            userId,
+            "V4 Summary requested with hours={Hours}, includePredictions={IncludePredictions}",
             hours,
             includePredictions
         );
@@ -95,7 +95,12 @@ public class SummaryController : ControllerBase
             HttpContext.RequestAborted
         );
 
-        var redacted = WidgetSummaryReadScopeGuard.Redact(summary, HttpContext.GetGrantedScopes());
+        if (isShare)
+        {
+            return Ok(WidgetSummaryReadScopeGuard.ShareView(summary, scopes));
+        }
+
+        var redacted = WidgetSummaryReadScopeGuard.Redact(summary, scopes);
         if (!TrackerReadAccess.Allows(HttpContext))
             redacted.Trackers = [];
 

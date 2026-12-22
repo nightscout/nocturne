@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -18,12 +19,15 @@ internal static class TeamManagerLock
 {
     internal const int Class = 0x4E54_4D4D;
 
-    internal static Task LockTeamManagersAsync(this NocturneDbContext db, Guid teamId, CancellationToken ct) =>
-        db.LockForTransactionAsync(Class, teamId, ct);
+    internal static Task LockTeamManagersAsync(
+        this NocturneDbContext db, Guid teamId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        db.TakeInOrderAsync(
+            RankedLock.On(LockRank.TeamManager, teamId), () => db.LockForTransactionAsync(Class, teamId, ct), file, line);
 
     /// <summary>
     /// Takes the manager lock of every team the subject belongs to, in ascending team id, and returns
-    /// those teams (<see cref="MembershipLock"/> gives the order).
+    /// those teams (<see cref="LockRank"/> gives the order).
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     internal static async Task<IReadOnlyList<Guid>> LockTeamManagersOfSubjectAsync(
