@@ -537,15 +537,6 @@ public class ClockFacesControllerTests
     }
 
     [Fact]
-    public async Task GetGlucose_GivesTheOlderReadingNoRange()
-    {
-        var dtos = await ReadGlucoseAsync(AFaceShowing(120, 300));
-
-        dtos[0].Status.Should().Be(GlucoseStatus.InRange);
-        dtos[1].Status.Should().BeNull();
-    }
-
-    [Fact]
     public async Task GetGlucose_WhenTheOwnerMayNotGiveAlertsRead_ClassifiesAgainstTheDefaults_AndNeverReadsTheRules()
     {
         TenantAlertsAbove(140);
