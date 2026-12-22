@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
@@ -7,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -231,6 +234,123 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             .Should().Be(groups);
 
         PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    [Fact]
+    public async Task ServingALongPageRepeatedOnOneConnection_PlansEveryLookupForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.PlannedLookupLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var plans = Plans(conn);
+
+        for (var run = 0; run < Runs; run++)
+        {
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
+            await ServeAsync(ctx, page);
+        }
+
+        var lookups = (await PreparedAsync(conn)).Where(p => p.Statement.Contains("= ANY (")).ToList();
+        lookups.Should().HaveCount(3, "the groups, their links and their members are each read by an array")
+            .And.OnlyContain(p => p.Custom > 5 && p.Generic == 0, "each ran past PostgreSQL's five custom plans and was planned for its array");
+        foreach (var column in new[] { "record_id", "canonical_id" })
+        {
+            var plan = PlanOf(plans.Last(p => p.Contains($"l.{column} = ANY", StringComparison.Ordinal)));
+            plan.Should().Contain($"{column} = ANY ('{{", "the last lookup was given its ids as a value: " + plan)
+                .And.NotMatchRegex(@"= ANY \(\$\d", "no array is a parameter: " + plan);
+        }
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2 - 1, 0)]
+    public async Task ServingAPage_PlansOnceWhenItsIdsOrTheirMembersAreALongList(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+
+        await ServeAsync(ctx, page);
+
+        var statements = recorder.All.ToList();
+        statements.Count(IsPlanSetting).Should().Be(planned, $"the page has {groups} ids and their groups {2 * groups} members");
+        transactions.Started.Should().Be(planned);
+        if (planned > 0)
+            statements.FindIndex(IsPlanSetting).Should().BeLessThan(
+                statements.FindIndex(s => IsArrayFilter(s) && s.Contains("FROM sensor_glucose", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength - 1, 0)]
+    public async Task ReadingTheLinksOfALongList_PlansBeforeReadingTheirGroups(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        Guid[] ids = [.. (await PrimariesAsync(conn, tenant)).Select(r => r.Id)];
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+
+        (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, ids, default)).Should().HaveCount(2 * groups);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+        transactions.Started.Should().Be(planned);
+    }
+
+    [Fact]
+    public async Task ServingALongPageInAnOpenTransaction_LeavesItsPlanSettingAlone()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.PlannedLookupLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+        await using var transaction = await ctx.Database.BeginTransactionAsync();
+
+        await ServeAsync(ctx, page);
+
+        recorder.All.Should().NotContain(s => IsPlanSetting(s));
+        transactions.Started.Should().Be(1, "the lookups join the transaction that is open");
+        ctx.Database.CurrentTransaction.Should().BeSameAs(transaction);
+    }
+
+    /// <summary>The primaries of the seeded groups, as a page of readings holds them.</summary>
+    private static async Task<List<SensorGlucose>> PrimariesAsync(NpgsqlConnection conn, Guid tenant)
+    {
+        await using var ctx = TestContexts.ContextOver(conn, tenant);
+        var rows = await ctx.SensorGlucose.AsNoTracking().Where(g => g.DataSource == "source-a").ToListAsync();
+        return [.. rows.Select(SensorGlucoseMapper.ToDomainModel)];
+    }
+
+    private static async Task ServeAsync(NocturneDbContext ctx, List<SensorGlucose> page) =>
+        (await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+            ctx, page, SensorGlucoseMapper.ToDomainModel, default, fresh: true))
+        .Should().HaveCount(page.Count).And.NotContainNulls();
+
+    private sealed class TransactionCounter : DbTransactionInterceptor
+    {
+        public int Started { get; private set; }
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            Started++;
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]
