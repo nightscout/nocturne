@@ -24,7 +24,7 @@ The documents in this reference are produced at run time by a second pipeline, a
 
 ## When the client is stale
 
-The pipeline runs only when the public surface of the API changes. To force it:
+The whole pipeline runs only when the public surface of the API changes. One stage runs on its own when its generator changes or a file it wrote is missing. To force all of it:
 
 ```bash
 dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
