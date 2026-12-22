@@ -3256,15 +3256,23 @@ public class StateSpanRepositoryTests : IDisposable
         change.Updated.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted()
+    /// <summary>A span hidden after it was read as shown is judged by its stored flag.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted(bool readAsShown)
     {
         var (repository, changes) = AnnouncingRepository();
         await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown"), WriteOrigin.Live);
         await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden"), WriteOrigin.Live);
         var hidden = await RowIdAsync("ov-hidden");
-        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, await RowIdAsync("ov-shown"), hidden);
+        var shown = await RowIdAsync("ov-shown");
         _context.ChangeTracker.Clear();
+        if (readAsShown)
+            (await _context.StateSpans.SingleAsync(s => s.Id == hidden)).IsDuplicate.Should().BeFalse();
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown, hidden);
+        if (!readAsShown)
+            _context.ChangeTracker.Clear();
         changes.Announced.Clear();
 
         var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), WriteOrigin.Live);

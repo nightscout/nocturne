@@ -201,6 +201,14 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
+    /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Resolves each of <paramref name="ids"/>, as <see cref="StateSpan.Id"/> reads return it (the
     /// original id or the row id), to the soft-deleted span it names, and returns each by row identifier
     /// with the id sent and its category, which is what <see cref="RestoreAsync"/> takes. Of several deleted spans

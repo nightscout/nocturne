@@ -193,6 +193,12 @@ public class StateSpanService : IStateSpanService
         => _repository.WithdrawStateSpanAsync(id, origin, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _repository.GetTakenKeysAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(
         IReadOnlyCollection<string> ids,
         CancellationToken cancellationToken = default)
