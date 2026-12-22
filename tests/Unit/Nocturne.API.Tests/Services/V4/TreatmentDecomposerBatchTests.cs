@@ -865,6 +865,113 @@ public class TreatmentDecomposerBatchTests : IDisposable
             .Should().Equal((hidden.Id, "meal-insulin", 45d));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecomposeBatchAsync_AStoredMealsCarbsRefused_RejectsItsOwnTreatmentWhole(bool hidden)
+    {
+        var writes = StoredMeals(hidden, refusal: Refusal);
+        var decomposition = new TreatmentDecomposition();
+
+        await _decomposer.DecomposeBatchAsync(ResentMeals(), WriteOrigin.Live, default, decomposition);
+
+        decomposition.Rejected.Keys.Should().Equal(1);
+        decomposition.StoredRecords.OfType<V4Models.Bolus>().Select(b => b.LegacyId).Should().Equal("meal-0", "meal-2");
+        decomposition.StoredRecords.OfType<V4Models.CarbIntake>().Select(c => c.LegacyId).Should().Equal("meal-0", "meal-2");
+        decomposition.Of(1).StoredRecords.Should().BeEmpty();
+        string[] expected = hidden ? ["meal-0,meal-1,meal-2", "meal-0", "meal-1", "meal-2"] : ["meal-0", "meal-1", "meal-2"];
+        writes.Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecomposeBatchAsync_StoredMealsCarbsAccepted_AreWrittenWithNoFurtherWrite(bool hidden)
+    {
+        var writes = StoredMeals(hidden, refusal: null);
+        var decomposition = new TreatmentDecomposition();
+
+        await _decomposer.DecomposeBatchAsync(ResentMeals(), WriteOrigin.Live, default, decomposition);
+
+        decomposition.Rejected.Should().BeEmpty();
+        string[] expected = hidden ? ["meal-0,meal-1,meal-2"] : ["meal-0", "meal-1", "meal-2"];
+        writes.Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecomposeBatchAsync_AStoreFailureOnAStoredMealsCarbs_StopsTheBatch(bool hidden)
+    {
+        StoredMeals(hidden, refusal: () => new DbUpdateException(
+            "deadlock", new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected)));
+        var decomposition = new TreatmentDecomposition();
+
+        var act = () => _decomposer.DecomposeBatchAsync(ResentMeals(), WriteOrigin.Live, default, decomposition);
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        decomposition.Rejected.Should().BeEmpty();
+        decomposition.StoredRecords.OfType<V4Models.Bolus>().Should().BeEmpty();
+    }
+
+    private static List<Treatment> ResentMeals() =>
+        [.. Enumerable.Range(0, 3).Select(i => new Treatment
+        {
+            Id = $"meal-{i}", EventType = "Meal Bolus", Insulin = 3, Carbs = 45, Mills = 1_790_000_000_000 + i * 3_600_000L,
+        })];
+
+    /// <summary>
+    /// Stores <see cref="ResentMeals"/>, their carbs hidden by the caller's clamp or without a legacy id, and fails a
+    /// write by row id of the carbs of <c>meal-1</c> with <paramref name="refusal"/> when it is given.
+    /// </summary>
+    /// <returns>The meals of each such write, as it is made.</returns>
+    private List<string> StoredMeals(bool hidden, Func<DbUpdateException>? refusal)
+    {
+        var groups = Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).ToList();
+        _bolusRepoMock
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. groups.Select((group, i) => new V4Models.Bolus
+            {
+                Id = Guid.CreateVersion7(), LegacyId = $"meal-{i}", CorrelationId = group, Insulin = 3,
+            })]);
+        _carbRepoMock
+            .Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. groups.Select((group, i) => new StoredCarbIntake(
+                new V4Models.CarbIntake
+                {
+                    Id = Guid.CreateVersion7(), LegacyId = hidden ? $"carbs-{i}" : null, CorrelationId = group, Carbs = 40,
+                },
+                hidden))]);
+
+        var writes = new List<string>();
+        void Write(IEnumerable<V4Models.CarbIntake> meals)
+        {
+            var ids = meals.Select(m => m.LegacyId).ToList();
+            writes.Add(string.Join(",", ids));
+            if (refusal is not null && ids.Contains("meal-1"))
+                throw refusal();
+        }
+
+        _carbRepoMock
+            .Setup(r => r.UpdateHiddenMealHalvesAsync(
+                It.IsAny<IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)> halves, WriteOrigin _, CancellationToken _) =>
+            {
+                List<V4Models.CarbIntake> sent = [.. halves.Select(h => h.Sent)];
+                Write(sent);
+                return new BulkWrite<V4Models.CarbIntake>(sent, 0) { Updated = sent };
+            });
+        _carbRepoMock
+            .Setup(r => r.UpdateAsync(
+                It.IsAny<Guid>(), It.IsAny<V4Models.CarbIntake>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, V4Models.CarbIntake meal, WriteOrigin _, CancellationToken _) =>
+            {
+                Write([meal]);
+                return meal;
+            });
+        return writes;
+    }
+
     /// <summary>A re-sent treatment whose stored rows hold different correlation ids takes its bolus's.</summary>
     [Fact]
     public async Task DecomposeBatchAsync_AStoredGroupWhoseRowsHoldDifferentIds_GivesTheResendItsBolussId()

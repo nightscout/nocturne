@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
-import { describeError, describeRunError, errorText } from "./app-builds-copy.svelte";
+import { AppBuildRepositoryProblem } from "#lib/api/index.js";
+import { describeError, describeRunError, errorText, problemText } from "./app-builds-copy.svelte";
 
 const exceptionSource = readFileSync(
   new URL(
@@ -91,6 +92,12 @@ describe("app build error copy", () => {
     }
     expect(describeRunError({ status: 502, body: { message: "github_unavailable" } })).toBe(
       errorText("github_unavailable")
+    );
+  });
+
+  it("names no template for a target it does not know", () => {
+    expect(problemText(AppBuildRepositoryProblem.WrongTemplate, "unknown")).toBe(
+      "The repository was not made from the correct template. Make a new repository from the template."
     );
   });
 

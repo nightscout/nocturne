@@ -47,8 +47,8 @@ public interface ITreatmentPublisher
     /// <param name="origin">How the write is announced.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="kept">
-    /// The legacy ids of the other batches of one read, for a source that publishes it a stretch of time
-    /// at a time, so no batch's reconcile soft-deletes a span another batch carries.
+    /// The legacy ids the source still has that this batch does not carry: those of the other batches of one read,
+    /// for a source that publishes it a stretch of time at a time, and those of records the connector left out.
     /// </param>
     /// <param name="reconcile">
     /// Whether to soft-delete. True only for a batch that, with <paramref name="kept"/>, is a complete read of

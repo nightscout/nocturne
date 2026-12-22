@@ -24,9 +24,10 @@ public class TwiistTempBasalMapper(ILogger logger)
     /// <summary>
     /// Maps insulin-delivery records to TempBasal records using the scheduled basal rate to convert
     /// each interval's delta into an absolute rate. All are <see cref="TempBasalOrigin.Algorithm"/>
-    /// — a zero rate here is an algorithm low-temp, not a pump suspension.
+    /// — a zero rate here is an algorithm low-temp, not a pump suspension. With no scheduled rate the
+    /// absolute rate is unknown.
     /// </summary>
-    public IEnumerable<TempBasal> MapTempBasals(string? insulinDeliveryBlob, double scheduledRate)
+    public IEnumerable<TempBasal> MapTempBasals(string? insulinDeliveryBlob, double? scheduledRate)
     {
         var records = TwiistBlobDecoder.ParseInsulinDeliveryRecords(insulinDeliveryBlob);
         if (records.Count == 0)
@@ -38,7 +39,7 @@ public class TwiistTempBasalMapper(ILogger logger)
             {
                 StartTimestamp = r.Start,
                 EndTimestamp = r.End,
-                Rate = Math.Max(0, scheduledRate + r.DeltaUhr),
+                Rate = scheduledRate is { } scheduled ? Math.Max(0, scheduled + r.DeltaUhr) : null,
                 ScheduledRate = scheduledRate,
                 Origin = TempBasalOrigin.Algorithm,
                 Device = DataSources.TwiistConnector,
@@ -94,18 +95,18 @@ public class TwiistTempBasalMapper(ILogger logger)
 
     /// <summary>
     /// Parses the scheduled basal rate from the package details. The follower API returns it as a
-    /// stringified number; returns 0 when absent or unparseable (deltas then map to absolute rate
-    /// directly, clamped at zero).
+    /// stringified number; returns null when absent or unparseable.
     /// </summary>
-    public double ParseScheduledRate(string? basalRateUnitsPerHour)
+    public double? ParseScheduledRate(string? basalRateUnitsPerHour)
     {
         if (string.IsNullOrWhiteSpace(basalRateUnitsPerHour))
-            return 0;
+            return null;
 
-        if (double.TryParse(basalRateUnitsPerHour, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
+        if (double.TryParse(basalRateUnitsPerHour, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && ReportedBasalRate.Known(parsed) is { } rate)
             return rate;
 
         _logger.LogWarning("[twiist] Could not parse scheduled basal rate '{Value}'", basalRateUnitsPerHour);
-        return 0;
+        return null;
     }
 }

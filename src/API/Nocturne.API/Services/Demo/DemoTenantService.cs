@@ -501,9 +501,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         await unit.CommitAsync(async t =>
         {
-            if (await members.FindPublicMemberAsync(tenantId, t) is { } publicMember
-                && await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t) is { } demoMember)
-                await unit.LockMembershipsAsync(tenantId, [publicMember.SubjectId, demoMember.SubjectId], t);
+            var publicMember = await members.FindPublicMemberAsync(tenantId, t);
+            var demoMember = await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t);
+            await unit.LockMembershipsAsync(
+                tenantId, new[] { publicMember, demoMember }.OfType<TenantMemberRecord>().Select(m => m.SubjectId), t);
 
             await tenants.UpdateAsync(tenantId, TenantDefaults(tenant), t);
 

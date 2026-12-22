@@ -419,7 +419,7 @@
 <TrackerCompletionDialog
   bind:open={isCompleteDialogOpen}
   instanceId={completingInstance?.id ?? null}
-  instanceName={completingInstance?.definitionName ?? "tracker"}
+  instanceName={completingInstance?.definitionName}
   category={completingDefinition?.category}
   definitionId={completingInstance?.definitionId}
   onClose={() => {

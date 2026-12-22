@@ -101,8 +101,9 @@ function showsGoalWindow(goal: GoalView, report: ReportRange, now: number): bool
 export function goalNote(goal: GoalView, report: ReportRange, now: number): string {
   const value = goalValue(goal);
   const window =
-    // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
-    goal.days === 1 ? "last 24 hours" : plural(goal.days, ["last # day", "last # days"]);
+    goal.days === 1
+      ? plural(24, ["last # hour", "last # hours"])
+      : plural(goal.days, ["last # day", "last # days"]);
   const atMost = goal.comparison === GoalComparison.AtMost;
   if (showsGoalWindow(goal, report, now))
     return atMost ? `Goal: at most ${value}, ${window}` : `Goal: at least ${value}, ${window}`;

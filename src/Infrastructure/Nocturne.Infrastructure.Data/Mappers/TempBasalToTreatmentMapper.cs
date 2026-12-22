@@ -17,7 +17,7 @@ public static class TempBasalToTreatmentMapper
     /// <returns>A Treatment representation of the TempBasal</returns>
     public static Treatment ToTreatment(TempBasal tempBasal)
     {
-        var rate = tempBasal.Origin == TempBasalOrigin.Suspended ? 0 : tempBasal.Rate;
+        var rate = tempBasal.DeliveredRate();
         // A Nightscout client takes absolute over percent, so a relative temp serves none
         var relative = tempBasal.Percent is not null && tempBasal.Origin != TempBasalOrigin.Suspended;
         var durationMs = tempBasal.EndMills.HasValue ? tempBasal.EndMills.Value - tempBasal.StartMills : 0;

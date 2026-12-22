@@ -6,7 +6,7 @@ import ts from "typescript";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
-import { directives, extractable } from "../test-utils/wuchale-extract";
+import { directives, extractable, isDeveloperCall } from "../test-utils/wuchale-extract";
 
 /**
  * Wuchale reads `.svelte` and `.svelte.{js,ts}` files and the `+page` and `+layout` modules. A
@@ -96,29 +96,6 @@ const sentence = (text: string) => {
     .filter((token) => WORD.test(token));
   return words.length >= 2 || (words.length === 1 && SENTENCE_WORD.test(words[0]));
 };
-
-function isDeveloperCall(literal: ts.Node): boolean {
-  let node = literal;
-  while (
-    node.parent &&
-    (ts.isParenthesizedExpression(node.parent) || ts.isBinaryExpression(node.parent))
-  ) {
-    node = node.parent;
-  }
-  const parent = node.parent;
-  if (parent && ts.isCallExpression(parent) && parent.arguments.includes(node as ts.Expression)) {
-    const callee = parent.expression;
-    return (
-      ts.isPropertyAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      callee.expression.text === "console"
-    );
-  }
-  if (parent && ts.isNewExpression(parent) && parent.arguments?.includes(node as ts.Expression)) {
-    return /Error$/.test(parent.expression.getText());
-  }
-  return false;
-}
 
 function sentences(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];

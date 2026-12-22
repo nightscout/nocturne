@@ -943,7 +943,8 @@ public class GlookoConnectorService
 
                     async Task<bool> PublishAsync(IEnumerable<TempBasal> part, bool reconcile) =>
                         !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
-                            part, source, origin, token, reconcile: reconcile, positionOf: GlookoTempBasalId.PositionOf);
+                            part, source, origin, token, kept: tempBasals.LeftOutIds, reconcile: reconcile,
+                            positionOf: GlookoTempBasalId.PositionOf);
                 }));
 
     /// <summary>

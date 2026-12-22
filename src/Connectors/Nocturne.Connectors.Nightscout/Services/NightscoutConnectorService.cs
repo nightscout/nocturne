@@ -249,6 +249,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
+                using var finds = new FindAllowance(_logger, ConnectorSource);
+                using var mealCarbs = ServedMealCarbs.Open((carbs, ct) => ServesMealCarbsAsync(carbs, finds, ct));
+
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
                 // with none stored it is this connector's own open first-sync start.
                 var treatmentFrom = await ResumeFromAsync(request, () =>
@@ -1524,11 +1527,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     private async Task<T?> FetchDataAsync<T>(
-        string url, string operationName, CancellationToken cancellationToken) where T : class
+        string url, string operationName, CancellationToken cancellationToken, int? maxAttempts = null) where T : class
     {
         return await ExecuteWithRetryAsync(
             async () => await FetchDataCoreAsync<T>(url, cancellationToken),
-            maxRetries: _currentConfig.MaxRetryAttempts,
+            maxRetries: maxAttempts ?? _currentConfig.MaxRetryAttempts,
             operationName: operationName,
             cancellationToken: cancellationToken);
     }

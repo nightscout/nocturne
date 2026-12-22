@@ -213,8 +213,14 @@
       <Card.Title class="text-xl">Add a way to sign in</Card.Title>
       <Card.Description>
         {#if phase === "choose"}
-          Your recovery code was accepted. It lets you add one way to sign in for
-          {username || "your account"} and nothing else. This screen works for ten minutes.
+          {#if username}
+            Your recovery code was accepted. It lets you add one way to sign in for {username} and nothing
+            else.
+          {:else}
+            Your recovery code was accepted. It lets you add one way to sign in for your account and
+            nothing else.
+          {/if}
+          This screen works for ten minutes.
         {:else if phase === "sign-in-pending"}
           Your passkey is ready. Sign in with it to finish.
         {:else if phase === "second-factor"}

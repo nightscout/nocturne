@@ -132,14 +132,22 @@ internal static class UnreadDoseFields
 
     /// <remarks>
     ///     The document is asked, since <see cref="Treatment.Absolute"/> and <see cref="Treatment.Rate"/> stand in for each
-    ///     other. A temp basal sent with a length of zero is a cancel, which delivers nothing at any rate.
+    ///     other. A temp basal sent with a length of zero is a cancel, which delivers nothing at any rate, and one whose
+    ///     length cannot be read delivers an unknown amount at any rate.
     /// </remarks>
     private static bool HoldsUnreadRate(JsonElement document, Treatment treatment)
     {
         if (!TreatmentTypes.IsTempBasal(treatment.EventType))
             return false;
-        if (treatment.DurationInMilliseconds is null or 0 && Given(document, "duration") is { } duration && IsZero(duration))
-            return false;
+        var duration = treatment.DurationInMilliseconds is null or 0 ? Given(document, "duration") : null;
+        if (duration is { } length)
+        {
+            if (IsZero(length))
+                return false;
+            if (treatment.DurationInMilliseconds is null && !IsRead(length))
+                return true;
+        }
+
         if (Given(document, "absolute") is { } absolute)
             return !IsRead(absolute);
         if (treatment.Percent is not null)

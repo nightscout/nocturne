@@ -271,11 +271,11 @@ public class TenantRepository : ITenantRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> RecordShareAccessAsync(Guid id, DateTime at, CancellationToken ct)
+    public virtual async Task<bool> RecordShareAccessAsync(Guid id, string tokenHash, DateTime at, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         return await lease.Context.Tenants
-            .Where(t => t.Id == id)
+            .Where(t => t.Id == id && t.ShareToken == tokenHash)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.ShareLastAccessedAt, at), ct) > 0;
     }
 

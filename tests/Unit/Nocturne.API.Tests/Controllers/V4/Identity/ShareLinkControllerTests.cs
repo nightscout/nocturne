@@ -108,13 +108,13 @@ public sealed class ShareLinkControllerTests
 
         ShouldRefuseTheHistoryCeiling(result.Result);
         _service.Verify(s => s.SetFullHistoryAsync(
-            It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task SetShareLinkFullHistory_byAClampedCaller_mayStillNarrowTheShare()
     {
-        _service.Setup(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), false, It.IsAny<CancellationToken>()))
+        _service.Setup(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), false, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ShareLinkDto { Enabled = true, FullHistory = false });
         var controller = BuildController(historyClamped: true, Scope.SharingManage);
 
@@ -133,7 +133,7 @@ public sealed class ShareLinkControllerTests
         ShouldRefuseTheHistoryCeiling((await controller.RevealShareLink(CancellationToken.None)).Result);
         ShouldRefuseTheHistoryCeiling((await controller.RotateShareLink(CancellationToken.None)).Result);
         _service.Verify(s => s.RevealAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _service.Verify(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -165,7 +165,7 @@ public sealed class ShareLinkControllerTests
         else
             result.Result.Should().BeOfType<OkObjectResult>();
         _service.Verify(
-            s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()),
+            s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             refused ? Times.Never() : Times.Once());
     }
 
@@ -243,7 +243,7 @@ public sealed class ShareLinkControllerTests
     public async Task SetShareLinkScopes_with_sharing_manage_applies_the_scopes()
     {
         _service.Setup(s => s.SetScopesAsync(
-                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ShareLinkDto { Enabled = true, Scopes = [Scope.GlucoseRead] });
         var controller = BuildController(Scope.SharingManage, Scope.GlucoseRead);
 
@@ -252,7 +252,7 @@ public sealed class ShareLinkControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         _service.Verify(s => s.SetScopesAsync(
-            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -266,14 +266,14 @@ public sealed class ShareLinkControllerTests
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _service.Verify(s => s.SetScopesAsync(
-            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task SetShareLinkScopes_returns_bad_request_for_invalid_scopes()
     {
         _service.Setup(s => s.SetScopesAsync(
-                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ArgumentException("Invalid public share scopes: bogus.read"));
         var controller = BuildController(Scope.SharingManage);
 
@@ -295,10 +295,10 @@ public sealed class ShareLinkControllerTests
     private void ServiceAnswersEveryWrite()
     {
         var link = new ShareLinkDto { Enabled = true };
-        _service.Setup(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
-        _service.Setup(s => s.DisableAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
-        _service.Setup(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
-        _service.Setup(s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
+        _service.Setup(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
+        _service.Setup(s => s.DisableAsync(It.IsAny<Guid>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
+        _service.Setup(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
+        _service.Setup(s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
     }
 
     public static TheoryData<string> ChangingActions => new()
@@ -390,9 +390,9 @@ public sealed class ShareLinkControllerTests
         ShouldRefuseTheHistoryCeiling((await controller.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), CancellationToken.None)).Result);
         ShouldRefuseTheHistoryCeiling((await controller.RevealShareLink(CancellationToken.None)).Result);
         ShouldRefuseTheHistoryCeiling((await controller.RotateShareLink(CancellationToken.None)).Result);
-        _service.Verify(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
         _service.Verify(s => s.RevealAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _service.Verify(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(s => s.RotateAsync(It.IsAny<Guid>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]

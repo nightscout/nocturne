@@ -1841,6 +1841,25 @@ public partial class SensorContextEnricherTests
         enriched.ActiveTempBasal.StartedAt.Should().Be(now.AddMinutes(-10));
     }
 
+    [NativeTheory]
+    [InlineData(TempBasalOrigin.Suspended, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task A_rule_on_a_basal_rate_of_0_fires_for_a_suspended_temp_basal_with_no_rate_and_not_for_an_unknown_one(
+        TempBasalOrigin origin, bool fires)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TempBasal { StartTimestamp = now.AddMinutes(-10), Rate = null, Origin = origin });
+        var rule = MakeRule(AlertConditionType.TempBasal,
+            """{"schema_version":2,"metric":"rate","operator":"<=","value":0}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        decimal? expected = fires ? 0m : null;
+        enriched.TempBasalRate.Should().Be(expected);
+        (await EvaluatedAsync(rule, enriched)).ConditionMet.Should().Be(fires);
+    }
+
     [Fact]
     public async Task Sensitivity_need_sets_HasEver_flag_correctly_on_null_vs_value()
     {
