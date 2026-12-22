@@ -12826,7 +12826,7 @@ msgstr "Sélectionnez un profil pour afficher ses paramètres."
 msgid "External"
 msgstr "Externe"
 
-#. 0: relayedBy ?? "an external source"
+#. 0: relayedBy
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by {0}"
 msgstr "Géré par {0}"
@@ -36401,11 +36401,10 @@ msgstr "Supprimer le profil"
 msgid "This removes its basal rates, carb ratios, insulin sensitivity and target ranges, along with their history. Your other profiles are untouched, and nothing about your glucose readings or treatments changes."
 msgstr "Cela supprime ses débits basaux, ses ratios insuline/glucides, sa sensibilité à l'insuline et ses plages cibles, ainsi que leur historique. Vos autres profils restent intacts et aucune de vos mesures de glycémie ni de vos traitements n'est modifiée."
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "The source device"
-msgstr "L'appareil source"
+#~ msgid "The source device"
+#~ msgstr "L'appareil source"
 
-#. 0: relayedBy ?? "an external source"
+#. 0: relayedBy
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "This profile is synced from {0}. Deleting it here does not stop it being sent, so it can reappear the next time that source syncs."
 msgstr "Ce profil est synchronisé depuis {0}. Le supprimer ici n'empêche pas son envoi, il peut donc réapparaître lors de la prochaine synchronisation de cette source."
@@ -36418,7 +36417,7 @@ msgstr "Pour éviter qu'il ne réapparaisse, désactivez la synchronisation des 
 msgid "<0/> Manage data sources"
 msgstr "<0/> Gérer les sources de données"
 
-#. 0: relayedBy ?? "The source device"
+#. 0: relayedBy
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "{0} will send this profile again"
 msgstr "{0} enverra de nouveau ce profil"
@@ -58654,9 +58653,8 @@ msgstr "Certains paramètres de traitement de {0} ne sont pas définis ; Nocturn
 msgid "Some therapy settings are not set, so Nocturne cannot calculate some values."
 msgstr "Certains paramètres de traitement ne sont pas définis ; Nocturne ne peut donc pas calculer certaines valeurs."
 
-#: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
-msgid "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
-msgstr "Nocturne ne peut pas calculer certaines valeurs car ces paramètres sont manquants. Définissez chacun d'eux sur la page vers laquelle il renvoie. Cet avis disparaîtra lorsqu'aucun paramètre ne manquera."
+#~ msgid "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
+#~ msgstr "Nocturne ne peut pas calculer certaines valeurs car ces paramètres sont manquants. Définissez chacun d'eux sur la page vers laquelle il renvoie. Cet avis disparaîtra lorsqu'aucun paramètre ne manquera."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "No therapy setting is missing."
@@ -61485,10 +61483,8 @@ msgstr "Ces conditions ne sont pas remplies lorsque la prévision est désactiv�
 msgid "This rule uses the glucose forecast."
 msgstr "Cette règle utilise la prévision glycémique."
 
-#. 0: copy.phrase
-#: src/lib/components/shared/ForecastOffNote.svelte
-msgid "Forecast off: {0} set. <0/>"
-msgstr "Prévision désactivée : {0} défini. <0/>"
+#~ msgid "Forecast off: {0} set. <0/>"
+#~ msgstr "Prévision désactivée : {0} défini. <0/>"
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The deduplication job failed. Try again."
@@ -65477,4 +65473,84 @@ msgstr ""
 
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 msgid "Enter a prefix for each rule."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no insulin action time set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no carb ratio set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no carbs absorbed per hour set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no insulin sensitivity set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no basal rates set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Forecast off: no target range set."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "View the therapy profile."
+msgstr ""
+
+#. 0: app
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "{0} manages this profile and did not send a carb ratio."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Another app manages this profile and did not send a carb ratio."
+msgstr ""
+
+#. 0: app
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "{0} manages this profile and did not send an insulin sensitivity."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Another app manages this profile and did not send an insulin sensitivity."
+msgstr ""
+
+#. 0: app
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "{0} manages this profile and did not send basal rates."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Another app manages this profile and did not send basal rates."
+msgstr ""
+
+#. 0: app
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "{0} manages this profile and did not send a target range."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Another app manages this profile and did not send a target range."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Managed by an external source"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "The source device will send this profile again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "This profile is synced from an external source. Deleting it here does not stop it being sent, so it can reappear the next time that source syncs."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
+msgid "Nocturne cannot calculate some values because these settings are missing. A line can have a link to the page for the setting or to the therapy profile. This item goes away when no setting is missing."
 msgstr ""
