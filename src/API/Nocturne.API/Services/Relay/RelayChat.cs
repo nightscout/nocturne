@@ -210,9 +210,14 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
             if (session is null)
                 return connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected;
 
+            // A socket can open just as the deadline passes.
+            var left = Left();
+            if (left <= TimeSpan.Zero)
+                break;
+
             // The relay answers within 30 seconds; a little more covers the frame's way there and back.
             using var answerTimeout = new CancellationTokenSource(
-                Min(Left(), RelayProtocol.SendResultWithin + TimeSpan.FromSeconds(5)), time);
+                Min(left, RelayProtocol.SendResultWithin + TimeSpan.FromSeconds(5)), time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, answerTimeout.Token);
             try
             {

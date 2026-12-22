@@ -222,7 +222,7 @@ public sealed class RelaySocketSession(
     private long _nextPing;
     private int _unansweredPings;
 
-    private bool _endedHere;
+    private bool IsOpen => socket.State is WebSocketState.Open or WebSocketState.CloseReceived;
 
     /// <summary>
     /// Sends a frame that the relay answers with a frame carrying the same <paramref name="id"/>
@@ -258,7 +258,7 @@ public sealed class RelaySocketSession(
                 await SendBytesAsync(bytes, control, linked.Token);
                 return await answer.Task.WaitAsync(linked.Token);
             }
-            catch (Exception ex) when (_ended.IsCancellationRequested && !ct.IsCancellationRequested && IsTransportEnd(ex))
+            catch (OperationCanceledException) when (_ended.IsCancellationRequested && !ct.IsCancellationRequested)
             {
                 throw new RelaySessionEndedException();
             }
@@ -285,7 +285,7 @@ public sealed class RelaySocketSession(
     }
 
     /// <summary>Runs until the socket closes, the lease is lost or <paramref name="ct"/> is cancelled.</summary>
-    /// <returns>The relay's close code, or null when this side ended the session.</returns>
+    /// <returns>The relay's close code, or null when it sent none or this side closed the socket first.</returns>
     public async Task<int?> RunAsync(CancellationToken ct)
     {
         // An entitlement call in progress must not keep a session that ended here from returning: the
@@ -296,8 +296,7 @@ public sealed class RelaySocketSession(
         var heartbeat = HeartbeatAsync(session.Token);
         try
         {
-            var code = await ReceiveAsync(session.Token);
-            return _endedHere ? null : code;
+            return await ReceiveAsync(session.Token);
         }
         finally
         {
@@ -307,7 +306,7 @@ public sealed class RelaySocketSession(
             {
                 await heartbeat;
             }
-            catch (Exception ex) when (IsTransportEnd(ex) || ex is RelaySessionEndedException)
+            catch (Exception ex) when (IsTransportEnd(ex))
             {
             }
 
@@ -322,7 +321,6 @@ public sealed class RelaySocketSession(
     /// </summary>
     private async Task EndHereAsync()
     {
-        _endedHere = true;
         await EndRequestsAsync();
         socket.Abort();
     }
@@ -360,7 +358,8 @@ public sealed class RelaySocketSession(
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
-                        return null;
+                        // A send can fail beside the relay's close, and end the session before the close is read.
+                        return (int?)socket.CloseStatus;
                     }
 
                     if (result.MessageType == WebSocketMessageType.Close)
@@ -374,11 +373,11 @@ public sealed class RelaySocketSession(
                     await HandleAsync(buffer.AsMemory(0, length), ct);
             }
 
-            return null;
+            return (int?)socket.CloseStatus;
         }
-        catch (Exception ex) when (ex is WebSocketException or IOException || _endedHere && IsTransportEnd(ex))
+        catch (Exception ex) when (ex is WebSocketException or IOException || _ended.IsCancellationRequested && IsTransportEnd(ex))
         {
-            if (!_endedHere)
+            if (!_ended.IsCancellationRequested)
                 logger.LogWarning(ex, "The relay socket failed");
             return (int?)socket.CloseStatus;
         }
@@ -479,9 +478,14 @@ public sealed class RelaySocketSession(
         }
     }
 
-    /// <summary>Sends one frame. A send the socket fails ends the session.</summary>
+    /// <summary>
+    /// Sends one frame. A send the socket fails ends the session, and so does one whose cancellation
+    /// costs the socket, as <see cref="ClientWebSocket"/> aborts when a send in progress is cancelled.
+    /// </summary>
     /// <param name="ct">Must be cancelled when the session ends, so that a frame waiting its turn is not tried.</param>
-    /// <exception cref="RelaySessionEndedException">The socket failed the send.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="ct"/> was cancelled, by its caller or by the end of the session.
+    /// </exception>
     private async Task SendBytesAsync(byte[] bytes, bool control, CancellationToken ct)
     {
         await _sendLock.WaitAsync(ct);
@@ -492,13 +496,21 @@ public sealed class RelaySocketSession(
                 wait = controlWait;
             if (wait > TimeSpan.Zero)
                 await Task.Delay(wait, time, ct);
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransportEnd(ex))
-        {
-            logger.LogWarning(ex, "A frame could not be sent on the relay socket; it ends here");
-            await EndHereAsync();
-            throw new RelaySessionEndedException();
+
+            try
+            {
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
+            }
+            catch (Exception ex) when (IsTransportEnd(ex))
+            {
+                if (!_ended.IsCancellationRequested && (!ct.IsCancellationRequested || !IsOpen))
+                {
+                    logger.LogWarning(ex, "A frame could not be sent on the relay socket; it ends here");
+                    await EndHereAsync();
+                }
+
+                throw new OperationCanceledException(ct);
+            }
         }
         finally
         {
@@ -527,7 +539,7 @@ public sealed class RelaySocketSession(
 
     private async Task CloseQuietlyAsync()
     {
-        if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+        if (IsOpen)
             await BoundedCloseAsync(timeout => socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeout));
     }
 
