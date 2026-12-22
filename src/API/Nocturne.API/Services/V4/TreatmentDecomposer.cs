@@ -1408,12 +1408,34 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// before it, under its treatments' ids or as their meal carbs, whose legacy id is not in
     /// <paramref name="deleting"/>. Such a row may be of a treatment that is refused, now or in a later table.
     /// </summary>
+    /// <remarks>
+    /// Meal carbs with no legacy id are in no drop, so <paramref name="deleting"/> cannot name them. They are left out
+    /// when their meal, not refused so far, is sent without carbs and is not of <paramref name="keepingCarbs"/>
+    /// (<see cref="DropOf"/>): the drop of a copy then takes them with it.
+    /// </remarks>
     private static Guid[] KeptRows(
-        Type model, IReadOnlySet<string> deleting, StoredRows stored, BatchModels models, TreatmentDecomposition result)
+        Type model, IReadOnlySet<string> deleting, StoredRows stored, BatchModels models,
+        IReadOnlySet<string> keepingCarbs, TreatmentDecomposition result)
     {
         var before = stored.Records.GetValueOrDefault(model) ?? [];
         if (model == typeof(V4Models.CarbIntake))
-            before = [.. before, .. models.AbsentMealCarbs.Values];
+        {
+            var withoutCarbs = models.Classified
+                .Where(t => !result.Rejected.ContainsKey(t.Index)
+                    && !t.Classification.Writes<V4Models.CarbIntake>()
+                    && !t.Classification.Keeps.Contains(typeof(V4Models.CarbIntake)))
+                .Select(t => t.Treatment.Id)
+                .OfType<string>()
+                .Except(keepingCarbs)
+                .ToHashSet(StringComparer.Ordinal);
+            before =
+            [
+                .. before,
+                .. stored.MealCarbs
+                    .Where(m => !string.IsNullOrEmpty(m.Value.LegacyId) || !withoutCarbs.Contains(m.Key))
+                    .Select(m => m.Value),
+            ];
+        }
         return
         [
             .. result.StoredRecords.OfType<V4Models.IV4Record>().Where(r => r.GetType() == model)
@@ -1421,6 +1443,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Select(r => r.Id).Distinct(),
         ];
     }
+
+    /// <summary>The meals whose split-off carbs (<see cref="Treatment.PreBolusMealId"/>) are refused so far, by legacy id.</summary>
+    private static HashSet<string> KeepingCarbs(
+        IReadOnlyDictionary<int, Treatment> treatments, TreatmentDecomposition result) =>
+        treatments
+            .Where(t => result.Rejected.ContainsKey(t.Key))
+            .Select(t => LegacyIdCase.Stored(t.Value.PreBolusMealId))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>As <see cref="KeptRows"/>, for the treatment spans, by the legacy ids they are stored under.</summary>
     private static string[] KeptSpans(Drop drop, StoredRows stored, TreatmentDecomposition result) =>
@@ -1482,7 +1513,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (taken.Count == 0)
                 return [];
 
-            var kept = KeptRows(typeof(TRecord), taken, stored, models, result);
+            var kept = KeptRows(typeof(TRecord), taken, stored, models, KeepingCarbs(treatments, result), result);
             return [.. taken.GroupBy(id => (Cause: drop.CauseOf(id), AsWriter: asWriter.Contains(id))).Select(rows => new ReplacedRecords(
                 [.. rows], AuditReason(rows.Key.Cause), WithCopies: DuplicatesOf(rows.Key.Cause) == DuplicateDelete.EveryCopy,
                 rows.Key.AsWriter, kept))];
@@ -1977,6 +2008,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var devices = await ResolvePumpsAsync(writing, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Values, ct);
         var mealCarbs = await LoadMealCarbsAsync(writing.Select(w => w.Treatment.Id), stored, storedCorrelations, ct);
+        stored = stored with { MealCarbs = mealCarbs.ToDictionary(m => m.Key, m => m.Value.Record, StringComparer.Ordinal) };
         using var restated = OpenRestatedScope(
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
@@ -2035,9 +2067,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 models.AbsentMealCarbs.Remove(meal);
         }
 
+        var written = writing.ToDictionary(w => w.Index, w => w.Treatment);
         var takenOver = new TakenOverRows(
-            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, models, result, TreatmentOf,
-            writing.ToDictionary(w => w.Index, w => w.Treatment));
+            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, models, result, TreatmentOf, written);
 
         // Device events, temp basals and spans are written after the first drop, so a tracker, a temp basal's
         // insulin and the spans' ends are settled without what the batch re-typed.
@@ -2047,17 +2079,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         async Task DropAcceptedAsync(Func<BatchTreatment, bool> among)
         {
-            var keepingCarbs = writing
-                .Where(w => result.Rejected.ContainsKey(w.Index))
-                .Select(w => LegacyIdCase.Stored(w.Treatment.PreBolusMealId))
-                .OfType<string>()
-                .ToHashSet(StringComparer.Ordinal);
+            var keepingCarbs = KeepingCarbs(written, result);
             var drop = DropOf(
                 models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index) && among(t)), stored, models, keepingCarbs);
             drop = drop with
             {
                 KeptRows = drop.Tables.Keys.Append(typeof(V4Models.CarbIntake)).Distinct()
-                    .ToDictionary(model => model, model => KeptRows(model, drop.Deleting(model), stored, models, result)),
+                    .ToDictionary(model => model, model => KeptRows(model, drop.Deleting(model), stored, models, keepingCarbs, result)),
                 KeptSpans = KeptSpans(drop, stored, result),
             };
             // The records that replace these rows are committed, so a cancelled request still drops them.
@@ -2067,9 +2095,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         HashSet<string> appliedInPart;
         using (origin == WriteOrigin.Live ? null : SystemAttributedBatchWrites(_auditContext))
         {
-            foreach (var meal in models.UnkeyedMealCarbs)
-                await _repositories.CarbIntakes.UpdateAsync(meal.Id, meal, origin, ct);
-            await WriteHiddenMealCarbsAsync(models.HiddenMealCarbs, result, origin, ct);
+            await UpdateMealCarbsAsync(models, result, TreatmentOf, origin, ct);
             await LinkInsulinsAsync(models.Boluses, models.Activations, ct);
             await WriteActivationsAsync(models.Activations, stored, result, takenOver, TreatmentOf, origin, ct);
 
@@ -2663,6 +2689,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         bool Clamped,
         IReadOnlyDictionary<string, List<(string Category, string? Source)>> SpanRows)
     {
+        /// <summary>
+        /// The carbs stored for each meal the batch writes, by the meal's legacy id, under whatever legacy id they
+        /// hold (<see cref="LoadMealCarbsAsync"/>).
+        /// </summary>
+        public IReadOnlyDictionary<string, V4Models.CarbIntake> MealCarbs { get; init; } =
+            new Dictionary<string, V4Models.CarbIntake>();
+
         /// <summary>The categories of the live treatment spans stored under each legacy id.</summary>
         public IReadOnlyDictionary<string, HashSet<string>> SpanKeys { get; } =
             SpanRows.ToDictionary(s => s.Key, s => s.Value.Select(r => r.Category).ToHashSet(), StringComparer.Ordinal);
@@ -2865,18 +2898,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Writes <paramref name="halves"/> onto the stored carbs the caller's history clamp hides, and adds them
-    /// to <paramref name="result"/> as written, as the carbs upsert adds the rest.
+    /// Writes the meal carbs the batch updates by row id: keys those stored with no legacy id, which the carbs
+    /// upsert then matches, and writes those the caller's history clamp hides, adding them to
+    /// <paramref name="result"/> as written. A row the store refuses rejects its treatment, as
+    /// <see cref="UpsertTableAsync{TRecord}"/> does a record.
     /// </summary>
-    private async Task WriteHiddenMealCarbsAsync(
-        List<(Guid Id, V4Models.CarbIntake Sent)> halves, TreatmentDecomposition result, WriteOrigin origin,
+    private async Task UpdateMealCarbsAsync(
+        BatchModels models, TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin,
         CancellationToken ct)
     {
-        if (halves.Count == 0)
+        foreach (var meal in models.UnkeyedMealCarbs)
+            await StoreRefusal.WriteEachRefusedAloneAsync<V4Models.CarbIntake>(
+                [meal], _ => _repositories.CarbIntakes.UpdateAsync(meal.Id, meal, origin, ct), Reject);
+
+        if (models.HiddenMealCarbs.Count == 0)
             return;
 
-        var written = await _repositories.CarbIntakes.UpdateHiddenMealHalvesAsync(halves, origin, ct);
-        result.UpdatedRecords.AddRange(written.Updated);
+        await StoreRefusal.WriteEachRefusedAloneAsync<(Guid Id, V4Models.CarbIntake Sent)>(
+            models.HiddenMealCarbs,
+            async halves =>
+            {
+                var written = await _repositories.CarbIntakes.UpdateHiddenMealHalvesAsync(halves, origin, ct);
+                result.UpdatedRecords.AddRange(written.Updated);
+            },
+            (half, refusal) => Reject(half.Sent, refusal));
+
+        void Reject(V4Models.CarbIntake meal, Exception refusal)
+        {
+            if (treatmentOf(meal) is { } index)
+                result.Reject(index, refusal);
+        }
     }
 
     /// <summary>
