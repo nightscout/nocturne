@@ -8,7 +8,6 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
-using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
@@ -3688,24 +3687,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             BucketSizeMinutes = bucketSizeMinutes,
         };
 
-        var siteChanges = EventAnchors.Merged(
-            deviceEvents.Where(e => DeviceRenewals.Site.Contains(e.EventType)).Select(e => e.Mills),
-            EventAnchorKind.SiteChange
-        );
+        var siteChanges = DeviceChanges.Of(LegacyConsumableKind.Site, deviceEvents);
 
         result.SiteChangeCount = siteChanges.Count;
 
-        // Calculate average days between site changes
-        if (siteChanges.Count >= 2)
-        {
-            var intervals = new List<double>();
-            for (int i = 1; i < siteChanges.Count; i++)
-            {
-                var daysBetween = (siteChanges[i].Mills - siteChanges[i - 1].Mills) / (1000.0 * 60 * 60 * 24);
-                intervals.Add(daysBetween);
-            }
-            result.AverageDaysBetweenChanges = ScaledRounding.Round(intervals.Average(), 1);
-        }
+        if (DeviceChanges.AverageInterval(siteChanges).AverageDays is { } averageDays)
+            result.AverageDaysBetweenChanges = ScaledRounding.Round(averageDays, 1);
 
         if (siteChanges.Count < 2)
         {
@@ -3748,9 +3735,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var afterWindows = new List<List<SensorGlucose>>();
 
         // For each site change, collect glucose readings into corresponding buckets
-        foreach (var siteChange in siteChanges)
+        foreach (var changeTime in siteChanges)
         {
-            var changeTime = siteChange.Mills;
             if (changeTime == 0)
                 continue;
 

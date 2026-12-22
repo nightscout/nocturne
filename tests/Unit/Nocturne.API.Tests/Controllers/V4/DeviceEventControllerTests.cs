@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -415,6 +417,101 @@ public class DeviceEventControllerTests
         var result = await CreateController().GetRenewals(from, DateTime.UtcNow);
 
         result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _repoMock.VerifyNoOtherCalls();
+    }
+
+    private static readonly DateTime ChangesFrom = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime ChangesTo = ChangesFrom.AddDays(90);
+
+    private static DeviceEvent Change(double day, DeviceEventType type) =>
+        new() { Id = Guid.NewGuid(), Timestamp = ChangesFrom.AddDays(day), EventType = type };
+
+    /// <summary>A repository that keeps to the kinds, order and limit it is asked for.</summary>
+    private void SetupStored(params DeviceEvent[] stored) =>
+        _repoMock
+            .Setup(r => r.GetAsync(
+                ChangesFrom, ChangesTo, null, null,
+                It.IsAny<int>(), 0, false, null,
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? _, int limit, int _, bool _, Guid? _,
+                    IReadOnlyCollection<DeviceEventType>? types, CancellationToken _) =>
+                stored.Where(e => types!.Contains(e.EventType)).OrderBy(e => e.Timestamp).Take(limit).ToList());
+
+    private static List<DeviceRenewalInterval> Intervals(ActionResult<List<DeviceRenewalInterval>> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<List<DeviceRenewalInterval>>().Subject;
+
+    [Fact]
+    public async Task GetRenewalIntervals_AveragesEachKind_AndCountsAChangeLoggedTwiceOnce()
+    {
+        SetupStored(
+            Change(0, DeviceEventType.SiteChange),
+            Change(1.0 / 24, DeviceEventType.CannulaChange),
+            Change(2, DeviceEventType.SiteChange),
+            Change(5, DeviceEventType.PodChange),
+            Change(3, DeviceEventType.SensorStart),
+            Change(4, DeviceEventType.PumpSuspend));
+
+        var intervals = Intervals(await CreateController().GetRenewalIntervals(ChangesFrom, ChangesTo));
+
+        intervals.Should().BeEquivalentTo(
+        [
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.Sensor, AverageDays = null, IntervalCount = 0 },
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.Site, AverageDays = 2.5, IntervalCount = 2 },
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.Reservoir, AverageDays = null, IntervalCount = 0 },
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.PumpBattery, AverageDays = null, IntervalCount = 0 },
+        ]);
+    }
+
+    [Fact]
+    public async Task GetRenewalIntervals_CountsEveryChange_PastFiveHundredEvents()
+    {
+        // 600 changes 3 hours apart, then one 10 days after the last of them.
+        var stored = Enumerable.Range(0, 600).Select(i => Change(i / 8.0, DeviceEventType.SiteChange))
+            .Append(Change(599 / 8.0 + 10, DeviceEventType.SiteChange));
+        SetupStored([.. stored]);
+
+        var site = Intervals(await CreateController().GetRenewalIntervals(ChangesFrom, ChangesTo))
+            .Single(i => i.Renewal == LegacyConsumableKind.Site);
+
+        site.IntervalCount.Should().Be(600);
+        site.AverageDays.Should().BeApproximately((599 / 8.0 + 10) / 600, 1e-6);
+    }
+
+    [Fact]
+    public async Task GetRenewalIntervals_WithNoEvents_ServesEveryKindWithNoAverage()
+    {
+        SetupStored();
+
+        var intervals = Intervals(await CreateController().GetRenewalIntervals(ChangesFrom, ChangesTo));
+
+        intervals.Select(i => i.Renewal).Should().BeEquivalentTo(Enum.GetValues<LegacyConsumableKind>());
+        intervals.Should().OnlyContain(i => i.AverageDays == null && i.IntervalCount == 0);
+    }
+
+    [Fact]
+    public async Task GetRenewalIntervals_GivesACallerLimitedTo24HoursNoAverage()
+    {
+        SetupStored(Change(89.2, DeviceEventType.SiteChange), Change(89.6, DeviceEventType.SiteChange));
+        var reads = new Mock<ICategoryReadContext>();
+        reads.SetupGet(r => r.IsHistoryClamped).Returns(true);
+        var controller = CreateController();
+        controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(reads.Object).BuildServiceProvider();
+
+        var intervals = Intervals(await controller.GetRenewalIntervals(ChangesFrom, ChangesTo));
+
+        intervals.Should().HaveCount(4).And.OnlyContain(i => i.AverageDays == null && i.IntervalCount == 0);
+    }
+
+    [Fact]
+    public async Task GetRenewalIntervals_RejectsATooWideOrOpenRange_WithoutReading()
+    {
+        var tooWide = await CreateController().GetRenewalIntervals(ChangesTo.AddDays(-(V4ReadLimits.MaxDateSpanDays + 1)), ChangesTo);
+        var noStart = await CreateController().GetRenewalIntervals(null, ChangesTo);
+        var noEnd = await CreateController().GetRenewalIntervals(ChangesFrom, null);
+
+        foreach (var refused in new[] { tooWide, noStart, noEnd })
+            refused.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         _repoMock.VerifyNoOtherCalls();
     }
 }

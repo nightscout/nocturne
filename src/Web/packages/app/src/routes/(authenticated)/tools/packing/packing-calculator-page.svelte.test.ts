@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  LegacyConsumableKind,
+  TimeZoneUnavailableReason,
+  type DeviceRenewalInterval,
+} from "#lib/api/index.js";
 import {
   deferredQuery,
   remoteQuery,
@@ -16,7 +20,7 @@ interface Hints {
   completeDays: number;
   doseHistoryFailed: boolean;
   timeZoneUnavailableReason: TimeZoneUnavailableReason | null;
-  eventIntervals: Record<string, number>;
+  renewalIntervals: DeviceRenewalInterval[];
 }
 
 const DOSE_HISTORY: Hints = {
@@ -24,7 +28,7 @@ const DOSE_HISTORY: Hints = {
   completeDays: 9,
   doseHistoryFailed: false,
   timeZoneUnavailableReason: null,
-  eventIntervals: {},
+  renewalIntervals: [],
 };
 const NO_DOSE_HISTORY: Hints = { ...DOSE_HISTORY, avgTdd: null, completeDays: 0 };
 let hintsQuery: RemoteQueryStub<Hints>;
@@ -152,5 +156,28 @@ describe("packing calculator page", () => {
     }
     expect(entries.map((entry) => entry.c)).toContain("insulin");
     expect(entries.map((entry) => entry.i)).toContain("rapid-pens");
+  });
+
+  it("packs by the average change interval of each kind, and by the default where there is none", async () => {
+    answer({
+      ...DOSE_HISTORY,
+      renewalIntervals: [
+        { renewal: LegacyConsumableKind.Site, averageDays: 1.96, intervalCount: 40 },
+        { renewal: LegacyConsumableKind.Sensor, averageDays: undefined, intervalCount: 0 },
+      ],
+    });
+    render(PackingCalculatorPage, {});
+
+    // Infusion sets and cannulas both follow the site.
+    await expect
+      .poll(() => page.getByText("Your average change interval is 2 days").elements().length)
+      .toBe(2);
+    expect(page.getByText("Your average change interval is").elements()).toHaveLength(2);
+
+    // 7 days: a site every 2 days is 4 and 1 spare, a sensor every 10 days (the default) is 1 and 1 spare.
+    const entries = await packedEntries();
+    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "sensors", q: 2 }));
   });
 });
