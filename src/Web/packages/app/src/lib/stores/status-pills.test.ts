@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AidAlgorithm,
   BasalDeliveryOrigin,
+  LoopFailureKind,
+  MissingTherapySetting,
   OnBoardSource,
   type V4BasalStatus,
   type V4LoopStatus,
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { MissingTherapySetting } from "@nocturne/charts";
 import { pillsOf } from "./status-pills.svelte";
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
@@ -163,18 +164,14 @@ describe("basal pill", () => {
     });
   });
 
-  it("shows a suspension with no end as a rate of 0 and no times it does not have", () => {
+  it("shows a suspended pump as suspended, not as a temp basal of 0", () => {
     const { basal: pill } = pills({
       basal: basal({ rate: 0, origin: BasalDeliveryOrigin.Suspended, endMills: undefined }),
     });
 
     expect(pill?.display).toBe("0.000U/h");
-    expect(pill?.tempBasal).toEqual({
-      rate: 0,
-      startTime: NOW - 5 * MINUTE,
-      duration: undefined,
-      remaining: undefined,
-    });
+    expect(pill?.suspension).toEqual({ startTime: NOW - 5 * MINUTE });
+    expect(pill?.tempBasal).toBeUndefined();
   });
 
   it.each([
@@ -236,11 +233,30 @@ describe("loop pill", () => {
   });
 
   it("is an error for a cycle that failed, and gives the loop's reason", () => {
-    expect(at(1, { failureReason: "Missing glucose" })).toMatchObject({
+    const failure = LoopFailureKind.Reported;
+
+    expect(at(1, { failure, failureReason: "Missing glucose" })).toMatchObject({
       status: "error",
       level: "urgent",
+      failure,
       failureReason: "Missing glucose",
     });
+  });
+
+  it("is an error for a command the pump did not receive, though the loop gave no reason", () => {
+    const failure = LoopFailureKind.CommandNotReceived;
+
+    expect(at(1, { failure })).toMatchObject({
+      status: "error",
+      failure,
+      failureReason: undefined,
+    });
+  });
+
+  it("dates the last command by its own time", () => {
+    const mills = NOW - 12 * MINUTE;
+
+    expect(at(0, { enacted: { mills, rate: 0.75, duration: 30 } })?.lastEnacted?.time).toBe(mills);
   });
 
   it("gives what the cycle acted on", () => {

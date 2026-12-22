@@ -39,14 +39,54 @@ public class ApsStoredColumnsIobTests
     }
 
     [Theory]
-    [InlineData("""{"failureReason":"pump did not answer"}""", "pump did not answer")]
-    [InlineData("""{"failureReason":null}""", null)]
-    [InlineData("""{"failureReason":" "}""", null)]
-    [InlineData("""{"version":"3.0"}""", null)]
-    [InlineData("not json", null)]
-    [InlineData(null, null)]
-    public void A_loop_status_gives_the_reason_its_cycle_failed(string? loopJson, string? reason) =>
-        ApsStoredColumns.LoopFailureReason(loopJson).Should().Be(reason);
+    [InlineData("""{"failureReason":"pump did not answer"}""", LoopFailureKind.Reported, "pump did not answer")]
+    [InlineData("""{"failureReason":" "}""", LoopFailureKind.Reported, null)]
+    [InlineData("""{"failureReason":"x","enacted":{"received":false}}""", LoopFailureKind.Reported, "x")]
+    [InlineData("""{"enacted":{"received":false}}""", LoopFailureKind.CommandNotReceived, null)]
+    [InlineData("""{"enacted":{"rate":1}}""", LoopFailureKind.CommandNotReceived, null)]
+    public void A_loop_status_gives_how_its_cycle_failed_and_the_reason(string loopJson, LoopFailureKind kind, string? reason) =>
+        ApsStoredColumns.LoopFailure(loopJson).Should().Be((kind, reason));
+
+    [Theory]
+    [InlineData("""{"failureReason":null}""")]
+    [InlineData("""{"enacted":{"received":true}}""")]
+    [InlineData("""{"enacted":null}""")]
+    [InlineData("""{"version":"3.0"}""")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public void A_loop_status_whose_cycle_did_not_fail_gives_no_failure(string? loopJson) =>
+        ApsStoredColumns.LoopFailure(loopJson).Should().BeNull();
+
+    [Theory]
+    [InlineData(-40, -40)]
+    [InlineData(3, 3)]
+    [InlineData(6, 0)]
+    public void An_enacted_command_is_dated_by_its_own_time_unless_that_is_too_far_ahead(int commandMinutes, int expectedMinutes)
+    {
+        var command = $$"""{"timestamp":"{{Iso(Status + commandMinutes * Minute)}}"}""";
+
+        EnactedMills(AidAlgorithm.Trio, enactedJson: command).Should().Be(Status + expectedMinutes * Minute);
+        EnactedMills(AidAlgorithm.Loop, loopJson: $$"""{"enacted":{{command}}}""").Should().Be(Status + expectedMinutes * Minute);
+    }
+
+    [Theory]
+    [InlineData("""{"timestamp":"yesterday"}""")]
+    [InlineData("""{"rate":1}""")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public void An_enacted_command_with_no_readable_time_is_dated_by_the_status(string? command)
+    {
+        EnactedMills(AidAlgorithm.Trio, enactedJson: command).Should().Be(Status);
+        EnactedMills(AidAlgorithm.Loop, loopJson: command).Should().Be(Status);
+    }
+
+    private static long EnactedMills(AidAlgorithm algorithm, string? enactedJson = null, string? loopJson = null)
+    {
+        var status = DateTimeOffset.FromUnixTimeMilliseconds(Status).UtcDateTime;
+        return ApsStoredColumns.EnactedMills(
+            new ApsSnapshot { Timestamp = status, AidAlgorithm = algorithm, EnactedJson = enactedJson, LoopJson = loopJson },
+            DeviceClockSkew.LatestCredible(status));
+    }
 
     [Theory]
     [InlineData("""{"iob":"x"}""")]

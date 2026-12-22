@@ -206,6 +206,7 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "basalInjection",
   "apsSnapshot",
   "pumpSnapshot",
+  "stateSpan",
 ];
 
 /** The reads the store keeps the outcome of itself. */

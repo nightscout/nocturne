@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LoopFailureKind } from "@nocturne/api-client";
   import StatusPill from "./StatusPill.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { bgLabel, relativeAge, time, bgText } from "#lib/utils/formatting.js";
@@ -56,10 +57,14 @@
     }
 
     // Error information
-    if (data.status === LoopStatus.Error && data.failureReason) {
+    if (data.status === LoopStatus.Error) {
+      let value = data.failureReason;
+      if (!value && data.failure === LoopFailureKind.CommandNotReceived) {
+        value = "The pump did not receive the command";
+      }
       items.push({
         label: "Error",
-        value: data.failureReason,
+        value: value ?? "The loop gave no reason",
         tone: "destructive",
       });
     }

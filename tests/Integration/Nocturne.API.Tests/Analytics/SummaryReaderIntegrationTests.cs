@@ -1,7 +1,9 @@
+using System.Net;
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -10,8 +12,9 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary>
-/// The basal, the loop and the insulin and carbs on board of <c>GET /api/v4/summary</c> for a public share and
-/// a history-clamped member, on PostgreSQL. The schedule of the profile is 1 U/h.
+/// The basal, the loop and the insulin and carbs on board of <c>GET /api/v4/summary</c> for a token without
+/// therapy or device access and a history-clamped member, on PostgreSQL. A public share is refused. The schedule
+/// of the profile is 1 U/h.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -21,14 +24,14 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
     private const string Summary = "/api/v4/summary";
 
     [Fact]
-    public async Task A_share_reads_the_pumps_basal_and_neither_the_schedule_nor_the_loop()
+    public async Task A_treatments_token_reads_the_pumps_basal_and_neither_the_schedule_nor_the_loop()
     {
         var now = DateTime.UtcNow;
         await SeedProfileAsync("UTC");
         await SeedAsync(Temp(now.AddMinutes(-10), now.AddMinutes(20), 2.5), Cycle(now.AddMinutes(-2)));
-        using var share = await CreateShareClientAsync();
+        using var reader = await CreateTokenClientAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
 
-        var body = await GetOkAsync(share, Summary);
+        var body = await GetOkAsync(reader, Summary);
 
         using var _ = new AssertionScope();
         var basal = body.GetProperty("basal");
@@ -39,13 +42,21 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
     }
 
     [Fact]
-    public async Task A_share_with_no_pump_records_has_no_basal_rather_than_a_rate_of_zero()
+    public async Task A_treatments_token_with_no_pump_records_has_no_basal_rather_than_the_schedules()
     {
         await SeedProfileAsync("UTC");
         await SeedAsync(null, Cycle(DateTime.UtcNow.AddMinutes(-2)));
+        using var reader = await CreateTokenClientAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        Absent(await GetOkAsync(reader, Summary), "basal").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_public_share_is_refused()
+    {
         using var share = await CreateShareClientAsync();
 
-        Absent(await GetOkAsync(share, Summary), "basal").Should().BeTrue();
+        (await share.GetAsync(Summary)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

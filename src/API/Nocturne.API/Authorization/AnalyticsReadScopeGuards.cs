@@ -252,8 +252,9 @@ internal static class CorrelationReadScopeGuard
 /// <summary>
 /// Per-category read scopes for the widget summary, which packs the current and historical glucose,
 /// the IOB/COB state, the basal, the loop's newest cycle, the tracker statuses and the firing alarm into
-/// one small payload. The insulin and carbs the loop reported are treatments as the summary's own are, and
-/// the schedule behind the basal is therapy data.
+/// one small payload. The insulin and carbs on board the loop reported are treatments as the summary's own
+/// are. The command it enacted, with its rate and automatic bolus, is device data, as in the snapshot that
+/// reports it. The schedule behind the basal is therapy data, and so is a rate that is only the schedule's.
 /// </summary>
 /// <remarks>
 /// Trackers carry no <see cref="ShareDataCategories"/> category; the controller drops them by
@@ -306,6 +307,8 @@ internal static class WidgetSummaryReadScopeGuard
         {
             basal.ScheduledRate = null;
             basal.ProfileName = null;
+            if (basal.Origin == BasalDeliveryOrigin.Inferred)
+                data.Basal = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))

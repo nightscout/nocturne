@@ -93,6 +93,17 @@ describe("BasalPill on a pump", () => {
     await expect.element(page.getByText("0.850 U/h")).toBeVisible();
   });
 
+  it("labels a suspended pump as suspended", async () => {
+    const { container } = render(BasalPill, {
+      data: { display: "0.000U/h", scheduledBasal: 0.85, suspension: { startTime: doseAt } },
+    });
+
+    await page.getByRole("button", { name: /Suspended/ }).click();
+    await expect.element(page.getByText("Suspended since")).toBeVisible();
+    await expect.element(page.getByText("0.850 U/h")).toBeVisible();
+    expect(container.textContent).not.toContain("Temp basal");
+  });
+
   it("leaves out what is not known of a temp basal", async () => {
     render(BasalPill, { data: { display: "0.000U/h", tempBasal: { rate: 0, startTime: doseAt } } });
 

@@ -60,6 +60,21 @@
       });
     }
 
+    if (data.suspension) {
+      if (data.suspension.startTime) {
+        items.push({
+          label: "Suspended since",
+          value: formatMediumDateTime(data.suspension.startTime),
+        });
+      }
+      if (data.scheduledBasal != null) {
+        items.push({
+          label: "Basal profile value",
+          value: `${data.scheduledBasal.toFixed(3)} U/h`,
+        });
+      }
+    }
+
     // Temp basal details
     if (data.tempBasal) {
       items.push({ label: "------------", value: "" });
@@ -101,7 +116,10 @@
     return items;
   });
 
-  const pillLabel = $derived(data?.tempBasal ? "Temp basal" : "Basal");
+  const pillLabel = $derived.by(() => {
+    if (data?.suspension) return "Suspended";
+    return data?.tempBasal ? "Temp basal" : "Basal";
+  });
   const display = $derived(
     data?.injection
       ? `${data.display} · ${relativeAge(data.injection.mills, { now: now.current })}`

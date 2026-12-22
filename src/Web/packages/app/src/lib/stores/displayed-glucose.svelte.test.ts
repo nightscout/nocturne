@@ -145,10 +145,12 @@ describe("displayedGlucose", () => {
     expect([pair.currentBG, pair.bgDelta]).toEqual([250, null]);
   });
 
-  it("reads the summary again for a corrected value, and never gives it the old change", () => {
+  it("reads the summary again for a corrected value, and never gives it the old change", async () => {
     const pair = mount();
     reading(1_000_000, 100);
     summaryLands(1_000_000, GlucoseStatus.InRange, 2);
+    // A read in flight would hold the next one back until it ends.
+    await vi.advanceTimersByTimeAsync(0);
     holder.refresh.mockClear();
 
     reading(1_000_000, 150);

@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect } from "vitest";
+import { LoopFailureKind } from "@nocturne/api-client";
 import { timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { LoopPillData } from "#lib/types/status-pills.js";
 import LoopPill from "./LoopPill.svelte";
@@ -75,18 +76,38 @@ describe("LoopPill last enacted action", () => {
     render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5 }) });
 
     await openPopover();
-    await expect.element(page.getByText("1.50U/h", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/1\.50U\/h\s*$/)).toBeVisible();
   });
 });
 
 describe("LoopPill failed cycle", () => {
   it("shows the loop's own reason", async () => {
     render(LoopPill, {
-      data: { ...loop({}), status: "error", level: "urgent", failureReason: "Missing glucose" },
+      data: {
+        ...loop({}),
+        status: "error",
+        level: "urgent",
+        failure: LoopFailureKind.Reported,
+        failureReason: "Missing glucose",
+      },
     });
 
     await page.getByRole("button", { name: /AAPS · error/ }).click();
     await expect.element(page.getByText("Missing glucose")).toBeVisible();
+  });
+
+  it("says that the pump did not receive the command", async () => {
+    render(LoopPill, {
+      data: {
+        ...loop({}),
+        status: "error",
+        level: "urgent",
+        failure: LoopFailureKind.CommandNotReceived,
+      },
+    });
+
+    await page.getByRole("button", { name: /AAPS · error/ }).click();
+    await expect.element(page.getByText("The pump did not receive the command")).toBeVisible();
   });
 });
 

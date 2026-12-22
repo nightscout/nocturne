@@ -1,4 +1,4 @@
-import type { V4BasalInjectionStatus } from "@nocturne/api-client";
+import type { LoopFailureKind, V4BasalInjectionStatus } from "@nocturne/api-client";
 import type { AlertLevel as SeverityLevel } from "#lib/utils/severity-style.js";
 
 /** The levels a pill is drawn at; the one set of levels is in `severity-style.ts`. */
@@ -36,7 +36,9 @@ export interface BasalPillData {
   activeProfile?: string;
   /** The last long-acting dose, shown in place of a rate when no pump reports one */
   injection?: V4BasalInjectionStatus;
-  /** Present while a rate other than the schedule's runs. `duration` and `remaining` are minutes. */
+  /** Present while the pump is suspended. */
+  suspension?: { startTime?: number };
+  /** Present while a temp basal runs. `duration` and `remaining` are minutes. */
   tempBasal?: {
     rate: number;
     startTime?: number;
@@ -67,7 +69,9 @@ export interface LoopPillData {
   /** The IOB and COB the cycle acted on. */
   iob?: number;
   cob?: number;
-  /** Why the cycle failed, in the loop's own words. */
+  /** How the cycle failed, absent when it did not. */
+  failure?: LoopFailureKind;
+  /** Why the cycle failed, in the loop's own words, when it gave a reason. */
   failureReason?: string;
   lastEnacted?: {
     time: number;

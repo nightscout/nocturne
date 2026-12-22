@@ -20,11 +20,15 @@ public class V4LoopStatus
     [JsonPropertyName("cycleMills")]
     public long CycleMills { get; set; }
 
-    /// <summary>Why the cycle failed, in the loop's own words. Null when it did not fail.</summary>
+    /// <summary>How the cycle failed. Null when it did not.</summary>
+    [JsonPropertyName("failure")]
+    public LoopFailureKind? Failure { get; set; }
+
+    /// <summary>Why the cycle failed, in the loop's own words. Null when it did not fail or gave no reason.</summary>
     [JsonPropertyName("failureReason")]
     public string? FailureReason { get; set; }
 
-    /// <summary>Until when the cycle counts as just enacted. Null when it enacted nothing.</summary>
+    /// <summary>Until when the loop counts as having just enacted <see cref="Enacted"/>. Null when it enacted nothing.</summary>
     [JsonPropertyName("enactedUntilMills")]
     public long? EnactedUntilMills { get; set; }
 
@@ -48,14 +52,18 @@ public class V4LoopStatus
     [JsonPropertyName("cob")]
     public double? Cob { get; set; }
 
-    /// <summary>What the cycle told the pump to do. Null when it enacted nothing or did not say what.</summary>
+    /// <summary>The last command the loop enacted, as of the cycle. Null when it enacted nothing or did not say what.</summary>
     [JsonPropertyName("enacted")]
     public V4LoopEnacted? Enacted { get; set; }
 }
 
-/// <summary>The command a loop cycle enacted.</summary>
+/// <summary>A command a loop enacted.</summary>
 public class V4LoopEnacted
 {
+    /// <summary>When the loop enacted it, which can be before the cycle that reports it.</summary>
+    [JsonPropertyName("mills")]
+    public long Mills { get; set; }
+
     /// <summary>The temp basal rate, in units per hour.</summary>
     [JsonPropertyName("rate")]
     public double Rate { get; set; }

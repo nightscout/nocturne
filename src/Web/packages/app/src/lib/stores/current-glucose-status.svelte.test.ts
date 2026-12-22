@@ -29,7 +29,11 @@ const summary = $state({
   ready: true,
   loading: false,
   current: undefined as
-    | { current?: { mills: number; sgv: number }; serverMills?: number }
+    | {
+        current?: { mills: number; sgv: number };
+        serverMills?: number;
+        basal?: { holdsUntilMills: number };
+      }
     | undefined,
   refresh: vi.fn(() => Promise.resolve()),
 });
@@ -45,11 +49,11 @@ const roots: Array<() => void> = [];
  * Each call re-runs the effect even for an equal `mills`, so a repeat reaches the already-described
  * check instead of being absorbed by `$state` equality.
  */
-function startWithReading(initial: number | undefined, enabled = true) {
+function startWithReading(initial: number | undefined, enabled: boolean | (() => boolean) = true) {
   source.currentEntry = { mills: initial, sgv: 120 };
   roots.push(
     $effect.root(() => {
-      keepSummaryFresh(source, () => enabled);
+      keepSummaryFresh(source, typeof enabled === "function" ? enabled : () => enabled);
     })
   );
   flushSync();
@@ -70,6 +74,21 @@ const answered = () => vi.advanceTimersByTimeAsync(0);
 function setHidden(hidden: boolean) {
   vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
   document.dispatchEvent(new Event("visibilitychange"));
+}
+
+/** Starts with the first load in flight. */
+function startLoading(enabled?: () => boolean) {
+  summary.ready = false;
+  summary.loading = true;
+  startWithReading(undefined, enabled);
+}
+
+/** Lands an answer the server gave at `serverMills`. */
+function land(serverMills: number, over: { basal?: { holdsUntilMills: number } } = {}) {
+  summary.current = { serverMills, ...over };
+  summary.loading = false;
+  summary.ready = true;
+  flushSync();
 }
 
 function landRefreshFor(mills: number) {
@@ -296,6 +315,31 @@ describe("keepSummaryFresh with no event", () => {
     expect(summary.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes once when a value stops holding, and not again for the same end", async () => {
+    startLoading();
+    const basal = { holdsUntilMills: Date.now() + 60_000 };
+    land(Date.now(), { basal });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(summary.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    land(Date.now(), { basal });
+    await vi.advanceTimersByTimeAsync(2 * SUMMARY_CHECK_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh on a hidden page when a value stops holding", async () => {
+    startLoading();
+    land(Date.now(), { basal: { holdsUntilMills: Date.now() + 60_000 } });
+    setHidden(true);
+
+    await vi.advanceTimersByTimeAsync(60_000 + CHANGE_SETTLE_MS);
+
+    expect(summary.refresh).not.toHaveBeenCalled();
+  });
+
   it("gives up on a refresh that never answers, so the next one runs", async () => {
     const setMills = startWithReading(1000);
     summary.refresh.mockReturnValueOnce(new Promise<void>(() => {}));
@@ -309,13 +353,65 @@ describe("keepSummaryFresh with no event", () => {
 });
 
 describe("keptSummary and serverTime", () => {
+  const MINUTE = 60_000;
+
   it("give the summary, and the server's time on a device whose clock is wrong", () => {
-    const HOUR = 3_600_000;
-    summary.current = { serverMills: Date.now() + 2 * HOUR };
-    startWithReading(undefined);
+    const ahead = 120 * MINUTE;
+    startLoading();
+    land(Date.now() + ahead);
 
     expect(keptSummary()).toEqual(summary.current);
-    expect(serverTime(Date.now())).toBe(Date.now() + 2 * HOUR);
+    expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+  });
+
+  it("count the time an answer waited while the device slept as its age", () => {
+    const servedAt = Date.now();
+    startLoading();
+    vi.setSystemTime(servedAt + 40 * MINUTE);
+    land(servedAt);
+
+    expect(serverTime(Date.now())).toBe(servedAt + 40 * MINUTE);
+  });
+
+  it("do not give an old summary a new age when the page's data changes", () => {
+    const servedAt = Date.now();
+    const page = $state({ data: { allowed: true } });
+    startLoading(() => page.data.allowed);
+    land(servedAt);
+
+    vi.setSystemTime(servedAt + 20 * MINUTE);
+    page.data = { allowed: true };
+    flushSync();
+
+    expect(serverTime(Date.now())).toBe(servedAt + 20 * MINUTE);
+  });
+
+  it("keep the newer summary when a read that was given up answers after a later one", async () => {
+    const start = Date.now();
+    startLoading();
+    land(start);
+    summary.refresh.mockImplementation(() => new Promise<void>(() => {}));
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+
+    const newer = Date.now();
+    land(newer);
+    land(start + CHANGE_SETTLE_MS);
+
+    expect(keptSummary()?.serverMills).toBe(newer);
+    expect(serverTime(Date.now())).toBe(newer);
+  });
+
+  it("read an answer again rather than guess its age when nothing gives it", () => {
+    // Later than any difference between the clocks that another case left behind.
+    summary.current = { serverMills: Date.now() + 24 * 60 * MINUTE };
+    startWithReading(undefined);
+
+    expect(keptSummary()).toBeUndefined();
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("asks for no summary for a viewer it is off for", () => {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -134,18 +135,45 @@ public static class ApsStoredColumns
         }
     }
 
-    /// <summary>The <c>failureReason</c> of a Loop status: why its cycle failed, in Loop's own words. Null when it did not.</summary>
-    public static string? LoopFailureReason(string? json)
+    /// <summary>
+    /// How the cycle of a stored Loop status failed (<see cref="DeviceStatusJson.LoopFailure"/>), and Loop's own
+    /// words for it when it gave any. Null when it did not fail.
+    /// </summary>
+    public static (LoopFailureKind Kind, string? Reason)? LoopFailure(string? loopJson)
     {
-        if (ParseObject(json) is not { } loop)
+        if (ParseNode(loopJson) is not { } loop || DeviceStatusJson.LoopFailure(loop) is not { } kind)
             return null;
 
-        using (loop)
+        var reason = kind == LoopFailureKind.Reported ? loop["failureReason"]!.ToString() : null;
+        return (kind, string.IsNullOrWhiteSpace(reason) ? null : reason);
+    }
+
+    /// <summary>
+    /// When the command <paramref name="aps"/> reports as enacted was enacted. Uploaders send the last enacted
+    /// command again with every status (<see cref="FreshestCommand"/>), so it is the command's own time, as the v2
+    /// properties read it. The status dates a command that gives no time, one that cannot be read, or one after
+    /// <paramref name="latestCredible"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
+    /// </summary>
+    public static long EnactedMills(ApsSnapshot aps, DateTime latestCredible)
+    {
+        var own = aps.AidAlgorithm == AidAlgorithm.Loop
+            ? ParseNode(aps.LoopJson)?["enacted"] is JsonObject loopCommand ? DeviceStatusJson.LoopEnactedMoment(loopCommand) : null
+            : ParseNode(aps.EnactedJson) is { } command ? DeviceStatusJson.OpenApsEnactedMoment(command) : null;
+        return own is { } mills && mills <= latestCredible.ToMills() ? mills : aps.Mills;
+    }
+
+    private static JsonObject? ParseNode(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
         {
-            return loop.RootElement.TryGetProperty("failureReason", out var reason)
-                && TextOf(reason) is { } text && !string.IsNullOrWhiteSpace(text)
-                    ? text
-                    : null;
+            return JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

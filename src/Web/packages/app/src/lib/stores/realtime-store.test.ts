@@ -873,20 +873,25 @@ describe("RealtimeStore native record broadcasts", () => {
     store.destroy();
   });
 
-  it.each(["bolus", "carbIntake", "tempBasal", "basalInjection", "apsSnapshot", "pumpSnapshot"])(
-    "bumps the status revision for a create, an update and a delete of a %s",
-    (recordType) => {
-      const store = makeStore();
-      const event = { colName: "care", recordType, id: "r1", doc: { id: "r1", mills: Date.now() } };
+  it.each([
+    "bolus",
+    "carbIntake",
+    "tempBasal",
+    "basalInjection",
+    "apsSnapshot",
+    "pumpSnapshot",
+    "stateSpan",
+  ])("bumps the status revision for a create, an update and a delete of a %s", (recordType) => {
+    const store = makeStore();
+    const event = { colName: "care", recordType, id: "r1", doc: { id: "r1", mills: Date.now() } };
 
-      store.handleCreate(event);
-      store.handleUpdate(event);
-      store.handleDelete(event);
+    store.handleCreate(event);
+    store.handleUpdate(event);
+    store.handleDelete(event);
 
-      expect(store.statusRevision).toBe(3);
-      store.destroy();
-    }
-  );
+    expect(store.statusRevision).toBe(3);
+    store.destroy();
+  });
 
   it.each(["note", "bgCheck", "deviceEvent", "sensorGlucose"])(
     "leaves the status revision for a %s",

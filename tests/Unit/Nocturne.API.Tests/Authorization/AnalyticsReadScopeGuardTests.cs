@@ -793,6 +793,25 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
+    public void WidgetSummary_TreatmentsGrant_DropsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead)).Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead, Scope.TherapyRead))
+            .Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Fact]
     public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsTheSchedule()
     {
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TreatmentsRead, Scope.TherapyRead));
@@ -802,7 +821,7 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
-    public void WidgetSummary_DevicesOnlyGrant_KeepsTheLoopWithoutItsInsulinCarbsAndGlucose()
+    public void WidgetSummary_DevicesOnlyGrant_KeepsTheLoopAndItsCommandWithoutTheInsulinAndCarbsOnBoardAndTheGlucose()
     {
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.DevicesRead));
 

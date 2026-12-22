@@ -353,6 +353,18 @@ public class IobCobReaderTests
     }
 
     [Fact]
+    public async Task AFreshReadOfAnEarlierInstant_DoesNotReplaceTheLaterOne()
+    {
+        var reader = NewReader();
+        var now = NowMills;
+
+        var later = await reader.ReadFreshTotalAsync(now);
+        await reader.ReadFreshTotalAsync(now - Minute);
+
+        (await Live(reader)).Should().BeSameAs(later);
+    }
+
+    [Fact]
     public async Task AFreshReadWithoutAPartition_LeavesNothingInTheCache()
     {
         var reader = NewReader(partition: null);

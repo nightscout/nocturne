@@ -9,7 +9,7 @@ public class V4BasalStatus
     [JsonPropertyName("rate")]
     public double Rate { get; set; }
 
-    /// <summary><see cref="BasalDeliveryOrigin.Inferred"/> when no pump record covers now and the rate is the schedule's.</summary>
+    /// <summary><see cref="BasalDeliveryOrigin.Inferred"/> when no pump record covers now and the rate is the schedule's, which is therapy data.</summary>
     [JsonPropertyName("origin")]
     public BasalDeliveryOrigin Origin { get; set; }
 
@@ -32,7 +32,11 @@ public class V4BasalStatus
     [JsonPropertyName("endMills")]
     public long? EndMills { get; set; }
 
-    /// <inheritdoc cref="V4OnBoardDetail.HoldsUntilMills"/>
+    /// <summary>
+    /// The last instant the rate, the scheduled rate and the profile hold when nothing newer arrives, in
+    /// milliseconds since Unix epoch by the server's clock: no later than the rate's end or the next change of the
+    /// schedule, the profile or the override. After it they are unknown.
+    /// </summary>
     [JsonPropertyName("holdsUntilMills")]
     public long HoldsUntilMills { get; set; }
 }

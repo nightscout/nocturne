@@ -4,10 +4,10 @@ import {
   OnBoardSource,
   type Bolus,
   type CarbIntake,
+  type MissingTherapySetting,
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import type { MissingTherapySetting } from "@nocturne/charts";
 import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
 import {
   LoopStatus,
@@ -116,7 +116,6 @@ function cobPill(
 const TEMP_ORIGINS: readonly (BasalDeliveryOrigin | undefined)[] = [
   BasalDeliveryOrigin.Algorithm,
   BasalDeliveryOrigin.Manual,
-  BasalDeliveryOrigin.Suspended,
 ];
 
 /** A pump's own rate comes before a long-acting dose, and the dose before the schedule's rate. */
@@ -136,6 +135,10 @@ function basalPill(
     display: `${rate.toFixed(3)}U/h`,
     scheduledBasal: held.scheduledRate ?? undefined,
     activeProfile: held.profileName ?? undefined,
+    suspension:
+      held.origin === BasalDeliveryOrigin.Suspended
+        ? { startTime: startMills ?? undefined }
+        : undefined,
     tempBasal: TEMP_ORIGINS.includes(held.origin)
       ? {
           rate,
@@ -153,13 +156,13 @@ function basalPill(
 
 function loopPill({ loop }: V4SummaryResponse, now: number): LoopPillData | null {
   if (!loop?.cycleMills) return null;
-  const { cycleMills, enacted, failureReason } = loop;
+  const { cycleMills, enacted, failure } = loop;
   const reached = (mills: number | undefined) => mills != null && now >= mills;
   const urgent = reached(loop.urgentFromMills);
   const late = urgent || reached(loop.warnFromMills);
 
   let status: LoopPillData["status"] = late ? LoopStatus.Warning : LoopStatus.Looping;
-  if (failureReason != null) status = LoopStatus.Error;
+  if (failure != null) status = LoopStatus.Error;
   else if (loop.enactedUntilMills != null && now <= loop.enactedUntilMills) {
     status = LoopStatus.Enacted;
   }
@@ -172,10 +175,11 @@ function loopPill({ loop }: V4SummaryResponse, now: number): LoopPillData | null
     eventualBG: loop.eventualBg ?? undefined,
     iob: loop.iob ?? undefined,
     cob: loop.cob ?? undefined,
-    failureReason: failureReason ?? undefined,
+    failure: failure ?? undefined,
+    failureReason: loop.failureReason ?? undefined,
     lastEnacted: enacted
       ? {
-          time: cycleMills,
+          time: enacted.mills ?? cycleMills,
           type: enacted.bolusVolume
             ? "bolus"
             : enacted.rate === 0 && enacted.duration === 0

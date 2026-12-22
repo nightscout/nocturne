@@ -348,13 +348,16 @@ public class WidgetSummaryService : IWidgetSummaryService
             return null;
         }
 
+        var enactedMills = ApsStoredColumns.EnactedMills(cycle, DeviceClockSkew.LatestCredible(now.ToUtcDateTime()));
+        var failure = ApsStoredColumns.LoopFailure(cycle.LoopJson);
         return new V4LoopStatus
         {
             Algorithm = cycle.AidAlgorithm,
             DataSource = cycle.DataSource,
             CycleMills = cycle.Mills,
-            FailureReason = ApsStoredColumns.LoopFailureReason(cycle.LoopJson),
-            EnactedUntilMills = cycle.Enacted ? cycle.Mills + LoopEnactedMills : null,
+            Failure = failure?.Kind,
+            FailureReason = failure?.Reason,
+            EnactedUntilMills = cycle.Enacted ? enactedMills + LoopEnactedMills : null,
             WarnFromMills = cycle.Mills + LoopWarnMills,
             UrgentFromMills = cycle.Mills + LoopUrgentMills,
             EventualBg = cycle.EventualBg,
@@ -363,6 +366,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             Enacted = cycle is { Enacted: true, EnactedRate: { } rate }
                 ? new V4LoopEnacted
                 {
+                    Mills = enactedMills,
                     Rate = rate,
                     Duration = cycle.EnactedDuration,
                     BolusVolume = cycle.EnactedBolusVolume,
@@ -374,7 +378,8 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// <summary>
     /// The basal that runs at <paramref name="now"/>: the delivered piece that covers it
     /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), else a temp basal the loop enacted when it
-    /// uploads no temp basal records, else the schedule. Null when none of them gives a rate.
+    /// uploads no temp basal records, else the schedule. Null when none of them gives a rate, and when the piece
+    /// that covers now has none: its delivery is unknown (<see cref="TempBasal.Rate"/>).
     /// </summary>
     private async Task<V4BasalStatus?> ReadBasalAsync(
         IobCobInputs inputs,
@@ -384,14 +389,19 @@ public class WidgetSummaryService : IWidgetSummaryService
     {
         try
         {
-            var schedule = await _insulinDelivery.ReadBasalScheduleAsync(
-                now.ToUtcDateTime(), (now + 1).ToUtcDateTime(), cancellationToken);
-            var scheduled = new ScheduledBasal(schedule.Segments, schedule.Overrides);
-
             var piece = StatisticsService
                 .ClipOverlappingTempBasals(inputs.TempBasals, inputs.Suspensions, now + 1)
                 .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
             var pumpRate = piece?.Origin == TempBasalOrigin.Suspended ? 0 : piece?.Rate;
+            if (piece is not null && pumpRate is null)
+            {
+                return null;
+            }
+
+            var holdLimit = now + DeviceReportedValues.RecencyThresholdMs;
+            var schedule = await _insulinDelivery.ReadBasalScheduleAsync(
+                now.ToUtcDateTime(), (holdLimit + 1).ToUtcDateTime(), cancellationToken);
+            var scheduled = new ScheduledBasal(schedule.Segments, schedule.Overrides);
 
             var basal = pumpRate is { } delivered
                 ? new V4BasalStatus
@@ -406,11 +416,11 @@ public class WidgetSummaryService : IWidgetSummaryService
                 : await ReadEnactedTempAsync(inputs, newestCycle, now, cancellationToken) is { } enacted
                     ? new V4BasalStatus
                     {
-                        Rate = enacted.EnactedRate!.Value,
+                        Rate = enacted.Rate,
                         Origin = BasalDeliveryOrigin.Algorithm,
                         ScheduledRate = scheduled.At(now),
-                        StartMills = enacted.Mills,
-                        EndMills = EnactedTempEnd(enacted),
+                        StartMills = enacted.StartMills,
+                        EndMills = enacted.EndMills,
                     }
                     : scheduled.At(now) is { } rate
                         ? new V4BasalStatus { Rate = rate, Origin = BasalDeliveryOrigin.Inferred, ScheduledRate = rate }
@@ -422,8 +432,9 @@ public class WidgetSummaryService : IWidgetSummaryService
 
             basal.Rate = ScaledRounding.Round(basal.Rate, 3);
             basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, 3) : null;
-            basal.ProfileName = schedule.Segments.FirstOrDefault(s => s.StartMills <= now && s.EndMills > now).ProfileName;
-            basal.HoldsUntilMills = Math.Min(basal.EndMills ?? long.MaxValue, now + DeviceReportedValues.RecencyThresholdMs);
+            basal.ProfileName = ProfileAt(schedule, now);
+            basal.HoldsUntilMills = Math.Min(
+                basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
             return basal;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -433,11 +444,29 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
     }
 
+    private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
+        schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;
+
+    /// <summary>When the scheduled rate or the profile first differs from the one at <paramref name="now"/>, up to <paramref name="until"/>.</summary>
+    private static long? NextScheduleChange(ProfileBasalSchedule schedule, ScheduledBasal scheduled, long now, long until)
+    {
+        var current = (scheduled.At(now), ProfileAt(schedule, now));
+        return schedule.Segments.SelectMany(s => new[] { s.StartMills, s.EndMills })
+            .Concat(schedule.Overrides.SelectMany(o => new[] { o.Start, o.End }))
+            .Where(t => t > now && t <= until)
+            .Order()
+            .Select(t => (long?)t)
+            .FirstOrDefault(t => (scheduled.At(t!.Value), ProfileAt(schedule, t.Value)) != current);
+    }
+
+    private readonly record struct EnactedTemp(double Rate, long StartMills, long EndMills);
+
     /// <summary>
-    /// The newest cycle that commanded a temp basal, while that temp basal runs, for a loop that uploads its
-    /// cycles and no treatments. Null for a tenant with temp basal records in <see cref="PumpLookback"/>.
+    /// The temp basal of the newest command a loop enacted, while it runs, for a loop that uploads its
+    /// cycles and no treatments. A command with no length cancels, so nothing runs. Null for a tenant with temp
+    /// basal records in <see cref="PumpLookback"/>.
     /// </summary>
-    private async Task<ApsSnapshot?> ReadEnactedTempAsync(
+    private async Task<EnactedTemp?> ReadEnactedTempAsync(
         IobCobInputs inputs, ApsSnapshot? newestCycle, long now, CancellationToken cancellationToken)
     {
         var from = now.ToUtcDateTime() - LongestEnactedTemp;
@@ -452,13 +481,18 @@ public class WidgetSummaryService : IWidgetSummaryService
                 from: from, to: newestCycle.Timestamp, device: null, source: null,
                 limit: MaxCyclesOfEnactedTemp, offset: 0, descending: true, ct: cancellationToken))
                 .FirstOrDefault(CommandsTemp);
-        return newest is not null && EnactedTempEnd(newest) > now ? newest : null;
+        if (newest is not { EnactedRate: { } rate, EnactedDuration: { } minutes and > 0 })
+        {
+            return null;
+        }
+
+        var start = ApsStoredColumns.EnactedMills(newest, DeviceClockSkew.LatestCredible(now.ToUtcDateTime()));
+        var end = start + minutes * MinuteMills;
+        return end > now ? new EnactedTemp(rate, start, end) : null;
     }
 
     private static bool CommandsTemp(ApsSnapshot cycle) =>
         cycle is { Enacted: true, EnactedRate: not null, EnactedDuration: not null };
-
-    private static long EnactedTempEnd(ApsSnapshot cycle) => cycle.Mills + cycle.EnactedDuration!.Value * MinuteMills;
 
     private static bool HasRecentTempBasals(IEnumerable<TempBasal> temps, long now) =>
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;

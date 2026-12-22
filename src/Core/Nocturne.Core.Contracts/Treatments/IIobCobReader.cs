@@ -33,7 +33,7 @@ public interface IIobCobReader
     /// <summary>
     /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
     /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
-    /// so the readers of the cache are no further behind than this caller.
+    /// unless that one is of a later instant.
     /// </summary>
     Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
 }
@@ -50,6 +50,9 @@ public sealed record IobCobInputs(
 /// <param name="Inputs">The treatments the totals were calculated from.</param>
 public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs Inputs)
 {
+    /// <summary>The instant the totals were read at, in Unix milliseconds. Set by the reader.</summary>
+    public long At { get; init; }
+
     /// <summary>
     /// Whether a bolus, a temp basal or a pump suspension that reaches the insulin window stood behind
     /// <see cref="Iob"/>.
