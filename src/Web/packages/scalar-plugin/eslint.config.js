@@ -7,7 +7,7 @@ export default [
     rawButtonFiles: ["src/components/Diagram.svelte"]
   }),
   {
-    // The plugin styles itself with scoped plain CSS over Scalar's --scalar-* properties and does
+    // The plugin styles itself with plain CSS over Scalar's --scalar-* properties and does
     // not use Tailwind, so the Tailwind class rules have nothing to check.
     files: SHADCN_FILES,
     rules: {
