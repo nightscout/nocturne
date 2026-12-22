@@ -46,7 +46,8 @@ function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
   runInNewContext(inline, {
     document: { documentElement: root, querySelector, addEventListener },
     addEventListener,
-    setTimeout,
+    setInterval,
+    clearInterval,
     Date,
     localStorage,
     navigator,
@@ -128,7 +129,18 @@ describe("app.html's script", () => {
 
       vi.advanceTimersByTime(50_000);
       expect(dataset.oldDocument).toBeUndefined();
-      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(5_000);
+      expect(dataset.oldDocument).toBe("");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("still marks one when the clock was set back while it waited", () => {
+      const { dataset } = open({ readingAgeMs: 10_000 });
+      vi.advanceTimersByTime(45_000);
+      vi.setSystemTime(Date.now() - 2_000);
+
+      vi.advanceTimersByTime(10_000);
+
       expect(dataset.oldDocument).toBe("");
     });
 
@@ -153,6 +165,7 @@ describe("app.html's script", () => {
       fire("visibilitychange");
 
       expect(dataset.oldDocument).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

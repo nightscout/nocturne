@@ -6,7 +6,7 @@ export const CSP_REPORT_URI = "/api/otel/errors";
 /**
  * The report-only policy SvelteKit sends with a nonce added to `script-src` for each script it
  * emits. Each directive holds only what the app is known to need: the realtime socket and the API
- * proxy share the page origin, so are the fonts, and the watercolour engine compiles wasm.
+ * proxy share the page origin, so do the fonts, and the watercolour engine compiles wasm.
  * Directives the app has no audited basis for are left out.
  */
 export const REPORT_ONLY_DIRECTIVES = {

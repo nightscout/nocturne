@@ -37,7 +37,10 @@ function waitOnceForDrain(res) {
   const once = res.once;
   res.once = function (type, listener) {
     if (type !== "drain") return once.call(this, type, listener);
+    let fired = false;
     const drained = () => {
+      if (fired) return;
+      fired = true;
       emitter.removeListener("drain", drained);
       listener.call(this);
     };

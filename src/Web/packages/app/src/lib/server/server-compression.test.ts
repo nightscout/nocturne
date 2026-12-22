@@ -104,6 +104,25 @@ describe("compressResponse", () => {
     expect(left).toBeLessThan(4);
   });
 
+  it("calls a listener registered before the headers once", async () => {
+    let calls = 0;
+    const response = await request((_req, res) => {
+      res.once("drain", () => calls++);
+      res.writeHead(200, { "content-type": "application/json" });
+      let left = 10;
+      const next = () => {
+        if (left-- === 0) return res.end();
+        res.write(randomBytes(64 * 1024));
+        res.once("drain", next);
+      };
+      next();
+    });
+
+    await body(response);
+
+    expect(calls).toBe(1);
+  });
+
   it("leaves a part of a file as it is", async () => {
     const response = await request((_req, res) => {
       res.writeHead(206, { "content-type": "text/html", "content-range": "bytes 0-9/99" });
