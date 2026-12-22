@@ -138,8 +138,7 @@ public class AccessRequestController(
             return Problem(detail: refusal, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
 
         logger.LogInformation(
-            "Access request denied: subject {SubjectId} ({Name}) deleted",
-            subjectId, subject.Name);
+            "Access request denied: subject {SubjectId} deleted", subjectId);
 
         return Ok();
     }

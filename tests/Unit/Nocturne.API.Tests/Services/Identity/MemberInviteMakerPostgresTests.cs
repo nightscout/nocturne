@@ -96,7 +96,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct);
 
     private Task<MemberRemovalResult> RemoveMakerAsync(Seeded s) =>
-        TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, Ct);
+        TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, Ct);
 
     private async Task RejoinAsync(Seeded s) =>
         (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).AddMemberAsync(
@@ -105,7 +105,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
     private async Task<OwnerGuardedChange> EndMakersAccessAsync(SuppliedContextFactory contexts, Seeded s, DateTime end)
     {
         var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
-        return await TenantService(contexts).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime, Ct);
+        return await TenantService(contexts).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime, allows: null, Ct);
     }
 
     private static void ShouldBeRefused(MemberInviteCreation creation, MemberInviteCreationRefusal refusal) =>
@@ -147,13 +147,11 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         members ?? new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
         new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        Revocation(), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private static TenantService TenantService(SuppliedContextFactory contexts) => TestTenantService.Build(
         contexts,
@@ -204,7 +202,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         var revokedBefore = Now.UtcDateTime.AddDays(-2);
         await new MemberInviteRepository(Contexts(s.Tenant)).RevokeAsync(earlier, s.Tenant, revokedBefore, Ct);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null)).Ok.Should().BeTrue();
 
         (await StoredAsync(s, first)).RevokedAt.Should().Be(Now.UtcDateTime);
         (await StoredAsync(s, second)).RevokedAt.Should().Be(Now.UtcDateTime);
@@ -222,7 +220,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
     {
         var s = await SeedAsync("removed-refused");
         var (_, token) = await InviteByAsync(s, s.Maker);
-        await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker);
+        await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null);
 
         (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, s.Joiner, s.Tenant)).ErrorCode.Should().Be("revoked");
         (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, s.Maker, s.Tenant)).ErrorCode.Should().Be("revoked");
@@ -321,7 +319,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Joiner, [s.CaretakerRole]);
         var bystander = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("bystander-other"), Ct);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Joiner)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Joiner, allows: null)).Ok.Should().BeTrue();
 
         (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, bystander, s.Tenant)).Success.Should().BeTrue();
         (await RevokedAuditAsync(s)).Should().BeEmpty();
@@ -333,7 +331,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         var s = await SeedAsync("last-owner", makerJoins: false);
         var (id, token) = await InviteByAsync(s, s.Owner);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Owner)).Ok.Should().BeFalse();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Owner, allows: null)).Ok.Should().BeFalse();
 
         (await StoredAsync(s, id)).RevokedAt.Should().BeNull();
         (await RevokedAuditAsync(s)).Should().BeEmpty();
@@ -400,7 +398,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         var removing = Interrupted(
             s.Tenant, BeforeStatement.WriteOf("tenant_members"), () => creation = CreateAsync(NewInvite(s, s.Maker, token)), s.Owner);
 
-        (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Maker, Ct)).Ok.Should().BeTrue();
+        (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, Ct)).Ok.Should().BeTrue();
 
         ShouldBeRefused(await creation!.WaitAsync(Eventually.DefaultPatience), MemberInviteCreationRefusal.MakerNotInForce);
         await RejoinAsync(s);

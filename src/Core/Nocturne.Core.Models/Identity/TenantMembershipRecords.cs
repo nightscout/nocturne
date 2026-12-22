@@ -254,6 +254,9 @@ public enum DirectPermissionEditOutcome
 
     /// <summary>The direct reason has no role, and the edit would leave it with no permission either.</summary>
     LeavesNoAccess,
+
+    /// <summary>The caller may not make the edit to the member as they are now, so nothing was changed.</summary>
+    NotAllowed,
 }
 
 /// <summary>What a role edit or deletion found.</summary>
@@ -356,4 +359,7 @@ public enum OwnerGuardedChange
     /// which only stopping the team's access changes.
     /// </summary>
     FromTeam,
+
+    /// <summary>The caller may not make the change to the member as they are now, so nothing was changed.</summary>
+    NotAllowed,
 }

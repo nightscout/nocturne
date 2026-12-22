@@ -54,7 +54,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
     {
         var subjectId = await SeedMemberAsync();
 
-        var result = await Service().RemoveMemberAsync(_tenantId, subjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, subjectId, allows: null);
 
         result.Ok.Should().BeTrue();
         await using var db = Context();
@@ -66,7 +66,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
     {
         var ownerSubjectId = await SeedMemberAsync(isOwner: true);
 
-        var result = await Service().RemoveMemberAsync(_tenantId, ownerSubjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, ownerSubjectId, allows: null);
 
         result.Ok.Should().BeFalse();
         result.ErrorDescription.Should().Be("Cannot remove the only owner, or the last owner who can sign in");
@@ -89,7 +89,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        var result = await Service().RemoveMemberAsync(_tenantId, firstOwner);
+        var result = await Service().RemoveMemberAsync(_tenantId, firstOwner, allows: null);
 
         result.Ok.Should().BeTrue();
         await using var db = Context();
@@ -102,7 +102,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
         var owner = await SeedMemberAsync(isOwner: true);
         await SeedMemberAsync(isOwner: true, isSystemSubject: true);
 
-        var result = await Service().RemoveMemberAsync(_tenantId, owner);
+        var result = await Service().RemoveMemberAsync(_tenantId, owner, allows: null);
 
         result.Ok.Should().BeFalse();
         result.ErrorDescription.Should().Be("Cannot remove the only owner, or the last owner who can sign in");
@@ -116,7 +116,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
         var owner = await SeedMemberAsync(isOwner: true);
         await SeedMemberAsync(isOwner: true, isActive: false);
 
-        var result = await Service().RemoveMemberAsync(_tenantId, owner);
+        var result = await Service().RemoveMemberAsync(_tenantId, owner, allows: null);
 
         result.Ok.Should().BeFalse();
         result.ErrorDescription.Should().Be("Cannot remove the only owner, or the last owner who can sign in");
@@ -129,7 +129,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
     {
         var publicSubjectId = await SeedMemberAsync(isSystemSubject: true);
 
-        var result = await Service().RemoveMemberAsync(_tenantId, publicSubjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, publicSubjectId, allows: null);
 
         result.Ok.Should().BeFalse();
         result.ErrorDescription.Should().Be("Cannot remove system subject memberships");
@@ -141,7 +141,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
     [Fact]
     public async Task RemoveMemberAsync_whenTheMembershipIsAlreadyAbsent_succeeds()
     {
-        var result = await Service().RemoveMemberAsync(_tenantId, Guid.CreateVersion7());
+        var result = await Service().RemoveMemberAsync(_tenantId, Guid.CreateVersion7(), allows: null);
 
         result.Ok.Should().BeTrue();
         result.ErrorDescription.Should().BeNull();
@@ -170,7 +170,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var result = await Service().RemoveMemberAsync(_tenantId, subjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, subjectId, allows: null);
 
         result.Ok.Should().BeTrue("an absent membership on this tenant is not a refusal");
         await using var check = Context();
@@ -201,7 +201,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var result = await Service().RemoveMemberAsync(_tenantId, subjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, subjectId, allows: null);
 
         result.Ok.Should().BeTrue();
         var directory = new ChatIdentityDirectoryService(
@@ -236,7 +236,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var result = await Service().RemoveMemberAsync(_tenantId, subjectId);
+        var result = await Service().RemoveMemberAsync(_tenantId, subjectId, allows: null);
 
         result.Ok.Should().BeTrue();
         await using var check = Context();

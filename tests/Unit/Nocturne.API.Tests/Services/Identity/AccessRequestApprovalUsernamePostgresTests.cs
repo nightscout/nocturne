@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -77,9 +77,6 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
             It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
         == Task.FromResult(RoleGrantValidation.Valid));
 
-    private static GrantRevocationService Revocation() => new(
-        new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
-
     /// <summary>
     /// Approves the request on the platform administrator's page (<see cref="AccessRequestService"/>)
     /// or as the tenant's owners decide the membership request it filed (<see cref="MembershipRequestService"/>).
@@ -89,8 +86,8 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         if (path == "admin")
         {
             var result = await new AccessRequestService(
-                    Subjects(s.Tenant), Contexts(s.Tenant, interceptors), Roles(), TimeProvider.System,
-                    NullLogger<AccessRequestService>.Instance, AccountLinkRoutes.Off, Revocation(), InertTeamStaff.Announcer())
+                    Subjects(s.Tenant), Members(s.Tenant), Roles(), TimeProvider.System,
+                    NullLogger<AccessRequestService>.Instance, TestDirectMembership.Build(Contexts(s.Tenant, interceptors), TimeProvider.System))
                 .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, null, ["*"], null, Ct);
             return result.Outcome == ApproveAccessRequestOutcome.Approved;
         }
@@ -100,7 +97,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         var decided = await new MembershipRequestService(
                 new TenantRepository(Contexts(s.Tenant)), Members(s.Tenant), Subjects(s.Tenant), Contexts(s.Tenant, interceptors),
                 Roles(), Mock.Of<IInAppNotificationService>(), Mock.Of<IAuthAuditService>(), TimeProvider.System,
-                NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off, Revocation(), InertTeamStaff.Announcer())
+                NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off, TestDirectMembership.Build(Contexts(s.Tenant, interceptors), TimeProvider.System))
             .ApproveRequestAsync(requestId, s.Tenant, [s.Caretaker], Guid.NewGuid(), ["*"], accessEndsAt: null, ct: Ct);
         return decided.Success;
     }

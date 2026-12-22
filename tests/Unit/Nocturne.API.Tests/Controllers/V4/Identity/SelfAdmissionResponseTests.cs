@@ -10,6 +10,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -119,7 +120,7 @@ public sealed class SelfAdmissionResponseTests
     public async Task The_platform_administrator_removing_a_member_with_only_a_teams_access_gets_409_with_its_code()
     {
         var tenants = new Mock<ITenantService>();
-        tenants.Setup(t => t.RemoveMemberAsync(_tenantId, _subjectId, It.IsAny<CancellationToken>()))
+        tenants.Setup(t => t.RemoveMemberAsync(_tenantId, _subjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true });
         var http = new DefaultHttpContext();
         http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true, AuthType = AuthType.InstanceKey };

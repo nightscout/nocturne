@@ -1601,6 +1601,60 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             await change();
             return read;
         }
+
+        public override async Task<TenantMemberRecord?> FindMemberAsync(Guid tenantId, Guid subjectId, CancellationToken ct)
+        {
+            var read = await base.FindMemberAsync(tenantId, subjectId, ct);
+            await change();
+            return read;
+        }
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    public async Task ChangingAMember_whoWasGivenMoreAfterTheyWereRead_isRefusedOnWhatTheyHoldNow(string action)
+    {
+        var given = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            await MakeTargetAsync("above");
+            given = await TargetWholeStateAsync();
+        });
+
+        var result = await ActOnTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes), action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberHoldsMoreDetail);
+        (await TargetWholeStateAsync()).Should().Be(given, "a refusal writes nothing");
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    public async Task ChangingAMember_byAClampedCaller_isRefusedWhenTheMembersLimitWasLiftedAfterTheyWereRead(string action)
+    {
+        await ClampTargetAsync();
+        var lifted = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            var target = await _dbContext.TenantMembers.FirstAsync(m => m.Id == _targetMemberId);
+            target.LimitTo24Hours = false;
+            await _dbContext.SaveChangesAsync();
+            _dbContext.ChangeTracker.Clear();
+            lifted = await TargetWholeStateAsync();
+        });
+        var controller = BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = await ActOnTargetAsync(controller, action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+        (await TargetWholeStateAsync()).Should().Be(lifted, "a refusal writes nothing");
     }
 
     [Theory]

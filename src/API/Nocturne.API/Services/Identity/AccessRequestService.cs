@@ -1,28 +1,20 @@
-using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
-using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Identity;
 
 /// <inheritdoc cref="IAccessRequestService"/>
 public class AccessRequestService(
     ISubjectRepository subjects,
-    INocturneDbContextFactory contexts,
+    ITenantMembershipRepository members,
     ITenantRoleService tenantRoleService,
     TimeProvider time,
     ILogger<AccessRequestService> logger,
-    IAccountLinkRoute linkRoute,
-    GrantRevocationService grantRevocation,
-    TeamStaffAnnouncer teamStaff) : IAccessRequestService
+    DirectMembership directMembership) : IAccessRequestService
 {
     /// <inheritdoc />
     public async Task<ApproveAccessRequestResult> ApproveAsync(
@@ -46,7 +38,7 @@ public class AccessRequestService(
         if (tenantId is not { } tenant)
         {
             await subjects.UpdateAsync(subjectId, SubjectEdit.AccessApproved, ct);
-            LogApproved(subjectId, subject.Name, roleIds.Count);
+            LogApproved(subjectId, roleIds.Count);
             return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
         }
 
@@ -59,7 +51,7 @@ public class AccessRequestService(
                 ApproveAccessRequestOutcome.GrantRefused, new RoleGrantRefusal(violation.Code, violation.Description));
 
         if (accessEndsAt is not null
-            && await new TenantMembershipRepository(contexts, linkRoute).FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, ct) is { } ownerRole
+            && await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, ct) is { } ownerRole
             && roleIds.Contains(ownerRole))
             return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.OwnerAccessEnds);
 
@@ -68,64 +60,56 @@ public class AccessRequestService(
                 (await tenantRoleService.GetRolePermissionsAsync(tenant, roleIds, ct)).Concat(directPermissions ?? [])))
             return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.ExemptFromHistoryClamp);
 
-        return await AccessRequestUsername.RetryAsync(async () =>
+        DirectJoin join;
+        try
         {
-            await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenant, ct);
-            var tenantMembers = new TenantMembershipRepository(unit, linkRoute);
-            var username = await AccessRequestUsername.ChooseAsync(tenantMembers, tenant, subject, ct);
-            if (await new SubjectRepository(unit, linkRoute, time).UpdateAsync(
-                    subjectId, SubjectEdit.AccessApproved with { Username = username }, ct) is SubjectChange.NotFound)
-                return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
-
-            IReadOnlyList<OAuthGrantRecord> lost = [];
-            try
-            {
-                var added = await unit.CommitAsync(async token =>
+            join = await AccessRequestUsername.RetryAsync(() => directMembership.JoinAsync(
+                tenant, subjectId,
+                async (writers, requester, token) =>
                 {
-                    await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenant, subjectId, token);
-                    if (!await tenantMembers.AddDirectMemberAsync(
-                            new NewTenantMember(
-                                tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours,
-                                AccessEndsAt: accessEndsAt)
-                            { How = MembershipJoinHow.Request, By = decidedBySubjectId },
-                            time.GetUtcNow().UtcDateTime,
-                            token))
-                        return false;
+                    if (requester.ApprovalStatus != nameof(ApprovalStatus.Pending))
+                        throw new RefusedCommitException<ApproveAccessRequestOutcome>(
+                            await writers.Members.IsDirectMemberAsync(tenant, subjectId, time.GetUtcNow().UtcDateTime, token)
+                                ? ApproveAccessRequestOutcome.AlreadyMember
+                                : ApproveAccessRequestOutcome.NotFound);
 
-                    if (await tenantMembers.FindLatestRequestAsync(tenant, subjectId, token) is { Status: MembershipRequestRecord.Pending } request)
+                    var username = await AccessRequestUsername.ChooseAsync(writers.Members, tenant, requester, token);
+                    await writers.Subjects.UpdateAsync(
+                        subjectId, SubjectEdit.AccessApproved with { Username = username }, token);
+                    return new NewTenantMember(
+                        tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours,
+                        AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Request, By = decidedBySubjectId };
+                },
+                async (writers, token) =>
+                {
+                    if (await writers.Members.FindLatestRequestAsync(tenant, subjectId, token) is { Status: MembershipRequestRecord.Pending } request)
                     {
-                        await tenantMembers.DecideRequestAsync(
+                        await writers.Members.DecideRequestAsync(
                             tenant, request.Id,
                             new MembershipRequestDecision(MembershipRequestRecord.Approved, decidedBySubjectId, time.GetUtcNow().UtcDateTime, roleIds),
                             token);
                     }
+                },
+                ct));
+        }
+        catch (RefusedCommitException<ApproveAccessRequestOutcome> refused)
+        {
+            return new ApproveAccessRequestResult(refused.Refusal);
+        }
 
-                    await unit.Context.SaveChangesAsync(token);
-                    lost = await TeamReasonWrites.SyncOwnerChangeAsync(
-                        unit, grantRevocation, tenant, subjectId, time.GetUtcNow().UtcDateTime, token);
-                    return true;
-                }, ct: ct);
-                if (!added)
-                    return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
-                grantRevocation.EvictSessions(lost);
-                await teamStaff.RecountOwnerChangeAsync(tenant, subjectId);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
-            }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !ex.IsMemberUsernameViolation())
-            {
-                return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
-            }
+        if (join == DirectJoin.Joined)
+            LogApproved(subjectId, roleIds.Count);
 
-            LogApproved(subjectId, subject.Name, roleIds.Count);
-            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
+        return new ApproveAccessRequestResult(join switch
+        {
+            DirectJoin.Joined => ApproveAccessRequestOutcome.Approved,
+            DirectJoin.AlreadyMember or DirectJoin.OwnAdmission => ApproveAccessRequestOutcome.AlreadyMember,
+            DirectJoin.SubjectGone => ApproveAccessRequestOutcome.NotFound,
+            _ => throw new ArgumentOutOfRangeException(nameof(join), join, null),
         });
     }
 
-    private void LogApproved(Guid subjectId, string name, int roleCount) =>
+    private void LogApproved(Guid subjectId, int roleCount) =>
         logger.LogInformation(
-            "Access request approved: subject {SubjectId} ({Name}) assigned {RoleCount} roles",
-            subjectId, name, roleCount);
+            "Access request approved: subject {SubjectId} assigned {RoleCount} roles", subjectId, roleCount);
 }

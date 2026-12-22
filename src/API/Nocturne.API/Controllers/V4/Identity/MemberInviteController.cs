@@ -189,16 +189,15 @@ public class MemberInviteController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        if (await _members.FindMemberAsync(_tenantAccessor.TenantId, subjectId, ct) is { } member)
-        {
-            if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-                return outlasts;
+        var judge = new MemberJudge(member =>
+            this.MemberOutlastsCallerRefusal(member.AccessEndsAt)
+            ?? (member.DirectReason is null ? null : MemberAboveCallerRefusal(member, ceiling)));
+        if (await _members.FindMemberAsync(_tenantAccessor.TenantId, subjectId, ct) is { } read && !judge.Allows(read))
+            return judge.Refusal!;
 
-            if (member.DirectReason is not null && MemberAboveCallerRefusal(member, ceiling) is { } above)
-                return above;
-        }
-
-        var result = await _tenantService.RemoveMemberAsync(_tenantAccessor.TenantId, subjectId, ct);
+        var result = await _tenantService.RemoveMemberAsync(_tenantAccessor.TenantId, subjectId, judge.Allows, ct);
+        if (judge.Refusal is { } refusal)
+            return refusal;
         if (result.AccessFromTeam)
             return AccessFromTeamProblem();
         return result.Ok
@@ -616,26 +615,8 @@ public class MemberInviteController : ControllerBase
         if (member.DirectReason is not { } direct)
             return AccessFromTeamProblem();
 
-        if (member.IsPublicSubject() && this.PublicSharingEndDateRefusal() is { } dated)
-            return dated;
-
-        if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-            return outlasts;
-
-        if (IsCallersOwnMembership(member.SubjectId))
-            return this.BadRequestProblem(SelfEditDetail);
-
-        if (DeviceHolderDetail(member) is { } deviceHolder)
-            return this.BadRequestProblem(deviceHolder);
-
-        if (HistoryAboveCallerRefusal(member, ceiling) is { } history)
-            return history;
-
-        if (request.RoleIds.Count == 0 && (direct.DirectPermissions == null || direct.DirectPermissions.Count == 0))
-        {
-            const string reason = "Cannot remove all roles when member has no direct permissions";
-            return this.BadRequestProblem(reason);
-        }
+        if (PartialEditRefusal(member, ceiling) is { } refusal)
+            return refusal;
 
         var held = direct.Roles.Select(r => r.RoleId).ToList();
         var added = request.RoleIds.Except(held).ToList();
@@ -646,16 +627,16 @@ public class MemberInviteController : ControllerBase
         if (!roleGrant.Ok)
             return RoleGrantProblem(roleGrant.Refusal);
 
-        if (Scope.HeldAbove(direct.Roles.Where(r => removed.Contains(r.RoleId)).SelectMany(r => r.Permissions), grantedScopes).Count > 0)
-            return Problem(detail: UngrantableRoleRemovalDetail, statusCode: 403);
+        var addedPermissions = await _tenantRoleService.GetRolePermissionsAsync(tenantId, added, ct);
+        var judge = new MemberJudge(m =>
+            PartialEditRefusal(m, ceiling) ?? RoleChangeRefusal(m, removed, added.Count > 0, addedPermissions, ceiling));
+        if (!judge.Allows(member))
+            return judge.Refusal!;
 
-        var rolesAfter = await _tenantRoleService.GetRolePermissionsAsync(tenantId, request.RoleIds, ct);
-        if (await WouldExemptAClampedMemberAsync(
-                member, rolesAfter.Concat(direct.DirectPermissions ?? []).Concat(member.PermissionsBesideDirect), ct))
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
-
-        switch (await _tenantService.ReplaceMemberRolesAsync(tenantId, member.Id, removed, added, ct))
+        switch (await _tenantService.ReplaceMemberRolesAsync(tenantId, member.Id, removed, added, judge.Allows, ct))
         {
+            case OwnerGuardedChange.NotAllowed:
+                return judge.Refusal!;
             case OwnerGuardedChange.LastOwner:
                 return this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal);
             case OwnerGuardedChange.OwnerAccessEnds:
@@ -707,17 +688,25 @@ public class MemberInviteController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        if (!(await _tenantRoleService.ValidateRoleGrantAsync(
-                tenantId, [caretaker], ceiling.Scopes, ct)).Ok
-            || !(await _tenantRoleService.ValidateRoleGrantAsync(
-                tenantId, [caretaker], Scope.NormalizeMemberPermissions(direct.EffectivePermissions(member.SubjectKind)), ct)).Ok)
-            return Problem(detail: "Cannot step down to a role with more access than you have.", statusCode: 403);
+        var caretakerPermissions = await _tenantRoleService.GetRolePermissionsAsync(tenantId, [caretaker], ct);
+        ObjectResult Widens() =>
+            Problem(detail: "Cannot step down to a role with more access than you have.", statusCode: 403);
+        var judge = new MemberJudge(m =>
+            Scope.ValidateGrant(
+                caretakerPermissions, Scope.NormalizeMemberPermissions(m.DirectReason!.EffectivePermissions(m.SubjectKind))) is null
+                ? null
+                : Widens());
+        if (!(await _tenantRoleService.ValidateRoleGrantAsync(tenantId, [caretaker], ceiling.Scopes, ct)).Ok)
+            return Widens();
+        if (!judge.Allows(member))
+            return judge.Refusal!;
 
         var removed = direct.Roles.Where(r => r.RoleId != caretaker).ToList();
         var assigned = direct.Roles.All(r => r.RoleId != caretaker);
         return await _tenantService.ReplaceMemberRolesAsync(
-                tenantId, member.Id, removed.Select(r => r.RoleId).ToList(), assigned ? [caretaker] : [], ct) switch
+                tenantId, member.Id, removed.Select(r => r.RoleId).ToList(), assigned ? [caretaker] : [], judge.Allows, ct) switch
         {
+            OwnerGuardedChange.NotAllowed => judge.Refusal!,
             OwnerGuardedChange.LastOwner => this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal),
             OwnerGuardedChange.FromTeam => AccessFromTeamProblem(),
             _ => NoContent(),
@@ -757,20 +746,8 @@ public class MemberInviteController : ControllerBase
         if (member.DirectReason is not { } direct)
             return AccessFromTeamProblem();
 
-        if (member.IsPublicSubject() && this.PublicSharingEndDateRefusal() is { } dated)
-            return dated;
-
-        if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-            return outlasts;
-
-        if (IsCallersOwnMembership(member.SubjectId))
-            return this.BadRequestProblem(SelfEditDetail);
-
-        if (DeviceHolderDetail(member) is { } deviceHolder)
-            return this.BadRequestProblem(deviceHolder);
-
-        if (HistoryAboveCallerRefusal(member, ceiling) is { } history)
-            return history;
+        if (PartialEditRefusal(member, ceiling) is { } refusal)
+            return refusal;
 
         const string leavesNoAccess = "Cannot remove all permissions when member has no roles";
         if ((request.DirectPermissions == null || request.DirectPermissions.Count == 0) && direct.Roles.Count == 0)
@@ -804,15 +781,21 @@ public class MemberInviteController : ControllerBase
                 return Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403);
         }
 
-        var rolePermissions = await _tenantRoleService.GetRolePermissionsAsync(
-            tenantId, direct.Roles.Select(r => r.RoleId).ToList(), ct);
-        if (await WouldExemptAClampedMemberAsync(
-                member, rolePermissions.Concat(request.DirectPermissions ?? []).Concat(member.PermissionsBesideDirect), ct))
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
+        var judge = new MemberJudge(m =>
+            PartialEditRefusal(m, ceiling)
+            ?? ExemptionRefusal(
+                m,
+                m.DirectReason!.Roles.SelectMany(r => r.Permissions).Concat(
+                    PermissionEdit.Onto(m.DirectReason.DirectPermissions ?? [], direct.DirectPermissions ?? [], request.DirectPermissions ?? [])),
+                ceiling));
+        if (!judge.Allows(member))
+            return judge.Refusal!;
 
         switch (await _members.EditDirectPermissionsAsync(
-                    tenantId, member.Id, direct.DirectPermissions, request.DirectPermissions, DateTime.UtcNow, ct))
+                    tenantId, member.Id, direct.DirectPermissions, request.DirectPermissions, DateTime.UtcNow, judge.Allows, ct))
         {
+            case DirectPermissionEditOutcome.NotAllowed:
+                return judge.Refusal!;
             case DirectPermissionEditOutcome.LeavesNoAccess:
                 return this.BadRequestProblem(leavesNoAccess);
             case DirectPermissionEditOutcome.NotFound:
@@ -872,37 +855,27 @@ public class MemberInviteController : ControllerBase
         if (member == null)
             return NotFound();
 
-        if (member.DirectReason is not { } direct)
+        if (member.DirectReason is null)
             return AccessFromTeamProblem();
-
-        if (member.IsPublicSubject() && this.PublicSharingEndDateRefusal() is { } dated)
-            return dated;
-
-        if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-            return outlasts;
 
         // The clamp is enforced in RLS via app.history_clamped, so lifting your own is a
         // self-widening edit — the same class the role and permission editors refuse.
-        if (IsCallersOwnMembership(member.SubjectId))
-            return this.BadRequestProblem(SelfEditDetail);
-
-        if (DeviceHolderDetail(member) is { } deviceHolder)
-            return this.BadRequestProblem(deviceHolder);
-
-        if (MemberAboveCallerRefusal(member, ceiling) is { } above)
-            return above;
+        var judge = new MemberJudge(m =>
+            EditRefusal(m)
+            ?? MemberAboveCallerRefusal(m, ceiling)
+            ?? (request.LimitTo24Hours
+                && MemberScopeResolver.IsExemptFromHistoryClamp(m.DirectReason!.EffectivePermissions(m.SubjectKind))
+                    ? this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail)
+                    : null));
+        if (!judge.Allows(member))
+            return judge.Refusal!;
 
         if (!request.LimitTo24Hours && ceiling.HistoryClamped)
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
-        if (request.LimitTo24Hours
-            && MemberScopeResolver.IsExemptFromHistoryClamp(
-                member.HeldReasons.Count == 1
-                    ? await _tenantRoleService.GetEffectivePermissionsAsync(id, ct)
-                    : direct.EffectivePermissions(member.SubjectKind)))
-            return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
-
-        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, ct);
+        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, judge.Allows, ct);
+        if (judge.Refusal is { } refusal)
+            return refusal;
 
         if (member.IsPublicSubject())
             publicAccessCache.Evict(tenantId);
@@ -950,25 +923,22 @@ public class MemberInviteController : ControllerBase
         if (member.DirectReason is null)
             return AccessFromTeamProblem();
 
-        if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-            return outlasts;
-
-        if (IsCallersOwnMembership(member.SubjectId))
-            return this.BadRequestProblem(SelfEditDetail);
-
-        if (member.IsSystemSubject)
-            return this.BadRequestProblem(AccessEndRequest.SystemSubjectDetail);
-
-        if (MemberAboveCallerRefusal(member, ceiling) is { } above)
-            return above;
+        var judge = new MemberJudge(m =>
+            this.MemberOutlastsCallerRefusal(m.AccessEndsAt)
+            ?? (IsCallersOwnMembership(m.SubjectId) ? this.BadRequestProblem(SelfEditDetail) : null)
+            ?? (m.IsSystemSubject ? this.BadRequestProblem(AccessEndRequest.SystemSubjectDetail) : null)
+            ?? MemberAboveCallerRefusal(m, ceiling));
+        if (!judge.Allows(member))
+            return judge.Refusal!;
 
         var now = time.GetUtcNow().UtcDateTime;
         var accessEndsAt = AccessEndRequest.Instant(request.AccessEndsAt);
         if (AccessEndRequest.Refusal(HttpContext, accessEndsAt, now) is (var status, var detail))
             return Problem(detail: detail, statusCode: status);
 
-        return await _tenantService.SetMemberAccessEndAsync(tenantId, member.Id, accessEndsAt, now, ct) switch
+        return await _tenantService.SetMemberAccessEndAsync(tenantId, member.Id, accessEndsAt, now, judge.Allows, ct) switch
         {
+            OwnerGuardedChange.NotAllowed => judge.Refusal!,
             OwnerGuardedChange.NotFound => NotFound(),
             OwnerGuardedChange.OwnerAccessEnds => this.BadRequestProblem(AccessEndRequest.OwnerDetail),
             OwnerGuardedChange.FromTeam => AccessFromTeamProblem(),
@@ -1011,6 +981,39 @@ public class MemberInviteController : ControllerBase
             ? Problem(detail: HttpContextExtensions.MemberReadsMoreHistoryDetail, statusCode: StatusCodes.Status403Forbidden)
             : null;
 
+    /// <summary>The refusal of any edit of <paramref name="member"/> by this caller, or null when they may go on.</summary>
+    private ObjectResult? EditRefusal(TenantMemberRecord member) =>
+        (member.IsPublicSubject() ? this.PublicSharingEndDateRefusal() : null)
+        ?? this.MemberOutlastsCallerRefusal(member.AccessEndsAt)
+        ?? (IsCallersOwnMembership(member.SubjectId) ? this.BadRequestProblem(SelfEditDetail) : null)
+        ?? (DeviceHolderDetail(member) is { } deviceHolder ? this.BadRequestProblem(deviceHolder) : null);
+
+    /// <summary>The refusal of a change to some of <paramref name="member"/>'s roles or direct permissions, or null when the caller may go on.</summary>
+    private ObjectResult? PartialEditRefusal(TenantMemberRecord member, GrantCeiling ceiling) =>
+        EditRefusal(member) ?? HistoryAboveCallerRefusal(member, ceiling);
+
+    /// <summary>
+    /// The refusal of taking <paramref name="removed"/> from the direct reason <paramref name="member"/> holds and
+    /// giving it roles with <paramref name="addedPermissions"/>, or null when the caller may go on. That the caller
+    /// may give those roles is checked apart, since it does not depend on the member.
+    /// </summary>
+    private ObjectResult? RoleChangeRefusal(
+        TenantMemberRecord member, IReadOnlyCollection<Guid> removed, bool addsRole,
+        IReadOnlyCollection<string> addedPermissions, GrantCeiling ceiling)
+    {
+        var direct = member.DirectReason!;
+        var taken = direct.Roles.Where(r => removed.Contains(r.RoleId)).ToList();
+        var kept = direct.Roles.Except(taken).ToList();
+        if (kept.Count == 0 && !addsRole && direct.DirectPermissions is not { Count: > 0 })
+            return this.BadRequestProblem("Cannot remove all roles when member has no direct permissions");
+
+        if (Scope.HeldAbove(taken.SelectMany(r => r.Permissions), ceiling.Scopes).Count > 0)
+            return Problem(detail: UngrantableRoleRemovalDetail, statusCode: 403);
+
+        return ExemptionRefusal(
+            member, kept.SelectMany(r => r.Permissions).Concat(addedPermissions).Concat(direct.DirectPermissions ?? []), ceiling);
+    }
+
     /// <summary>
     /// The refusal of a change to a member who holds no direct reason. The member's access comes from
     /// a team, and the owner's lever is stopping that team's access, not this list.
@@ -1034,17 +1037,31 @@ public class MemberInviteController : ControllerBase
     };
 
     /// <summary>
-    /// True when a history-clamped caller's edit would leave a clamped member holding permissions
+    /// The 403 for a history-clamped caller's edit that would leave a clamped member holding permissions
     /// that exempt it (<see cref="MemberScopeResolver.IsExemptFromHistoryClamp"/>), lifting the
-    /// clamp sideways. See <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
+    /// clamp sideways, or null when the caller may go on. See <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
     /// </summary>
-    private async Task<bool> WouldExemptAClampedMemberAsync(
-        TenantMemberRecord member, IEnumerable<string> permissionsAfter, CancellationToken ct) =>
+    /// <param name="directAfter">What the member's direct reason gives after the edit.</param>
+    private ObjectResult? ExemptionRefusal(TenantMemberRecord member, IEnumerable<string> directAfter, GrantCeiling ceiling) =>
         member.LimitTo24Hours
-        && HttpContext.CallerGrantCeiling() is not { HistoryClamped: false }
-        && MemberScopeResolver.IsExemptFromHistoryClamp(MemberPermissions.CountedFor(permissionsAfter, member.SubjectKind))
-        && !MemberScopeResolver.IsExemptFromHistoryClamp(
-            await _tenantRoleService.GetEffectivePermissionsAsync(member.Id, ct));
+        && ceiling.HistoryClamped
+        && MemberScopeResolver.IsExemptFromHistoryClamp(
+            MemberPermissions.CountedFor(directAfter.Concat(member.PermissionsBesideDirect), member.SubjectKind))
+        && !MemberScopeResolver.IsExemptFromHistoryClamp(member.EffectivePermissions())
+            ? Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403)
+            : null;
+
+    /// <summary>
+    /// Whether the caller may change a member, by the refusal <paramref name="refusalOf"/> gives for them, kept as
+    /// the answer. It is asked twice: on the member the action reads, so most refusals take no lock, and by the
+    /// write on the member as they are under its locks, who may hold more by then.
+    /// </summary>
+    private sealed class MemberJudge(Func<TenantMemberRecord, ObjectResult?> refusalOf)
+    {
+        public ObjectResult? Refusal { get; private set; }
+
+        public bool Allows(TenantMemberRecord member) => (Refusal = refusalOf(member)) is null;
+    }
 
     /// <summary>
     /// True when the target membership belongs to the calling subject. Role and permission

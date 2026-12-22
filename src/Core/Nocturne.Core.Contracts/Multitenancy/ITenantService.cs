@@ -96,18 +96,26 @@ public interface ITenantService
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
-    /// Adds <paramref name="subjectId"/> to the tenant with its roles in one save. False when the
-    /// subject is already a member, including when another request made it one in the meantime;
-    /// any other failure throws.
+    /// Adds <paramref name="subjectId"/> to the tenant with its roles in one save. A person whose direct
+    /// access has ended is added again, with nothing of what it gave. False when the subject was let in
+    /// directly and that access has not ended, including when another request let them in in the meantime;
+    /// any other failure throws, a subject that does not exist included.
     /// </summary>
     Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
 
     /// <summary>
     /// Removes a subject's membership from the specified tenant. Refuses to remove a system
     /// subject's membership or the tenant's last owner; a membership that is already absent
-    /// succeeds.
+    /// succeeds. Decided on the membership as it is when it is removed, so a person let in again after the
+    /// caller read them loses the access they have then.
     /// </summary>
-    Task<MemberRemovalResult> RemoveMemberAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default);
+    /// <param name="allows">
+    /// Whether the caller may remove the member, as read under the locks the removal holds; false changes nothing.
+    /// Null when nothing about the member bounds the caller.
+    /// </param>
+    /// <returns>A refusal with no reason when <paramref name="allows"/> refused, which knows it.</returns>
+    Task<MemberRemovalResult> RemoveMemberAsync(
+        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default);
 
     /// <summary>
     /// Sets when a member's access ends, or clears it with null, as
@@ -118,8 +126,14 @@ public interface ITenantService
     /// is. An expiry only ever shrinks: a later date lengthens none, and clearing the date changes none.
     /// </summary>
     /// <param name="now">The instant the change is made at, which decides which grants are live.</param>
+    /// <param name="allows">
+    /// Whether the caller may change the member, who holds a direct reason, as read under the locks the change
+    /// holds; false changes nothing and answers <see cref="OwnerGuardedChange.NotAllowed"/>. Null when nothing
+    /// about the member bounds the caller.
+    /// </param>
     Task<OwnerGuardedChange> SetMemberAccessEndAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, CancellationToken ct = default);
+        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, Func<TenantMemberRecord, bool>? allows,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Replaces the roles of a member's direct reason, as
@@ -127,9 +141,10 @@ public interface ITenantService
     /// transaction brings the member's team reasons on the tenant into line, since an owner holds none:
     /// one who loses the owner role gains what the team's rows give, and one who gains it loses them.
     /// </summary>
+    /// <param name="allows">As on <see cref="SetMemberAccessEndAsync"/>.</param>
     Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
         Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
-        CancellationToken ct);
+        Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
 
     /// <summary>
     /// Returns all tenants that the specified subject is a member of: tenants the subject owns

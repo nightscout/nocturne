@@ -129,7 +129,8 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await _tenantService.RemoveMemberAsync(id, subjectId, ct);
+        // A platform administrator acts on the site by that role, so no membership bounds them.
+        var result = await _tenantService.RemoveMemberAsync(id, subjectId, allows: null, ct);
         if (result.AccessFromTeam)
             return this.ProblemWithCode(MemberAccessFromTeam.Code, MemberAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 

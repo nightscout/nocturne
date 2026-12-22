@@ -158,14 +158,22 @@ public interface ITenantMembershipRepository
     /// <paramref name="read"/> to <paramref name="wanted"/> (<see cref="PermissionEdit.Onto"/>).
     /// Refused when that leaves the direct reason with neither a role nor a permission.
     /// </summary>
+    /// <param name="allows">
+    /// Whether the caller may edit the member, who holds a direct reason, as read under that lock; null when
+    /// nothing about the member bounds the caller.
+    /// </param>
     Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
-        Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now, CancellationToken ct);
+        Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now,
+        Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
 
     /// <summary>
     /// Sets the 24-hour history limit of the membership's direct reason and stamps it updated at
-    /// <paramref name="now"/>; false when there is no such membership or it holds no direct reason.
+    /// <paramref name="now"/>; false when there is no such membership, it holds no direct reason or
+    /// <paramref name="allows"/> refuses it.
     /// </summary>
-    Task<bool> SetLimitTo24HoursAsync(Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, CancellationToken ct);
+    /// <param name="allows">As on <see cref="EditDirectPermissionsAsync"/>.</param>
+    Task<bool> SetLimitTo24HoursAsync(
+        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
 
     /// <summary>Sets the membership's per-tenant sign-in name.</summary>
     Task<bool> SetUsernameAsync(Guid tenantId, Guid memberId, string? username, CancellationToken ct);

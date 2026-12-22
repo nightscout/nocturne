@@ -40,8 +40,7 @@ public partial class TenantService : ITenantService
     private readonly OperatorConfiguration _config;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ITenantRoleService _roleService;
-    private readonly GrantRevocationService _grantRevocation;
-    private readonly TeamStaffAnnouncer _teamStaff;
+    private readonly DirectMembership _directMembership;
     private readonly TimeProvider _time;
     private readonly ILogger<TenantService> _logger;
     private readonly IAccountLinkRoute _linkRoute;
@@ -75,7 +74,7 @@ public partial class TenantService : ITenantService
     [GeneratedRegex(@"^[a-z0-9][a-z0-9\-]{1,61}[a-z0-9]$")]
     private static partial Regex SlugPattern();
 
-    /// <param name="factory">For the units of work that provision a tenant or remove a member in one transaction.</param>
+    /// <param name="factory">For the units of work that provision a tenant in one transaction.</param>
     /// <param name="tenants">Reads and writes tenant records.</param>
     /// <param name="members">Reads and writes memberships and looks up the roles they carry.</param>
     /// <param name="subjects">Finds the Public system subject a new tenant's public membership is for.</param>
@@ -83,10 +82,9 @@ public partial class TenantService : ITenantService
     /// <param name="config">Operator configuration (self-service creation, webhooks, etc.).</param>
     /// <param name="httpClientFactory">HTTP client factory for external tenant validation calls if needed.</param>
     /// <param name="roleService">Role service for seeding default roles on new tenant creation.</param>
-    /// <param name="grantRevocation">Revokes a removed member's grants and evicts their sessions.</param>
+    /// <param name="directMembership">Adds and removes members, and changes their roles and end date.</param>
     /// <param name="timeProvider">Clock for the handover, passkey and OIDC identity timestamps.</param>
     /// <param name="logger">Logs a tenant left without its public membership.</param>
-    /// <param name="teamStaff">Recounts the team staff who wait at a site once a member becomes or stops being its owner.</param>
     /// <param name="configuredProviders">The rows serving the configured OIDC providers, which a provisioned owner's identity links to.</param>
     public TenantService(
         INocturneDbContextFactory factory,
@@ -97,11 +95,10 @@ public partial class TenantService : ITenantService
         IOptions<OperatorConfiguration> config,
         IHttpClientFactory httpClientFactory,
         ITenantRoleService roleService,
-        GrantRevocationService grantRevocation,
+        DirectMembership directMembership,
         TimeProvider timeProvider,
         ILogger<TenantService> logger,
         IAccountLinkRoute linkRoute,
-        TeamStaffAnnouncer teamStaff,
         ConfiguredOidcProviderIds configuredProviders)
     {
         _factory = factory;
@@ -112,11 +109,10 @@ public partial class TenantService : ITenantService
         _config = config.Value;
         _httpClientFactory = httpClientFactory;
         _roleService = roleService;
-        _grantRevocation = grantRevocation;
+        _directMembership = directMembership;
         _time = timeProvider;
         _logger = logger;
         _linkRoute = linkRoute;
-        _teamStaff = teamStaff;
         _configuredProviders = configuredProviders;
     }
 
@@ -371,141 +367,31 @@ public partial class TenantService : ITenantService
 
     public async Task<bool> AddMemberAsync(
         Guid tenantId, Guid subjectId, List<Guid> roleIds, List<string>? directPermissions = null,
-        string? label = null, bool limitTo24Hours = false, CancellationToken ct = default)
-    {
-        var now = _time.GetUtcNow().UtcDateTime;
-        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        var (added, lost) = await unit.CommitAsync<(bool, IReadOnlyList<OAuthGrantRecord>)>(
-            async token =>
-            {
-                await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, subjectId, token);
-                if (!await members.AddDirectMemberAsync(
-                        new NewTenantMember(tenantId, subjectId, roleIds, directPermissions, label, LimitTo24Hours: limitTo24Hours)
-                        { How = MembershipJoinHow.Direct, By = null },
-                        now,
-                        token))
-                    return (false, []);
+        string? label = null, bool limitTo24Hours = false, CancellationToken ct = default) =>
+        await _directMembership.JoinAsync(
+            tenantId, subjectId,
+            (_, _, _) => Task.FromResult(
+                new NewTenantMember(tenantId, subjectId, roleIds, directPermissions, label, LimitTo24Hours: limitTo24Hours) { How = MembershipJoinHow.Direct, By = null }),
+            record: null, ct) switch
+        {
+            DirectJoin.Joined => true,
+            DirectJoin.AlreadyMember => false,
+            var refused => throw new InvalidOperationException($"Subject {subjectId} could not be added to tenant {tenantId}: {refused}."),
+        };
 
-                await unit.Context.SaveChangesAsync(token);
-                return (true, await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, subjectId, now, token));
-            },
-            ct: ct);
+    public Task<MemberRemovalResult> RemoveMemberAsync(
+        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default) =>
+        _directMembership.RemoveAsync(tenantId, subjectId, allows, ct);
 
-        _grantRevocation.EvictSessions(lost);
-        if (added)
-            await _teamStaff.RecountOwnerChangeAsync(tenantId, subjectId);
-        return added;
-    }
+    public Task<OwnerGuardedChange> SetMemberAccessEndAsync(
+        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, Func<TenantMemberRecord, bool>? allows,
+        CancellationToken ct = default) =>
+        _directMembership.SetAccessEndAsync(tenantId, memberId, accessEndsAt, now, allows, ct);
 
-    public async Task<MemberRemovalResult> RemoveMemberAsync(
-        Guid tenantId, Guid subjectId, CancellationToken ct = default)
-    {
-        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        var member = await members.FindMemberAsync(tenantId, subjectId, ct);
-
-        // Already absent is the caller's desired end state, not a refusal.
-        if (member == null)
-            return new MemberRemovalResult(true);
-
-        // The Public subject serves the anonymous share viewer; its membership is the share's
-        // storage, managed through the public access card rather than the member list.
-        if (member.IsSystemSubject)
-            return new MemberRemovalResult(false, "Cannot remove system subject memberships");
-
-        var now = _time.GetUtcNow().UtcDateTime;
-        var (outcome, grants) = await unit.CommitAsync<(OwnerGuardedChange, IReadOnlyList<OAuthGrantRecord>)>(
-            async token =>
-            {
-                await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, subjectId, token);
-                var (change, lost) = await MembershipRemoval.StageAsync(
-                    unit, members, _grantRevocation, tenantId, member, MembershipEndHow.Removed, now, token);
-                return change == OwnerGuardedChange.Changed
-                    ? (change, [.. lost, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, subjectId, now, token)])
-                    : (change, lost);
-            },
-            ct: ct);
-
-        if (outcome == OwnerGuardedChange.LastOwner)
-            return new MemberRemovalResult(false, TenantOwnerFilter.LastOwnerRefusal);
-        if (outcome == OwnerGuardedChange.FromTeam)
-            return new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true };
-
-        _grantRevocation.EvictSessions(grants);
-        await _teamStaff.RecountOwnerChangeAsync(tenantId, subjectId);
-        return new MemberRemovalResult(true);
-    }
-
-    public async Task<OwnerGuardedChange> SetMemberAccessEndAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, CancellationToken ct = default)
-    {
-        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        Guid? changedSubject = null;
-        var (outcome, capped) = await unit.CommitAsync<(OwnerGuardedChange, IReadOnlyList<OAuthGrantRecord>)>(
-            async token =>
-            {
-                IReadOnlyList<OAuthGrantRecord> lowered = [];
-                if (await members.GetMemberAsync(tenantId, memberId, token) is not { } target)
-                    return (OwnerGuardedChange.NotFound, lowered);
-
-                changedSubject = target.SubjectId;
-
-                await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, target.SubjectId, token);
-                var change = await members.SetAccessEndUnlessOwnerAsync(tenantId, memberId, accessEndsAt, now, token);
-                if (change.Outcome != OwnerGuardedChange.Changed)
-                    return (change.Outcome, lowered);
-
-                if (change.AccessEndLoweredTo is { } end)
-                {
-                    var cap = await MemberCreations.CapAsync(unit, target.SubjectId, end, now, token);
-                    _grantRevocation.StageRouteEviction(cap.RouteHashes);
-                    lowered = cap.Grants;
-                }
-
-                await unit.Context.SaveChangesAsync(token);
-                return (change.Outcome, [.. lowered, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, target.SubjectId, now, token)]);
-            },
-            ct: ct);
-
-        _grantRevocation.EvictSessions(capped);
-        if (outcome == OwnerGuardedChange.Changed && changedSubject is { } ended)
-            await _teamStaff.RecountOwnerChangeAsync(tenantId, ended);
-        return outcome;
-    }
-
-    public async Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
+    public Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
         Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
-        CancellationToken ct)
-    {
-        var now = _time.GetUtcNow().UtcDateTime;
-        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        Guid? changedSubject = null;
-        var (outcome, lost) = await unit.CommitAsync<(OwnerGuardedChange, IReadOnlyList<OAuthGrantRecord>)>(
-            async token =>
-            {
-                if (await members.GetMemberAsync(tenantId, memberId, token) is not { } target)
-                    return (OwnerGuardedChange.NotFound, []);
-
-                changedSubject = target.SubjectId;
-
-                await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, target.SubjectId, token);
-                var change = await members.ReplaceRolesUnlessLastOwnerAsync(tenantId, memberId, removedRoleIds, addedRoleIds, now, token);
-                if (change != OwnerGuardedChange.Changed)
-                    return (change, []);
-
-                await unit.Context.SaveChangesAsync(token);
-                return (change, await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, target.SubjectId, now, token));
-            },
-            ct: ct);
-
-        _grantRevocation.EvictSessions(lost);
-        if (outcome == OwnerGuardedChange.Changed && changedSubject is { } replaced)
-            await _teamStaff.RecountOwnerChangeAsync(tenantId, replaced);
-        return outcome;
-    }
+        Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
+        _directMembership.ReplaceRolesAsync(tenantId, memberId, removedRoleIds, addedRoleIds, allows, ct);
 
     public async Task<List<TenantDto>> GetTenantsForSubjectAsync(
         Guid subjectId, CancellationToken ct = default) =>
