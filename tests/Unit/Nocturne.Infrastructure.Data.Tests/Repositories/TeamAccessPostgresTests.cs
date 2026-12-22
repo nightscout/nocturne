@@ -519,7 +519,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
     }
 
     [Fact]
-    public async Task Only_an_owner_in_force_may_widen_a_role_a_team_holds_and_anyone_who_edits_roles_may_narrow_it()
+    public async Task Of_the_members_only_an_owner_in_force_may_change_the_permissions_of_a_role_a_team_holds()
     {
         var (team, manager) = await TeamAsync();
         var owner = await NewSubjectAsync();
@@ -537,10 +537,17 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
             .Outcome.Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly);
         (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.HeartRateRead), null, Now))
             .Outcome.Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly);
+        foreach (var fewer in new[] { Edit(Scope.GlucoseRead), Edit() })
+            (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, fewer, admin, Now))
+                .Outcome.Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly, "a permission taken away is one only an owner could give");
+
         (await Members().GetRoleAsync(site.Id, role, default))!.Permissions.Should().Equal(Scope.GlucoseRead, Scope.TreatmentsRead);
 
-        (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead), admin, Now))
-            .Outcome.Should().Be(RoleChangeOutcome.Changed, "removing a permission gives the team less");
+        (await TeamWrites.EditRoleAsync(
+                Contexts(), site.Id, role, new TenantRoleEdit("Renamed", slug, "described", [Scope.TreatmentsRead, Scope.GlucoseRead]), admin, Now))
+            .Outcome.Should().Be(RoleChangeOutcome.Changed, "a new name gives the team neither more nor less");
+        (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead), owner, Now))
+            .Outcome.Should().Be(RoleChangeOutcome.Changed);
         (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead, Scope.TreatmentsReadWrite), owner, Now))
             .Outcome.Should().Be(RoleChangeOutcome.Changed);
 
@@ -549,6 +556,28 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
                 $"UPDATE tenant_members SET access_ends_at = {Now.AddMinutes(-1)} WHERE tenant_id = {site.Id} AND subject_id = {owner}");
         (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead, Scope.TreatmentsReadWrite, Scope.FoodRead), owner, Now))
             .Outcome.Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly, "an owner whose access has ended is no owner in force");
+    }
+
+    [Fact]
+    public async Task An_edit_by_no_member_may_take_a_permission_from_a_role_a_team_holds_but_not_add_one()
+    {
+        var (team, manager) = await TeamAsync();
+        var owner = await NewSubjectAsync();
+        var site = await NewSiteAsync();
+        var (token, _) = await LinkAsync(team, manager);
+        var role = await RoleAsync(site, Scope.GlucoseRead, Scope.TreatmentsReadWrite);
+        var slug = (await Members().GetRoleAsync(site.Id, role, default))!.Slug;
+        (await ApproveAsync(token, owner, Grant(site, role))).Refusal.Should().BeNull();
+        async Task<RoleChangeOutcome> EditAsync(params string[] permissions) =>
+            (await TeamWrites.EditRoleAsync(
+                Contexts(), site.Id, role, new TenantRoleEdit(slug, slug, null, permissions), editorSubjectId: null, Now)).Outcome;
+
+        (await EditAsync(Scope.GlucoseRead, Scope.TreatmentsRead)).Should().Be(RoleChangeOutcome.Changed, "reading is part of what the role had");
+        (await EditAsync(Scope.TreatmentsRead)).Should().Be(RoleChangeOutcome.Changed);
+        (await EditAsync(Scope.TreatmentsRead, Scope.GlucoseRead)).Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly);
+        (await EditAsync(Scope.HeartRateRead)).Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly, "a removal does not carry an addition through");
+
+        (await Members().GetRoleAsync(site.Id, role, default))!.Permissions.Should().Equal(Scope.TreatmentsRead);
     }
 
     [Fact]

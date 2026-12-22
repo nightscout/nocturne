@@ -153,6 +153,15 @@ public interface ITenantMembershipRepository
     Task<bool> SetDirectPermissionsAsync(Guid tenantId, Guid memberId, IReadOnlyList<string>? permissions, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="SetDirectPermissionsAsync"/> for an edit judged on an earlier read: under the
+    /// membership's lock, applies to the stored permissions only the change from
+    /// <paramref name="read"/> to <paramref name="wanted"/> (<see cref="PermissionEdit.Onto"/>).
+    /// Refused when that leaves the direct reason with neither a role nor a permission.
+    /// </summary>
+    Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
+        Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now, CancellationToken ct);
+
+    /// <summary>
     /// Sets the 24-hour history limit of the membership's direct reason and stamps it updated at
     /// <paramref name="now"/>; false when there is no such membership or it holds no direct reason.
     /// </summary>

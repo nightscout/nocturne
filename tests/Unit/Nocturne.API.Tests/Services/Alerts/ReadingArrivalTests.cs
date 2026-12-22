@@ -78,6 +78,30 @@ public class ReadingArrivalTests : IDisposable
         CanonicalAlertEvaluator.ContextFor(again, default).LatestReceivedAt.Should().Be(first.CreatedAt);
     }
 
+    /// <summary>
+    /// A connector that learns the tenant's zone stores its readings again at other times. The alert context is
+    /// built from the reading that is newest at its corrected time, and a moved reading does not count as new.
+    /// </summary>
+    [Fact]
+    public async Task A_reading_moved_to_its_corrected_time_is_judged_by_that_time_and_keeps_its_arrival()
+    {
+        await _repository.UpsertAsync(Reading("moved-low", T0, 50), WriteOrigin.Live);
+        await _repository.UpsertAsync(Reading("current", T0.AddMinutes(-5), 120), WriteOrigin.Live);
+        var low = await NewestAsync();
+        low.Mgdl.Should().Be(50);
+        await Task.Delay(20);
+
+        await _repository.UpsertAsync(Reading("moved-low", T0.AddHours(-10), 50), WriteOrigin.Live);
+
+        var newest = await NewestAsync();
+        newest.Mgdl.Should().Be(120);
+        CanonicalAlertEvaluator.ContextFor(newest, default).LatestValue.Should().Be(120);
+
+        var moved = (await _repository.GetAsync(null, T0.AddHours(-9), null, null, limit: 1)).Single();
+        moved.Id.Should().Be(low.Id);
+        CanonicalAlertEvaluator.ContextFor(moved, default).LatestReceivedAt.Should().Be(low.CreatedAt);
+    }
+
     [Fact]
     public void The_recorded_next_change_is_keyed_by_the_arrival_too()
     {

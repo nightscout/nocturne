@@ -426,7 +426,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
-        (await service.ApproveAsync(s.Person, s.Tenant, [s.ViewerRole], null, false, [Scope.FullAccess], s.Manager))
+        (await service.ApproveAsync(s.Person, s.Tenant, [s.ViewerRole], null, false, null, [Scope.FullAccess], s.Manager))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         (await KindsAsync(s.Tenant, s.Person)).Should().Equal(MembershipReasonKind.Direct, MembershipReasonKind.Team);

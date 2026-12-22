@@ -67,7 +67,7 @@ async function refreshReading(): Promise<void> {
     displayReadAt = Date.now();
   }
   const summary = await api.summary.getSummary(0, false);
-  await showReading(summary.current, await readDisplay(), await readSettings());
+  await showReading(summary, await readDisplay(), await readSettings());
 }
 
 async function readAndReconcile(): Promise<void> {

@@ -116,7 +116,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
         await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
         if (changed.Count > 0)
-            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated);
+            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated, hidden: HiddenCopies(stored.Values));
         else if (answered.Count > 0)
             await ReportWrittenAsync();
         return new BulkWrite<CarbIntake>(answered, 0) { Updated = answered };

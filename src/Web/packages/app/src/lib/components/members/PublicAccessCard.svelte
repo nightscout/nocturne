@@ -90,6 +90,8 @@
   );
   const lockedId = "public-access-locked";
   const lockedDescribedBy = $derived(locked ? lockedId : undefined);
+  const addingLocked = $derived(!locked && share?.callerMayNotAddScopes === true);
+  const addingLockedId = "public-access-adding-locked";
 
   const redactedUrl = $derived(share?.redactedUrl ?? null);
   const canReveal = $derived(revealSucceeded ?? share?.canReveal ?? false);
@@ -399,16 +401,24 @@
               {scopes.length} of {shareable.length} shared
             </span>
           </div>
+          {#if addingLocked}
+            <p id={addingLockedId} class="text-xs text-muted-foreground">
+              You can see the last 24 hours only, so you cannot add a category to a link that shares
+              all history.
+            </p>
+          {/if}
           <div class="grid gap-2 @md:grid-cols-2">
             {#each shareable as cat (cat.scope)}
               {@const on = scopes.includes(cat.scope)}
               {@const ScopeIcon = cat.icon}
+              {@const addLocked = addingLocked && !on}
+              {@const scopeLocked = locked || addLocked}
               <label
-                class="flex items-center gap-3 rounded-lg border p-3 transition-colors {locked
+                class="flex items-center gap-3 rounded-lg border p-3 transition-colors {scopeLocked
                   ? ''
                   : 'cursor-pointer'} {on
                   ? 'border-success/40 bg-success/5'
-                  : locked
+                  : scopeLocked
                     ? 'border-border bg-background'
                     : 'border-border bg-background hover:border-muted-foreground/40'}"
               >
@@ -427,10 +437,10 @@
                 </div>
                 <Switch
                   checked={on}
-                  disabled={locked}
+                  disabled={scopeLocked}
                   onCheckedChange={() => toggleScope(cat.scope)}
                   aria-label={dataCategoryName(cat)}
-                  aria-describedby={lockedDescribedBy}
+                  aria-describedby={addLocked ? addingLockedId : lockedDescribedBy}
                 />
               </label>
             {/each}

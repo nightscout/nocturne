@@ -445,6 +445,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>The carbs half takes the meal's sync key, which the carbs it replaces still hold.</summary>
+    [Fact]
+    public async Task A_v1_put_of_a_sync_keyed_meal_stored_before_the_split_keeps_one_carb_intake_under_the_carbs_id()
+    {
+        var stored = Parse(MealWithId);
+        (stored.DataSource, stored.SyncIdentifier) = ("aaps", "sync-1");
+        await _service.CreateTreatmentsAsync([stored]);
+
+        await PutAsync(MealWithId);
+
+        await OneSplitMealAsync("6a1f000000000000000000dd");
+    }
+
     [Fact]
     public async Task A_v1_put_editing_a_split_meal_announces_both_halves_as_updates()
     {

@@ -336,7 +336,7 @@ public partial class TeamAccessEndPostgresTests
 
             await BothAsync(
                 ReconcileAsync,
-                () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct));
+                () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct));
 
             (await AccessExistsAsync(access)).Should().BeFalse();
             (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();

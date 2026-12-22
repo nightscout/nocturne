@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -27,6 +28,7 @@ namespace Nocturne.API.Tests.Controllers;
 /// </summary>
 public class TotpControllerSetupFailureTests
 {
+    private readonly Guid _callerId = Guid.CreateVersion7();
     private readonly Mock<ITotpService> _totpService = new();
     private readonly Mock<ISessionService> _sessionService = new();
     private readonly Mock<ISubjectService> _subjectService = new();
@@ -44,7 +46,7 @@ public class TotpControllerSetupFailureTests
         {
             IsAuthenticated = true,
             AuthType = AuthType.SessionCookie,
-            SubjectId = Guid.CreateVersion7(),
+            SubjectId = _callerId,
             SessionId = sessionId,
         };
 
@@ -90,7 +92,34 @@ public class TotpControllerSetupFailureTests
 
         result.Result.Should().BeOfType<ChallengeResult>();
         _totpService.Verify(
-            s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task VerifySetup_CompletesTheSetupForTheSignedInSubject()
+    {
+        _totpService
+            .Setup(s => s.CompleteSetupAsync("123456", "Label", "token", _callerId))
+            .ReturnsAsync(new TotpCredentialResult(Guid.CreateVersion7(), _callerId));
+
+        var result = await CreateController().VerifySetup(new TotpVerifySetupRequest
+        {
+            Code = "123456",
+            Label = "Label",
+            ChallengeToken = "token",
+        });
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _totpService.Verify(s => s.CompleteSetupAsync("123456", "Label", "token", _callerId), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void VerifySetup_SharesTheEnrolmentRateLimit()
+    {
+        typeof(TotpController).GetMethod(nameof(TotpController.VerifySetup))!
+            .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.Should().Be("passkey-register");
     }
 
     [Theory]
@@ -101,7 +130,7 @@ public class TotpControllerSetupFailureTests
     public async Task VerifySetup_WhenRefused_AnswersWithTheFailureValue(TotpSetupFailure failure)
     {
         _totpService
-            .Setup(s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Setup(s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
             .ThrowsAsync(new TotpSetupException(failure));
 
         var controller = CreateController();
@@ -118,6 +147,11 @@ public class TotpControllerSetupFailureTests
         problem.Status.Should().Be(400);
         problem.Detail.Should().Be(failure.ToString(),
             "the web app matches this against the generated TotpSetupFailure enum");
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, _callerId, false,
+            It.IsAny<string?>(), It.IsAny<string?>(), failure.ToString(), """{"method":"totp_setup"}""",
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+        _auditService.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -204,7 +238,7 @@ public class TotpControllerSetupFailureTests
     {
         var thrown = new TotpSetupException(TotpSetupFailure.ChallengeExpired);
         _totpService
-            .Setup(s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Setup(s => s.CompleteSetupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
             .ThrowsAsync(thrown);
 
         var controller = CreateController();

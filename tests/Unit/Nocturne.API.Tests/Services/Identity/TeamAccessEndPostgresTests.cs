@@ -341,7 +341,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         switch (path)
         {
             case Path.Stop:
-                (await Service(site.Tenant, site.Owner, sessions).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+                (await Service(site.Tenant, site.Owner, sessions).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
                 break;
             case Path.DeleteTeam:
                 (await Service(Guid.Empty, team.Manager, sessions).DeleteTeamAsync(team.Id, team.Manager, Ct)).Should().Be(TeamDeletion.Deleted);
@@ -585,7 +585,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         var made = await MadeByAsync(site, staff);
 
         await RaceAsync(site, staff,
-            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct),
+            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct),
             () => Service(Guid.Empty, team.Manager).RemoveStaffAsync(team.Id, team.Manager, staff, Ct));
 
         (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();
@@ -617,7 +617,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         var (site, team, access, staff) = await StaffWithReasonAsync($"race-stop-delete-{evenLastOwner}");
 
         await RaceAsync(site, staff,
-            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct),
+            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct),
             () => Deletion(staff).DeleteAsync(staff, evenLastOwner, Ct));
 
         (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(staff, Ct)).Should().BeNull();

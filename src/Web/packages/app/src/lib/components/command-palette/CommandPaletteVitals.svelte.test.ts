@@ -7,7 +7,6 @@ const store = vi.hoisted(() => {
   return {
     currentBG: 123,
     currentEntry: { mills: now, sgv: 123 },
-    bgDelta: 4,
     direction: "Flat",
     lastUpdated: now,
     now,

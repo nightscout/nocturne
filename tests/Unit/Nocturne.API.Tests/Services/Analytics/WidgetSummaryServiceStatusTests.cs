@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -15,6 +16,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -102,6 +104,37 @@ public class WidgetSummaryServiceStatusTests
         summary.Current!.Status.Should().Be(GlucoseStatus.Stale);
     }
 
+    [Theory]
+    [InlineData(0, GlucoseStatus.UrgentLow)]
+    [InlineData(11, GlucoseStatus.UrgentLow)]
+    [InlineData(13, GlucoseStatus.Stale)]
+    [InlineData(25, GlucoseStatus.Stale)]
+    public async Task Current_isStalePastTwelveMinutes(int minutesAgo, GlucoseStatus expected)
+    {
+        var summary = await NewService(Reading(40, minutesAgo)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(118.4)]
+    [InlineData(99.10010000000001)]
+    public async Task Current_carriesTheNumberAndTimeTheLiveEntryCarries(double mgdl)
+    {
+        var live = EntryProjection.FromSensorGlucose(new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Mgdl = mgdl, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+        });
+
+        var current = (await NewService(live).GetSummaryAsync()).Current!;
+
+        JsonSerializer.Serialize(current.Sgv).Should().Be(
+            JsonSerializer.SerializeToElement(live).GetProperty("sgv").GetRawText(),
+            "the web app matches the summary to the live reading by both");
+        current.Mills.Should().Be(live.Mills);
+    }
+
     [Fact]
     public async Task Thresholds_areTheBoundsTheCurrentReadingWasClassifiedAgainst()
     {
@@ -129,7 +162,7 @@ public class WidgetSummaryServiceStatusTests
     {
         var summary = await NewService().GetSummaryAsync();
 
-        summary.StaleAfterMills.Should().Be((long)TimeSpan.FromMinutes(25).TotalMilliseconds);
+        summary.StaleAfterMills.Should().Be((long)TimeSpan.FromMinutes(12).TotalMilliseconds);
     }
 
     [Fact]
@@ -158,7 +191,7 @@ public class WidgetSummaryServiceStatusTests
     public async Task Current_isTheNewestSgv_whenANewerNonSensorEntryExists(string type)
     {
         var newestSgv = Reading(130, minutesAgo: 3);
-        newestSgv.Delta = 12;
+        SeedStream(newestSgv, (5, 118));
         newestSgv.Direction = "SingleUp";
         var meter = new Entry
         {
@@ -174,7 +207,7 @@ public class WidgetSummaryServiceStatusTests
 
         summary.Current!.Mills.Should().Be(newestSgv.Mills);
         summary.Current.Sgv.Should().Be(130);
-        summary.Current.Delta.Should().Be(12, "the delta is the sensor reading's own, against the previous sgv");
+        summary.Current.Delta.Should().Be(12, "the change is the sensor reading's, against the previous sgv");
         summary.Current.Direction.Should().Be(Direction.SingleUp);
         summary.History.Should().ContainSingle().Which.Sgv.Should().Be(118);
     }
@@ -214,7 +247,7 @@ public class WidgetSummaryServiceStatusTests
     [Theory]
     [InlineData(5, -40.0)]
     [InlineData(10, -20.0)]
-    public async Task Current_withoutADelta_comparesTheReadingBeforeItOnItsStream(int gapMinutes, double expected)
+    public async Task Current_comparesTheReadingBeforeItOnItsStream(int gapMinutes, double expected)
     {
         var current = Reading(120, minutesAgo: 1);
         SeedStream(current, (gapMinutes, 160));
@@ -260,7 +293,7 @@ public class WidgetSummaryServiceStatusTests
     }
 
     [Fact]
-    public async Task Current_keepsTheDeltaItCarries()
+    public async Task Current_ignoresTheDeltaItCarries()
     {
         var current = Reading(120, minutesAgo: 1);
         current.Delta = 12;
@@ -268,7 +301,19 @@ public class WidgetSummaryServiceStatusTests
 
         var summary = await NewService(current).GetSummaryAsync();
 
-        summary.Current!.Delta.Should().Be(12);
+        summary.Current!.Delta.Should().Be(-15);
+    }
+
+    [Fact]
+    public async Task Current_doesNotFallBackOnTheDeltaItCarries()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        current.Delta = 12;
+        SeedStream(current);
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().BeNull();
     }
 
     [Fact]

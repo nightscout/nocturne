@@ -31,6 +31,7 @@ public class AccessRequestService(
         List<Guid> roleIds,
         List<string>? directPermissions,
         bool limitTo24Hours,
+        DateTime? accessEndsAt,
         IReadOnlyCollection<string> granterScopes,
         Guid? decidedBySubjectId,
         CancellationToken ct = default)
@@ -51,7 +52,21 @@ public class AccessRequestService(
 
         var roleGrant = await tenantRoleService.ValidateRoleGrantAsync(tenant, roleIds, granterScopes, ct);
         if (!roleGrant.Ok)
-            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, roleGrant.Refusal);
+            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.GrantRefused, roleGrant.Refusal);
+
+        if (Scope.ValidateGrant(directPermissions, granterScopes) is { } violation)
+            return new ApproveAccessRequestResult(
+                ApproveAccessRequestOutcome.GrantRefused, new RoleGrantRefusal(violation.Code, violation.Description));
+
+        if (accessEndsAt is not null
+            && await new TenantMembershipRepository(contexts, linkRoute).FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, ct) is { } ownerRole
+            && roleIds.Contains(ownerRole))
+            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.OwnerAccessEnds);
+
+        if (limitTo24Hours
+            && MemberScopeResolver.IsExemptFromHistoryClamp(
+                (await tenantRoleService.GetRolePermissionsAsync(tenant, roleIds, ct)).Concat(directPermissions ?? [])))
+            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.ExemptFromHistoryClamp);
 
         return await AccessRequestUsername.RetryAsync(async () =>
         {
@@ -70,7 +85,8 @@ public class AccessRequestService(
                     await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenant, subjectId, token);
                     if (!await tenantMembers.AddDirectMemberAsync(
                             new NewTenantMember(
-                                tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours)
+                                tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours,
+                                AccessEndsAt: accessEndsAt)
                             { How = MembershipJoinHow.Request, By = decidedBySubjectId },
                             time.GetUtcNow().UtcDateTime,
                             token))

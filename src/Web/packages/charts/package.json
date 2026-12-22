@@ -38,7 +38,7 @@
     "./themes/nocturne.css": "./src/themes/nocturne.css"
   },
   "scripts": {
-    "check": "svelte-check-native --external-components --tsconfig ./tsconfig.json",
+    "check": "node ../../utils/svelteCheck/index.ts",
     "test": "vitest --run",
     "lint": "eslint . && prettier --check .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && prettier --check .",

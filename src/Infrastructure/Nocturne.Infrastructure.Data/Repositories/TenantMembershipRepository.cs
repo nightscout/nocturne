@@ -625,19 +625,48 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
-    public virtual Task<bool> SetDirectPermissionsAsync(
+    public virtual async Task<bool> SetDirectPermissionsAsync(
         Guid tenantId, Guid memberId, IReadOnlyList<string>? permissions, DateTime now, CancellationToken ct) =>
+        await WriteDirectPermissionsAsync(
+            tenantId, memberId, _ => (DirectPermissionEditOutcome.Changed, permissions), now, ct) == DirectPermissionEditOutcome.Changed;
+
+    /// <inheritdoc/>
+    public virtual Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
+        Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now, CancellationToken ct) =>
+        WriteDirectPermissionsAsync(
+            tenantId, memberId,
+            direct =>
+            {
+                var edited = PermissionEdit.Onto(direct.DirectPermissions ?? [], read ?? [], wanted ?? []);
+                if (edited.Count > 0)
+                    return (DirectPermissionEditOutcome.Changed, edited);
+                return direct.RoleIds.Count == 0
+                    ? (DirectPermissionEditOutcome.LeavesNoAccess, null)
+                    : (DirectPermissionEditOutcome.Changed, wanted is null ? null : edited);
+            },
+            now, ct);
+
+    private Task<DirectPermissionEditOutcome> WriteDirectPermissionsAsync(
+        Guid tenantId,
+        Guid memberId,
+        Func<MembershipGrant, (DirectPermissionEditOutcome Outcome, IReadOnlyList<string>? Permissions)> edit,
+        DateTime now,
+        CancellationToken ct) =>
         InTransactionAsync(tenantId, async (db, token) =>
         {
             var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId, token);
             if (member is null || await MembershipReasons.DirectGrantAsync(db, member, now, token) is not { } direct)
-                return false;
+                return DirectPermissionEditOutcome.NotFound;
+
+            var (outcome, permissions) = edit(direct);
+            if (outcome != DirectPermissionEditOutcome.Changed)
+                return outcome;
 
             MemberAccessAudit.StagePermissions(db, tenantId, member.SubjectId, direct.DirectPermissions, permissions);
             await MembershipReasons.SetDirectPermissionsAsync(db, member, permissions, now, token);
             member.SysUpdatedAt = now;
             await SaveAsync(db, token);
-            return true;
+            return DirectPermissionEditOutcome.Changed;
         }, ct);
 
     /// <inheritdoc/>
@@ -1110,10 +1139,15 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// <remarks>
     /// <para>
     /// While a team's access gives the role, an edit that is not data only (<see cref="Scope.IsDataOnly"/>)
-    /// is refused with <see cref="RoleChangeOutcome.HeldByTeam"/>, and one that adds a permission the role
-    /// does not hold is refused with <see cref="RoleChangeOutcome.HeldByTeamOwnerOnly"/> unless
+    /// is refused with <see cref="RoleChangeOutcome.HeldByTeam"/>. One that adds a permission the role does
+    /// not hold is refused with <see cref="RoleChangeOutcome.HeldByTeamOwnerOnly"/> unless
     /// <paramref name="editorSubjectId"/> is an owner of the site in force: only an owner may give a team
-    /// more. A null <paramref name="editorSubjectId"/> is the system, which is no owner.
+    /// access. A member who is no owner may not remove one either, since they could not give it. A null
+    /// <paramref name="editorSubjectId"/> is the platform or the system, which may remove but not add.
+    /// </para>
+    /// <para>
+    /// The permissions are judged and written as <see cref="TenantRoleEdit.ReadPermissions"/> says, from the
+    /// role read under the locks.
     /// </para>
     /// <para>
     /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock, then
@@ -1180,22 +1214,26 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .FirstOrDefaultAsync(r => r.Id == roleId && r.TenantId == tenantId, ct);
         if (entity is null)
             return (RoleChangeOutcome.NotFound, null);
+
+        var permissions = PermissionEdit.Onto(entity.Permissions, edit.ReadPermissions ?? entity.Permissions, edit.Permissions);
         if (await HeldByTeamAsync(db, tenantId, roleId, ct))
         {
-            if (!Scope.IsDataOnly(edit.Permissions))
+            if (!Scope.IsDataOnly(permissions))
                 return (RoleChangeOutcome.HeldByTeam, null);
-            if (Scope.ValidateGrant(edit.Permissions, entity.Permissions) is not null
-                && !(editorSubjectId is { } editor && await IsOwnerInForceAsync(db, tenantId, editor, now, ct)))
+            var ownerOnly = editorSubjectId is null
+                ? Scope.ValidateGrant(permissions.Except(entity.Permissions), entity.Permissions) is not null
+                : !permissions.ToHashSet().SetEquals(entity.Permissions);
+            if (ownerOnly && !(editorSubjectId is { } editor && await IsOwnerInForceAsync(db, tenantId, editor, now, ct)))
                 return (RoleChangeOutcome.HeldByTeamOwnerOnly, null);
         }
 
-        await MembershipReasons.RefuseRemoteHoldersAsync(db, roleId, edit.Slug, edit.Permissions, ct);
+        await MembershipReasons.RefuseRemoteHoldersAsync(db, roleId, edit.Slug, permissions, ct);
 
-        MemberAccessAudit.StageRolePermissions(db, tenantId, roleId, edit.Slug, entity.Permissions, edit.Permissions);
+        MemberAccessAudit.StageRolePermissions(db, tenantId, roleId, edit.Slug, entity.Permissions, permissions);
         entity.Name = edit.Name;
         entity.Slug = edit.Slug;
         entity.Description = edit.Description;
-        entity.Permissions = [.. edit.Permissions];
+        entity.Permissions = [.. permissions];
         entity.SysUpdatedAt = now;
         return (RoleChangeOutcome.Changed, ToRole(entity, entity.MemberRoles.Count));
     }

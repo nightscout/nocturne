@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -85,7 +86,7 @@ public class TenantLoggingJobsTests
         var logger = new ListLogger<GlucoseStreamRecomputeJob>();
 
         await new GlucoseStreamRecomputeJob(logger).RunAsync(
-            RunFor(Tenant, (typeof(ISensorGlucoseRepository), glucose.Object)), CancellationToken.None);
+            RunFor(Tenant, (typeof(ISensorGlucoseRepository), glucose.Object), (typeof(ITenantCache), Mock.Of<ITenantCache>())), CancellationToken.None);
 
         logger.Messages.Should().ContainSingle().Which.Should().Contain("clinic-a").And.Contain("4 readings changed");
     }

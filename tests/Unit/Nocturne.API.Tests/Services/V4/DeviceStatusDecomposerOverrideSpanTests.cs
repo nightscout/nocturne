@@ -675,6 +675,34 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         span.EndTimestamp.Should().BeNull();
     }
 
+    /// <summary>
+    /// The store ended the old phone's override at the iPhone's. A late iPhone status then ends it earlier, at
+    /// the start it moves the iPhone's override back to, so the end is the status's and not the store's.
+    /// </summary>
+    [Fact]
+    public async Task DeleteStoredAsync_StatusThatMovedASpanBack_LeavesTheEndItGaveAnotherUploadersSpan()
+    {
+        var oldPhone = Snapshot(5, "Exercise");
+        oldPhone.Device = "loop://Old iPhone";
+        await DecomposeEachAsync([Snapshot(10, "Sleep"), oldPhone]);
+        var ended = (await OverrideSpansAsync()).Single(s => s.Source == "loop://Old iPhone");
+        ended.EndTimestamp.Should().Be(At(10));
+        ended.SupersededById.Should().NotBeNull();
+
+        await DecomposeEachAsync([Snapshot(9, "Sleep")]);
+        var spans = await OverrideSpansAsync();
+        spans.Single(s => s.Source == "loop://iPhone").StartTimestamp.Should().Be(At(9));
+        ended = spans.Single(s => s.Source == "loop://Old iPhone");
+        ended.EndTimestamp.Should().Be(At(9));
+        ended.SupersededById.Should().BeNull();
+
+        await _decomposer.DeleteStoredAsync("ds-9", WriteOrigin.Live);
+
+        spans = await OverrideSpansAsync();
+        spans.Single(s => s.Source == "loop://iPhone").StartTimestamp.Should().Be(At(10));
+        spans.Single(s => s.Source == "loop://Old iPhone").EndTimestamp.Should().Be(At(9));
+    }
+
     [Fact]
     public async Task DeleteStoredAsync_StatusInsideSpan_LeavesSpan()
     {

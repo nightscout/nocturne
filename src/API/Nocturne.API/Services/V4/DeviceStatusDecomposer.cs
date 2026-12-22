@@ -401,7 +401,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
     /// <summary>
     /// Withdraws the group's override observation. A span the status opened starts at its device's
-    /// next status instead, or is deleted when there is none. A span it ended stays ended.
+    /// next status instead, or is deleted when there is none. A span whose end the fold set stays ended; one
+    /// the store ended at the opened span follows its start (<see cref="IStateSpanService.UpdateStateSpanAsync"/>).
     /// </summary>
     private async Task<int> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {

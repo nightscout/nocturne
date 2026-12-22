@@ -1845,9 +1845,10 @@ public class InsulinDeliveryStatistics
     public int BasalInjectionCount { get; set; }
 
     /// <summary>
-    /// True when <see cref="TotalBasal"/> may be less than the basal the pump delivered: some of the time
-    /// no delivery record covers has no basal schedule in force, or the reader did not read the schedule
-    /// because its caller may not read therapy settings.
+    /// True when <see cref="TotalBasal"/> is not exact. Some of the time has no known basal: no schedule is in force where
+    /// a pump reported nothing, the caller may not read therapy settings, the time is before a closed loop's first
+    /// record, or no record tells whether the person was on injections or a pump. Or the window holds both basal
+    /// injections and pump delivery, or time on injections with no dose given inside it.
     /// </summary>
     public bool IsBasalEstimated { get; set; }
 
@@ -1940,6 +1941,19 @@ public class DailyBasalBolusRatioResponse
     /// by it. Not the length of the requested window.
     /// </summary>
     public int DaysWithData { get; set; }
+
+    /// <summary>
+    /// Average total daily dose in units over the <see cref="CompleteDays"/>. Null when there is none, and always for a
+    /// caller limited to the last 24 hours.
+    /// </summary>
+    public double? CompleteDayAverageTdd { get; set; }
+
+    /// <summary>
+    /// Local days that are over, lie wholly in the window, hold a bolus, have a basal that is exact
+    /// (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>), and have a record of insulin on the day before and the
+    /// day after.
+    /// </summary>
+    public int CompleteDays { get; set; }
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
     public bool IsBasalEstimated { get; set; }

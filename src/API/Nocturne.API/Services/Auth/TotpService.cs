@@ -86,9 +86,14 @@ public class TotpService : ITotpService
         return Task.FromResult(new TotpSetupResult(provisioningUri, base32Secret, challengeToken));
     }
 
-    public async Task<TotpCredentialResult> CompleteSetupAsync(string code, string label, string challengeToken)
+    public async Task<TotpCredentialResult> CompleteSetupAsync(
+        string code, string label, string challengeToken, Guid expectedSubjectId)
     {
         var payload = ReadChallengeToken(challengeToken);
+
+        // Before the code, so the answer does not depend on whether the code was right.
+        if (payload.SubjectId != expectedSubjectId)
+            throw new TotpSetupException(TotpSetupFailure.ChallengeUnreadable);
 
         if (!TotpHelper.TryVerify(payload.Secret, code, lastUsedStep: null, out var setupStep))
         {

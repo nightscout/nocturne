@@ -143,7 +143,7 @@ public class GlucoseStatusClassifierTests
     // ---- classification ----
 
     private static readonly DateTime Now = new(2026, 07, 04, 12, 0, 0, DateTimeKind.Utc);
-    private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(25);
+    private static readonly TimeSpan StaleAfter = NewClassifier().StaleAfter;
 
     private static GlucoseStatus ClassifyValue(double mgdl) =>
         GlucoseStatusClassifier.Classify(mgdl, Now.AddMinutes(-5), Now.AddMinutes(-5), Defaults, StaleAfter, Now);
@@ -163,18 +163,16 @@ public class GlucoseStatusClassifierTests
         ClassifyValue(mgdl).Should().Be(expected);
     }
 
-    [Fact]
-    public void Classify_readingOlderThanStaleWindow_isStale()
+    [Theory]
+    [InlineData(0, GlucoseStatus.InRange)]
+    [InlineData(11 * 60, GlucoseStatus.InRange)]
+    [InlineData(12 * 60, GlucoseStatus.InRange)]
+    [InlineData(12 * 60 + 1, GlucoseStatus.Stale)]
+    [InlineData(25 * 60, GlucoseStatus.Stale)]
+    public void Classify_aReadingIsStalePastTwelveMinutes(int ageSeconds, GlucoseStatus expected)
     {
-        GlucoseStatusClassifier.Classify(120, Now.AddMinutes(-26), null, Defaults, StaleAfter, Now)
-            .Should().Be(GlucoseStatus.Stale);
-    }
-
-    [Fact]
-    public void Classify_readingAtExactlyTheStaleWindow_isNotStale()
-    {
-        GlucoseStatusClassifier.Classify(120, Now - StaleAfter, null, Defaults, StaleAfter, Now)
-            .Should().Be(GlucoseStatus.InRange);
+        GlucoseStatusClassifier.Classify(120, Now.AddSeconds(-ageSeconds), null, Defaults, StaleAfter, Now)
+            .Should().Be(expected);
     }
 
     [Fact]

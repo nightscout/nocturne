@@ -6,7 +6,7 @@
   "description": "Scalar API Reference plugin: Svelte components for fenced blocks in the reference pages",
   "scripts": {
     "build": "vite build",
-    "check": "svelte-check-native --external-components --tsconfig ./tsconfig.json",
+    "check": "node ../../utils/svelteCheck/index.ts",
     "test": "vitest run"
   },
   "devDependencies": {

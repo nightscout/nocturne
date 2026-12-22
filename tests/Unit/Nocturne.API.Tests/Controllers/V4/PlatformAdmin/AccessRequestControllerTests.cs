@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
+using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -78,6 +79,8 @@ public sealed class AccessRequestControllerTests : IDisposable
     [InlineData(ApproveAccessRequestOutcome.NotFound, typeof(NotFoundResult), null)]
     [InlineData(ApproveAccessRequestOutcome.NothingGranted, typeof(ObjectResult), 400)]
     [InlineData(ApproveAccessRequestOutcome.AlreadyMember, typeof(ObjectResult), 409)]
+    [InlineData(ApproveAccessRequestOutcome.ExemptFromHistoryClamp, typeof(ObjectResult), 400)]
+    [InlineData(ApproveAccessRequestOutcome.OwnerAccessEnds, typeof(ObjectResult), 400)]
     public async Task Approve_answersWhatTheServiceReports(
         ApproveAccessRequestOutcome outcome, Type resultType, int? status)
     {
@@ -94,10 +97,11 @@ public sealed class AccessRequestControllerTests : IDisposable
     [Theory]
     [InlineData(RoleGrantValidation.ForeignRole, 400, "Bad Request")]
     [InlineData(RoleGrantValidation.ExceedsGranter, 403, "Forbidden")]
-    public async Task Approve_answersARefusedRoleGrantByItsCode(string code, int status, string title)
+    [InlineData(GrantCeilingViolation.UnknownPermission, 400, "Bad Request")]
+    public async Task Approve_answersARefusedGrantByItsCode(string code, int status, string title)
     {
         SetupApprove(new ApproveAccessRequestResult(
-            ApproveAccessRequestOutcome.RoleGrantRefused, new RoleGrantRefusal(code, "refused")));
+            ApproveAccessRequestOutcome.GrantRefused, new RoleGrantRefusal(code, "refused")));
 
         var result = await _controller.Approve(
             Guid.CreateVersion7(), new ApproveAccessRequestRequest(), CancellationToken.None);
@@ -118,13 +122,13 @@ public sealed class AccessRequestControllerTests : IDisposable
 
         await _controller.Approve(
             subjectId,
-            new ApproveAccessRequestRequest { DirectPermissions = ["api:*:read"], LimitTo24Hours = limitTo24Hours },
+            new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"], LimitTo24Hours = limitTo24Hours },
             CancellationToken.None);
 
         _accessRequests.Verify(
             s => s.ApproveAsync(
-                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.Is<List<string>?>(p => p!.SequenceEqual(new[] { "api:*:read" })),
-                limitTo24Hours, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CancellationToken>()),
+                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.Is<List<string>?>(p => p!.SequenceEqual(new[] { "glucose.read" })),
+                limitTo24Hours, null, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -136,21 +140,54 @@ public sealed class AccessRequestControllerTests : IDisposable
         _controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true };
 
         var result = await _controller.Approve(
-            subjectId, new ApproveAccessRequestRequest { DirectPermissions = ["api:*:read"] }, CancellationToken.None);
+            subjectId, new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"] }, CancellationToken.None);
 
         result.Should().BeOfType<OkResult>();
         _accessRequests.Verify(
             s => s.ApproveAsync(
                 subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), It.IsAny<bool>(),
-                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+                It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
             Times.Once());
+    }
+
+    [Fact]
+    public async Task Approve_givesNoMoreThanTheApproverMayGive()
+    {
+        var subjectId = Guid.CreateVersion7();
+        var end = new DateTime(2027, 1, 10, 9, 0, 0, DateTimeKind.Utc);
+        var ceiling = new GrantCeiling(new HashSet<string> { "glucose.read" }, end, HistoryClamped: true);
+        SetupApprove(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved));
+        _controller.HttpContext.SetGrantCeiling(ceiling);
+
+        await _controller.Approve(
+            subjectId,
+            new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"], LimitTo24Hours = false },
+            CancellationToken.None);
+
+        _accessRequests.Verify(
+            s => s.ApproveAsync(
+                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), true, end, ceiling.Scopes, _approverId,
+                It.IsAny<CancellationToken>()),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task Approve_byAMemberWhoseAccessComesFromATeam_isRefused()
+    {
+        _controller.HttpContext.SetGrantCeiling(null);
+
+        var result = await _controller.Approve(
+            Guid.CreateVersion7(), new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"] }, CancellationToken.None);
+
+        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(result);
+        _accessRequests.VerifyNoOtherCalls();
     }
 
     private void SetupApprove(ApproveAccessRequestResult result) =>
         _accessRequests
             .Setup(s => s.ApproveAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(),
-                It.IsAny<bool>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     [Fact]

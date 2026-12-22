@@ -47,14 +47,18 @@ internal static class AuthAuditRows
         });
     }
 
+    /// <summary>Whether <paramref name="audit"/> is a request that carries no credential, and not the system.</summary>
+    public static bool HasNoCaller(IAuditContext? audit) =>
+        audit is { IsSystem: false, SubjectId: null, CredentialFingerprint: null, TokenId: null }
+        && audit.AuthType is null or nameof(AuthType.None);
+
     private static AuthAuditActor ActorOf(IAuditContext? audit, MemberAccessSource? source)
     {
         if (source is not null)
             return new AuthAuditActor(source.ActorSubjectId, source.ActorSubjectId is null ? System : null);
         if (audit is null or { IsSystem: true })
             return new AuthAuditActor(null, audit?.AuthType ?? System);
-        if (audit is { SubjectId: null, CredentialFingerprint: null, TokenId: null }
-            && audit.AuthType is null or nameof(AuthType.None))
+        if (HasNoCaller(audit))
             return new AuthAuditActor(null, Anonymous);
         return AuthAuditActor.From(audit);
     }

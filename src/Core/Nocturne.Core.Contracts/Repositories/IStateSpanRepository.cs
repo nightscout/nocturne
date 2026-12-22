@@ -112,7 +112,8 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Writes each of <paramref name="stateSpans"/> onto the live row carrying its id, with one save.
+    /// Writes each of <paramref name="stateSpans"/> onto the live row carrying its id, with one save, and settles
+    /// the spans around them by the succession rule.
     /// </summary>
     /// <remarks>A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it.</remarks>
     /// <returns>Per input span, the row it updated, or <c>null</c> where no live row carries its id.</returns>

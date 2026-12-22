@@ -98,7 +98,7 @@ public partial class TeamAccessEndPostgresTests
         foreach (var site in new[] { flagged, calm, pending, declined, blocked, narrowed, stopped, readElsewhere, followedElsewhere })
             await PutSiteAsync(team, group, site);
         foreach (var site in new[] { stopped, readElsewhere, followedElsewhere })
-            (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+            (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
 
         var hidden = new[] { pending, declined, blocked, narrowed };
         foreach (var site in hidden)

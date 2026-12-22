@@ -4,10 +4,17 @@
  * Fetches TDD averages and device event intervals server-side
  */
 import { getRequestEvent, query } from "$app/server";
+import type { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { getDailyBasalBolusReport } from "#lib/api/reports.remote.js";
+
+/** The days before today that the dose average looks at. */
+const DOSE_HISTORY_DAYS = 14;
 
 /**
- * Get packing hints: average TDD from 14-day daily summary, and device event change intervals from
- * 90-day history.
+ * Get packing hints: the average TDD of the complete days in the 14 days before today, and device
+ * event change intervals from 90-day history. `avgTdd` is null when no day is complete, when the
+ * read failed (`doseHistoryFailed`), and when there is no time zone to cut days in
+ * (`timeZoneUnavailableReason`).
  */
 export const getPackingHints = query(async () => {
   const { locals } = getRequestEvent();
@@ -17,36 +24,20 @@ export const getPackingHints = query(async () => {
   const { apiClient } = locals;
   const now = new Date();
   let avgTdd: number | null = null;
+  let completeDays = 0;
+  let doseHistoryFailed = false;
+  let timeZoneUnavailableReason: TimeZoneUnavailableReason | null = null;
 
-  // Fetch 14-day daily summary for TDD average
   try {
-    const fourteenDaysAgo = new Date(now);
-    fourteenDaysAgo.setDate(fourteenDaysAgo.getDate() - 14);
-
-    // The summary is fetched per calendar year, so in the first two weeks of
-    // January the window straddles two of them.
-    const years = [...new Set([fourteenDaysAgo.getFullYear(), now.getFullYear()])];
-    const summaries = await Promise.all(
-      years.map((y) => apiClient.dataOverview.getDailySummary(y))
-    );
-
-    const recentDays = summaries
-      .flatMap((summary) => summary.days ?? [])
-      .filter((d) => {
-        if (!d.date) return false;
-        const date = new Date(d.date);
-        return date >= fourteenDaysAgo && date <= now;
-      });
-
-    const tdds = recentDays
-      .map((d) => d.totalDailyDose)
-      .filter((v): v is number => v != null && v > 0);
-
-    if (tdds.length >= 2) {
-      avgTdd = Math.round((tdds.reduce((a, b) => a + b, 0) / tdds.length) * 10) / 10;
-    }
+    // Today and the day before the history are not averaged. The server reads them to see that the
+    // records run through the days beside them.
+    const doses = await getDailyBasalBolusReport({ days: DOSE_HISTORY_DAYS + 2 });
+    avgTdd = doses.completeDayAverageTdd ?? null;
+    completeDays = doses.completeDays ?? 0;
+    timeZoneUnavailableReason = doses.timeZoneUnavailableReason ?? null;
   } catch (err) {
-    console.error("Error loading daily summary for packing hints:", err);
+    console.error("Error loading the dose history for packing hints:", err);
+    doseHistoryFailed = true;
   }
 
   // Fetch 90-day device events for interval hints
@@ -94,6 +85,9 @@ export const getPackingHints = query(async () => {
 
   return {
     avgTdd,
+    completeDays,
+    doseHistoryFailed,
+    timeZoneUnavailableReason,
     eventIntervals,
   };
 });

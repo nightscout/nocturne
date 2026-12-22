@@ -226,7 +226,10 @@ public partial class TenantService : ITenantService
                     m.DirectReason is not null,
                     ReasonsOf(m, now),
                     DirectLiftsTeamLimit(m, now),
-                    HomeServer: m.HomeServer))
+                    HomeServer: m.HomeServer)
+                {
+                    HeldAccess = m.HeldAccess,
+                })
                 .ToList());
     }
 
@@ -615,7 +618,8 @@ public partial class TenantService : ITenantService
                         Label: null,
                         credential.AaGuid,
                         _time.GetUtcNow().UtcDateTime),
-                    token);
+                    token,
+                    auditTenantId: tenantId);
             }
             else if (oidcIdentity is not null)
             {

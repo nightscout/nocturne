@@ -40,16 +40,14 @@ internal static class TeamReasonWrites
     /// <summary>How many times <see cref="RunAsync{T}"/> runs a write that wrote nothing before it gives up.</summary>
     internal const int Attempts = 5;
 
-    /// <summary>Stops the team's access to <paramref name="tenantId"/>. False when it has none.</summary>
-    public static async Task<Written<bool>> StopAsync(
-        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, DateTime now,
-        CancellationToken ct) =>
-        await RunWithNoticesAsync<bool>(
+    /// <inheritdoc cref="TeamRepository.LockAccessStopAsync"/>
+    public static Task<Written<OwnerDecision>> StopAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, Guid? stoppedBy,
+        DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync<OwnerDecision>(
             "stop",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, token) is { } changes
-                ? (true, changes)
-                : (false, null),
+            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy, now, token),
             grantRevocation, now, ct);
 
     /// <summary>

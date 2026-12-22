@@ -12911,10 +12911,8 @@ msgstr "Configure what you need, then generate a shareable packing list."
 msgid "Trip"
 msgstr "Trip"
 
-#. 0.0: hints.avgTdd
-#: src/routes/(authenticated)/tools/packing/+page.svelte
-msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
-msgstr "Your 14-day average insulin use is <0>~{0}u/day</0>."
+#~ msgid "Your 14-day average insulin use is <0>~{0}u/day</0>."
+#~ msgstr "Your 14-day average insulin use is <0>~{0}u/day</0>."
 
 #~ msgid "{0} items across your selected supplies"
 #~ msgstr "{0} items across your selected supplies"
@@ -46804,11 +46802,9 @@ msgid "This invite gives access that lasts longer than yours."
 msgstr "This invite gives access that lasts longer than yours."
 
 #: src/lib/components/members/RolesSection.svelte
-#: src/lib/components/members/RolesSection.svelte
 msgid "A member whose access lasts longer than yours has this role."
 msgstr "A member whose access lasts longer than yours has this role."
 
-#: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 msgid "An invite that gives access longer than yours uses this role."
 msgstr "An invite that gives access longer than yours uses this role."
@@ -47834,9 +47830,8 @@ msgstr "Stop the access of {0}? The staff of the team lose access at once. A man
 msgid "A team has this role, so it can hold only permissions for data and you cannot delete it."
 msgstr "A team has this role, so it can hold only permissions for data and you cannot delete it."
 
-#: src/lib/components/members/RolesSection.svelte
-msgid "A team has this role, so only an owner can add permissions to it."
-msgstr "A team has this role, so only an owner can add permissions to it."
+#~ msgid "A team has this role, so only an owner can add permissions to it."
+#~ msgstr "A team has this role, so only an owner can add permissions to it."
 
 #: src/lib/components/members/RolesSection.svelte
 msgid "<0/>Held by a team"
@@ -65304,6 +65299,109 @@ msgid "Maximum basal change"
 msgstr "Maximum basal change"
 
 #. 0: name
-#: src/lib/stores/realtime-store.svelte.ts
+#: src/lib/stores/window-list.svelte.ts
 msgid "{0} backfill"
 msgstr "{0} backfill"
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "This member can see more history than you can give. You cannot change their access or remove them."
+msgstr "This member can see more history than you can give. You cannot change their access or remove them."
+
+#: src/lib/components/members/MemberCard.svelte
+msgid "This member has a permission that you cannot give. You cannot remove them or change their end date or 24-hour limit."
+msgstr "This member has a permission that you cannot give. You cannot remove them or change their end date or 24-hour limit."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+msgstr "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team has this role, so only an owner can make this change."
+msgstr "A team has this role, so only an owner can make this change."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A member who can see more history than you can give has this role."
+msgstr "A member who can see more history than you can give has this role."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "An invite that gives more history than you can give uses this role."
+msgstr "An invite that gives more history than you can give uses this role."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "Only an owner can change its permissions."
+msgstr "Only an owner can change its permissions."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "This role has a permission that you cannot give, so you cannot delete it."
+msgstr "This role has a permission that you cannot give, so you cannot delete it."
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team has this role, so only an owner can change its permissions. You can change its name and description."
+msgstr "A team has this role, so only an owner can change its permissions. You can change its name and description."
+
+#: src/lib/components/members/TeamAccessCard.svelte
+msgid "Only an owner of this site can stop the access of a team."
+msgstr "Only an owner of this site can stop the access of a team."
+
+#: src/lib/components/rbac/PermissionCategorySelector.svelte
+msgid "You cannot change a permission that you cannot give."
+msgstr "You cannot change a permission that you cannot give."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync."
+msgstr "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import."
+msgstr "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again."
+msgstr "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings."
+msgstr "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "This average uses # complete day from the 14 days before today."
+msgid_plural "This average uses # complete days from the 14 days before today."
+msgstr[0] "This average uses # complete day from the 14 days before today."
+msgstr[1] "This average uses # complete days from the 14 days before today."
+
+#. 0.0: hints.avgTdd; 0: plural(hints.completeDays, [ "This average uses # complete day from the 14 days before today.", "This average uses # complete days from the 14 days before today.", ])
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Your average insulin use is <0>~{0}u/day</0>. {0}"
+msgstr "Your average insulin use is <0>~{0}u/day</0>. {0}"
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "To use a different number, enter your average total daily dose."
+msgstr "To use a different number, enter your average total daily dose."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Could not read your dose history."
+msgstr "Could not read your dose history."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "This tool cannot calculate your average total daily dose."
+msgstr "This tool cannot calculate your average total daily dose."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "There is no dose history for a complete day in the 14 days before today."
+msgstr "There is no dose history for a complete day in the 14 days before today."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Enter your average total daily dose. Without it, the list does not include insulin pens or vials."
+msgstr "Enter your average total daily dose. Without it, the list does not include insulin pens or vials."
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Average total daily dose"
+msgstr "Average total daily dose"
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "u/day"
+msgstr "u/day"
+
+#: src/routes/(authenticated)/tools/packing/+page.svelte
+msgid "Wait until your dose history loads."
+msgstr "Wait until your dose history loads."

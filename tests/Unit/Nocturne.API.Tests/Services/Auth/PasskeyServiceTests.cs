@@ -1234,7 +1234,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeSameAs(fault);
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -1253,7 +1253,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeOfType<PasskeyRegistrationRefusedException>().Which.InnerException.Should().BeNull();
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     /// <summary>A service whose credential store is <paramref name="passkeys"/>, for a server whose base domain is <c>localhost</c>.</summary>

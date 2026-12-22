@@ -12,7 +12,7 @@
     "dev:chrome": "pnpm run prepare-app && vite build --watch --mode chrome",
     "dev:firefox": "pnpm run prepare-app && vite build --watch --mode firefox",
     "run:firefox": "web-ext run --source-dir dist/firefox --target firefox-desktop",
-    "check": "pnpm run prepare-app && svelte-check-native --external-components --tsconfig ./tsconfig.json",
+    "check": "pnpm run prepare-app && node ../../utils/svelteCheck/index.ts",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error",

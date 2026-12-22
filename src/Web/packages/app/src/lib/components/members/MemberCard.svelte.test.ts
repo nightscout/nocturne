@@ -2,7 +2,12 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { getLocalTimeZone, today } from "@internationalized/date";
-import { MemberReasonKind, type TenantMemberDto, type TenantRoleDto } from "@nocturne/api-client";
+import {
+  MemberAboveCaller,
+  MemberReasonKind,
+  type TenantMemberDto,
+  type TenantRoleDto,
+} from "@nocturne/api-client";
 import { formatMediumDate, formatShortDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 import MemberCard, { type MemberChanges } from "./MemberCard.svelte";
@@ -492,6 +497,89 @@ describe("MemberCard access end", () => {
       await expect.element(page.getByRole("button", { name: "Remove member" })).toBeVisible();
       expect(page.getByText(reason).elements()).toHaveLength(0);
     });
+  });
+});
+
+describe("a member who holds more than the caller could give", () => {
+  const props = {
+    roles: administratorRoles,
+    canEditRoles: true,
+    canManage: true,
+    isExpanded: true,
+    isSaving: false,
+    onToggleExpand: () => {},
+    onSave: () => {},
+    onRemove: () => {},
+  };
+
+  it("disables remove, the 24-hour limit and the end date, and says why, for a permission", async () => {
+    const caretaker = {
+      ...ownerMember,
+      roles: ownerMember.roles?.slice(1),
+      aboveCaller: MemberAboveCaller.Permissions,
+    };
+    render(MemberCard, { ...props, member: caretaker });
+
+    const remove = page.getByRole("button", { name: "Remove member" });
+    await expect.element(remove).toBeDisabled();
+    await expect
+      .element(remove)
+      .toHaveAccessibleDescription(/This member has a permission that you cannot give\./);
+    await expect.element(page.getByRole("checkbox", { name: "Only last 24 hours" })).toBeDisabled();
+    await expect.element(page.getByLabelText(/^Access ends/)).toBeDisabled();
+    await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeEnabled();
+  });
+
+  it("offers only a read-only view, and disables remove with the reason, for more history", async () => {
+    const caretaker = {
+      ...ownerMember,
+      roles: ownerMember.roles?.slice(1),
+      aboveCaller: MemberAboveCaller.History,
+    };
+    render(MemberCard, { ...props, isExpanded: false, member: caretaker });
+    const why =
+      "This member can see more history than you can give. You cannot change their access or remove them.";
+    await expect.element(page.getByText(why)).toBeVisible();
+    const remove = page.getByRole("button", { name: "Remove member" });
+    await expect.element(remove).toBeDisabled();
+    await expect.element(remove).toHaveAccessibleDescription(why);
+    await expect.element(page.getByRole("button", { name: "View", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+  });
+
+  it("offers no remove to a viewer who may not manage members", async () => {
+    render(MemberCard, {
+      ...props,
+      canEditRoles: false,
+      canManage: false,
+      isExpanded: false,
+      member: { ...ownerMember, roles: ownerMember.roles?.slice(1) },
+    });
+
+    await expect.element(page.getByRole("group", { name: "Alex" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Remove member" }).elements()).toHaveLength(0);
+  });
+
+  it("shows no control for the access of a member with more history when it is expanded", async () => {
+    const caretaker = {
+      ...ownerMember,
+      roles: ownerMember.roles?.slice(1),
+      aboveCaller: MemberAboveCaller.History,
+    };
+    render(MemberCard, { ...props, member: caretaker });
+
+    await expect.element(page.getByText("Permissions from roles")).toBeVisible();
+    expect(page.getByRole("checkbox").elements()).toHaveLength(0);
+    expect(page.getByLabelText(/^Access ends/).elements()).toHaveLength(0);
+  });
+
+  it("leaves all of them on, with no reason, when the API names nothing above the caller", async () => {
+    const caretaker = { ...ownerMember, roles: ownerMember.roles?.slice(1) };
+    render(MemberCard, { ...props, member: caretaker });
+
+    await expect.element(page.getByRole("button", { name: "Remove member" })).toBeEnabled();
+    await expect.element(page.getByRole("checkbox", { name: "Only last 24 hours" })).toBeEnabled();
+    expect(page.getByText(/that you cannot give|than you can give/).elements()).toHaveLength(0);
   });
 });
 

@@ -27,7 +27,7 @@ public class ClientAddressRateLimitIntegrationTests : ApiIntegrationTestBase
     [Fact]
     public async Task AttemptsFromEveryAddressInOneIPv6Network_MeetThePerClientCeiling()
     {
-        var permitLimit = ServiceRegistrationExtensions.ClientAddressPolicies.Single(p => p.Policy == Policy).PermitLimit;
+        var permitLimit = ServiceRegistrationExtensions.FixedWindowPolicies.Single(p => p.Policy == Policy).PermitLimit;
         var network = FreshNetwork();
 
         var statuses = new List<HttpStatusCode>();

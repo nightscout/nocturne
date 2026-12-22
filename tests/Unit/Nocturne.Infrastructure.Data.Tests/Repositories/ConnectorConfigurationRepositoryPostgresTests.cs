@@ -384,17 +384,28 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
-    public async Task AResetJobIsStoredAndReadOnAPlatformContext()
+    public async Task AResetJobIsStoredWithItsLedgerRequest_AndAdvancedOnAPlatformContext()
     {
         var tenant = await SeedTenantAsync();
         var jobs = new ConnectorResetJobRepository(new SuppliedContextFactory(() => Context(tenant)));
         var job = new ConnectorResetJobRecord(
-            Guid.NewGuid(), tenant, "home", "Running", DateTime.UtcNow.Date, null, null, null, 1, 0, "[]");
+            Guid.NewGuid(), tenant, "home", "Pending", DateTime.UtcNow.Date, null, null, null, 1, 0, "[]", "{}");
 
-        await jobs.SaveAsync(job, CancellationToken.None);
-        await jobs.SaveAsync(job with { State = "Completed", CompletedConnectors = 1 }, CancellationToken.None);
+        await jobs.StartAsync(job, "a-reset-job", CancellationToken.None);
 
-        (await jobs.FindAsync(job.Id, CancellationToken.None)).Should().Be(job with { State = "Completed", CompletedConnectors = 1 });
+        await using (var db = Context(tenant))
+        {
+            (await db.JobLedger.SingleAsync(j => j.Job == "a-reset-job" && j.TenantId == tenant))
+                .NextDueAt.Should().NotBeNull("the row and the request for its run commit together");
+        }
+
+        (await jobs.OldestLiveAsync(tenant, CancellationToken.None)).Should().Be(job);
+        var done = job with { State = "Completed", CompletedConnectors = 1, ConnectorsJson = "[1]" };
+        (await jobs.AdvanceAsync(done, CancellationToken.None)).Should().BeTrue();
+        (await jobs.EndAsync(job.Id, ConnectorResetJobState.Cancelled, null, DateTime.UtcNow, CancellationToken.None))
+            .Should().BeFalse("it has ended");
+
+        (await jobs.FindAsync(job.Id, CancellationToken.None)).Should().Be(done with { Revision = 1 });
     }
 
     private static Task<bool> SetMarkAsync(ConnectorConfigurationRepository configurations, string connector, string key, DateTime? mark) =>

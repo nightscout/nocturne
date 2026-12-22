@@ -237,7 +237,42 @@ public record TenantMemberDto(
     List<TenantMemberReasonDto> Reasons,
     bool DirectLiftsTeamLimit,
     bool OutlastsCaller = false,
-    string? HomeServer = null);
+    string? HomeServer = null)
+{
+    /// <summary>
+    /// All the membership holds (<see cref="TenantMemberRecord.HeldAccess"/>), for the server to judge
+    /// against a caller. Never sent.
+    /// </summary>
+    [JsonIgnore]
+    public MemberHeldAccess? HeldAccess { get; init; }
+
+    /// <summary>
+    /// What of the member's access is above what the caller the member was read for could grant, so the
+    /// caller may not remove the member or change their end date or 24-hour limit, nor, for
+    /// <see cref="MemberAboveCaller.History"/>, their roles and direct permissions; null when nothing is.
+    /// </summary>
+    public MemberAboveCaller? AboveCaller { get; init; }
+
+    /// <summary>
+    /// Every permission atom the caller the member was read for could not grant, so may neither give the
+    /// member directly nor take from them. Empty for a system subject.
+    /// </summary>
+    public IReadOnlyList<string> LockedPermissions { get; init; } = [];
+}
+
+/// <summary>What of a member's access a caller could not grant, in the order a change checks.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<MemberAboveCaller>))]
+public enum MemberAboveCaller
+{
+    /// <summary>
+    /// The member reads full history and the caller could give only the last 24 hours, so the caller may
+    /// change nothing of the member's access.
+    /// </summary>
+    History,
+
+    /// <summary>The member holds a permission the caller could not grant.</summary>
+    Permissions,
+}
 
 /// <summary>Why a member holds their access.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MemberReasonKind>))]

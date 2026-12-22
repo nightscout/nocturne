@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import type { DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
-import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
+import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
   createChartDataView,
   createStaticChartView,
@@ -244,7 +244,7 @@ describe("createStaticChartView", () => {
   });
 
   it("marks basal stale from the last pump sync to the end of the window", () => {
-    const lastSync = TO - STALE_THRESHOLD_MS - 10 * MINUTE;
+    const lastSync = TO - PUMP_SYNC_STALE_MS - 10 * MINUTE;
     const engine = engineFor({ lastPumpSyncMills: lastSync });
 
     expect(engine.staleBasalData?.start.getTime()).toBe(lastSync);

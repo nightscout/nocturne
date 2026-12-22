@@ -91,7 +91,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
             var result = await new AccessRequestService(
                     Subjects(s.Tenant), Contexts(s.Tenant, interceptors), Roles(), TimeProvider.System,
                     NullLogger<AccessRequestService>.Instance, AccountLinkRoutes.Off, Revocation(), InertTeamStaff.Announcer())
-                .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, ["*"], null, Ct);
+                .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, null, ["*"], null, Ct);
             return result.Outcome == ApproveAccessRequestOutcome.Approved;
         }
 

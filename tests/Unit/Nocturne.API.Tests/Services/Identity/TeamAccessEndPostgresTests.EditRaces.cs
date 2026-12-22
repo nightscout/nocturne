@@ -133,7 +133,7 @@ public partial class TeamAccessEndPostgresTests
         TeamAccessEdit? edited = null;
 
         Func<Task> edit = async () => edited = await EditAsync(site, team, new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], false, null));
-        Func<Task> stop = () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct);
+        Func<Task> stop = () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct);
         await RaceAsync(site, holder => holder.LockTeamAccessAsync(site.Tenant, Ct), editFirst ? edit : stop, editFirst ? stop : edit);
 
         edited.Should().Be(editFirst ? Edited : new TeamAccessEdit(OwnerDecision.NotFound, null));

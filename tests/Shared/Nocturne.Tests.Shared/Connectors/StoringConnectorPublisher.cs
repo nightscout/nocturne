@@ -98,18 +98,22 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     private Task<bool> Redate<T>(IEnumerable<T> records) where T : class
     {
+        List<object> given = [.. records];
         lock (_gate)
         {
             if (!_redated.TryGetValue(typeof(T).Name, out var held))
                 _redated[typeof(T).Name] = held = [];
-            held.AddRange(records);
+            held.AddRange(given);
         }
 
-        return Task.FromResult(!FailRedates);
+        return Task.FromResult(!FailRedates && RefusesRedate?.Invoke(given) != true);
     }
 
     /// <summary>Whether a re-date answers that the store did not take the moves.</summary>
     public bool FailRedates { get; set; }
+
+    /// <summary>As <see cref="FailRedates"/>, for a re-date of records this answers true for.</summary>
+    public Func<IReadOnlyList<object>, bool>? RefusesRedate { get; set; }
 
     public IReadOnlyList<object> Unkeyed
     {

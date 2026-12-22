@@ -1,6 +1,2 @@
-/**
- * Threshold past which a glucose reading is treated as stale: 10 minutes. Above this, the dashboard
- * greys/dims the value, hides the trend chevron, and signals "no recent data" to dependent
- * components.
- */
-export const STALE_THRESHOLD_MS = 10 * 60 * 1000;
+/** How long after the pump last synced the chart marks its basal as old. */
+export const PUMP_SYNC_STALE_MS = 10 * 60 * 1000;

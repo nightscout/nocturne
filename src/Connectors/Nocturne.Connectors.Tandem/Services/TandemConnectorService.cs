@@ -158,20 +158,6 @@ public partial class TandemConnectorService
         return time;
     }
 
-    /// <summary>Keeps the zone the run reads the pump's clock in where the connection list finds it.</summary>
-    private Task RememberTimeZoneAsync(ConnectorTimeZone zone, CancellationToken cancellationToken) =>
-        WriteStateBestEffortAsync(
-            "record the time zone in use",
-            async () =>
-            {
-                if (await VendorStateAsync<ConnectorTimeZone>(ConnectorTimeZone.VendorStateKey, cancellationToken) is { } known
-                    && known.Id == zone.Id && known.Source == zone.Source)
-                    return;
-
-                await SetVendorStateAsync(ConnectorTimeZone.VendorStateKey, zone, cancellationToken);
-            },
-            cancellationToken);
-
     private async Task SyncProfilesAsync(
         TandemBffPump device, HashSet<SyncDataType> activeTypes, SyncResult result,
         TandemConnectorConfiguration config, CancellationToken cancellationToken)

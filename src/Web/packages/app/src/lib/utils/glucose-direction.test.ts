@@ -6,6 +6,8 @@ import {
   directionArrowCount,
   directionGlyph,
   directionRotation,
+  isReadingStale,
+  staleAfterMs,
 } from "@nocturne/ui/glucose";
 
 describe("canonicalDirection", () => {
@@ -151,5 +153,29 @@ describe("deltaColorClass", () => {
     expect(deltaColorClass(undefined)).toBe(deltaColorClass("Sideways"));
     expect(deltaColorClass(null)).toBe(deltaColorClass("Sideways"));
     expect(deltaColorClass("")).not.toBe(deltaColorClass("Flat"));
+  });
+});
+
+describe("the stale age", () => {
+  const MINUTE = 60_000;
+  const NOW = 1_000 * MINUTE;
+
+  it.each([undefined, null, 0, -1])("is 12 minutes when the server serves %s", (served) => {
+    expect(staleAfterMs(served)).toBe(12 * MINUTE);
+  });
+
+  it.each([
+    [11 * MINUTE, undefined, false],
+    [12 * MINUTE, undefined, false],
+    [12 * MINUTE + 1, undefined, true],
+    [15 * MINUTE, 20 * MINUTE, false],
+    [6 * MINUTE, 5 * MINUTE, true],
+  ])("a reading %d ms old against a served %s is stale: %s", (age, served, stale) => {
+    expect(isReadingStale(NOW - age, NOW, served)).toBe(stale);
+  });
+
+  it("calls a reading with no time stale", () => {
+    expect(isReadingStale(undefined, NOW)).toBe(true);
+    expect(isReadingStale(null, NOW)).toBe(true);
   });
 });
