@@ -399,6 +399,29 @@ describe("NotificationItem forecast notice", () => {
       .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
   });
 
+  it("says that the app that manages the profile did not send the setting, when the page can ask", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+      profileManager: () => ({ app: "MyLife", profileName: "Default" }),
+    });
+
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toHaveTextContent("MyLife manages this profile and did not send a carb ratio.");
+  });
+
+  it("only links to the profile where nothing can ask who manages it, as in the browser extension", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+    });
+
+    await expect
+      .element(page.getByRole("link", { name: "View the therapy profile." }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
   it("words a notice that names no setting it knows with the label's own text", async () => {
     render(NotificationItem, { notification: forecastNotice({ missingSetting: "max_iob" }) });
 

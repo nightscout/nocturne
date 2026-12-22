@@ -26,4 +26,26 @@ public sealed class ProfileActivationStatus
     /// recorded with. The switch keeps running those; switching again takes up the current ones.
     /// </summary>
     public bool RecordedProfileChanged { get; set; }
+
+    /// <summary>
+    /// The stored profile the calculations read now, save for schedules an active switch carries itself, which
+    /// take precedence. Never null, so a client that finds none is asking a server from before this was served.
+    /// </summary>
+    public ProfileInUse ProfileInUse { get; set; } = new();
+}
+
+/// <summary>The stored profile read at one moment, and who manages it.</summary>
+public sealed class ProfileInUse
+{
+    /// <summary>The profile's name; "Default" when no profile is stored.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc cref="TherapySettings.IsExternallyManaged"/>
+    public bool IsExternallyManaged { get; set; }
+
+    /// <summary>The source that wrote the profile, when it recorded one.</summary>
+    public string? DataSource { get; set; }
+
+    /// <inheritdoc cref="TherapySettings.EnteredBy"/>
+    public string? EnteredBy { get; set; }
 }

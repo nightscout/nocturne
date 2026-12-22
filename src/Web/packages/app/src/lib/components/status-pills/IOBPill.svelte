@@ -17,7 +17,7 @@
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
       return noInsulinActionTime
-        ? missingSettingInfo(["insulin_action_time"], page.data.effectivePermissions)
+        ? missingSettingInfo(["insulin_action_time"], page.data.effectivePermissions, undefined)
         : [];
     }
 
