@@ -129,7 +129,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
   });
 
-  it("shows the Nightscout pills, the delta and minutes ago value first", async () => {
+  it("shows the Nightscout pills, the delta value first and the age as one text", async () => {
     render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
@@ -140,13 +140,13 @@ describe("CurrentBGDisplay layout=nightscout", () => {
           { label: "IOB", value: "3.27U" },
           { label: "COB", value: "11g" },
           { label: "Basal", value: "1.200U" },
-          { label: "min ago", value: "2" },
+          { label: undefined, value: "2 min ago" },
           { label: "Pump", value: "45.5U" },
         ])
       );
     });
     const flipped = document.querySelectorAll("[data-pill-flip] [data-pill]");
-    expect(flipped).toHaveLength(2);
+    expect(flipped).toHaveLength(1);
   });
 
   it("leaves out the delta pill when the server has no change", async () => {
@@ -182,8 +182,8 @@ describe("CurrentBGDisplay layout=nightscout", () => {
 
     await expect.element(header()).toBeInTheDocument();
     expect(document.querySelector(".ns-bg-button")?.classList).toContain("ns-stale");
-    const age = Array.from(document.querySelectorAll("[data-pill-flip] [data-pill-value]")).find(
-      (v) => v.textContent?.includes("60")
+    const age = Array.from(document.querySelectorAll("[data-pill-value]")).find((v) =>
+      v.textContent?.includes("60 min ago")
     );
     // The urgent level also carries an icon and its screen-reader word.
     expect(age?.textContent).toContain("Urgent:");

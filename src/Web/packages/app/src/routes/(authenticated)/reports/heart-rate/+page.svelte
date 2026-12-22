@@ -50,14 +50,21 @@
       {
         label: "Average",
         value: hrSummary ? String(hrSummary.averageBpm ?? 0) : "--",
+        // @wc-include
         unit: "bpm",
       },
       {
         label: "Resting estimate",
         value: hrSummary ? String(hrSummary.restingBpm ?? 0) : "--",
+        // @wc-include
         unit: "bpm",
       },
-      { label: "Min / max", value: hrSummary ? `${minBpm} / ${maxBpm}` : "--", unit: "bpm" },
+      {
+        label: "Min / max",
+        value: hrSummary ? `${minBpm} / ${maxBpm}` : "--",
+        // @wc-include
+        unit: "bpm",
+      },
       { label: "Readings", value: formatNumber(hrSummary?.readingCount ?? 0) },
     ]}
   />

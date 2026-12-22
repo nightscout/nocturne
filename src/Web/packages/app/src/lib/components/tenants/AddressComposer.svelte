@@ -38,7 +38,7 @@
         autocapitalize="off"
         spellcheck={false}
         inputmode="url"
-        placeholder="name"
+        placeholder={/* @wc-include */ "name"}
         aria-describedby={statusId}
         aria-invalid={availability.state === "refused"}
         class="col-start-1 row-start-1 w-0 min-w-full"

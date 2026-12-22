@@ -221,7 +221,7 @@
         <TextareaAutosize
           id="completionNotes"
           bind:value={completionNotes}
-          placeholder="e.g., Sensor error E2 on day 8"
+          placeholder="For example, sensor error E2 on day 8"
         />
       </div>
       {#if definitionId}

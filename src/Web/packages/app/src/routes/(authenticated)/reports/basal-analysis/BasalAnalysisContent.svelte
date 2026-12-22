@@ -147,12 +147,19 @@
         {
           label: "Total basal",
           value: basalStats.totalDelivered.toFixed(1),
+          // @wc-include
           unit: "units delivered",
         },
-        { label: "Temp basals", value: tempBasalInfo.perDay.toFixed(1), unit: "per day avg" },
+        {
+          label: "Temp basals",
+          value: tempBasalInfo.perDay.toFixed(1),
+          // @wc-include
+          unit: "per day avg",
+        },
         {
           label: "High / low",
           value: `${tempBasalInfo.highTemps} / ${tempBasalInfo.lowTemps}`,
+          // @wc-include
           unit: "temp basals",
         },
       ]}

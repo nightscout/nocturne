@@ -206,7 +206,7 @@
         id="insulin-name"
         bind:value={name}
         oninput={handleNameInput}
-        placeholder="e.g. Humalog, Lantus, Fiasp"
+        placeholder="For example, Humalog, Lantus"
         readonly={!!formulationId && !isOwnInsulin}
       />
       {#if offered}

@@ -33,6 +33,7 @@
     prefersHour12,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Clock from "@lucide/svelte/icons/clock";
   import {
     displayedGlucose,
@@ -244,14 +245,11 @@
         <div class="ns-clock tabular-nums">{formattedLocalTime}</div>
         <div class="ns-status-pills">
           {#if minutesAgo !== null}
-            <span data-pill-flip class="contents">
-              <StatusPill
-                value={String(minutesAgo)}
-                label="min ago"
-                level={isStale || isDisconnected ? "urgent" : "none"}
-                showPopover={false}
-              />
-            </span>
+            <StatusPill
+              value={plural(minutesAgo, ["# min ago", "# min ago"])}
+              level={isStale || isDisconnected ? "urgent" : "none"}
+              showPopover={false}
+            />
           {/if}
           {#if railItems.includes(RailItemId.Reservoir) && realtimeStore.currentReservoir !== null}
             <StatusPill
