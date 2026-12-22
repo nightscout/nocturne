@@ -358,7 +358,8 @@ internal static class StateSpanSupersessionExtensions
     /// one of <paramref name="ending"/>, a match of it as the linker matches (<see cref="DuplicateMatching.CriteriaMatch"/>)
     /// and started no later than it, takes its end, tracked for the save. Each of <paramref name="reopened"/>, a
     /// span written open again, keeps its stored end while the shown copy of its group holds it
-    /// (<see cref="HoldsEnd"/>), whether or not the caller's history clamp hides either.
+    /// (<see cref="HoldsEnd"/>), whether or not the caller's history clamp hides either, unless it now starts
+    /// after that end.
     /// </summary>
     /// <remarks>
     /// Copies of one event from two sources that start at one instant do not end each other, and a fold or an
@@ -396,7 +397,8 @@ internal static class StateSpanSupersessionExtensions
                 continue;
 
             var end = ctx.Entry(copy).Property(s => s.EndTimestamp);
-            end.CurrentValue = end.OriginalValue;
+            if (end.OriginalValue >= copy.StartTimestamp)
+                end.CurrentValue = end.OriginalValue;
         }
 
         return endingNothing;

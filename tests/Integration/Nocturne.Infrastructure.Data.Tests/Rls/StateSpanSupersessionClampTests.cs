@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -603,6 +604,98 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         answered.SupersededById.Should().BeNull();
         var row = await ReadAsync(edited);
         row.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
+        row.SupersededById.Should().Be(hidden);
+    }
+
+    [Fact]
+    public async Task ClampedMemberEdit_ThatWouldEndBeforeItStarts_IsRefusedWithTheEndItCanRead_AndStoresNothing()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var edited = Guid.NewGuid();
+        await SeedAsync(Legacy(edited, "tt-edited", now.AddHours(-5), now.AddHours(-4), null));
+        var announced = new List<StateSpan>();
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var repository = ClampedRepository(scope, Publisher(announced));
+            var edit = () => repository.UpdateStateSpanAsync(
+                "tt-edited", Sent("tt-edited", now.AddHours(-3), now.AddHours(-4)), WriteOrigin.Live);
+            var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+            (refused.Start, refused.End).Should().Be((now.AddHours(-3), now.AddHours(-4)));
+        }
+
+        announced.Should().BeEmpty();
+        var row = await ReadAsync(edited);
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((now.AddHours(-5), (DateTime?)now.AddHours(-4)));
+    }
+
+    /// <summary>
+    /// The span that ended the edited one was stored ending days before it starts, so the clamp hides it though
+    /// its start is recent. The edit cannot tell whose the end is, so it opens the span. A second such span may
+    /// then end it, and the editor is answered neither that end nor the one before the new start.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClampedMemberEdit_PastAnEndAHiddenSpanGave_OpensTheSpan(bool followed)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var hidden = Guid.NewGuid();
+        var edited = Guid.NewGuid();
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddHours(-4), now.AddDays(-3), null),
+            Legacy(edited, "tt-edited", now.AddHours(-5), now.AddHours(-4), hidden));
+        var follower = Guid.NewGuid();
+        if (followed)
+            await SeedAsync(Legacy(follower, "tt-follower", now.AddHours(-2), now.AddDays(-3), null));
+        var announced = new List<StateSpan>();
+
+        StateSpan? answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope, Publisher(announced)).UpdateStateSpanAsync(
+                "tt-edited", Sent("tt-edited", now.AddHours(-3), now.AddHours(-4)), WriteOrigin.Live);
+
+        var row = await ReadAsync(edited);
+        row.StartTimestamp.Should().Be(now.AddHours(-3));
+        row.EndTimestamp.Should().Be(followed ? (DateTime?)now.AddHours(-2) : null);
+        row.SupersededById.Should().Be(followed ? (Guid?)follower : null);
+        foreach (var span in announced.Append(answered!))
+        {
+            span.StartTimestamp.Should().Be(now.AddHours(-3));
+            span.EndTimestamp.Should().BeNull();
+            span.SupersededById.Should().BeNull();
+        }
+        announced.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Nothing ends an exercise, so it is not opened. The end the refusal names is the one the editor sent, which
+    /// a read of the span gives it.
+    /// </summary>
+    [Fact]
+    public async Task ClampedMemberEdit_PastAnEndAHiddenSpanGave_IntoACategoryNothingSupersedes_IsRefused()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var hidden = Guid.NewGuid();
+        var edited = Guid.NewGuid();
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddHours(-4), now.AddDays(-3), null),
+            Legacy(edited, "tt-edited", now.AddHours(-5), now.AddHours(-4), hidden));
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var repository = ClampedRepository(scope);
+            var end = (await repository.GetStateSpanByIdAsync("tt-edited"))!.EndTimestamp;
+            var sent = Sent("tt-edited", now.AddHours(-3), end);
+            sent.Category = StateSpanCategory.Exercise;
+            var edit = () => repository.UpdateStateSpanAsync("tt-edited", sent, WriteOrigin.Live);
+            (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which.End.Should().Be(end!.Value);
+        }
+
+        var row = await ReadAsync(edited);
+        row.Category.Should().Be("TemporaryTarget");
+        row.StartTimestamp.Should().Be(now.AddHours(-5));
         row.SupersededById.Should().Be(hidden);
     }
 

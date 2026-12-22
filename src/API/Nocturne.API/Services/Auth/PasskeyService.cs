@@ -380,16 +380,6 @@ public class PasskeyService : IPasskeyService
             .ToList();
     }
 
-    public async Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId)
-    {
-        if (!await _passkeys.RemoveAsync(credentialId, subjectId, CancellationToken.None))
-            throw new InvalidOperationException("Credential not found.");
-
-        _logger.LogInformation(
-            "Passkey credential {CredentialId} removed for subject {SubjectId} in tenant {TenantId}",
-            credentialId, subjectId, tenantId);
-    }
-
     public Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId) =>
         _passkeys.CountAsync(subjectId, CancellationToken.None);
 

@@ -1,7 +1,11 @@
 using System.Net;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Migration;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Logging;
 using static Nocturne.API.Tests.Migration.MigrationJobHarness;
 
 namespace Nocturne.API.Tests.Migration;
@@ -114,7 +118,55 @@ public class MigrationSkippedRecordsTests
         var treatments = status.CollectionProgress["treatments"];
         treatments.DosesNotTaken.Should().Be(6);
         treatments.DocumentsSkippedInsulinNotTaken.Should().Be(3);
+        treatments.DocumentsMigrated.Should().Be(4, "one of the eight is a repeat and three were skipped");
         treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
+    }
+
+    [Fact]
+    public async Task Activities_with_no_time_are_counted_apart_and_not_as_migrated()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            ThreeDocuments("activity"),
+            activityOutcome: _ =>
+            {
+                var result = new ActivityDecomposition { SkippedUndated = 1 };
+                result.CreatedRecords.Add(new Activity());
+                result.CreatedRecords.Add(new Activity());
+                return result;
+            });
+
+        var log = new ListLogger();
+        var status = await MigrationJobHarness.RunAsync(provider, onCreated: null, ["activity"], log);
+
+        log.Messages.Should().ContainSingle(m => m.Contains("1 with no time"));
+        var activity = status.CollectionProgress["activity"];
+        activity.DocumentsSkippedUndated.Should().Be(1);
+        activity.DocumentsMigrated.Should().Be(2);
+        activity.DocumentsSkippedUnsupported.Should().Be(0);
+        activity.RecordsStored.Should().Be(2);
+        activity.ProgressPercentage.Should().Be(100, "a skipped document needs no further work");
+    }
+
+    /// <summary>An edit nothing was written for is met as an edit again by the next pull.</summary>
+    [Fact]
+    public async Task An_upstream_edit_with_no_time_is_not_recorded_as_applied()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(Serving("/api/v1/activity.json",
+            """[{"_id":"dated","type":"Exercise","created_at":"2026-02-02T02:40:00Z"},{"_id":"undated","type":"Exercise"}]"""));
+        var decomposer = Mock.Get(provider.GetRequiredService<IActivityDecomposer>());
+        decomposer
+            .Setup(d => d.PointAtStoredAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<Activity> page, CancellationToken _) =>
+                page.ToDictionary(a => a, _ => PulledCopy.UpstreamEdit));
+        List<string?> applied = [];
+        decomposer
+            .Setup(d => d.RecordAppliedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Activity> edits, CancellationToken _) => applied.AddRange(edits.Select(a => a.Id)))
+            .Returns(Task.CompletedTask);
+
+        await MigrationJobHarness.RunAsync(provider, "activity");
+
+        applied.Should().Equal("dated");
     }
 
     [Fact]
