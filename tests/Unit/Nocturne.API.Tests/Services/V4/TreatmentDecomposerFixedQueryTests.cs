@@ -65,7 +65,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
     [Theory]
     [InlineData("Meal Bolus")]
     [InlineData("Note")]
-    public async Task ABatchThatDeletesNoCarbsCostsTheSameWithEchoesLeftOut(string kind)
+    public async Task Control_ABatchThatDeletesNoCarbsCostsTheSameWithEchoesLeftOut(string kind)
     {
         var alone = await CallsAsync(Batch(kind, 1));
 

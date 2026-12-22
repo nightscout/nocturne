@@ -1900,7 +1900,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AMealEditedUpstream_LosesItsCarbsStoredApart_WhenAPullRetypesTheirCopy(bool recent)
+    public async Task Control_AMealEditedUpstream_LosesItsCarbsStoredApart_WhenAPullRetypesTheirCopy(bool recent)
     {
         var (mealId, carbsId, copyId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
         var (meal, note) = await SentApartMealWithPulledCopyAsync(mealId, carbsId, copyId, copyLed: false);
@@ -1910,6 +1910,28 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
         (await CarbIntakesAsync(carbsId)).Should().BeEmpty();
         (await CarbIntakesAsync(copyId)).Should().BeEmpty();
+    }
+
+    /// <summary>The bolus is sent as it is stored, so only the carbs it loses make the meal worth sending.</summary>
+    [Fact]
+    public async Task AMealSentWithoutTheCarbsStoredApart_IsWrittenBackWithoutThem()
+    {
+        var slot = UniqueSlot();
+        var (mealId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await CreateAsync(upstream, Meal(mealId, slot));
+        ((double?)Held(upstream).Should().ContainSingle().Subject["carbs"]).Should().Be(30);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.CarbIntakes.Where(c => c.LegacyId == mealId).ExecuteUpdateAsync(c => c.SetProperty(x => x.LegacyId, carbsId));
+        var writes = upstream.Writes.Count;
+        var insulinAlone = Meal(mealId, slot);
+        insulinAlone.Carbs = null;
+
+        await CreateAsync(upstream, insulinAlone);
+
+        (await CarbIntakesAsync(carbsId)).Should().BeEmpty();
+        upstream.Writes.Count.Should().BeGreaterThan(writes);
+        ((double?)Held(upstream).Should().ContainSingle().Subject["carbs"] ?? 0).Should().Be(0);
     }
 
     public static TheoryData<string, string> StaleReads => new()

@@ -439,8 +439,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     {
         var at = hidden ? ThreeDaysAgo() : ThreeDaysAgo().AddDays(3).AddHours(-2);
         var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
-        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 58.43);
         using var limited = clamped ? await CreateHistoryClampedClientAsync("Clamped Uploader") : null;
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 58.43, writer: await GrantAsync(clamped));
         var broadcasts = Broadcasts();
 
         var response = await (limited ?? AuthenticatedClient).PostAsJsonAsync(path, new[]
@@ -457,19 +457,105 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         NeitherAnswersNorAnnounces(answer, broadcasts, Amount("58.43"));
     }
 
-    [Fact]
-    public async Task Hidden_carbs_stored_without_a_key_stay_when_another_bolus_of_their_group_is_resent()
+    [Theory]
+    [InlineData(false, "another grant")]
+    [InlineData(false, "no grant")]
+    [InlineData(true, "another grant")]
+    [InlineData(true, "no grant")]
+    public async Task Carbs_stored_without_a_key_that_another_credential_wrote_stay_however_often_the_meal_is_resent(
+        bool clamped, string writer)
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
+        using var limited = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        Guid? grant = writer == "no grant" ? null : await GrantAsync(!clamped);
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 40, writer: grant);
+
+        await PostAsync(clamped ? limited : AuthenticatedClient, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 0) });
+        await PostAsync(clamped ? limited : AuthenticatedClient, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 0) });
+
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([40.0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_stored_without_a_key_beside_others_stay_however_often_the_meal_is_resent(bool clamped)
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
+        using var limited = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var grant = await GrantAsync(clamped);
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 40, writer: grant);
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, data_source, correlation_id, carbs, writer_grant_id, "timestamp")
+            VALUES (@id, @tenant, 'loop', @key, 20, @writer, @at)
+            """,
+            group, ("id", Guid.CreateVersion7()), ("writer", grant), ("at", at));
+
+        await PostAsync(clamped ? limited : AuthenticatedClient, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 0) });
+        await PostAsync(clamped ? limited : AuthenticatedClient, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 0) });
+
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().BeEquivalentTo([40.0, 20.0]);
+    }
+
+    /// <summary>
+    /// The re-typed copy's own drop is the system's and takes every linked copy, which would leave a connector free to
+    /// store the meal's carbs again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Meal_carbs_resent_without_beside_a_retyped_copy_of_them_are_deleted_as_the_writers_own(bool keyed)
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, retyped, group) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(
+            at, bolusKey, carbsKey: keyed ? NewLegacyId() : "", group, carbs: 40, writer: await GrantAsync(clamped: false));
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = retyped, eventType = "Carb Correction", carbs = 40.0, created_at = Iso(at.AddMinutes(-20)) },
+        });
+        var copy = (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().ContainSingle().Subject;
+        await ExecuteAsync(
+            """
+            DELETE FROM linked_records WHERE record_type = 'carbintake'
+                AND record_id IN (SELECT id FROM carb_intakes WHERE correlation_id = @key OR id = @copy);
+            INSERT INTO linked_records (id, tenant_id, canonical_id, record_type, record_id, source_timestamp, data_source, is_primary, sys_created_at)
+            SELECT gen_random_uuid(), @tenant, @canonical, 'carbintake', id, 0, coalesce(data_source, 'other'), id <> @copy, now()
+            FROM carb_intakes WHERE correlation_id = @key OR id = @copy;
+            UPDATE carb_intakes SET is_duplicate = (id = @copy) WHERE correlation_id = @key OR id = @copy;
+            """,
+            group, ("copy", copy), ("canonical", Guid.CreateVersion7()));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new object[]
+        {
+            MealBolus(bolusKey, at, carbs: 0),
+            new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(at.AddMinutes(-20)) },
+        });
+
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().BeEmpty();
+        (await ColumnAsync<bool>(DeletedGroupCarbsByUser, group)).Should().Equal([true]);
+        (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Hidden_meal_carbs_stay_when_another_bolus_of_their_group_is_resent(bool keyed)
     {
         var at = ThreeDaysAgo();
         var (bolusKey, correction, group) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
-        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 40);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        await SeedKeyedApartMealAsync(
+            at, bolusKey, carbsKey: keyed ? NewLegacyId() : "", group, carbs: 40, writer: await GrantAsync(clamped: true));
         await ExecuteAsync(
             """
             INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
             VALUES (@id, @tenant, @key, 'loop', @group, 0.5, false, @at)
             """,
             correction, ("id", Guid.CreateVersion7()), ("group", group), ("at", at));
-        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
         await PostAsync(clamped, "/api/v1/treatments", new[]
         {
@@ -480,7 +566,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task A_v3_patch_that_takes_the_carbs_out_of_a_meal_deletes_those_stored_without_a_key()
+    public async Task Control_a_v3_patch_that_takes_the_carbs_out_of_a_meal_deletes_those_stored_without_a_key()
     {
         var at = ThreeDaysAgo();
         var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
@@ -1076,19 +1162,29 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>
     /// A meal a connector keyed apart: its bolus and carbs share a group under different legacy ids, or the
-    /// carbs under none when <paramref name="carbsKey"/> is empty.
+    /// carbs under none when <paramref name="carbsKey"/> is empty. <paramref name="writer"/> wrote the carbs.
     /// </summary>
-    private Task SeedKeyedApartMealAsync(DateTime at, string bolusKey, string carbsKey, Guid group, double carbs) =>
+    private Task SeedKeyedApartMealAsync(
+        DateTime at, string bolusKey, string carbsKey, Guid group, double carbs, Guid? writer = null) =>
         ExecuteAsync(
             """
             INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
             VALUES (@bolus, @tenant, @key, 'loop', @group, 2, false, @at);
-            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, "timestamp")
-            VALUES (@carb, @tenant, NULLIF(@carbsKey, ''), 'loop', @group, @carbs, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, writer_grant_id, "timestamp")
+            VALUES (@carb, @tenant, NULLIF(@carbsKey, ''), 'loop', @group, @carbs, @writer, @at);
             """,
-            bolusKey,
+            bolusKey, ("writer", (object?)writer ?? DBNull.Value),
             ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("carbsKey", carbsKey),
             ("group", group), ("carbs", carbs), ("at", at));
+
+    /// <summary>
+    /// The grant of the client <c>Clamped Uploader</c>, or of the API secret <see cref="ApiIntegrationTestBase.AuthenticatedClient"/> sends.
+    /// </summary>
+    private async Task<Guid> GrantAsync(bool clamped) =>
+        (clamped
+            ? await ColumnAsync<Guid>("SELECT id FROM oauth_grants WHERE label = @key", "Clamped Uploader")
+            : await ColumnAsync<Guid>("SELECT id FROM oauth_grants WHERE legacy_secret_hash = @key", TestApiSecret.ToLowerInvariant()))
+        .Should().ContainSingle().Subject;
 
     /// <summary>
     /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is in the answer or

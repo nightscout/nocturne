@@ -8,9 +8,11 @@ using Castle.DynamicProxy;
 using Npgsql;
 using Nocturne.API.Helpers;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -338,10 +340,9 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_meal_sent_without_carbs_loses_them_when_the_batch_retypes_their_copy(string? carbsId)
     {
         const long at = 1_790_600_000_000;
-        await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed: false);
+        var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed: false);
 
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
             new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
@@ -361,8 +362,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         const long at = 1_790_700_000_000;
         var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId: null, copyLed: false);
 
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
             new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
@@ -387,7 +387,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData("refused", 0)]
     [InlineData("unread carbs", null)]
     [InlineData("refused split half", 1)]
-    public async Task Unkeyed_meal_carbs_stay_when_the_meal_did_not_lose_them(string meal, int? rejected)
+    public async Task Control_unkeyed_meal_carbs_stay_when_the_meal_did_not_lose_them(string meal, int? rejected)
     {
         const long at = 1_790_800_000_000;
         var carbs = await SeedMealAsync("unkeyed-meal", carbsId: null, at, carbs: 40);
@@ -410,8 +410,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
                 break;
         }
 
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
             .CreateTreatmentsAsync(batch, WriteOrigin.Live);
 
@@ -419,6 +418,20 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var kept = await db.Set<CarbIntakeEntity>().SingleAsync();
         (kept.Id, kept.Carbs).Should().Be((carbs, 40.0));
+    }
+
+    /// <summary>A scope whose writes are those of an uploader's grant, which also wrote <paramref name="carbs"/>.</summary>
+    private async Task<AsyncServiceScope> OpenAsTheWriterOfAsync(Guid carbs)
+    {
+        var grant = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.CarbIntakes.Where(c => c.Id == carbs).ExecuteUpdateAsync(c => c.SetProperty(x => x.WriterGrantId, grant));
+
+        var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var audit = (AuditContext)scope.ServiceProvider.GetRequiredService<IAuditContext>();
+        (audit.IsSystem, audit.AuthType, audit.TokenId) = (false, "DirectGrant", grant);
+        return scope;
     }
 
     /// <summary>A stored bolus of 3 U and its carbs in one group, the carbs under <paramref name="carbsId"/>.</summary>
