@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
-  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
   import type { COBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
@@ -16,10 +17,7 @@
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
-      return cobMissingSettings.map((setting) => {
-        const { label, help } = missingTherapySettingCopy(setting);
-        return { label, value: help };
-      });
+      return missingSettingInfo(cobMissingSettings, page.data.effectivePermissions);
     }
 
     const items: PillInfoItem[] = [];

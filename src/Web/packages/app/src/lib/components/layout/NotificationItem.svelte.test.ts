@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
@@ -324,7 +324,12 @@ describe("NotificationItem forecast notice", () => {
     } as InAppNotificationDto;
   }
 
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("names the missing setting and links to where it is set", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
     render(NotificationItem, {
       notification: forecastNotice({ missingSetting: MissingTherapySetting.InsulinActionTime }),
     });

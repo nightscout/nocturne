@@ -206,7 +206,7 @@
           <span class="font-medium">{iob.toFixed(1)} U</span>
         {:else if noInsulinActionTime}
           <span class="text-muted-foreground">IOB</span>
-          <span class="font-medium">No insulin action time</span>
+          <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
         {/if}
 
         {#if cob != null && cob > 0}
