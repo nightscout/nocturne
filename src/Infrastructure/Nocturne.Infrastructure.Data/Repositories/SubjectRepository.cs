@@ -1271,9 +1271,12 @@ public class SubjectRepository : ISubjectRepository
         async (_, _, _) =>
         {
             // A commit that reported failure but landed: a replay would find the created subject gone and
-            // refuse. The holder was a member of no tenant, so a membership here is the adoption's.
-            var landed = committing && await db.TenantMembers.AnyAsync(
-                m => m.SubjectId == holderId && m.Tenant!.Slug == tenantSlug, ct);
+            // refuse. The holder was a member of no tenant, so with that subject gone a membership here is
+            // the adoption's.
+            var landed = committing
+                && !await db.Subjects.AnyAsync(s => s.Id == createdId, ct)
+                && await db.TenantMembers.AnyAsync(
+                    m => m.SubjectId == holderId && m.Tenant!.Slug == tenantSlug, ct);
             return new ExecutionResult<bool>(landed, landed);
         },
         ct);

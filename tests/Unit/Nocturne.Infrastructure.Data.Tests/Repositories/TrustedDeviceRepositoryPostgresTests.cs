@@ -41,7 +41,7 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
             subjectId, Guid.NewGuid().ToString("N"), "Browser", DateTime.UtcNow, DateTime.UtcNow.AddDays(30)),
         Ct);
 
-    /// <returns>How many devices the write says it removed.</returns>
+    /// <returns>How many devices the write says it found.</returns>
     private async Task<int> WriteAsync(Write write, Guid subjectId, Guid deviceId)
     {
         switch (write)
@@ -53,8 +53,7 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
             case Write.Remove:
                 return await Devices().RemoveAsync(deviceId, subjectId, Ct) ? 1 : 0;
             case Write.MarkUsed:
-                await Devices().MarkUsedAsync(deviceId, DateTime.UtcNow, Ct);
-                return 0;
+                return await Devices().MarkUsedAsync(deviceId, DateTime.UtcNow, Ct) ? 1 : 0;
             default:
                 throw new ArgumentOutOfRangeException(nameof(write), write, null);
         }
@@ -79,6 +78,17 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
 
         (await waiting.WaitAsync(Eventually.DefaultPatience)).Should().Be(0);
         (await Devices().ListAsync(subjectId, Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Marking_a_stored_device_as_used_records_the_time_and_says_it_was_found()
+    {
+        var subjectId = await SubjectAsync();
+        var deviceId = await TrustAsync(subjectId);
+
+        (await WriteAsync(Write.MarkUsed, subjectId, deviceId)).Should().Be(1);
+
+        (await Devices().ListAsync(subjectId, Ct)).Should().ContainSingle().Which.LastUsedAt.Should().NotBeNull();
     }
 
     [Fact]

@@ -48,12 +48,12 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct)
+    public virtual async Task<bool> MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        await db.TrustedDevices
+        return await db.TrustedDevices
             .Where(d => d.Id == deviceId)
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastUsedAt, now), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastUsedAt, now), ct) == 1;
     }
 
     /// <inheritdoc/>
