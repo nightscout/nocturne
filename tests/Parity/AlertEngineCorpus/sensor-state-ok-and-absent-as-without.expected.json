@@ -19,7 +19,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-01-05T12:11:00Z"
+          "next_change_at": "2026-01-05T12:12:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
@@ -35,7 +35,7 @@
             "state": "active",
             "excursion": 2
           },
-          "next_change_at": "2026-01-05T12:11:00Z"
+          "next_change_at": "2026-01-05T12:12:00Z"
         }
       ]
     },
@@ -56,7 +56,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-01-05T12:16:00Z"
+          "next_change_at": "2026-01-05T12:17:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
@@ -72,7 +72,7 @@
             "state": "active",
             "excursion": 2
           },
-          "next_change_at": "2026-01-05T12:16:00Z"
+          "next_change_at": "2026-01-05T12:17:00Z"
         }
       ]
     },
@@ -132,7 +132,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-01-05T12:26:00Z"
+          "next_change_at": "2026-01-05T12:27:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
@@ -148,7 +148,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-01-05T12:26:00Z"
+          "next_change_at": "2026-01-05T12:27:00Z"
         }
       ]
     },
@@ -169,7 +169,7 @@
             "state": "active",
             "excursion": 3
           },
-          "next_change_at": "2026-01-05T12:31:00Z"
+          "next_change_at": "2026-01-05T12:32:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
@@ -185,7 +185,7 @@
             "state": "active",
             "excursion": 4
           },
-          "next_change_at": "2026-01-05T12:31:00Z"
+          "next_change_at": "2026-01-05T12:32:00Z"
         }
       ]
     },
