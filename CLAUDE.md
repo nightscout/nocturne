@@ -316,8 +316,9 @@ statement timeout. A transaction that filters by an id list as long as the data 
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
 the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
 and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
-The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`) open such a transaction themselves,
-from 100 ids (`ArrayFilterPlans.PlannedLookupLength`), and leave one that is already open as it is.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`), and leave one that is already open as it is.
 
 ### Unique indexes over existing data
 
