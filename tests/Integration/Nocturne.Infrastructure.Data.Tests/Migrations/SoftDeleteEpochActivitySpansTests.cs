@@ -15,7 +15,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class SoftDeleteEpochActivitySpansFixture : IAsyncLifetime
 {
-    internal const string Previous = "20261221023255_ClearNightscoutSourceOnImportedStateSpans";
+    internal const string Previous = "20261222021009_AddResetJobRequestAndRevision";
 
     internal static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111116278");
     internal static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222226278");
