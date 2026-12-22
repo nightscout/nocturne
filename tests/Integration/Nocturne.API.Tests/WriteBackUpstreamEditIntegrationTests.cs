@@ -662,7 +662,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         ]);
 
         progress.DosesNotTaken.Should().Be(6);
-        progress.DocumentsSkippedInsulinNotTaken.Should().Be(3);
+        progress.DocumentsSkippedUnreadDose.Should().Be(3);
         (progress.DocumentsSkippedEmptyDose, progress.DocumentsSkippedUnsupported, progress.DocumentsFailed).Should().Be((0, 0, 0));
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Boluses.CountAsync(b => ids.Contains(b.LegacyId!))).Should().Be(0);

@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -88,8 +89,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.IdReads.Should().BeEmpty();
     }
 
-    private async Task CatchUpAsync() =>
-        (await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] })).Success.Should().BeTrue();
+    private async Task<SyncResult> CatchUpAsync()
+    {
+        var result = await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        result.Success.Should().BeTrue();
+        return result;
+    }
 
     private string AddCarbs(DateTimeOffset at)
     {
@@ -178,6 +183,175 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
         _upstream.IdReads.Select(read => read[(read.LastIndexOf('&') + 1)..]).Should().Equal(
             $"find[_id]={recent}", $"find[_id]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}");
+    }
+
+    private sealed record StoredDose(Guid Id, double? Amount, DateTime At, string? Source);
+
+    /// <summary>The live bolus, carbs and temp basal rows stored under <paramref name="id"/>.</summary>
+    private async Task<(List<StoredDose> Boluses, List<StoredDose> Carbs, List<StoredDose> TempBasals)> DosesAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var boluses = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == id).ToListAsync();
+        var carbs = await db.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == id).ToListAsync();
+        var tempBasals = await db.TempBasals.AsNoTracking().Where(t => t.LegacyId == id).ToListAsync();
+        return (
+            [.. boluses.Select(b => new StoredDose(b.Id, b.Insulin, b.Timestamp, b.DataSource))],
+            [.. carbs.Select(c => new StoredDose(c.Id, c.Carbs, c.Timestamp, c.DataSource))],
+            [.. tempBasals.Select(t => new StoredDose(t.Id, t.Rate, t.Timestamp, t.DataSource))]);
+    }
+
+    private string AddMeal(DateTimeOffset at)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 2;
+            t["carbs"] = 30;
+            t["enteredBy"] = "Loop";
+        });
+        return id;
+    }
+
+    private static void MoveBy(JsonObject treatment, TimeSpan by) =>
+        treatment["created_at"] = DateTimeOffset.Parse((string)treatment["created_at"]!).Add(by).UtcDateTime
+            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+
+    /// <summary>
+    /// The bolus stays as it is while the carbs of the same document take their new value and time, and a later
+    /// version with a dose that can be read updates that bolus.
+    /// </summary>
+    [Theory]
+    [InlineData("\"2,5\"")]
+    [InlineData("""{"units":2.5}""")]
+    [InlineData("[2.5]")]
+    public async Task A_meal_whose_insulin_cannot_be_read_keeps_its_bolus_until_a_version_that_can(string insulin)
+    {
+        var id = AddMeal(DateTimeOffset.UtcNow.AddHours(-3));
+        AddRecentCarbs();
+        await ImportAsync();
+        var before = await DosesAsync(id);
+        before.Boluses.Should().ContainSingle().Which.Amount.Should().Be(2);
+
+        _upstream.Edit(id, t =>
+        {
+            t["insulin"] = JsonNode.Parse(insulin);
+            t["carbs"] = 45;
+            MoveBy(t, TimeSpan.FromMinutes(20));
+        });
+        for (var sync = 0; sync < 2; sync++)
+        {
+            (await CatchUpAsync()).DosesUnreadable.Should().Be(1);
+
+            var kept = await DosesAsync(id);
+            kept.Boluses.Should().Equal(before.Boluses);
+            kept.Carbs.Should().Equal(before.Carbs[0] with { Amount = 45, At = before.Carbs[0].At.AddMinutes(20) });
+        }
+
+        _upstream.Edit(id, t => t["insulin"] = 2.5);
+        (await CatchUpAsync()).DosesUnreadable.Should().Be(0);
+
+        (await DosesAsync(id)).Boluses.Should().Equal(
+            before.Boluses[0] with { Amount = 2.5, At = before.Boluses[0].At.AddMinutes(20) });
+    }
+
+    [Fact]
+    public async Task A_treatment_deleted_upstream_takes_the_dose_that_was_kept_at_its_old_time()
+    {
+        var id = AddMeal(DateTimeOffset.UtcNow.AddHours(-3));
+        AddRecentCarbs();
+        await ImportAsync();
+        _upstream.Edit(id, t =>
+        {
+            t["insulin"] = "2,5";
+            MoveBy(t, TimeSpan.FromMinutes(20));
+        });
+        await CatchUpAsync();
+        (await DosesAsync(id)).Boluses.Should().ContainSingle();
+
+        _upstream.Remove(id);
+        await CatchUpAsync();
+
+        var after = await DosesAsync(id);
+        after.Boluses.Should().BeEmpty();
+        after.Carbs.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("absolute")]
+    [InlineData("rate")]
+    public async Task A_temp_basal_whose_rate_cannot_be_read_keeps_the_stored_rate(string field)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, DateTimeOffset.UtcNow.AddHours(-3), t =>
+        {
+            t["eventType"] = "Temp Basal";
+            t["duration"] = 30;
+            t[field] = 0.8;
+            t["enteredBy"] = "Loop";
+        });
+        AddRecentCarbs();
+        await ImportAsync();
+        var before = (await DosesAsync(id)).TempBasals;
+        before.Should().ContainSingle().Which.Amount.Should().Be(0.8);
+
+        _upstream.Edit(id, t => t[field] = "0,8");
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).TempBasals.Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task A_temp_basal_changed_to_a_bolus_is_replaced_once_its_insulin_can_be_read()
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, DateTimeOffset.UtcNow.AddHours(-3), t =>
+        {
+            t["eventType"] = "Temp Basal";
+            t["duration"] = 30;
+            t["absolute"] = 0.8;
+            t["enteredBy"] = "Loop";
+        });
+        AddRecentCarbs();
+        await ImportAsync();
+        var before = (await DosesAsync(id)).TempBasals;
+
+        _upstream.Edit(id, t =>
+        {
+            t["eventType"] = "Correction Bolus";
+            t["insulin"] = "2,5";
+            t.Remove("absolute");
+            t.Remove("duration");
+        });
+        await CatchUpAsync();
+        var kept = await DosesAsync(id);
+        kept.TempBasals.Should().ContainSingle().And.Equal(before);
+        kept.Boluses.Should().BeEmpty();
+
+        _upstream.Edit(id, t => t["insulin"] = 2.5);
+        await CatchUpAsync();
+
+        var corrected = await DosesAsync(id);
+        corrected.TempBasals.Should().BeEmpty();
+        corrected.Boluses.Should().ContainSingle().Which.Amount.Should().Be(2.5);
+    }
+
+    [Fact]
+    public async Task A_treatment_first_pulled_with_a_dose_that_cannot_be_read_stores_no_zero_in_its_place()
+    {
+        var id = AddMeal(DateTimeOffset.UtcNow.AddHours(-3));
+        _upstream.Edit(id, t =>
+        {
+            t["insulin"] = "2,5";
+            t["carbs"] = 0;
+        });
+        AddRecentCarbs();
+
+        await ImportAsync();
+
+        var stored = await DosesAsync(id);
+        stored.Boluses.Should().BeEmpty();
+        stored.Carbs.Should().BeEmpty();
     }
 
     private string AddTrioOverride(DateTimeOffset start, int duration)

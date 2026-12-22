@@ -104,6 +104,28 @@ public class NightscoutTreatmentReconcileTests
         harness.Log.Text.Should().NotContain(t => t.Contains(UnreadableText));
     }
 
+    /// <summary>The rest of the document is published, and the log names the document and the dose, never what it held.</summary>
+    [Fact]
+    public async Task A_treatment_with_a_dose_that_cannot_be_read_is_published_and_counted_once()
+    {
+        const string amount = "synthetic amount";
+        var harness = new Harness
+        {
+            Upstream =
+            [
+                Loop(LoopKept, Now.AddMinutes(-2)),
+                Loop(LoopGone, Now.AddMinutes(-3)).Replace("\"carbs\":20", $"\"carbs\":\"{amount}\""),
+            ],
+        };
+
+        var result = await harness.SyncAsync();
+        result.Success.Should().BeTrue();
+        (result.DosesUnreadable, result.ItemsUnreadable).Should().Be((1, 0));
+        harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain(LoopGone);
+        harness.Log.Warnings.Should().Contain(w => w.Contains($"{LoopGone} {nameof(UnreadDoses.Carbs)}"));
+        harness.Log.Text.Should().NotContain(t => t.Contains(amount));
+    }
+
     /// <summary>With no id to read, the document could be any stored row the read did not return.</summary>
     [Fact]
     public async Task A_missing_row_is_not_deleted_while_a_document_near_it_cannot_be_read_and_names_no_id()

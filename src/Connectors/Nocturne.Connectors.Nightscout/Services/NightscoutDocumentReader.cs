@@ -42,7 +42,7 @@ public sealed class NightscoutDocumentReader<T>
                     if (document is Entry entry)
                         TakeEditedReading(entry);
                     if (document is Treatment treatment)
-                        treatment.InsulinNotTaken = HoldsUntakenInsulin(documents[i], treatment);
+                        treatment.UnreadDoses = UnreadDoseFields.Of(documents[i], treatment);
                     read.Add(document);
                     continue;
                 }
@@ -80,35 +80,6 @@ public sealed class NightscoutDocumentReader<T>
     /// <summary>Counts <paramref name="id"/> as served: the source is known to hold it, though this read has not come to it.</summary>
     public void Serve(string id) => _copies.Serve(id);
 
-    /// <summary>
-    ///     See <see cref="Treatment.InsulinNotTaken"/>. A temp basal is stored by its rate, or its percent of the
-    ///     scheduled one, so it loses insulin only when it has neither.
-    /// </summary>
-    private static bool HoldsUntakenInsulin(JsonElement document, Treatment treatment)
-    {
-        if (treatment.Insulin is not null)
-            return false;
-        if (TreatmentTypes.IsTempBasal(treatment.EventType))
-            return treatment.Rate is null && treatment.Percent is null && Given(document, "insulin") is not null;
-
-        return Given(document, "insulin") is not null || (Given(document, "amount") is { } amount && !IsZero(amount));
-    }
-
-    /// <summary>The field <paramref name="name"/>, or null when the document has none, or holds a null or blank text there.</summary>
-    private static JsonElement? Given(JsonElement document, string name) =>
-        document.TryGetProperty(name, out var value)
-        && value.ValueKind != JsonValueKind.Null
-        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()))
-            ? value
-            : null;
-
-    private static bool IsZero(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Number => value.GetDouble() == 0,
-        JsonValueKind.String => double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == 0,
-        _ => false,
-    };
-
     private static string? RawIdOf(JsonElement document) =>
         document.ValueKind == JsonValueKind.Object
         && document.TryGetProperty("_id", out var id)
@@ -135,6 +106,65 @@ public sealed record NightscoutDocumentPage<T>(T[] Documents, IReadOnlyList<Unre
 /// <param name="RawId">Its <c>_id</c> as JSON text, or null when it has none.</param>
 /// <param name="Path">The JSON path that could not be read, or null when the document was null.</param>
 public sealed record UnreadableDocument(int Index, string? RawId, string? Path);
+
+/// <summary>Finds the dose fields of a document that its <see cref="Treatment"/> could not take.</summary>
+internal static class UnreadDoseFields
+{
+    /// <summary>The <see cref="Treatment.UnreadDoses"/> of a <paramref name="treatment"/> read from <paramref name="document"/>.</summary>
+    public static UnreadDoses Of(JsonElement document, Treatment treatment) =>
+        (HoldsUntakenInsulin(document, treatment) ? UnreadDoses.Insulin : UnreadDoses.None)
+        | (treatment.Carbs is null && Given(document, "carbs") is not null ? UnreadDoses.Carbs : UnreadDoses.None)
+        | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
+
+    /// <summary>
+    ///     A temp basal is stored by its rate, or its percent of the scheduled one, so it loses insulin only when it
+    ///     has neither.
+    /// </summary>
+    private static bool HoldsUntakenInsulin(JsonElement document, Treatment treatment)
+    {
+        if (treatment.Insulin is not null)
+            return false;
+        if (TreatmentTypes.IsTempBasal(treatment.EventType))
+            return treatment.Rate is null && treatment.Percent is null && Given(document, "insulin") is not null;
+
+        return Given(document, "insulin") is not null || (Given(document, "amount") is { } amount && !IsZero(amount));
+    }
+
+    /// <remarks>
+    ///     The document is asked, since <see cref="Treatment.Absolute"/> and <see cref="Treatment.Rate"/> stand in for each
+    ///     other. A temp basal sent with a length of zero is a cancel, which delivers nothing at any rate.
+    /// </remarks>
+    private static bool HoldsUnreadRate(JsonElement document, Treatment treatment)
+    {
+        if (!TreatmentTypes.IsTempBasal(treatment.EventType))
+            return false;
+        if (treatment.DurationInMilliseconds is null or 0 && Given(document, "duration") is { } duration && IsZero(duration))
+            return false;
+        if (Given(document, "absolute") is { } absolute)
+            return !IsRead(absolute);
+        if (treatment.Percent is not null)
+            return false;
+
+        return Given(document, "rate") is { } rate ? !IsRead(rate) : Given(document, "percent") is not null;
+    }
+
+    private static bool IsRead(JsonElement value) => value.Deserialize<double?>(UpstreamIdentityJson.ReadOptions) is not null;
+
+    /// <summary>The field <paramref name="name"/>, or null when the document has none, or holds a null or blank text there.</summary>
+    private static JsonElement? Given(JsonElement document, string name) =>
+        document.TryGetProperty(name, out var value)
+        && value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()))
+            ? value
+            : null;
+
+    private static bool IsZero(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Number => value.GetDouble() == 0,
+        JsonValueKind.String => double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == 0,
+        _ => false,
+    };
+}
 
 /// <summary>A field of a document as Nightscout served it, read without the document's model.</summary>
 internal static class UpstreamText
