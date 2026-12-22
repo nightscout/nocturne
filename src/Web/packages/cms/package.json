@@ -81,7 +81,7 @@
     "zod": "^4.4.3"
   },
   "scripts": {
-    "check": "svelte-check-native --external-components --tsconfig ./tsconfig.json",
+    "check": "node ../../utils/svelteCheck/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",

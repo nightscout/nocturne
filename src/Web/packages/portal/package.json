@@ -12,7 +12,7 @@
 		"build": "node scripts/generate-sdk-manifest.mjs && node scripts/sync-screenshots.mjs && node scripts/sync-videos.mjs && node scripts/build-alerts-engine.mjs && vite build",
 		"check:build": "node scripts/check-build.mjs",
 		"preview": "vite preview",
-		"check": "node scripts/generate-sdk-manifest.mjs && svelte-kit sync && svelte-check-native --external-components --tsconfig ./tsconfig.json",
+		"check": "node scripts/generate-sdk-manifest.mjs && svelte-kit sync && node ../../utils/svelteCheck/index.ts",
 		"test": "svelte-kit sync && vitest run",
 		"lint": "eslint .",
 		"lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
