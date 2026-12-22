@@ -1795,8 +1795,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
-    /// A status whose pump clock dates it inside a late resume's cut, but which was sent after the cut suspension ended.
-    /// It reports a later suspension: one that is still open, or one that its own resume ends.
+    /// A status on a pump clock that is behind, dated inside a late resume's cut. Its suspension opened after the cut
+    /// one, and stays where it is: open while no resume follows it, or with the end its own resume gave it.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -1826,6 +1826,34 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             (T.AddMinutes(30), (DateTime?)T.AddMinutes(50)),
             (T.AddMinutes(105), (DateTime?)T.AddMinutes(107)),
             (T.AddMinutes(110), resumed ? T.AddMinutes(115) : (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A status sent after the cut suspension ended, which its pump clock dates inside the cut. A resume was sent after
+    /// it, so it opens inside the cut and leaves no suspension open past that resume.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_OpensAStatusSentAfterTheCutInsideIt_WhenAResumeFollowsIt()
+    {
+        await FoldAsync(
+            T.AddMinutes(120),
+            Suspension("clock-behind", T.AddMinutes(81), suspended: true, clock: T.AddMinutes(61)),
+            Suspension("clock-ahead", T.AddMinutes(60), suspended: true, clock: T.AddMinutes(70)));
+        await FoldAsync(
+            T.AddMinutes(121),
+            Suspension("resume", T.AddMinutes(90), suspended: false),
+            Suspension("suspend", T.AddMinutes(40), suspended: true));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(40), (DateTime?)T.AddMinutes(70)), (T.AddMinutes(70), (DateTime?)T.AddMinutes(90))]);
+
+        await FoldAsync(T.AddMinutes(122), Suspension("late-resume", T.AddMinutes(80), suspended: false, clock: T.AddMinutes(50)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T.AddMinutes(40), (DateTime?)T.AddMinutes(50)),
+            (T.AddMinutes(61), (DateTime?)T.AddMinutes(70)),
+            (T.AddMinutes(70), (DateTime?)T.AddMinutes(90)),
         ]);
     }
 
