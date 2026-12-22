@@ -43,6 +43,8 @@ public interface IAccessRequestService
     /// The approving caller, recorded on the membership request it decides; null for a platform
     /// administrator credential that names no subject.
     /// </param>
+    /// <param name="caller">The member who approves; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the approval was judged on.</exception>
     Task<ApproveAccessRequestResult> ApproveAsync(
         Guid subjectId,
         Guid? tenantId,
@@ -52,5 +54,6 @@ public interface IAccessRequestService
         DateTime? accessEndsAt,
         IReadOnlyCollection<string> granterScopes,
         Guid? decidedBySubjectId,
+        CallerStanding? caller,
         CancellationToken ct = default);
 }

@@ -299,7 +299,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         var act = () => unit.CommitAsync(async token =>
         {
             await TenantMembershipRepository.LockRoleEditAsync(
-                unit, _tenant, _viewer, new TenantRoleEdit("viewer", RoleSeeds.Viewer, null, [Scope.DevicesRead]), editorSubjectId: null, Now, token);
+                unit, _tenant, _viewer, new TenantRoleEdit("viewer", RoleSeeds.Viewer, null, [Scope.DevicesRead]), editor: null, Now, token);
             throw new InvalidOperationException("the rest of the unit failed");
         });
 
@@ -326,7 +326,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        await Repository(new TestAuditActor { SubjectId = _actor }).DeleteRoleAsync(_tenant, _viewer, Now, CancellationToken.None);
+        await Repository(new TestAuditActor { SubjectId = _actor }).DeleteRoleAsync(_tenant, _viewer, caller: null, Now, CancellationToken.None);
 
         var rows = await RowsAsync();
         rows.Select(a => a.TargetSubjectId).Should().BeEquivalentTo([(Guid?)_subject, other]);

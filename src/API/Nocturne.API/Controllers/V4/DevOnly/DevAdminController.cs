@@ -1275,7 +1275,7 @@ public class DevAdminController : ControllerBase
     /// </summary>
     private async Task EnsureMemberAsync(
         Guid tenantId, Guid subjectId, List<Guid> roleIds, string? label, CancellationToken ct) =>
-        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, label: label, ct: ct);
+        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, caller: null, label: label, ct: ct);
 
     /// <summary>
     /// 400 for a rejected slug, with up to three valid alternatives so callers

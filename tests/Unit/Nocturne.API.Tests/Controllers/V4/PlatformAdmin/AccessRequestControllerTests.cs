@@ -129,7 +129,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         _accessRequests.Verify(
             s => s.ApproveAsync(
                 subjectId, _tenantId, It.IsAny<List<Guid>>(), It.Is<List<string>?>(p => p!.SequenceEqual(new[] { "glucose.read" })),
-                limitTo24Hours, null, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CancellationToken>()),
+                limitTo24Hours, null, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -147,7 +147,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         _accessRequests.Verify(
             s => s.ApproveAsync(
                 subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+                It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -168,6 +168,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         _accessRequests.Verify(
             s => s.ApproveAsync(
                 subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), true, end, ceiling.Scopes, _approverId,
+                It.IsAny<CallerStanding?>(),
                 It.IsAny<CancellationToken>()),
             Times.Once());
     }
@@ -188,7 +189,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         _accessRequests
             .Setup(s => s.ApproveAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(),
-                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     [Fact]
