@@ -384,15 +384,10 @@ public partial class TenantService : ITenantService
         Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default) =>
         _directMembership.RemoveAsync(tenantId, subjectId, allows, ct);
 
-    public Task<OwnerGuardedChange> SetMemberAccessEndAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, Func<TenantMemberRecord, bool>? allows,
+    public Task<OwnerGuardedChange> ChangeMemberAsync(
+        Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
         CancellationToken ct = default) =>
-        _directMembership.SetAccessEndAsync(tenantId, memberId, accessEndsAt, now, allows, ct);
-
-    public Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
-        Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
-        Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
-        _directMembership.ReplaceRolesAsync(tenantId, memberId, removedRoleIds, addedRoleIds, allows, ct);
+        _directMembership.ChangeAsync(tenantId, memberId, change, at, allows, ct);
 
     public async Task<List<TenantDto>> GetTenantsForSubjectAsync(
         Guid subjectId, CancellationToken ct = default) =>

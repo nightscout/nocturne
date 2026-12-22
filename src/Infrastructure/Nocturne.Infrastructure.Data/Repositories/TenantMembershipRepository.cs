@@ -628,12 +628,12 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     public virtual async Task<bool> SetDirectPermissionsAsync(
         Guid tenantId, Guid memberId, IReadOnlyList<string>? permissions, DateTime now, CancellationToken ct) =>
         await WriteDirectPermissionsAsync(
-            tenantId, memberId, _ => (DirectPermissionEditOutcome.Changed, permissions), now, allows: null, ct) == DirectPermissionEditOutcome.Changed;
+            tenantId, memberId, _ => (DirectPermissionEditOutcome.Changed, permissions), now, ct) == DirectPermissionEditOutcome.Changed;
 
     /// <inheritdoc/>
     public virtual Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
         Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now,
-        Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
+        CancellationToken ct) =>
         WriteDirectPermissionsAsync(
             tenantId, memberId,
             direct =>
@@ -645,22 +645,19 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                     ? (DirectPermissionEditOutcome.LeavesNoAccess, null)
                     : (DirectPermissionEditOutcome.Changed, wanted is null ? null : edited);
             },
-            now, allows, ct);
+            now, ct);
 
     private Task<DirectPermissionEditOutcome> WriteDirectPermissionsAsync(
         Guid tenantId,
         Guid memberId,
         Func<MembershipGrant, (DirectPermissionEditOutcome Outcome, IReadOnlyList<string>? Permissions)> edit,
         DateTime now,
-        Func<TenantMemberRecord, bool>? allows,
         CancellationToken ct) =>
         InTransactionAsync(tenantId, async (db, token) =>
         {
             var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId, token);
             if (member is null || await MembershipReasons.DirectGrantAsync(db, member, now, token) is not { } direct)
                 return DirectPermissionEditOutcome.NotFound;
-            if (!await AllowedAsync(db, member, allows, token))
-                return DirectPermissionEditOutcome.NotAllowed;
 
             var (outcome, permissions) = edit(direct);
             if (outcome != DirectPermissionEditOutcome.Changed)
@@ -673,21 +670,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             return DirectPermissionEditOutcome.Changed;
         }, ct);
 
-    /// <summary>Whether <paramref name="allows"/> lets the caller change <paramref name="member"/>, whose lock is held, as stored now.</summary>
-    private static async Task<bool> AllowedAsync(
-        NocturneDbContext db, TenantMemberEntity member, Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
-        allows is null
-        || allows(ToMember(await MembersWithDetails(db).FirstAsync(m => m.TenantId == member.TenantId && m.Id == member.Id, ct))!);
-
     /// <inheritdoc/>
     public virtual Task<bool> SetLimitTo24HoursAsync(
-        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
+        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, CancellationToken ct) =>
         InTransactionAsync(tenantId, async (db, token) =>
         {
             var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId, token);
             if (member is null || await MembershipReasons.DirectGrantAsync(db, member, now, token) is not { } direct)
-                return false;
-            if (!await AllowedAsync(db, member, allows, token))
                 return false;
 
             MemberAccessAudit.StageHistoryLimit(db, tenantId, member.SubjectId, direct.LimitTo24Hours, limitTo24Hours);

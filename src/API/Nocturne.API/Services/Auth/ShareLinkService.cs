@@ -167,7 +167,7 @@ public sealed class ShareLinkService : IShareLinkService
         {
             await tenants.SetShareTokenAsync(tenantId, token, t);
             await members.SetDirectPermissionsAsync(tenantId, member.Id, permissions, now, t);
-            await members.SetLimitTo24HoursAsync(tenantId, member.Id, limitTo24Hours, now, allows: null, t);
+            await members.SetLimitTo24HoursAsync(tenantId, member.Id, limitTo24Hours, now, t);
             await unit.Context.SaveChangesAsync(t);
         }, ct);
 
@@ -217,7 +217,7 @@ public sealed class ShareLinkService : IShareLinkService
         if (member is null)
             throw new InvalidOperationException("Public subject membership not found");
 
-        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, !fullHistory, DateTime.UtcNow, allows: null, ct);
+        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, !fullHistory, DateTime.UtcNow, ct);
         _publicAccessCache.Evict(tenantId);
 
         return ToDto(tenant, member with { LimitTo24Hours = !fullHistory });

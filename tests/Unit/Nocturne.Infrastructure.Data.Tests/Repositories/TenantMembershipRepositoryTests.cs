@@ -232,7 +232,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         var member = await JoinAsync(await SubjectAsync("Edited"), _caretakerRole);
 
         (await Members().SetDirectPermissionsAsync(_tenant, member.Id, ["glucose.read"], Now, CancellationToken.None)).Should().BeTrue();
-        (await Members().SetLimitTo24HoursAsync(_tenant, member.Id, true, Now, allows: null, CancellationToken.None)).Should().BeTrue();
+        (await Members().SetLimitTo24HoursAsync(_tenant, member.Id, true, Now, CancellationToken.None)).Should().BeTrue();
         (await Members().SetUsernameAsync(_tenant, member.Id, "edited", CancellationToken.None)).Should().BeTrue();
         (await Members().ReplaceRolesAsync(_tenant, member.Id, [_caretakerRole], [_ownerRole], Now, CancellationToken.None)).Should().BeTrue();
 
@@ -250,7 +250,7 @@ public class TenantMembershipRepositoryTests : IDisposable
 
         var missing = Guid.CreateVersion7();
         (await Members().SetDirectPermissionsAsync(_tenant, missing, [], Now, CancellationToken.None)).Should().BeFalse();
-        (await Members().SetLimitTo24HoursAsync(_tenant, missing, true, Now, allows: null, CancellationToken.None)).Should().BeFalse();
+        (await Members().SetLimitTo24HoursAsync(_tenant, missing, true, Now, CancellationToken.None)).Should().BeFalse();
         (await Members().SetUsernameAsync(_tenant, missing, "x", CancellationToken.None)).Should().BeFalse();
         (await Members().ReplaceRolesAsync(_tenant, missing, [], [], Now, CancellationToken.None)).Should().BeFalse();
         (await OwnerGuardedWrites.ReplaceRolesUnlessLastOwnerAsync(Contexts(), AccountLinkRoutes.Off, _tenant, missing, [_ownerRole], [], Now, CancellationToken.None))
@@ -305,7 +305,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         var subject = await SubjectAsync("Member");
         var member = await JoinAsync(subject, _caretakerRole);
         await Members().SetDirectPermissionsAsync(_tenant, member.Id, ["extra.read"], Now, CancellationToken.None);
-        await Members().SetLimitTo24HoursAsync(_tenant, member.Id, true, Now, allows: null, CancellationToken.None);
+        await Members().SetLimitTo24HoursAsync(_tenant, member.Id, true, Now, CancellationToken.None);
         await Subjects().GrantPlatformAdminAsync([subject], CancellationToken.None);
         var outsider = await SubjectAsync("Outsider");
 

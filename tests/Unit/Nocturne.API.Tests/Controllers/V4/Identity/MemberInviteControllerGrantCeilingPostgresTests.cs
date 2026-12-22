@@ -38,7 +38,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 /// removal stops what the member made with set-based statements.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
+public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
     : IClassFixture<MemberInviteControllerGrantCeilingPostgresTests.Database>, IAsyncLifetime
 {
     public sealed class Database() : MigratedDatabase("member_invite_grant_ceiling");
@@ -130,7 +130,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         BuildController(invites, new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), grantedScopes);
 
     private MemberInviteController BuildController(
-        IMemberInviteService invites, ITenantMembershipRepository members, string[] grantedScopes)
+        IMemberInviteService invites, ITenantMembershipRepository members, string[] grantedScopes, ITenantService? tenants = null)
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
@@ -148,7 +148,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         // under test, and a mock would assert the mock.
         return new MemberInviteController(
             invites,
-            TestTenantService.Over(_dbContext),
+            tenants ?? TestTenantService.Over(_dbContext),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             Mock.Of<ITenantMemberService>(),
             tenantAccessor,
