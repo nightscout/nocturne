@@ -34,12 +34,15 @@ function readingKey(reading: Reading): string | undefined {
   return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
 }
 
-/** The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. */
+/**
+ * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
+ * query shows whichever answer arrived last, which can be an older one than is held.
+ */
 function servedReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
-  const current = newestSummary()?.current;
-  return readingKey(current) === key ? current : undefined;
+  const answers = [getSummary().current, held];
+  return answers.map((answer) => answer?.current).find((served) => readingKey(served) === key);
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -58,7 +61,7 @@ let held = $state.raw<V4SummaryResponse | undefined>();
  */
 let serverAheadMs = $state<number | undefined>();
 
-/** When each summary read that has not answered was asked, oldest first. */
+/** When each summary read that has not ended was asked, oldest first. */
 let asks: number[] = [];
 
 /** The summary {@link keepSummaryFresh} keeps, undefined before its first answer. */
@@ -69,15 +72,6 @@ export function keptSummary(): V4SummaryResponse | undefined {
 /** `now` by this device's clock as the server's clock shows it. */
 export function serverTime(now: number): number {
   return now + (serverAheadMs ?? 0);
-}
-
-/**
- * The query's summary, unless a newer one is held: the query shows whichever answer arrives last,
- * and a read that was given up can answer after a later one.
- */
-function newestSummary(): V4SummaryResponse | undefined {
-  const current = getSummary().current;
-  return current && held && (held.serverMills ?? 0) > (current.serverMills ?? 0) ? held : current;
 }
 
 /**
@@ -120,7 +114,16 @@ function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): numbe
 async function readSummary(asked: number): Promise<void> {
   asks.push(asked);
   const answer = getSummary().refresh();
-  answer.catch(() => forgetAsk(asked));
+  // An answer older than the one held leaves its ask behind, which would stop the clocks'
+  // difference from being taken again once the server's clock has caught up.
+  answer.then(
+    () => {
+      const { current } = getSummary();
+      if (kept && current) hold(current);
+      forgetAsk(asked);
+    },
+    () => forgetAsk(asked)
+  );
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("summary deadline")), SUMMARY_DEADLINE_MS);
@@ -145,9 +148,9 @@ interface SummaryTriggers {
  * A new or corrected reading reads it at once, and changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
  * while the page is visible, when the latest read failed or the summary is older than
- * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it once more. One read is
- * waited for at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and
- * replaces only an older summary.
+ * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited for
+ * at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces
+ * only an older summary.
  *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.
@@ -157,7 +160,6 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   const on = $derived(enabled());
   let askedAt = Date.now();
   let firstAsk: number | undefined = askedAt;
-  let holdEndRead: number | undefined;
   let failed = false;
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -210,20 +212,23 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
-      if (firstLoadFailed && firstAsk !== undefined) forgetAsk(firstAsk);
-      if (current && !hold(current)) readNow();
+      const dated = !current || hold(current);
+      if (firstAsk !== undefined && (summary.ready || firstLoadFailed)) {
+        forgetAsk(firstAsk);
+        firstAsk = undefined;
+      }
+      if (!dated) readNow();
     });
   });
 
   $effect(() => {
     if (!on || !held) return;
     const end = firstHoldEnd(held);
-    // A server that still serves this end is not asked about it again.
-    if (end === undefined || end === holdEndRead) return;
-    const left = end - untrack(() => serverTime(Date.now()));
-    if (left < 0) return;
+    // A server that has answered after this end has nothing newer. One that answered before it is
+    // asked again: `serverTime` can run ahead, so the read can come too early.
+    if (end === undefined || (held.serverMills ?? 0) > end) return;
+    const left = Math.max(end - untrack(() => serverTime(Date.now())), 0);
     const timer = setTimeout(() => {
-      holdEndRead = end;
       // A return to the page reads the summary.
       if (!document.hidden) readNow();
     }, left + CHANGE_SETTLE_MS);
@@ -242,7 +247,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
       const firstLoadInFlight = !firstLoadSettled && summary.loading;
-      if (firstLoadInFlight || readingKey(newestSummary()?.current) === key) return;
+      if (firstLoadInFlight || servedReading(source.currentEntry)) return;
       readNow();
     });
   });

@@ -1,11 +1,13 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
+import { GlucoseStatus } from "@nocturne/api-client";
 import {
   CHANGE_SETTLE_MS,
   SUMMARY_CHECK_MS,
   SUMMARY_DEADLINE_MS,
   SUMMARY_MAX_AGE_MS,
+  currentGlucoseStatus,
   keepSummaryFresh,
   keptSummary,
   serverTime,
@@ -24,17 +26,17 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   },
 }));
 
+interface Answer {
+  current?: { mills: number; sgv: number; status?: GlucoseStatus };
+  serverMills?: number;
+  basal?: { holdsUntilMills: number };
+}
+
 // Reactive, as the real query is: the first load landing is what re-runs the check.
 const summary = $state({
   ready: true,
   loading: false,
-  current: undefined as
-    | {
-        current?: { mills: number; sgv: number };
-        serverMills?: number;
-        basal?: { holdsUntilMills: number };
-      }
-    | undefined,
+  current: undefined as Answer | undefined,
   refresh: vi.fn(() => Promise.resolve()),
 });
 
@@ -84,11 +86,22 @@ function startLoading(enabled?: () => boolean) {
 }
 
 /** Lands an answer the server gave at `serverMills`. */
-function land(serverMills: number, over: { basal?: { holdsUntilMills: number } } = {}) {
+function land(serverMills: number, over: Answer = {}) {
   summary.current = { serverMills, ...over };
   summary.loading = false;
   summary.ready = true;
   flushSync();
+}
+
+/** Leaves each refresh open until the returned function lands an answer, which ends them all. */
+function openRefreshes() {
+  const open: Array<() => void> = [];
+  summary.refresh.mockImplementation(() => new Promise<void>((resolve) => open.push(resolve)));
+  return async (serverMills: number, over: Answer = {}) => {
+    land(serverMills, over);
+    for (const end of open.splice(0)) end();
+    await answered();
+  };
 }
 
 function landRefreshFor(mills: number) {
@@ -330,6 +343,41 @@ describe("keepSummaryFresh with no event", () => {
     expect(summary.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes again when the refresh for an end came before it", async () => {
+    const answer = openRefreshes();
+    startLoading();
+    await vi.advanceTimersByTimeAsync(3000);
+    const end = Date.now() + 60_000;
+    const basal = { holdsUntilMills: end };
+    land(Date.now(), { basal });
+
+    // The slow first answer makes the server's clock look 3 seconds ahead.
+    await vi.advanceTimersByTimeAsync(57_000 + CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(Date.now()).toBeLessThan(end);
+    await answer(Date.now(), { basal });
+
+    await vi.advanceTimersByTimeAsync(end - Date.now() + CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes once for a value that had stopped holding when its answer landed", async () => {
+    const servedAt = Date.now();
+    const basal = { holdsUntilMills: servedAt + 5000 };
+    const answer = openRefreshes();
+    startLoading();
+    vi.setSystemTime(servedAt + 10_000);
+    land(servedAt, { basal });
+
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    // The server serves an end in its own past.
+    await answer(Date.now(), { basal });
+    await vi.advanceTimersByTimeAsync(2 * SUMMARY_CHECK_MS);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("does not refresh on a hidden page when a value stops holding", async () => {
     startLoading();
     land(Date.now(), { basal: { holdsUntilMills: Date.now() + 60_000 } });
@@ -405,7 +453,41 @@ describe("keptSummary and serverTime", () => {
     expect(serverTime(Date.now())).toBe(newer);
   });
 
+  it("follow the server's clock again after it was set back and has caught up", async () => {
+    const answer = openRefreshes();
+    const back = 30 * MINUTE;
+    startLoading();
+    land(Date.now());
+
+    const read = async () => {
+      changeRecord();
+      await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+      await answer(Date.now() - back);
+    };
+    for (let i = 0; i < 3; i++) await read();
+    vi.setSystemTime(Date.now() + back + MINUTE);
+    await read();
+
+    expect(keptSummary()?.serverMills).toBe(Date.now() - back);
+    expect(serverTime(Date.now())).toBe(Date.now() - back);
+  });
+
+  it("leave a new reading its status while the server's clock is behind", async () => {
+    const answer = openRefreshes();
+    startLoading();
+    land(Date.now(), { current: { mills: 1000, sgv: 120, status: GlucoseStatus.InRange } });
+
+    source.currentEntry = { mills: 2000, sgv: 250 };
+    flushSync();
+    await answer(Date.now() - 30 * MINUTE, {
+      current: { mills: 2000, sgv: 250, status: GlucoseStatus.High },
+    });
+
+    expect(currentGlucoseStatus({ mills: 2000, sgv: 250 })).toBe(GlucoseStatus.High);
+  });
+
   it("read an answer again rather than guess its age when nothing gives it", () => {
+    openRefreshes();
     // Later than any difference between the clocks that another case left behind.
     summary.current = { serverMills: Date.now() + 24 * 60 * MINUTE };
     startWithReading(undefined);

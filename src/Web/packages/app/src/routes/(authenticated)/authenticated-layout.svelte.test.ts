@@ -36,6 +36,12 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
   logoutSession: remoteCommand(async () => ({ success: true })),
 }));
 
+vi.mock("#lib/stores/current-glucose-status.svelte.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("#lib/stores/current-glucose-status.svelte.js")>();
+  return { ...original, keepSummaryFresh: vi.fn(original.keepSummaryFresh) };
+});
+
 import AuthenticatedLayoutHarness from "./AuthenticatedLayoutHarness.test.svelte";
 import SettingsLayout from "./settings/+layout.svelte";
 import InitOrderProbe, { probe } from "./InitOrderProbe.test.svelte";
@@ -44,6 +50,7 @@ import NavigationProbe, { navigationProbe } from "./NavigationProbe.test.svelte"
 import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { keepSummaryFresh } from "#lib/stores/current-glucose-status.svelte.js";
 import ToolsLayout from "./tools/+layout.svelte";
 import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
@@ -345,6 +352,21 @@ describe("authenticated layout", () => {
     await expect.element(page.getByText("page content")).toBeVisible();
     expect(probe.seenAtInit).toBe(1);
     initialize.mockRestore();
+  });
+
+  it.each([
+    { host: "a tenant host", isShareHost: false, kept: true },
+    { host: "a share host, which the server refuses it", isShareHost: true, kept: false },
+  ])("keeps the summary fresh: $kept on $host", async ({ isShareHost, kept }) => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+
+    render(AuthenticatedLayoutHarness, {
+      props: { data: layoutData({ canViewRealtimeData: true, isShareHost }) },
+    });
+
+    expect(keepSummaryFresh).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(keepSummaryFresh).mock.lastCall?.[1]()).toBe(kept);
   });
 
   describe("engine warm-up", () => {

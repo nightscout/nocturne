@@ -365,6 +365,25 @@ public class IobCobReaderTests
     }
 
     [Fact]
+    public async Task ACachedReadOvertakenByAFreshOneOfALaterInstant_GivesAndKeepsTheLaterOne()
+    {
+        var slow = new TaskCompletionSource<IEnumerable<Bolus>>();
+        _boluses
+            .SetupSequence(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Returns(slow.Task)
+            .ReturnsAsync([]);
+        var reader = NewReader();
+        var now = NowMills;
+
+        var overtaken = reader.ReadTotalAsync(now - Minute, live: true);
+        var later = await reader.ReadFreshTotalAsync(now);
+        slow.SetResult([]);
+
+        (await overtaken).Should().BeSameAs(later);
+        (await Live(reader)).Should().BeSameAs(later);
+    }
+
+    [Fact]
     public async Task AFreshReadWithoutAPartition_LeavesNothingInTheCache()
     {
         var reader = NewReader(partition: null);
