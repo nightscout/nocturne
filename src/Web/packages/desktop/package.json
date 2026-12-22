@@ -8,7 +8,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-kit sync && svelte-check-native --external-components --tsconfig ./tsconfig.json",
+    "check": "svelte-kit sync && node ../../utils/svelteCheck/index.ts",
     "tauri": "tauri",
     "lint": "eslint .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"

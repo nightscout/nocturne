@@ -69,10 +69,42 @@ const queryErrorRules = {
   rules: { "no-restricted-syntax": ["error", ...QUERY_ERROR_SYNTAX] }
 };
 
+const RUNES = "state|derived|effect|props|bindable|inspect|host";
+const STORE_READ_MESSAGE =
+  "`$name` reads a svelte store, and this repository has none. Read the value without the `$`; `page` comes from $app/state.";
+const NOT_A_MEMBER_NAME = [
+  "MemberExpression[computed=false] > .property",
+  "Property[computed=false] > .key",
+  "PropertyDefinition[computed=false] > .key",
+  "MethodDefinition[computed=false] > .key",
+  "TSPropertySignature[computed=false] > .key",
+  "TSMethodSignature[computed=false] > .key",
+  "ImportSpecifier > .imported"
+].map((name) => `:not(${name})`).join("");
+// A rune is only ever called: `$state()`, `$state.raw()`, `$inspect().with()`.
+const NOT_CALLED = [
+  "CallExpression > .callee",
+  "CallExpression > MemberExpression.callee > .object",
+  "CallExpression > MemberExpression.callee > MemberExpression.object > .object"
+].map((call) => `:not(${call})`).join("");
+// svelte-check-native types `$name` as any when `name` is not a store, and svelte only fails on
+// it when it runs. No package uses stores.
+const STORE_READ_SYNTAX = [
+  {
+    selector: `Identifier[name=/^\\$(?!(?:${RUNES})$)[^$]/]${NOT_A_MEMBER_NAME}`,
+    message: STORE_READ_MESSAGE
+  },
+  {
+    selector: `Identifier[name=/^\\$(?:${RUNES})$/]${NOT_A_MEMBER_NAME}${NOT_CALLED}`,
+    message: STORE_READ_MESSAGE
+  }
+];
+
 // svelte-check types the bindings destructured from $props<T>() as any inside the
 // component. Beside a top-level binding named after a rune, svelte-check reads that
 // rune's other calls as store reads and leaves them untyped.
 const COMPONENT_SCRIPT_SYNTAX = [
+  ...STORE_READ_SYNTAX,
   {
     selector: 'CallExpression[callee.name="$props"][typeArguments]',
     message: "Type props with an interface: `let { a, b }: Props = $props()`. With $props<T>() svelte-check types the destructured props as any."
