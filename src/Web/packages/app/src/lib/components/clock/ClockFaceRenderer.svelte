@@ -31,7 +31,7 @@
     getFontWeightClass,
   } from "#lib/clock-builder/index.js";
   import { faceUnits, renderClockElementValue } from "#lib/components/clock/element-value.js";
-  import TrendArrow from "#lib/components/clock/TrendArrow.svelte";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import {

@@ -26,7 +26,8 @@ public class V4GlucoseReading
     public double? TrendRate { get; set; }
 
     /// <summary>
-    /// Delta (change) from the previous reading in mg/dL.
+    /// Delta (change) from the previous reading in mg/dL. On the current reading it is null when the
+    /// reading carries none and there is no recent reading to compare it with.
     /// </summary>
     [JsonPropertyName("delta")]
     public double? Delta { get; set; }

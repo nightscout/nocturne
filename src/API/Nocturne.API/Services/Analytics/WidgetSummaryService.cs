@@ -1,13 +1,16 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
@@ -26,6 +29,7 @@ namespace Nocturne.API.Services.Analytics;
 public class WidgetSummaryService : IWidgetSummaryService
 {
     private readonly IEntryService _entryService;
+    private readonly ICanonicalGlucoseService _canonicalGlucose;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly IApsSnapshotRepository _apsSnapshots;
@@ -49,6 +53,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     public WidgetSummaryService(
         IEntryService entryService,
+        ICanonicalGlucoseService canonicalGlucose,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
         IApsSnapshotRepository apsSnapshots,
@@ -63,6 +68,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     {
         _time = timeProvider;
         _entryService = entryService;
+        _canonicalGlucose = canonicalGlucose;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
         _apsSnapshots = apsSnapshots;
@@ -103,6 +109,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Process glucose readings
         ProcessGlucoseReadings(response, entries, hours, currentTime);
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
+        await FillCurrentDeltaAsync(response, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         await CalculateIobCobAsync(response, cancellationToken);
@@ -195,6 +202,45 @@ public class WidgetSummaryService : IWidgetSummaryService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Error classifying current glucose for widget summary");
+        }
+    }
+
+    /// <summary>
+    /// Gives a current reading that carries no delta the <c>bgnow</c> change
+    /// (<see cref="DirectionService.CalculateBucketDelta"/>) over its stream's readings
+    /// (<see cref="RecentReadings.Of"/>) of the last <see cref="ReadingTrend.MaxGap"/>.
+    /// </summary>
+    private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
+    {
+        if (response.Current is not { Delta: null } current)
+        {
+            return;
+        }
+
+        try
+        {
+            var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
+            if (latest is null || latest.Mills != current.Mills)
+            {
+                return;
+            }
+
+            var series = RecentReadings.Of(latest, await _canonicalGlucose.GetStreamSeriesAsync(
+                latest, latest.Timestamp - ReadingTrend.MaxGap, cancellationToken));
+            var buckets = DirectionService.BuildBuckets(
+                series.Select(p => new Entry { Mills = p.At.ToMills(), Mgdl = (double)p.Mgdl }));
+
+            // An error-code reading is not in its bucket's valid readings, so a change would end at an older one.
+            if (buckets[0].Last?.Mills != latest.Mills)
+            {
+                return;
+            }
+
+            current.Delta = DirectionService.CalculateBucketDelta(buckets, GlucoseUnitDefaults.MgDl)?.Info.Mgdl;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error calculating the glucose delta for widget summary");
         }
     }
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
@@ -196,6 +197,7 @@ public class WidgetSummaryServiceIobCobTests
 
         return new WidgetSummaryService(
             entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
             iobCobReader,
             InsulinDeliveryReaders.Over(),
             Mock.Of<IApsSnapshotRepository>(),

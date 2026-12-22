@@ -3,14 +3,13 @@
   import {
     formatGlucoseValue,
     formatGlucoseDelta,
-    trendAngle,
     deltaColorClass,
     getUnitLabel,
     glucoseTileVariant,
     type GlucoseUnits,
   } from "@nocturne/ui/glucose";
   import { relativeAge } from "@nocturne/ui/relative-time";
-  import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import type { Reading } from "#lib/glucose-types.js";
 
   let {
@@ -24,10 +23,8 @@
 
   const isStale = $derived(now - reading.mills > STALE_THRESHOLD_MS);
   const displayBG = $derived(formatGlucoseValue(reading.sgvMgdl, units));
-  const delta = $derived(reading.deltaMgdl ?? 0);
-  const direction = $derived(reading.direction ?? "Flat");
-  const displayDelta = $derived(formatGlucoseDelta(delta, units, "en"));
-  const angle = $derived(trendAngle(delta));
+  const direction = $derived(reading.direction);
+  const displayDelta = $derived(formatGlucoseDelta(reading.deltaMgdl, units, "en"));
 
   const timeAgo = $derived(relativeAge(reading.mills, navigator.language, { now }));
 </script>
@@ -42,7 +39,7 @@
     />
     {#if !isStale}
       <div class="flex items-center gap-1 {deltaColorClass(direction)}">
-        <ArrowRight class="size-6 rotate-(--trend-angle)" style="--trend-angle: {angle}deg" />
+        {#if direction}<span class="inline-flex items-center"><TrendArrow {direction} size={24} /></span>{/if}
         <span class="text-xl font-medium">{displayDelta}</span>
       </div>
     {/if}
