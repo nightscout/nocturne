@@ -24,6 +24,8 @@ import type { V4SummaryResponse } from "#lib/api/index.js";
 const TOTAL_HOURS = 48;
 // The live chart's window when the tenant sets none (focusHours in +page.svelte).
 const DEFAULT_LOOKBACK_HOURS = 12;
+// How long the current reading and the status pills may hold the document back.
+const FIRST_SUMMARY_LIMIT_MS = 1500;
 
 export const load: PageServerLoad = async ({ locals, request, parent, cookies, isDataRequest }) => {
   const { apiClient } = locals;
@@ -70,13 +72,15 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
   if (!loaded) return { initialChartData: null };
   // Only the reading and the values beside it hold a document back. Whatever else has not been read
   // by then is sent after the page, which shows a placeholder for it.
-  // Without a reading to show, the chart is what the page is for, and it holds the page back.
+  // A share, or a client navigation, shows no summary with the page, so there the chart holds it back.
   const firstSummary = await summary;
-  const [chartData, readyStatistics, settings] = await Promise.all([
-    firstSummary ? ifSettled(loaded.chartData) : loaded.chartData,
-    statistics && ifSettled(statistics),
-    chartSettings,
+  const ready = <T>(promise: Promise<T>) => (summary ? ifSettled(promise) : promise);
+  const [chartData, readyStatistics, readySettings] = await Promise.all([
+    ready(loaded.chartData),
+    statistics && ready(statistics),
+    chartSettings && ready(chartSettings),
   ]);
+  const settings = readySettings === PENDING ? null : readySettings;
 
   // A share or guest viewer reads the owner's presentation, which this load does not fetch.
   const plotSnapshot =
@@ -146,15 +150,24 @@ async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
 
 /**
  * The summary the document shows before any script runs: the current reading and the status pills.
- * Read through the page's own query, so the browser starts with the same answer and does not ask
- * again. Null when it cannot be read: the page then waits for the browser's read.
+ * Read through the page's own query, so the browser starts with the same answer. Null when it
+ * cannot be read, or not within {@link FIRST_SUMMARY_LIMIT_MS}: the page then waits for the
+ * browser's read.
  */
 async function readSummary(): Promise<V4SummaryResponse | null> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await getSummary();
+    return await Promise.race([
+      getSummary(),
+      new Promise<null>((resolve) => {
+        limit = setTimeout(resolve, FIRST_SUMMARY_LIMIT_MS, null);
+      }),
+    ]);
   } catch (err: unknown) {
     console.error("Error loading the first summary:", err);
     return null;
+  } finally {
+    clearTimeout(limit);
   }
 }
 

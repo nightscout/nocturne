@@ -5,6 +5,7 @@ import {
   type RequestListener,
   type Server,
 } from "node:http";
+import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
@@ -74,6 +75,42 @@ describe("compressResponse", () => {
     expect(brotliDecompressSync(Buffer.concat([first, await body(response)])).toString()).toBe(
       `${PAGE}<script></script>`
     );
+  });
+
+  it("keeps no listener of a chunk the client was slow to read", async () => {
+    // Random bytes do not compress, so each chunk fills the compressor's buffer.
+    const chunks = Array.from({ length: 40 }, () => randomBytes(64 * 1024));
+    let left = 0;
+    const response = await request((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      const remaining = [...chunks];
+      let stream: NodeJS.EventEmitter | undefined;
+      // As SvelteKit writes a body (`setResponse`).
+      const next = () => {
+        left = Math.max(left, stream?.listenerCount("drain") ?? 0);
+        for (let chunk = remaining.shift(); chunk; chunk = remaining.shift()) {
+          if (res.write(chunk)) continue;
+          stream ??= res.on("drain", () => {});
+          res.once("drain", next);
+          return;
+        }
+        res.end();
+      };
+      next();
+    });
+
+    expect(brotliDecompressSync(await body(response)).equals(Buffer.concat(chunks))).toBe(true);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(4);
+  });
+
+  it("leaves a part of a file as it is", async () => {
+    const response = await request((_req, res) => {
+      res.writeHead(206, { "content-type": "text/html", "content-range": "bytes 0-9/99" });
+      res.end(PAGE);
+    });
+
+    expect(response.headers["content-encoding"]).toBeUndefined();
   });
 
   it.each([

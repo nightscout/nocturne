@@ -434,6 +434,26 @@ describe("authenticated layout", () => {
     });
   });
 
+  it.each([
+    ["shows the document's reading to a viewer of realtime data", true, 104],
+    ["keeps the document's reading from a viewer without it", false, undefined],
+  ])("%s", async (_, canViewRealtimeData, sgv) => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+    const firstReading = { type: "sgv", mills: BASE, sgv: 104, served: {}, servedAt: BASE };
+    Object.assign(appState.page.data, { firstReading });
+    try {
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData }) },
+      });
+
+      const [store] = vi.mocked(keepSummaryFresh).mock.calls[0];
+      expect((store as RealtimeStore).currentEntry?.sgv).toBe(sgv);
+    } finally {
+      delete appState.page.data.firstReading;
+    }
+  });
+
   describe("revalidating the shell data", () => {
     const sameSession: ShellSession = {
       subjectId: "subject-1",
