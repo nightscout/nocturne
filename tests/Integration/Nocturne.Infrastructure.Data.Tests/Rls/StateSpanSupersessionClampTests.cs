@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -50,12 +51,19 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = older, Category = "TemporaryTarget", State = "older",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-3), SupersededById = supersessor,
+                Id = older,
+                Category = "TemporaryTarget",
+                State = "older",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-3),
+                SupersededById = supersessor,
             },
             new StateSpanEntity
             {
-                Id = supersessor, Category = "TemporaryTarget", State = "open", StartTimestamp = now.AddDays(-3),
+                Id = supersessor,
+                Category = "TemporaryTarget",
+                State = "open",
+                StartTimestamp = now.AddDays(-3),
             });
 
         await DeleteAsClampedMemberAsync(supersessor);
@@ -102,19 +110,29 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = older, Category = "Override", State = "Custom",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-3), SupersededById = supersessor,
+                Id = older,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-3),
+                SupersededById = supersessor,
                 MetadataJson = Metadata(StateSpanMetadataExtensions.TreatmentsCollection, "reason", "P Party"),
             },
             new StateSpanEntity
             {
-                Id = supersessor, Category = "Override", State = "Custom", StartTimestamp = now.AddDays(-3),
+                Id = supersessor,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-3),
                 MetadataJson = Metadata(StateSpanMetadataExtensions.TreatmentsCollection, "reason", "N Night"),
             },
             new StateSpanEntity
             {
-                Id = snapshot, Category = "Override", State = "Custom",
-                StartTimestamp = now.AddDays(-2), EndTimestamp = now.AddDays(-1.5),
+                Id = snapshot,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-2),
+                EndTimestamp = now.AddDays(-1.5),
                 MetadataJson = Metadata(StateSpanMetadataExtensions.DeviceStatusCollection, "name", "Night"),
             });
 
@@ -139,18 +157,28 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = later, Category = "TemporaryTarget", State = "later",
-                StartTimestamp = now.AddDays(-2), EndTimestamp = now.AddDays(-1.9),
+                Id = later,
+                Category = "TemporaryTarget",
+                State = "later",
+                StartTimestamp = now.AddDays(-2),
+                EndTimestamp = now.AddDays(-1.9),
             },
             new StateSpanEntity
             {
-                Id = older, Category = "TemporaryTarget", State = "older",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-2), SupersededById = later,
+                Id = older,
+                Category = "TemporaryTarget",
+                State = "older",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-2),
+                SupersededById = later,
             },
             new StateSpanEntity
             {
-                Id = restored, Category = "TemporaryTarget", State = "restored",
-                StartTimestamp = now.AddDays(-3), DeletedAt = now.AddHours(-1),
+                Id = restored,
+                Category = "TemporaryTarget",
+                State = "restored",
+                StartTimestamp = now.AddDays(-3),
+                DeletedAt = now.AddHours(-1),
             });
 
         var announced = new List<StateSpan>();
@@ -606,6 +634,53 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         row.SupersededById.Should().Be(hidden);
     }
 
+    [Fact]
+    public async Task ClampedMemberEdit_ThatWouldEndBeforeItStarts_IsRefusedWithTheEndItCanRead_AndStoresNothing()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var edited = Guid.NewGuid();
+        await SeedAsync(Legacy(edited, "tt-edited", now.AddHours(-5), now.AddHours(-4), null));
+        var announced = new List<StateSpan>();
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var repository = ClampedRepository(scope, Publisher(announced));
+            var edit = () => repository.UpdateStateSpanAsync(
+                "tt-edited", Sent("tt-edited", now.AddHours(-3), now.AddHours(-4)), WriteOrigin.Live);
+            var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+            (refused.Start, refused.End).Should().Be((now.AddHours(-3), now.AddHours(-4)));
+        }
+
+        announced.Should().BeEmpty();
+        var row = await ReadAsync(edited);
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((now.AddHours(-5), (DateTime?)now.AddHours(-4)));
+    }
+
+    /// <summary>
+    /// The span that ended the edited one was stored ending days before it starts, so the clamp hides it though
+    /// its start is recent. The edit cannot tell whose the end is, so it opens the span and names no time.
+    /// </summary>
+    [Fact]
+    public async Task ClampedMemberEdit_PastAnEndAHiddenSpanGave_OpensTheSpan()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var hidden = Guid.NewGuid();
+        var edited = Guid.NewGuid();
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddHours(-4), now.AddDays(-3), null),
+            Legacy(edited, "tt-edited", now.AddHours(-5), now.AddHours(-4), hidden));
+
+        await using (var scope = _provider.CreateAsyncScope())
+            await ClampedRepository(scope).UpdateStateSpanAsync(
+                "tt-edited", Sent("tt-edited", now.AddHours(-3), now.AddHours(-4)), WriteOrigin.Live);
+
+        var row = await ReadAsync(edited);
+        row.StartTimestamp.Should().Be(now.AddHours(-3));
+        row.EndTimestamp.Should().BeNull();
+        row.SupersededById.Should().BeNull();
+    }
+
     /// <summary>
     /// The neighbour ends where the moved span now starts. A clamped writer is given it only when that end is
     /// inside the clamp's window, and an unclamped one always.
@@ -768,14 +843,24 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
 
     private static StateSpanEntity Legacy(Guid id, string legacyId, DateTime start, DateTime? end, Guid? supersededBy) => new()
     {
-        Id = id, LegacyId = legacyId, Source = "connector", Category = "TemporaryTarget", State = "Custom",
-        StartTimestamp = start, EndTimestamp = end, SupersededById = supersededBy,
+        Id = id,
+        LegacyId = legacyId,
+        Source = "connector",
+        Category = "TemporaryTarget",
+        State = "Custom",
+        StartTimestamp = start,
+        EndTimestamp = end,
+        SupersededById = supersededBy,
     };
 
     private static StateSpan Sent(string originalId, DateTime start, DateTime? end) => new()
     {
-        OriginalId = originalId, Source = "connector", Category = StateSpanCategory.TemporaryTarget, State = "Custom",
-        StartTimestamp = start, EndTimestamp = end,
+        OriginalId = originalId,
+        Source = "connector",
+        Category = StateSpanCategory.TemporaryTarget,
+        State = "Custom",
+        StartTimestamp = start,
+        EndTimestamp = end,
     };
 
     private static string Metadata(string collection, string nameKey, string name) =>

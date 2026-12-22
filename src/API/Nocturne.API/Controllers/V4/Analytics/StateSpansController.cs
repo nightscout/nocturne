@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -337,7 +338,8 @@ public class StateSpansController : ControllerBase
     /// <remarks>
     /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
     /// `source` that a person moved to another category, only the start, end and state are written. Over a span
-    /// of another source, nothing is written and the request is refused with `409 Conflict`.
+    /// of another source, nothing is written and the request is refused with `409 Conflict`. A span that ends
+    /// before it starts is refused with `400 Bad Request` and the code `state_span_ends_before_start`.
     /// </remarks>
     [HttpPost]
     [RemoteCommand]
@@ -369,6 +371,9 @@ public class StateSpansController : ControllerBase
             OriginalId = request.OriginalId,
         };
 
+        if (stateSpan.EndTimestamp is { } end && end < stateSpan.StartTimestamp)
+            return EndsBeforeStart(stateSpan.StartTimestamp, end);
+
         var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
         return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
     }
@@ -376,6 +381,12 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Update an existing state span
     /// </summary>
+    /// <remarks>
+    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written
+    /// and the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the
+    /// span has only because a later span started is not a reason to refuse: the span opens, and ends again at the
+    /// next span that follows it.
+    /// </remarks>
     [HttpPut("{id}")]
     [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
@@ -416,8 +427,15 @@ public class StateSpansController : ControllerBase
             OriginalId = existing.OriginalId,
         };
 
-        var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
-        return Ok(result);
+        try
+        {
+            var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
+            return Ok(result);
+        }
+        catch (StateSpanEndsBeforeStartException refused)
+        {
+            return EndsBeforeStart(refused.Start, refused.End);
+        }
     }
 
     /// <summary>
@@ -519,11 +537,24 @@ public class StateSpansController : ControllerBase
         });
     }
 
+    private ObjectResult EndsBeforeStart(DateTime start, DateTime end) => this.ProblemWithCode(
+        StateSpanProblemCodes.EndsBeforeStart,
+        $"The end, {end:O}, is before the start, {start:O}.",
+        StatusCodes.Status400BadRequest,
+        "Bad Request");
+
     /// <summary>
     /// No <see cref="StateSpanCategory.Profile"/> span is written: a profile switch is a
     /// <see cref="Core.Models.V4.ProfileActivation"/>, written as a Profile Switch treatment.
     /// </summary>
     private ObjectResult ProfileSpanRefused() => this.BadRequestProblem("Profile switches are profile activations, read at /api/v4/profile/activations and written as Profile Switch treatments.");
+}
+
+/// <summary>The problem codes the state span endpoints answer with.</summary>
+public static class StateSpanProblemCodes
+{
+    /// <summary>The span would end before it starts, so nothing was written.</summary>
+    public const string EndsBeforeStart = "state_span_ends_before_start";
 }
 
 #region Request Models

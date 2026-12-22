@@ -201,7 +201,9 @@ internal sealed class StateSpanSettlement(
     /// The end and pointer a written row takes. A person's new end is final. An end supersession gave is not:
     /// a fold or a person that hands it back keeps it while the superseder still starts there and follows the
     /// row, keeps the time alone when the row left its line, where no span would end it again, and else opens
-    /// the row for the settle to end. Any other end is an upload's (<see cref="UploadedEnd"/>).
+    /// the row for the settle to end. Any other end is an upload's (<see cref="UploadedEnd"/>). A person's row that
+    /// now starts after an end the store gave it opens too, whatever its line, and so does one whose superseder
+    /// the history clamp hides, since whether that span gave the end cannot be read.
     /// </summary>
     /// <param name="row">The row, mapped, with the end and pointer it had before the write.</param>
     /// <param name="sent">The span it takes.</param>
@@ -221,6 +223,9 @@ internal sealed class StateSpanSettlement(
             || (by == SpanEndBy.Person && sent.EndTimestamp is null && row.SupersededById is not null);
         if (handedBack)
         {
+            var endMayBeSuperseders = supersededEnd is not null || (row.SupersededById is not null && storedSuperseder is null);
+            if (by == SpanEndBy.Person && endMayBeSuperseders && sent.EndTimestamp < row.StartTimestamp)
+                return (null, null);
             if (supersededEnd is null
                 || (superseder?.StartTimestamp == supersededEnd && StateSpanSuccession.Follows(row, sent.Metadata, superseder!)))
                 return (row.EndTimestamp, row.SupersededById);
