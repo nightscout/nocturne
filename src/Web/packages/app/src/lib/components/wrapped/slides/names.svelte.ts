@@ -1,6 +1,6 @@
 // The words for the API's ids. Each function builds its strings per call, so wuchale reads them in
 // the current locale.
-import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
+import { onePlacePercent, typedPercent, wholePercent } from "#lib/utils/formatting.js";
 import {
   WrappedArchetype,
   WrappedDeviceKind,
@@ -166,129 +166,181 @@ export function minutesText(minutes: number, orMore = false): string {
   return `${n} min`;
 }
 
-/** A vessel as the end of "That fills about 40% of ...". */
+/** A vessel, as the label at its brim. */
 export function vesselName(id: VesselId): string {
   switch (id) {
     case "teaspoon":
-      return "a teaspoon";
+      return "Teaspoon";
     case "tablespoon":
-      return "a tablespoon";
+      return "Tablespoon";
     case "espressoCup":
-      return "an espresso cup";
+      return "Espresso cup";
     case "teacup":
-      return "a teacup";
+      return "Teacup";
     case "mug":
-      return "a mug";
+      return "Mug";
     case "teapot":
-      return "a teapot";
+      return "Teapot";
     case "kettle":
-      return "a kettle";
+      return "Kettle";
     case "bucket":
-      return "a bucket";
+      return "Bucket";
   }
 }
 
-/** A landmark as the end of "taller than ...". */
-export function landmarkName(id: WrappedLandmark | undefined): string {
+/**
+ * How much of a vessel the insulin takes: `percent` of it, or more than it holds. Only the bucket,
+ * the largest, can overflow (`vesselFor`).
+ */
+export function vesselLine(id: VesselId, percent: number, overflows: boolean): string {
+  const part = typedPercent(percent);
+  const full = percent >= 100;
   switch (id) {
-    case WrappedLandmark.BasketballHoop:
-      return "a basketball hoop";
-    case WrappedLandmark.LondonBus:
-      return "a London bus";
-    case WrappedLandmark.Giraffe:
-      return "a giraffe";
-    case WrappedLandmark.ChristTheRedeemer:
-      return "Christ the Redeemer";
-    case WrappedLandmark.NiagaraFalls:
-      return "Niagara Falls";
-    case WrappedLandmark.LeaningTowerOfPisa:
-      return "the Leaning Tower of Pisa";
-    case WrappedLandmark.TajMahal:
-      return "the Taj Mahal";
-    case WrappedLandmark.StatueOfLiberty:
-      return "the Statue of Liberty";
-    case WrappedLandmark.BigBen:
-      return "Big Ben";
-    case WrappedLandmark.SydneyHarbourBridge:
-      return "the Sydney Harbour Bridge";
-    case WrappedLandmark.GreatPyramid:
-      return "the Great Pyramid of Giza";
-    case WrappedLandmark.WashingtonMonument:
-      return "the Washington Monument";
-    case WrappedLandmark.EiffelTower:
-      return "the Eiffel Tower";
-    case WrappedLandmark.EmpireStateBuilding:
-      return "the Empire State Building";
-    case WrappedLandmark.BurjKhalifa:
-      return "the Burj Khalifa";
-    default:
-      return "";
+    case "teaspoon":
+      return full ? "That fills a teaspoon." : `That fills about ${part} of a teaspoon.`;
+    case "tablespoon":
+      return full ? "That fills a tablespoon." : `That fills about ${part} of a tablespoon.`;
+    case "espressoCup":
+      return full ? "That fills an espresso cup." : `That fills about ${part} of an espresso cup.`;
+    case "teacup":
+      return full ? "That fills a teacup." : `That fills about ${part} of a teacup.`;
+    case "mug":
+      return full ? "That fills a mug." : `That fills about ${part} of a mug.`;
+    case "teapot":
+      return full ? "That fills a teapot." : `That fills about ${part} of a teapot.`;
+    case "kettle":
+      return full ? "That fills a kettle." : `That fills about ${part} of a kettle.`;
+    case "bucket":
+      if (overflows) return "That is more than a bucket holds.";
+      return full ? "That fills a bucket." : `That fills about ${part} of a bucket.`;
   }
 }
 
-export interface RouteName {
-  /** The end of "more than ...". */
-  phrase: string;
+export interface LandmarkWords {
+  /** The landmark, as the label in the picture. */
+  name: string;
+  /** The sentence that compares the stack with it. */
+  line: string;
+}
+
+/** The words for a landmark; undefined for one a newer API names, which gets no comparison. */
+export function landmarkWords(id: WrappedLandmark | undefined): LandmarkWords | undefined {
+  const words: Record<WrappedLandmark, LandmarkWords> = {
+    [WrappedLandmark.BasketballHoop]: {
+      name: "Basketball hoop",
+      line: "That is taller than a basketball hoop.",
+    },
+    [WrappedLandmark.LondonBus]: { name: "London bus", line: "That is taller than a London bus." },
+    [WrappedLandmark.Giraffe]: { name: "Giraffe", line: "That is taller than a giraffe." },
+    [WrappedLandmark.ChristTheRedeemer]: {
+      name: "Christ the Redeemer",
+      line: "That is taller than Christ the Redeemer.",
+    },
+    [WrappedLandmark.NiagaraFalls]: {
+      name: "Niagara Falls",
+      line: "That is taller than Niagara Falls.",
+    },
+    [WrappedLandmark.LeaningTowerOfPisa]: {
+      name: "Leaning Tower of Pisa",
+      line: "That is taller than the Leaning Tower of Pisa.",
+    },
+    [WrappedLandmark.TajMahal]: { name: "Taj Mahal", line: "That is taller than the Taj Mahal." },
+    [WrappedLandmark.StatueOfLiberty]: {
+      name: "Statue of Liberty",
+      line: "That is taller than the Statue of Liberty.",
+    },
+    [WrappedLandmark.BigBen]: { name: "Big Ben", line: "That is taller than Big Ben." },
+    [WrappedLandmark.SydneyHarbourBridge]: {
+      name: "Sydney Harbour Bridge",
+      line: "That is taller than the Sydney Harbour Bridge.",
+    },
+    [WrappedLandmark.GreatPyramid]: {
+      name: "Great Pyramid of Giza",
+      line: "That is taller than the Great Pyramid of Giza.",
+    },
+    [WrappedLandmark.WashingtonMonument]: {
+      name: "Washington Monument",
+      line: "That is taller than the Washington Monument.",
+    },
+    [WrappedLandmark.EiffelTower]: {
+      name: "Eiffel Tower",
+      line: "That is taller than the Eiffel Tower.",
+    },
+    [WrappedLandmark.EmpireStateBuilding]: {
+      name: "Empire State Building",
+      line: "That is taller than the Empire State Building.",
+    },
+    [WrappedLandmark.BurjKhalifa]: {
+      name: "Burj Khalifa",
+      line: "That is taller than the Burj Khalifa.",
+    },
+  };
+  return id ? words[id] : undefined;
+}
+
+export interface RouteWords {
+  /** The sentence that compares the distance walked with the route. */
+  line: string;
   /** The ends of the trail, when the route goes from one place to another. */
   from?: string;
   to?: string;
 }
 
-function between(from: string, to: string): RouteName {
-  return { phrase: `the distance from ${from} to ${to}`, from, to };
-}
-
-export function routeName(id: WrappedRoute | undefined): RouteName {
-  switch (id) {
-    case WrappedRoute.Marathon:
-      return { phrase: "a marathon" };
-    case WrappedRoute.SydneyToCanberra:
-      return between("Sydney", "Canberra");
-    case WrappedRoute.SydneyToMelbourne:
-      return between("Sydney", "Melbourne");
-    case WrappedRoute.SydneyToBrisbane:
-      return between("Sydney", "Brisbane");
-    case WrappedRoute.SydneyToCairns:
-      return between("Sydney", "Cairns");
-    case WrappedRoute.PerthToSydney:
-      return between("Perth", "Sydney");
-    case WrappedRoute.AucklandToWellington:
-      return between("Auckland", "Wellington");
-    case WrappedRoute.CapeReingaToBluff:
-      return between("Cape Reinga", "Bluff");
-    case WrappedRoute.LondonToBrighton:
-      return between("London", "Brighton");
-    case WrappedRoute.LondonToEdinburgh:
-      return between("London", "Edinburgh");
-    case WrappedRoute.LandsEndToJohnOGroats:
-      return between("Land's End", "John o' Groats");
-    case WrappedRoute.CaminoFrances:
-      return { phrase: "the Camino Francés", from: "Saint-Jean", to: "Santiago" };
-    case WrappedRoute.ParisToRome:
-      return between("Paris", "Rome");
-    case WrappedRoute.LisbonToBerlin:
-      return between("Lisbon", "Berlin");
-    case WrappedRoute.NewYorkToBoston:
-      return between("New York", "Boston");
-    case WrappedRoute.NewYorkToChicago:
-      return between("New York", "Chicago");
-    case WrappedRoute.AppalachianTrail:
-      return { phrase: "the Appalachian Trail", from: "Springer Mountain", to: "Katahdin" };
-    case WrappedRoute.NewYorkToLosAngeles:
-      return between("New York", "Los Angeles");
-    case WrappedRoute.TorontoToMontreal:
-      return between("Toronto", "Montreal");
-    case WrappedRoute.TorontoToVancouver:
-      return between("Toronto", "Vancouver");
-    case WrappedRoute.TokyoToOsaka:
-      return between("Tokyo", "Osaka");
-    case WrappedRoute.ShikokuPilgrimage:
-      return { phrase: "the Shikoku pilgrimage" };
-    case WrappedRoute.SeoulToBusan:
-      return between("Seoul", "Busan");
-    default:
-      return { phrase: "" };
-  }
+/**
+ * The words for the distance walked and the route it passed. A route a newer API names gets the
+ * distance alone.
+ */
+export function routeWords(
+  id: WrappedRoute | undefined,
+  kmWalked: number,
+  kmOfRoute: number
+): RouteWords {
+  const km = numberText(kmWalked);
+  const routeKm = numberText(kmOfRoute);
+  const between = (from: string, to: string): RouteWords => ({
+    line: `That is about ${km} km, more than the distance from ${from} to ${to} (${routeKm} km).`,
+    from,
+    to,
+  });
+  const words: Record<WrappedRoute, RouteWords> = {
+    [WrappedRoute.Marathon]: {
+      line: `That is about ${km} km, more than a marathon (${routeKm} km).`,
+    },
+    [WrappedRoute.SydneyToCanberra]: between("Sydney", "Canberra"),
+    [WrappedRoute.SydneyToMelbourne]: between("Sydney", "Melbourne"),
+    [WrappedRoute.SydneyToBrisbane]: between("Sydney", "Brisbane"),
+    [WrappedRoute.SydneyToCairns]: between("Sydney", "Cairns"),
+    [WrappedRoute.PerthToSydney]: between("Perth", "Sydney"),
+    [WrappedRoute.AucklandToWellington]: between("Auckland", "Wellington"),
+    [WrappedRoute.CapeReingaToBluff]: between("Cape Reinga", "Bluff"),
+    [WrappedRoute.LondonToBrighton]: between("London", "Brighton"),
+    [WrappedRoute.LondonToEdinburgh]: between("London", "Edinburgh"),
+    [WrappedRoute.LandsEndToJohnOGroats]: between("Land's End", "John o' Groats"),
+    [WrappedRoute.CaminoFrances]: {
+      line: `That is about ${km} km, more than the Camino Francés (${routeKm} km).`,
+      from: "Saint-Jean",
+      to: "Santiago",
+    },
+    [WrappedRoute.ParisToRome]: between("Paris", "Rome"),
+    [WrappedRoute.LisbonToBerlin]: between("Lisbon", "Berlin"),
+    [WrappedRoute.NewYorkToBoston]: between("New York", "Boston"),
+    [WrappedRoute.NewYorkToChicago]: between("New York", "Chicago"),
+    [WrappedRoute.AppalachianTrail]: {
+      line: `That is about ${km} km, more than the Appalachian Trail (${routeKm} km).`,
+      from: "Springer Mountain",
+      to: "Katahdin",
+    },
+    [WrappedRoute.NewYorkToLosAngeles]: between("New York", "Los Angeles"),
+    [WrappedRoute.TorontoToMontreal]: between("Toronto", "Montreal"),
+    [WrappedRoute.TorontoToVancouver]: between("Toronto", "Vancouver"),
+    [WrappedRoute.TokyoToOsaka]: between("Tokyo", "Osaka"),
+    [WrappedRoute.ShikokuPilgrimage]: {
+      line: `That is about ${km} km, more than the Shikoku pilgrimage (${routeKm} km).`,
+    },
+    [WrappedRoute.SeoulToBusan]: between("Seoul", "Busan"),
+  };
+  const known = id ? words[id] : undefined;
+  return known ?? { line: `That is about ${km} km.` };
 }
 
 /** The figure a growth slide names, with its thresholds in the story's unit. */

@@ -18,7 +18,7 @@ describe("the list of proposed goals", () => {
     const list = page.getByRole("list", { name: "Proposed goals" });
     await expect.element(list).toBeVisible();
     expect(list.getByRole("listitem").elements()).toHaveLength(2);
-    await expect.element(list.getByRole("listitem").first()).toHaveTextContent("at least 65%");
+    await expect.element(list.getByRole("listitem").first()).toHaveTextContent("At least 65%");
     expect(list.getByRole("button").elements()).toHaveLength(0);
   });
 

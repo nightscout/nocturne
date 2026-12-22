@@ -537,7 +537,7 @@ describe("the goal editor", () => {
     await expect
       .element(sheet.getByTestId("goal-step-note"))
       .toHaveTextContent(
-        "The goal in force (at most 8.9 mmol/L) moves to Past goals. Its record stays."
+        "The goal in force (At most 8.9 mmol/L) moves to Past goals. Its record stays."
       );
     await sheet.getByRole("button", { name: "Set the next step" }).click();
 
@@ -834,7 +834,7 @@ describe("a proposal", () => {
     await expect
       .element(row)
       .toHaveTextContent("Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL.");
-    await expect.element(row).toHaveTextContent("at most 30%");
+    await expect.element(row).toHaveTextContent("At most 30%");
     await expect
       .element(row)
       .toHaveTextContent(`Proposed ${formatMediumDate("2026-11-20T09:00:00Z")}`);
@@ -869,7 +869,7 @@ describe("a proposal", () => {
     await expect
       .element(page.getByTestId("goal-proposal"))
       .toHaveTextContent(
-        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70–180 mg/dL (at least 60%). The next step is at least 65%, for the last 14 days."
+        "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70–180 mg/dL (At least 60%). Next step: At least 65%, for the last 14 days."
       );
   });
 
@@ -883,7 +883,7 @@ describe("a proposal", () => {
     await expect
       .element(confirm)
       .toHaveTextContent(
-        "Time in consensus range, 70–180 mg/dL: At least 65%. The goal in force (at least 60%) moves to Past goals. Its record stays."
+        "Time in consensus range, 70–180 mg/dL: At least 65%. The goal in force (At least 60%) moves to Past goals. Its record stays."
       );
     expect(calls.accept).not.toHaveBeenCalled();
 
@@ -1022,8 +1022,8 @@ describe("a proposal", () => {
     const sheet = page.getByRole("dialog", { name: "Past goals" });
     await sheet.getByText("Record", { exact: true }).click();
     const record = sheet.getByTestId("goal-record");
-    await expect.element(record).toHaveTextContent("Alex Owner declined at most 30%.");
-    await expect.element(record).toHaveTextContent("You proposed at most 30%.");
+    await expect.element(record).toHaveTextContent("Alex Owner declined a goal: At most 30%.");
+    await expect.element(record).toHaveTextContent("You proposed a goal: At most 30%.");
   });
 });
 
