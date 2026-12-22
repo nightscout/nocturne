@@ -155,7 +155,7 @@ internal static class StatusOverrideSpans
     }
 
     internal static Expression<Func<StateSpanEntity, bool>> SpansNamedBy(RecordSelector selector) =>
-        SourceFilter.For<StateSpanEntity>(selector, source => s => s.Source == source);
+        SourceFilter.For<StateSpanEntity>(selector, V4RecordTables.SpansFrom);
 
     /// <summary>The override spans of <paramref name="spans"/> that a status of the snapshots given opened.</summary>
     /// <remarks>

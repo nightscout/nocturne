@@ -173,12 +173,14 @@ public class DataSourceService : IDataSourceService
     /// (<see cref="SourceHandle"/>) so an entry surfaced from a bucket alone can say so — or records
     /// that no contributing table could tell. A state span holds a long device name cut
     /// (<see cref="StateSpan.StoredSource"/>), so its bucket is keyed by the one of <paramref name="devices"/>
-    /// that is stored so, the shortest of several.
+    /// and the other tables' keys that is stored so, the shortest of several.
     /// </summary>
     private async Task<Dictionary<string, TableStats>> GetNonGlucoseStatsAsync(
         DateTime windowStart, DateTime last24HoursDate, IEnumerable<string> devices, CancellationToken ct)
     {
-        var deviceBySpanSource = devices
+        var buckets = await _sourceData.BucketsAsync(windowStart, last24HoursDate, ct);
+        var nameBySpanSource = devices
+            .Concat(buckets.Where(b => b.DataType != SourceDataTypes.StateSpans).Select(b => b.Key).OfType<string>())
             .GroupBy(d => StateSpan.StoredSource(d), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.MinBy(d => d.Length)!, StringComparer.Ordinal);
         var result = new Dictionary<string, TableStats>(StringComparer.OrdinalIgnoreCase);
@@ -211,7 +213,7 @@ public class DataSourceService : IDataSourceService
             }
         }
 
-        foreach (var bucket in await _sourceData.BucketsAsync(windowStart, last24HoursDate, ct))
+        foreach (var bucket in buckets)
             Merge(KeyOf(bucket), new TableStats(
                 bucket.Count, bucket.CountLast24Hours, bucket.Latest, bucket.Oldest, bucket.Handle));
 
@@ -228,7 +230,7 @@ public class DataSourceService : IDataSourceService
 
         string? KeyOf(SourceBucket bucket) =>
             bucket is { DataType: SourceDataTypes.StateSpans, Key: { } source }
-                ? deviceBySpanSource.GetValueOrDefault(source, source)
+                ? nameBySpanSource.GetValueOrDefault(source, source)
                 : bucket.Key;
     }
 

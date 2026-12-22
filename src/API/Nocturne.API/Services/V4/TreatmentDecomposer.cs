@@ -2697,7 +2697,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId == legacyId)
                 .OrderBy(r => LegacyTreatmentTables.CorrelationRank(r.Model))
                 .Select(r => (r.DataSource, r.SyncIdentifier));
-            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => (r.Source, (string?)null));
+            // A span may hold the uploader's own source cut, and the added part keeps the whole of it.
+            var spans = SpanRows.GetValueOrDefault(legacyId, [])
+                .Select(r => (r.Source == StateSpan.StoredSource(uploadedSource) ? uploadedSource : r.Source, (string?)null));
             return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource, edit);
         }
 

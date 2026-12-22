@@ -535,7 +535,8 @@ internal static class V4RecordTables
             .ToList();
     }
 
-    private static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
+    /// <summary>The spans <paramref name="source"/> names, by the form of it a span stores.</summary>
+    internal static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
     {
         var stored = StateSpan.StoredSource(source);
         return s => s.Source == stored;

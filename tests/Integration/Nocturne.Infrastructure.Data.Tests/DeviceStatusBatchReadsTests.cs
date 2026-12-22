@@ -86,6 +86,26 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         next!.Device.Should().Be(device);
     }
 
+    /// <summary>The cut is one character short, so it is also the start of names that are cut to another text.</summary>
+    [Fact]
+    public async Task GetNextMarkAsync_FindsADeviceWhoseNameIsCutBeforeASurrogatePair()
+    {
+        await using var store = await OpenAsync();
+        var start = "loop://pair-".PadRight(49, 'x');
+        var device = start + "\U0001F4F1 phone";
+        await SeedApsAsync(store.Aps, start + "yy", [2, 3]);
+        await SeedApsAsync(store.Aps, start + "zz", [4]);
+        await SeedApsAsync(store.Aps, device, [5]);
+
+        var source = StateSpan.StoredSource(device);
+        var next = await store.Aps.GetNextMarkAsync(source, At(1), before: null, leaving: null, excluded: []);
+        var before = await store.Aps.GetNextMarkAsync(source, At(1), before: At(5), leaving: null, excluded: []);
+
+        source.Should().Be(start);
+        next!.Device.Should().Be(device);
+        before.Should().BeNull("the other two names are cut to other sources");
+    }
+
     [Fact]
     public async Task FindByIdentitiesAsync_MatchesWholeIdentitiesOnly()
     {

@@ -95,17 +95,33 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
             .ToDictionaryAsync(s => s.Id);
     }
 
-    /// <summary>Purges <see cref="Purged"/>, checking that the count shown before it is the count it deletes.</summary>
-    private async Task<long> PurgeAsync()
+    /// <summary>Purges <paramref name="source"/>, checking that the count shown before it is the count it deletes.</summary>
+    private async Task<long> PurgeAsync(string source = Purged)
     {
         var shown = await WithScopeAsync(sp =>
-            sp.GetRequiredService<ISourceOwnedDataReader>().CountsBySourceAsync(Purged, CancellationToken.None));
+            sp.GetRequiredService<ISourceOwnedDataReader>().CountsBySourceAsync(source, CancellationToken.None));
         var result = await WithScopeAsync(sp =>
-            sp.GetRequiredService<IDataSourceService>().DeleteDataSourceDataAsync(Purged));
+            sp.GetRequiredService<IDataSourceService>().DeleteDataSourceDataAsync(source));
 
         result.Success.Should().BeTrue(result.Error);
         result.DeletedCounts.Should().BeEquivalentTo(shown);
         return result.DeletedCounts.GetValueOrDefault(SourceDataTypes.StateSpans);
+    }
+
+    /// <summary>The span is the source's own by its cut name, and the one its status opened.</summary>
+    [Fact]
+    public async Task A_purge_of_a_device_with_a_long_name_counts_its_override_once()
+    {
+        var device = Device.PadRight(80, 'x');
+        var status = Status(device, Start, MongoObjectId.NewObjectId());
+        status.Device = device;
+        var span = Span(status.LegacyId!, Start, Start.AddHours(1));
+        span.Source = StateSpan.StoredSource(device);
+        await StoreAsync(status, span);
+
+        (await PurgeAsync(device)).Should().Be(1);
+
+        (await SpansAsync())[span.Id].DeletedAt.Should().NotBeNull();
     }
 
     [Theory]

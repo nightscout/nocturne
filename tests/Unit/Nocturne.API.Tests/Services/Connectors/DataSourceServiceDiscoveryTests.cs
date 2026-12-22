@@ -305,6 +305,18 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Discovery_CountsTheSpansOfALongDataSourceUnderIt()
+    {
+        var source = RigA.PadRight(80, 'x');
+        SeedBolus(source, null, DateTime.UtcNow);
+        SeedStateSpan(source[..50], DateTime.UtcNow);
+
+        var sources = await DiscoverAsync();
+
+        sources.Should().ContainSingle().Which.DeviceId.Should().Be(source);
+    }
+
+    [Fact]
     public async Task Discovery_LeavesSpansToTheDeviceTheyNameWhole()
     {
         var device = RigA.PadRight(80, 'x');
