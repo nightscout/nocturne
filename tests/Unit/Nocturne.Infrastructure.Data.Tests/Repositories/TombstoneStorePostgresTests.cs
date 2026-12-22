@@ -1,7 +1,9 @@
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -279,6 +281,159 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         (await db.RecreationBlocks.Where(b => b.Key == "system-erased-meal").Select(b => b.RecordTable).ToListAsync())
             .Should().BeEquivalentTo(["boluses", "carb_intakes"], "the user asked for the erasure, whoever deleted the rows");
     }
+
+    /// <summary>
+    /// A deleted device status at <paramref name="at"/>, stored as an APS snapshot, its extras and its sensor state report.
+    /// </summary>
+    private async Task<(StoredTombstone Aps, Guid Extras, Guid Report)> SeedDeletedStatusAsync(Guid tenant, string legacyId, DateTime at)
+    {
+        var correlation = Guid.CreateVersion7();
+        var aps = new ApsSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            LegacyId = legacyId,
+            CorrelationId = correlation,
+            Timestamp = at,
+            AidAlgorithm = "OpenAps",
+            DeletedAt = LongAgo,
+        };
+        var extras = new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlation,
+            Timestamp = at,
+            ExtrasJson = """{"xdripjs":{"state":6}}""",
+            DeletedAt = LongAgo,
+        };
+        var report = Report(tenant, correlation, at);
+        await using var db = Context(tenant);
+        db.ApsSnapshots.Add(aps);
+        db.DeviceStatusExtras.Add(extras);
+        db.SensorStateReports.Add(report);
+        db.Entry(aps).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        db.Entry(extras).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        db.Entry(report).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        await db.SaveChangesAsync();
+        return (new StoredTombstone("aps_snapshots", aps.Id, correlation, DeletedByUser: true), extras.Id, report.Id);
+    }
+
+    private static SensorStateReportEntity Report(Guid tenant, Guid correlation, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CorrelationId = correlation,
+        Timestamp = at,
+        State = "Ok",
+        ReportedField = "xdripjs.state",
+        ReportedValue = "6",
+        DeletedAt = LongAgo,
+    };
+
+    private static Task<bool> EraseStatusAsync(TombstoneStore store, StoredTombstone aps) =>
+        store.DeleteAsync(
+            V3Collection.DeviceStatus, permanent: true, _ => Task.FromResult(false),
+            _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([aps]), CancellationToken.None);
+
+    /// <summary>Which of the status's rows are stored, deleted or not.</summary>
+    private async Task<(bool Aps, bool Extras, bool Report)> StoredAsync(Guid tenant, Guid aps, Guid extras, Guid report)
+    {
+        await using var db = Context(tenant);
+        return (
+            await db.ApsSnapshots.IncludingDeleted().AnyAsync(e => e.Id == aps),
+            await db.DeviceStatusExtras.IncludingDeleted().AnyAsync(e => e.Id == extras),
+            await db.SensorStateReports.IncludingDeleted().AnyAsync(e => e.Id == report));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatus_ErasesItsSensorStateReport()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "erased-status", LongAgo);
+        var (other, otherExtras, otherReport) = await SeedDeletedStatusAsync(tenant, "other-status", LongAgo);
+
+        (await EraseStatusAsync(Store(tenant), aps)).Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((false, false, false));
+        (await StoredAsync(tenant, other.Id, otherExtras, otherReport)).Should().Be((true, true, true), "it is another document");
+        await using var db = Context(tenant);
+        (await db.MutationAuditLog.Where(a => a.EntityId == report && a.Action == TombstoneStore.PermanentDeleteAction)
+                .Select(a => a.ChangesJson).ToListAsync())
+            .Should().ContainSingle().Which.Should().BeNull("the erasure is recorded without its data");
+        (await db.GetBlockingLegacyIdsAsync<ApsSnapshotEntity>(["erased-status"])).DeletedByUser
+            .Should().BeEquivalentTo(["erased-status"], "the status keeps its re-creation block");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusThatFailsOnItsReport_ErasesNeither()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "kept-status", LongAgo);
+        await RefuseReportErasuresForAsync(tenant);
+
+        var erase = () => EraseStatusAsync(Store(tenant), aps);
+
+        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*report erasure refused for the test*");
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+        await using var db = Context(tenant);
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse("the blocks roll back with the erasure");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ARepeatDeleteOfADeviceStatus_KeepsItsSensorStateReport()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "repeat-status", LongAgo);
+
+        (await Store(tenant).DeleteAsync(
+                V3Collection.DeviceStatus, permanent: false, _ => Task.FromResult(false),
+                _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([aps]), CancellationToken.None))
+            .Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+    }
+
+    /// <summary>
+    /// Statuses once stored in one batch can share a correlation id, so a clamped member's erasure must not
+    /// reach a report its clamp hides: that report is of a status the member cannot read.
+    /// </summary>
+    [Fact]
+    public async Task DeleteAsync_PermanentByAClampedMember_ErasesTheReportItCanReadAndNoHiddenOne()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "clamped-status", DateTime.UtcNow.AddHours(-1));
+        var hidden = Report(tenant, aps.CorrelationId!.Value, DateTime.UtcNow.AddDays(-3));
+        await using (var db = Context(tenant))
+        {
+            db.SensorStateReports.Add(hidden);
+            await db.SaveChangesAsync();
+        }
+
+        var clamp = new CategoryReadContext();
+        clamp.ClampMemberHistory();
+        var store = new TombstoneStore(new SuppliedContextFactory(
+            () => TestContexts.Context(database.AppConnectionString, tenant).ReadingFrom(reader: clamp, audit: User())));
+
+        (await EraseStatusAsync(store, aps)).Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((false, false, false));
+        (await StoredAsync(tenant, aps.Id, extras, hidden.Id)).Report.Should().BeTrue();
+    }
+
+    /// <summary>Makes every erasure of a sensor state report of <paramref name="tenant"/> fail in the database.</summary>
+    private Task RefuseReportErasuresForAsync(Guid tenant) =>
+        NpgsqlTestCommands.ExecuteAsync(database.SuperuserConnectionString, $"""
+            CREATE FUNCTION refuse_report_erasure_{tenant:N}() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF OLD.tenant_id = '{tenant}'::uuid THEN
+                    RAISE EXCEPTION 'report erasure refused for the test';
+                END IF;
+                RETURN OLD;
+            END $$;
+            CREATE TRIGGER refuse_report_erasure_{tenant:N} BEFORE DELETE ON sensor_state_reports
+                FOR EACH ROW EXECUTE FUNCTION refuse_report_erasure_{tenant:N}();
+            """);
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };
 }
