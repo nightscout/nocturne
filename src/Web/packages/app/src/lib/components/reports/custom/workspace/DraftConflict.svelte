@@ -51,8 +51,6 @@
   const otherSettings = $derived(
     sameBlocks && mine.title === theirs.title && mine.state !== theirs.state
   );
-  /** The other version, as the differences name it. */
-  const other = $derived(kind === "open" ? `"${theirs.name}"` : "the saved report");
 </script>
 
 <div
@@ -87,7 +85,13 @@
       </li>
     {/if}
     {#if onlyTheirs.length > 0}
-      <li>Only {other} has these blocks: {formatList(onlyTheirs, "unit")}.</li>
+      <li>
+        {#if kind === "open"}
+          Only "{theirs.name}" has these blocks: {formatList(onlyTheirs, "unit")}.
+        {:else}
+          Only the saved report has these blocks: {formatList(onlyTheirs, "unit")}.
+        {/if}
+      </li>
     {/if}
     {#if onlyMine.length > 0}
       <li>Only your changes have these blocks: {formatList(onlyMine, "unit")}.</li>

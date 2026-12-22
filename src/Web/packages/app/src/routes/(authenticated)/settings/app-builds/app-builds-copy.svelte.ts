@@ -161,13 +161,13 @@ export function targetDescription(targetId: string | undefined): string | undefi
   }
 }
 
-/** The name of the GitHub template the target's repository is made from. */
-export function templateName(targetId: string | undefined): string {
+/** The name of the GitHub template the target's repository is made from, when it is known. */
+export function templateName(targetId: string | undefined): string | undefined {
   switch (targetId) {
     case "aaps":
       return "AAPS Builder";
     default:
-      return "build";
+      return undefined;
   }
 }
 
@@ -199,8 +199,12 @@ export function problemText(
       return "The repository is public. Make it private on GitHub.";
     case AppBuildRepositoryProblem.IsTemplate:
       return "The repository is a template repository. Disable the template setting on GitHub.";
-    case AppBuildRepositoryProblem.WrongTemplate:
-      return `The repository was not made from the ${templateName(targetId)} template. Make a new repository from the template.`;
+    case AppBuildRepositoryProblem.WrongTemplate: {
+      const template = templateName(targetId);
+      return template
+        ? `The repository was not made from the ${template} template. Make a new repository from the template.`
+        : "The repository was not made from the correct template. Make a new repository from the template.";
+    }
     default:
       return "The repository did not pass a check.";
   }

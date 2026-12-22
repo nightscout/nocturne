@@ -144,7 +144,9 @@
         <div class="bg-card" data-testid="most-below-hours">
           {@render column(
             "Most time below range",
-            `The hours with the largest share of readings ${low != null ? `under ${bgText(low)} ${bgLabel()}` : "below range"}, among those that went below range on at least ${minimumLowDays} days.`
+            low != null
+              ? `The hours with the largest share of readings under ${bgText(low)} ${bgLabel()}, among those that went below range on at least ${minimumLowDays} days.`
+              : `The hours with the largest share of readings below range, among those that went below range on at least ${minimumLowDays} days.`
           )}
           {#if mostBelow.length > 0}
             <ol class="divide-y">

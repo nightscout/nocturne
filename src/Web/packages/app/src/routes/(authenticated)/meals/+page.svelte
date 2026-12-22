@@ -458,7 +458,11 @@
   onConfirm={handleUnlinkFood}
 >
   {#snippet description()}
-    Remove "{unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? "this food"}" from this meal?
-    The food will remain in your database.
+    {@const name = unlinkTarget?.food.foodName ?? unlinkTarget?.food.note}
+    {#if name}
+      Remove "{name}" from this meal? The food will remain in your database.
+    {:else}
+      Remove this food from this meal? The food will remain in your database.
+    {/if}
   {/snippet}
 </ConfirmDialog>

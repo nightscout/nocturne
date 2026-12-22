@@ -404,8 +404,11 @@
               </Button>
             {/snippet}
             {#snippet description()}
-              Remove {member.name ?? "this member"} from the tenant? They will lose access to all tenant
-              data.
+              {#if member.name}
+                Remove {member.name} from the tenant? They will lose access to all tenant data.
+              {:else}
+                Remove this member from the tenant? They will lose access to all tenant data.
+              {/if}
             {/snippet}
           </ConfirmDialog>
         {/if}
