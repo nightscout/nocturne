@@ -1,6 +1,6 @@
 namespace Nocturne.Widget.Contracts.Live;
 
-/// <summary>How long a hub waits before it connects again. There is no last attempt.</summary>
+/// <summary>How long a hub waits before it connects again, and a failed read before the next. There is no last attempt.</summary>
 public static class LiveRetry
 {
     /// <summary>

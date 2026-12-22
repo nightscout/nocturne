@@ -144,7 +144,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             };
         }
 
-        _ = EnsureLiveAsync();
+        EnsureLive();
         UpdateWidget(widgetId);
     }
 
@@ -186,7 +186,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         switch (verb)
         {
             case "refresh":
-                _live.RequestRead();
+                EnsureLive();
                 UpdateWidget(widgetId);
                 break;
 
@@ -257,7 +257,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             }
         }
 
-        _ = EnsureLiveAsync();
+        EnsureLive();
         UpdateWidget(widgetId);
     }
 
@@ -311,18 +311,13 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     }
 
     /// <summary>
-    /// Starts the live summary if someone is signed in, and asks for a read. Safe to call from every
-    /// activation.
+    /// Starts the live summary if it is stopped, and asks for a read. Runs with no one signed in too: a stored
+    /// credential that cannot be read now looks the same, and the live summary asks for the session again.
     /// </summary>
-    private async Task EnsureLiveAsync()
+    private void EnsureLive()
     {
         try
         {
-            if (!await _credentialStore.HasCredentialsAsync())
-            {
-                return;
-            }
-
             WireLive();
             _live.Start();
             _live.RequestRead();
@@ -814,18 +809,25 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             ["refreshIcon"] = RefreshIcon.DataUri,
         };
 
+        // While reads fail, what has no time of its own on the card stands for the time of the last read.
+        var summaryAge = (long)snapshot.Age.TotalMilliseconds;
+        var summaryStale = TimeAgoHelper.IsStaleMilliseconds(summaryAge);
+
         // Active-alarm banner (suppressed while the alarm is silenced)
         var alarm = summary.Alarm;
         var hasAlarm = alarm is not null && !alarm.IsSilenced;
         data["hasAlarm"] = hasAlarm;
-        data["alarmMessage"] = hasAlarm ? alarm!.Message : "";
+        data["alarmMessage"] = (hasAlarm, summaryStale) switch
+        {
+            (false, _) => "",
+            (true, false) => alarm!.Message,
+            (true, true) => $"{alarm!.Message} (Updated {TimeAgoHelper.FormatMilliseconds(summaryAge)})",
+        };
         data["alarmColor"] = IsUrgentAlarm(alarm) ? "Attention" : "Warning";
 
         // IOB, COB, and trend sparkline for Medium and Large
         if (size is "medium" or "large")
         {
-            // While reads fail, these stand for the time of the last one, and the card shows no time for them.
-            var summaryStale = TimeAgoHelper.IsStaleMilliseconds((long)snapshot.Age.TotalMilliseconds);
             data["iob"] = summary.IobKnown && !summaryStale ? $"{summary.Iob:0.##} U" : "--";
             data["cob"] = summary.CobKnown && !summaryStale ? $"{(int)summary.Cob} g" : "--";
 
@@ -1264,8 +1266,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         try
         {
+            var stopped = _live.StopAsync();
             await _oauthService.SignOutAsync();
-            await _live.StopAsync();
+            await stopped;
             _logger.LogInformation("Signed out successfully");
 
             lock (_widgetLock)

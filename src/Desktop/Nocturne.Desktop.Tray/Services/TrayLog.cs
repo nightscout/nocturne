@@ -2,9 +2,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Nocturne.Desktop.Tray.Services;
 
-/// <summary>Appends to the tray's log file. A line that cannot be written is dropped.</summary>
+/// <summary>
+/// Appends to the tray's log file. A line that cannot be written is dropped. A full file replaces the one kept
+/// before it, so the two together stay under twice <see cref="SizeLimit"/>.
+/// </summary>
 public static class TrayLog
 {
+    private const long SizeLimit = 1024 * 1024;
+
     private static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Nocturne",
@@ -20,7 +25,9 @@ public static class TrayLog
             lock (Gate)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-                File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}\n");
+                if (new FileInfo(LogPath) is { Exists: true, Length: >= SizeLimit })
+                    File.Move(LogPath, LogPath + ".old", overwrite: true);
+                File.AppendAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}\n");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

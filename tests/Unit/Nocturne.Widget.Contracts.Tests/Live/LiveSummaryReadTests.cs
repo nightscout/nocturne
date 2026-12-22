@@ -219,6 +219,59 @@ public class LiveSummaryReadTests
     }
 
     [Fact]
+    public async Task A_read_of_the_session_before_a_restart_is_not_shown()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var before = h.Source.Starts.Count;
+        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = h.Source.Body();
+        h.Source.Answer = () => answer.Task;
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the read to start", () => h.Source.Starts.Count > before);
+
+        h.Source.Answer = null;
+        h.Source.Current = new() { Sgv = 200, Mills = 1 };
+        h.Reads.Clear();
+        await h.Live.RestartAsync();
+        answer.SetResult(old);
+        await h.AdvanceUntilAsync("the new session to be read", () => h.ShownSgv is not null);
+        await h.SettleAsync();
+
+        h.Reads.Should().OnlyContain(r => r.Latest!.Summary.Current!.Sgv == 200);
+    }
+
+    [Fact]
+    public async Task An_event_whose_read_fails_is_shown_without_another_event_or_a_poll()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        h.Reads.Clear();
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException("The server is down"));
+        h.Source.Current = new() { Sgv = 95, Mills = 1 };
+
+        h.Hubs.Data[^1].Raise("create", new { });
+        await h.AdvanceUntilAsync("two reads to fail", () => h.Reads.Count(r => !r.Succeeded) >= 2);
+        h.Source.Answer = null;
+
+        await h.AdvanceUntilAsync("the reading of the event", () => h.ShownSgv == 95);
+    }
+
+    [Fact]
+    public async Task Reads_that_keep_failing_are_made_further_apart()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Hubs.DataUp = h.Hubs.AlarmUp = false;
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException("The server is down"));
+
+        h.Live.Start();
+        await h.AdvanceUntilAsync("six reads", () => h.Source.Starts.Count >= 6);
+
+        var starts = h.Source.Starts.ToList();
+        (starts[5] - starts[4]).Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(29));
+    }
+
+    [Fact]
     public async Task The_poll_reads_while_the_hubs_are_down()
     {
         await using var h = new LiveSummaryHarness(TimeSpan.FromSeconds(60));

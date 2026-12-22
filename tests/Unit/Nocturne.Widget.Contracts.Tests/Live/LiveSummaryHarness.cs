@@ -25,7 +25,7 @@ internal sealed class LiveSummaryHarness : IAsyncDisposable
         Live.ConnectionChanged += Connections.Enqueue;
     }
 
-    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+    public TimerObservingClock Clock { get; } = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
     public FakeSource Source { get; }
     public FakeHubs Hubs { get; } = new();
     public RecordingLogger Log { get; } = new();
@@ -115,6 +115,9 @@ internal sealed class FakeHubs : ILiveHubConnectionFactory
     /// <summary>The hub methods that answer <c>success: false</c>.</summary>
     public ConcurrentDictionary<string, bool> Refused { get; } = new();
 
+    /// <summary>Awaited before each connection is made.</summary>
+    public Task Connecting { get; set; } = Task.CompletedTask;
+
     /// <summary>Awaited before each hub method answers.</summary>
     public Task Answering { get; set; } = Task.CompletedTask;
 
@@ -141,7 +144,9 @@ internal sealed class FakeHub(FakeHubs hubs, string url, Func<Task<string?>> acc
 
     public string Url { get; } = url;
     public Func<Task<string?>> AccessToken { get; } = accessToken;
+    public volatile bool StartAsked;
     public volatile bool Started;
+    public volatile bool JoinAsked;
     public volatile bool Joined;
     public volatile bool Disposed;
     public volatile string? JoinToken;
@@ -150,17 +155,21 @@ internal sealed class FakeHub(FakeHubs hubs, string url, Func<Task<string?>> acc
 
     public void On(string eventName, Action<JsonElement> handler) => _handlers[eventName] = handler;
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var connecting = hubs.Connecting;
+        StartAsked = true;
+        await connecting;
         if (!hubs.IsUp(Url))
-            return Task.FromException(new HttpRequestException("The server is down"));
+            throw new HttpRequestException("The server is down");
         Started = true;
-        return Task.CompletedTask;
     }
 
     public async Task<JsonElement> InvokeAsync(string method, object argument, CancellationToken cancellationToken)
     {
-        await hubs.Answering;
+        var answering = hubs.Answering;
+        JoinAsked = true;
+        await answering;
         var sent = JsonSerializer.SerializeToElement(argument);
         if (sent.TryGetProperty("token", out var token) || sent.TryGetProperty("jwtToken", out token))
             JoinToken = token.GetString();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FluentAssertions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Widget.Contracts.Live;
@@ -31,6 +32,7 @@ public class LiveSummaryConnectionTests
         await using var h = new LiveSummaryHarness();
         await h.ConnectAsync();
         var before = h.Hubs.Data.Count;
+        var reads = h.Source.Starts.Count;
 
         h.Hubs.DataUp = false;
         h.Hubs.Data[^1].Drop();
@@ -43,6 +45,113 @@ public class LiveSummaryConnectionTests
         await h.AdvanceUntilAsync("the missed reading to be read", () => h.ShownSgv == 90);
 
         h.Live.IsConnected.Should().BeTrue();
+        h.Connections.Should().Equal(true, false, true);
+        await h.SettleAsync();
+        h.Source.Starts.Should().HaveCount(reads + 1);
+    }
+
+    [Fact]
+    public async Task Only_a_connection_that_held_for_a_minute_starts_the_waits_from_the_shortest_again()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var timers = new ConcurrentQueue<TimeSpan>();
+        h.Clock.TimerCreated += timer => timers.Enqueue(timer.DueTime);
+
+        for (var i = 0; i < 4; i++)
+            await WaitAfterHoldingAsync(TimeSpan.FromSeconds(5));
+        (await WaitAfterHoldingAsync(TimeSpan.FromSeconds(5))).Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(30));
+        (await WaitAfterHoldingAsync(LiveRetry.StableAfter)).Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(2));
+
+        async Task<TimeSpan> WaitAfterHoldingAsync(TimeSpan held)
+        {
+            h.Clock.Advance(held);
+            var made = h.Hubs.Data.Count;
+            timers.Clear();
+            h.Hubs.Data[^1].Drop();
+            await h.AdvanceUntilAsync(
+                "the next connection to be joined", () => h.Hubs.Data.Count > made && h.Live.IsConnected);
+
+            // The rest are the limits of an attempt and a read, and the spacing of reads, which is 2 s or less.
+            return timers.Where(due => due != LiveSummary.ReadLimit).Max();
+        }
+    }
+
+    [Theory]
+    [InlineData("connect")]
+    [InlineData("join")]
+    public async Task An_attempt_that_never_answers_is_given_up_and_made_again(string step)
+    {
+        await using var h = new LiveSummaryHarness();
+        var never = new TaskCompletionSource().Task;
+        if (step == "connect")
+            h.Hubs.Connecting = never;
+        else
+            h.Hubs.Answering = never;
+
+        h.Live.Start();
+        await Eventually.UntilAsync(
+            "the attempt to hang",
+            () => h.Hubs.Data is [{ } hub, ..] && (step == "connect" ? hub.StartAsked : hub.JoinAsked));
+        h.Hubs.Connecting = h.Hubs.Answering = Task.CompletedTask;
+        await h.AdvanceUntilAsync("the next attempt to be joined", () => h.Live.IsConnected);
+
+        h.Hubs.Data.Should().HaveCount(2);
+        h.Hubs.Data[0].Disposed.Should().BeTrue();
+        h.Log.Warnings.Should().Contain(w => w.Contains("data hub is not joined"));
+    }
+
+    [Fact]
+    public async Task A_restart_during_a_join_connects_with_the_new_session_only()
+    {
+        await using var h = new LiveSummaryHarness();
+        var answering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Hubs.Answering = answering.Task;
+        h.Live.Start();
+        await Eventually.UntilAsync("the join to be asked for", () => h.Hubs.Data is [{ JoinAsked: true }, ..]);
+        var old = h.Hubs.Data[0];
+
+        h.Source.Session = new LiveSession("https://two.example", "token-2");
+        h.Hubs.Answering = Task.CompletedTask;
+        await h.Live.RestartAsync();
+        answering.SetResult();
+        await h.AdvanceUntilAsync("the new session to be joined", () => h.Live.IsConnected);
+
+        old.Disposed.Should().BeTrue();
+        h.Hubs.Data[^1].Url.Should().Be("https://two.example/hubs/data");
+        h.Hubs.Data[^1].JoinToken.Should().Be("token-2");
+        h.Connections.Should().Equal(true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_alarm_of_an_ended_session_is_dropped(bool restarted)
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var old = h.Hubs.Alarm[^1];
+
+        await (restarted ? h.Live.RestartAsync() : h.Live.StopAsync());
+        old.Raise("urgent_alarm", new { title = "Low", message = "55 mg/dL", level = 2 });
+
+        h.Alarms.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stop_is_done_when_it_returns_and_a_start_right_after_it_takes_effect()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var made = h.Hubs.Data.Count;
+
+        var stopped = h.Live.StopAsync();
+        h.Live.LastRead.Should().BeNull();
+        h.Live.IsConnected.Should().BeFalse();
+        h.Live.Start();
+
+        await stopped;
+        await h.AdvanceUntilAsync("the new session to be joined", () => h.Hubs.Data.Count > made && h.Live.IsConnected);
         h.Connections.Should().Equal(true, false, true);
     }
 

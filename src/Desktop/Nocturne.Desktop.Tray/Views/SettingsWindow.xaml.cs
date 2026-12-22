@@ -141,7 +141,9 @@ public sealed partial class SettingsWindow : Window
         else
         {
             AuthIndicator.Fill = new SolidColorBrush(GlucoseRangeHelper.UrgentColor);
-            AuthStatusText.Text = "Not signed in";
+            AuthStatusText.Text = _authService.IsSignedInElsewhere && _settingsService.HasServerUrl
+                ? "Different server. Sign in again."
+                : "Not signed in";
             SignInOutButton.Content = "Sign In";
         }
     }
@@ -160,6 +162,14 @@ public sealed partial class SettingsWindow : Window
             if (!_settingsService.HasServerUrl)
             {
                 AuthStatusText.Text = "Enter a server URL first";
+                return;
+            }
+
+            // The URL is that of the stored credentials again.
+            if (_authService.IsAuthenticated)
+            {
+                UpdateAuthStatus();
+                SettingsSaved?.Invoke(this, EventArgs.Empty);
                 return;
             }
 

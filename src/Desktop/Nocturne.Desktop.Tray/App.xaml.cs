@@ -78,7 +78,8 @@ public partial class App : Application
                 "Nocturne.Tray.DeviceAuth"
             );
 
-            _authService = new OidcAuthService(_settingsService, _credentialStore);
+            _authService = new OidcAuthService(
+                _settingsService, _credentialStore, new TrayLogger<OidcAuthService>());
             _glucoseState = new GlucoseStateService();
             _nocturneClient = new NocturneClient(_settingsService, _authService);
             _live = new LiveSummary(
@@ -128,7 +129,6 @@ public partial class App : Application
             // Wire auth state changes to connect/disconnect
             _authService.AuthStateChanged += OnAuthStateChanged;
 
-            // If we have stored tokens, validate them and connect
             Log($"HasServerUrl={_settingsService.HasServerUrl}");
             if (_settingsService.HasServerUrl && await _credentialStore.HasCredentialsAsync())
             {
@@ -137,7 +137,7 @@ public partial class App : Application
                 if (_authService.IsAuthenticated)
                 {
                     Log("Authenticated, connecting");
-                    await ConnectAsync();
+                    await FollowSessionAsync();
                 }
                 else
                 {
@@ -158,21 +158,52 @@ public partial class App : Application
         }
     }
 
-    private async Task ConnectAsync()
+    /// <summary>
+    /// Makes the live summary run for the server the person is signed in to, or not at all. Runs on the UI thread, and
+    /// forgets the readings of the last server before it waits for anything.
+    /// </summary>
+    private async Task FollowSessionAsync()
     {
-        if (_glucoseState.CurrentReading is null)
+        var serverUrl = _authService.IsAuthenticated ? _settingsService.Settings.ServerUrl : null;
+        var running = _liveServerUrl;
+        _liveServerUrl = serverUrl;
+
+        if (serverUrl is null)
+        {
+            var stopped = _live.StopAsync();
+            _glucoseState.Clear();
+            await stopped;
+        }
+        else if (running is null)
         {
             await _trayIcon.SetConnectingAsync(_settingsService.Settings);
-        }
 
-        _liveServerUrl = _settingsService.Settings.ServerUrl;
-        _live.Start();
+            // A sign-out or another server may have come while the icon was drawn.
+            if (_liveServerUrl == serverUrl)
+            {
+                _live.Start();
+            }
+        }
+        else if (running != serverUrl)
+        {
+            var restarted = _live.RestartAsync();
+            _glucoseState.Clear();
+            await restarted;
+        }
     }
 
     private void OnReadFinished(SummaryRead read)
     {
         if (read is not { Succeeded: true, Latest: { } latest })
         {
+            // The reading on screen is older now.
+            _hiddenWindow.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_glucoseState.CurrentReading is not null)
+                {
+                    OnStateChanged();
+                }
+            });
             return;
         }
 
@@ -216,18 +247,7 @@ public partial class App : Application
     {
         _hiddenWindow.DispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.Normal,
-            async () =>
-            {
-                if (_authService.IsAuthenticated)
-                {
-                    await ConnectAsync();
-                }
-                else
-                {
-                    await _live.StopAsync();
-                    _glucoseState.Clear();
-                }
-            }
+            async () => await FollowSessionAsync()
         );
     }
 
@@ -252,21 +272,18 @@ public partial class App : Application
         var settingsWindow = new SettingsWindow(_settingsService, _authService);
         settingsWindow.SettingsSaved += async (_, _) =>
         {
-            if (!_authService.IsAuthenticated)
+            var wasRunning = _liveServerUrl is not null;
+            await FollowSessionAsync();
+            if (_authService.IsAuthenticated)
             {
-                return;
+                // The chart hours may have changed, and the thresholds and unit are applied by a redraw.
+                _live.RequestRead();
+                OnStateChanged();
             }
-
-            if (_settingsService.Settings.ServerUrl != _liveServerUrl)
+            else if (wasRunning)
             {
-                _liveServerUrl = _settingsService.Settings.ServerUrl;
-                await _live.RestartAsync();
-                _glucoseState.Clear();
+                ShowSettings();
             }
-
-            // The chart hours may have changed, and the thresholds and unit are applied by a redraw.
-            _live.RequestRead();
-            OnStateChanged();
         };
         settingsWindow.BringToFront();
     }
@@ -274,7 +291,6 @@ public partial class App : Application
     private async void OnExitRequested(object? sender, EventArgs e)
     {
         await _live.DisposeAsync();
-        _nocturneClient.Dispose();
         _authService.Dispose();
         _alarmService.Dispose();
         _trayIcon.Dispose();

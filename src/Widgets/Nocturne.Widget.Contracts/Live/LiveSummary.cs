@@ -19,11 +19,15 @@ public sealed record LiveSummaryOptions(string ClientName)
 /// interval. A hub event is only a cue to read: no value is taken from it.
 /// </summary>
 /// <remarks>
-/// <para>Events are raised on a thread-pool thread, so a client with a UI must marshal them. A handler must
-/// return quickly and must not block on <see cref="StopAsync"/> or <see cref="RestartAsync"/>.</para>
+/// <para>Events are raised on a thread-pool thread, so a client with a UI must marshal them. The one exception is
+/// the <see cref="ConnectionChanged"/> of a stop or a restart, which is raised on the caller's thread before the
+/// method returns. A handler must return quickly and must not block on <see cref="StopAsync"/> or
+/// <see cref="RestartAsync"/>.</para>
 /// <para>There is one read at a time, at least <see cref="ReadSpacing"/> after the start of the last. Cues that
 /// arrive meanwhile cause one more read, however many they are. A read ends after <see cref="ReadLimit"/>, so
-/// that is the longest an event waits for the start of the read that shows it.</para>
+/// that is the longest an event waits for the start of the next read.</para>
+/// <para>A failed read is made again without a cue, after the waits of <see cref="LiveRetry"/> but never later than
+/// the next poll, so an event whose read failed is shown by the first read that succeeds.</para>
 /// </remarks>
 public sealed class LiveSummary : IAsyncDisposable
 {
@@ -72,6 +76,8 @@ public sealed class LiveSummary : IAsyncDisposable
         _logger = logger;
     }
 
+    private TimeSpan PollInterval => _options.PollInterval > ReadSpacing ? _options.PollInterval : ReadSpacing;
+
     /// <summary>Raised after every read, failed ones included, so that a display can age what it shows.</summary>
     public event Action<SummaryRead>? ReadFinished;
 
@@ -115,15 +121,17 @@ public sealed class LiveSummary : IAsyncDisposable
     public void RequestRead() => _session?.Cue();
 
     /// <summary>
-    /// Ends both hubs, their retries and the reads, and forgets the last summary. For a sign-out. Waits at most
-    /// <see cref="StopLimit"/>; what is still closing then can no longer raise an event.
+    /// Ends both hubs, their retries and the reads, and forgets the last summary. For a sign-out. It is stopped when
+    /// the method returns: no event of the ended session starts after that, and a start takes effect. The task ends
+    /// when the connections are closed, at most <see cref="StopLimit"/> later.
     /// </summary>
-    public Task StopAsync() => Task.Run(() => SwapAsync(start: false));
+    public Task StopAsync() => SwapAsync(start: false);
 
     /// <summary>
-    /// Replaces the connections and forgets the last summary, for another server or other credentials.
+    /// Replaces the connections and forgets the last summary, for another server or other credentials. As with
+    /// <see cref="StopAsync"/>, the change is made when the method returns.
     /// </summary>
-    public Task RestartAsync() => Task.Run(() => SwapAsync(start: true));
+    public Task RestartAsync() => SwapAsync(start: true);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -133,6 +141,7 @@ public sealed class LiveSummary : IAsyncDisposable
         await StopAsync();
     }
 
+    /// <summary>Everything up to the first await is the swap, and runs before the caller goes on.</summary>
     private async Task SwapAsync(bool start)
     {
         Session? ended;
@@ -174,7 +183,7 @@ public sealed class LiveSummary : IAsyncDisposable
             Join = JoinAlarmsAsync,
         };
 
-        var poll = _options.PollInterval > ReadSpacing ? _options.PollInterval : ReadSpacing;
+        var poll = PollInterval;
         session.Cue();
         session.Run(
             _time.CreateTimer(_ => session.Cue(), null, poll, poll),
@@ -234,9 +243,12 @@ public sealed class LiveSummary : IAsyncDisposable
         try
         {
             long? lastStart = null;
-            var failing = false;
-            while (await session.Cues.WaitToReadAsync(cancellationToken))
+            var failures = 0;
+            while (true)
             {
+                using (CueAfterFailure(session, failures))
+                    await session.Cues.WaitToReadAsync(cancellationToken);
+
                 if (lastStart is { } started)
                 {
                     var rest = ReadSpacing - _time.GetElapsedTime(started);
@@ -246,8 +258,8 @@ public sealed class LiveSummary : IAsyncDisposable
 
                 session.Cues.TryRead(out _);
                 lastStart = _time.GetTimestamp();
-                var fresh = await ReadAsync(failing, cancellationToken);
-                failing = fresh is null;
+                var fresh = await ReadAsync(failures > 0, cancellationToken);
+                failures = fresh is null ? failures + 1 : 0;
                 Publish(session, fresh);
             }
         }
@@ -255,6 +267,17 @@ public sealed class LiveSummary : IAsyncDisposable
         {
             _logger.LogDebug(ex, "Summary reads stopped");
         }
+    }
+
+    /// <summary>Asks for the next read once the wait after <paramref name="failures"/> is over, unless disposed first.</summary>
+    private ITimer? CueAfterFailure(Session session, int failures)
+    {
+        if (failures == 0)
+            return null;
+
+        var wait = LiveRetry.Wait(failures, Random.Shared.NextDouble());
+        return _time.CreateTimer(
+            _ => session.Cue(), null, wait < PollInterval ? wait : PollInterval, Timeout.InfiniteTimeSpan);
     }
 
     private async Task<SummarySnapshot?> ReadAsync(bool failing, CancellationToken cancellationToken)
