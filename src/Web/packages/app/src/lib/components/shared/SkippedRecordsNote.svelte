@@ -9,7 +9,10 @@
     unsupported?: number;
     /** Doses with no insulin and no carbs. */
     emptyDoses?: number;
-    /** Doses an import left out because the source holds the amount in a form Nocturne does not read. */
+    /**
+     * Doses an import left out because the source holds the amount in a form Nocturne does not
+     * read.
+     */
     dosesNotTaken?: number;
     /** Records an import left out because they carry no time of their own. */
     undated?: number;
@@ -17,7 +20,10 @@
     refused?: number;
     /** Records the source holds in a form Nocturne could not read. */
     unreadable?: number;
-    /** Doses a sync did not update because the source holds the amount in a form Nocturne does not read. */
+    /**
+     * Doses a sync did not add or update because the source holds the amount in a form Nocturne
+     * does not read.
+     */
     dosesUnreadable?: number;
     /** Records not added because a record from another source uses their ID. */
     heldByAnotherSource?: number;
@@ -89,8 +95,8 @@
 {#if dosesUnreadable > 0}
   <p class={className}>
     {plural(dosesUnreadable, [
-      "# dose was not updated because Nocturne could not read the amount. An amount from an earlier sync stays.",
-      "# doses were not updated because Nocturne could not read the amounts. Amounts from earlier syncs stay.",
+      "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change.",
+      "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change.",
     ])}
   </p>
 {/if}

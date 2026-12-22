@@ -1791,7 +1791,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.Begin([.. batch.Select(b => b.CorrelationId)]);
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
-        var invalid = await SortInvalidAsync(Writing(batch, stored, echoes, result), batch, stored, result, ct);
+        var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
+        var invalid = await SortInvalidAsync(Writing(batch, stored, echoes, replaceable, result), batch, stored, result, ct);
         var writing = invalid.Writing;
         var devices = await ResolvePumpsAsync(writing, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Values, ct);
@@ -2301,7 +2302,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
     /// treatment with nothing but an unread dose, which loses its other parts. A bolus or carbs under a temp
     /// basal's legacy id writes nothing
-    /// while the temp basal is in force, whether it is stored or an earlier version in the batch; a
+    /// while the temp basal is in force, whether it is stored or an earlier version in the batch, unless it is one of
+    /// <paramref name="replaceable"/> (<see cref="ReplaceableTempBasalsAsync"/>); a
     /// version that replaces it (a note) ends that, as it does when the versions are sent one at a time:
     /// an AAPS that read a temp basal served with insulin holds it as a bolus under the temp basal's
     /// identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing that edit would
@@ -2312,11 +2314,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     private List<BatchTreatment> Writing(
         IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes,
-        TreatmentDecomposition result)
+        IReadOnlySet<string> replaceable, TreatmentDecomposition result)
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
-            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)))
+            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key))
             .Select(k => k.Key)
             .ToHashSet(StringComparer.Ordinal);
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
@@ -2429,6 +2431,39 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 logger.LogWarning("Skipped {Count} treatments from Nightscout whose dose could not be read", Unread);
         }
     }
+
+    /// <summary>
+    /// The legacy ids whose stored temp basal a dose this pull reads may replace: Nightscout changed the temp basal to
+    /// a dose that could not be read, and it was kept only for that (<see cref="StoredFingerprint.KeptForUnread"/>).
+    /// Those this batch changes so are marked first, so a later version is told from a bolus sent straight over a temp
+    /// basal, which <see cref="Writing"/> refuses. It queries only when the pull sends a dose under a temp basal's id.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> ReplaceableTempBasalsAsync(
+        IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes, CancellationToken ct)
+    {
+        if (!NightscoutPull.IsUnderWay)
+            return new HashSet<string>();
+
+        var kinds = stored.Kinds();
+        var doses = batch
+            .Where(t => t.Treatment.Id is { } id && !echoes.Contains(t.Treatment)
+                && kinds.TryGetValue(id, out var held) && held.Contains(typeof(V4Models.TempBasal))
+                && (LeavesTempBasalUnread(t.Treatment)
+                    || t.Classification.Writes<V4Models.Bolus>() || t.Classification.Writes<V4Models.CarbIntake>()))
+            .ToList();
+        if (doses.Count == 0)
+            return new HashSet<string>();
+
+        var unread = doses.Where(t => LeavesTempBasalUnread(t.Treatment)).Select(t => t.Treatment.Id!).ToHashSet(StringComparer.Ordinal);
+        if (unread.Count > 0)
+            await _keys.MarkTempBasalsKeptForUnreadAsync(unread, ct);
+        return await _keys.GetTempBasalsKeptForUnreadAsync(
+            doses.Select(t => t.Treatment.Id!).ToHashSet(StringComparer.Ordinal), ct);
+    }
+
+    /// <summary>Whether <paramref name="treatment"/> is no temp basal and holds insulin that could not be read.</summary>
+    private static bool LeavesTempBasalUnread(Treatment treatment) =>
+        treatment.UnreadDoses.HasFlag(UnreadDoses.Insulin) && !TreatmentTypes.IsTempBasal(treatment.EventType);
 
     /// <summary>
     /// The live rows stored under the batch's legacy ids, one query per table, the span keys among them,
@@ -3664,7 +3699,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </para>
     /// <para>
     /// The row of an unread dose (<see cref="Treatment.UnreadDoses"/>) keeps the fingerprint it was written with, so
-    /// a treatment that holds one is taken as written once any of its rows carries the current fingerprint.
+    /// a treatment that holds one is judged by its other rows (<see cref="WrittenButForUnread"/>).
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
@@ -3695,15 +3730,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             var fingerprint = UpstreamFingerprint(treatment);
-            var prior = (stamped.GetValueOrDefault(id) ?? [])
-                .Where(f => !storedAsSpan || f.OnSpan)
-                .Select(f => f.Fingerprint)
+            var rows = (stamped.GetValueOrDefault(id) ?? [])
+                .Where(f => !storedAsSpan || f.Model == typeof(StateSpan))
                 .ToList();
             if (!stored || UpstreamEditOf(treatment) is not null)
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
-            else if (byFingerprint.ShouldWrite(id, prior, fingerprint) && !WrittenButForUnread(treatment, prior, fingerprint))
+            else if (byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint)
+                && !WrittenButForUnread(treatment, rows, fingerprint))
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
@@ -3715,21 +3750,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Whether <paramref name="treatment"/> holds an unread dose and nothing else is left to write of it, by the
-    /// fingerprints of its stored rows: one carries the current <paramref name="fingerprint"/>, or it writes no row
-    /// and none is stored but those of its unread doses.
+    /// Whether <paramref name="treatment"/> holds an unread dose and nothing else is left to write of it: every one of
+    /// its <paramref name="rows"/> but those it keeps carries the current <paramref name="fingerprint"/>, or there is no
+    /// other and it writes none. A temp basal it keeps counts until it is marked
+    /// (<see cref="ReplaceableTempBasalsAsync"/>).
     /// </summary>
-    private bool WrittenButForUnread(Treatment treatment, IReadOnlyList<string?> prior, string fingerprint)
+    private bool WrittenButForUnread(Treatment treatment, IReadOnlyList<StoredFingerprint> rows, string fingerprint)
     {
-        var unread = treatment.UnreadDoses;
-        if (unread == UnreadDoses.None)
+        if (treatment.UnreadDoses == UnreadDoses.None)
             return false;
-        if (prior.Contains(fingerprint))
-            return true;
 
-        var kept = ((unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None ? 1 : 0)
-            + (unread.HasFlag(UnreadDoses.Carbs) ? 1 : 0);
-        return ClassifyTreatment(treatment).ProducesNothing && prior.Count <= kept;
+        var c = ClassifyTreatment(treatment);
+        var others = rows
+            .Where(r => !c.Keeps.Contains(r.Model)
+                || (r.Model == typeof(V4Models.TempBasal) && LeavesTempBasalUnread(treatment)
+                    && r.Fingerprint != StoredFingerprint.KeptForUnread))
+            .ToList();
+        return others.Count > 0 ? others.All(r => r.Fingerprint == fingerprint) : c.ProducesNothing;
     }
 
     /// <inheritdoc />

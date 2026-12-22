@@ -190,7 +190,7 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
   });
 
-  it("says how many doses were kept because the source's amount could not be read", async () => {
+  it("says how many doses were not taken because the source's amount could not be read", async () => {
     renderDialog({
       dexcom: {
         success: true,
@@ -200,7 +200,9 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect
-      .element(page.getByText(/1 dose was not updated because Nocturne could not read the amount/))
+      .element(
+        page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
+      )
       .toBeVisible();
   });
 

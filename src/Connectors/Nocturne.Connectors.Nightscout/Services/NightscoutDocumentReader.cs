@@ -130,15 +130,25 @@ internal static class UnreadDoseFields
         return Given(document, "insulin") is not null || (Given(document, "amount") is { } amount && !IsZero(amount));
     }
 
-    /// <remarks>The document is asked, since <see cref="Treatment.Absolute"/> and <see cref="Treatment.Rate"/> stand in for each other.</remarks>
+    /// <remarks>
+    ///     The document is asked, since <see cref="Treatment.Absolute"/> and <see cref="Treatment.Rate"/> stand in for each
+    ///     other. A temp basal sent with a length of zero is a cancel, which delivers nothing at any rate.
+    /// </remarks>
     private static bool HoldsUnreadRate(JsonElement document, Treatment treatment)
     {
         if (!TreatmentTypes.IsTempBasal(treatment.EventType))
             return false;
+        if (treatment.DurationInMilliseconds is null or 0 && Given(document, "duration") is { } duration && IsZero(duration))
+            return false;
+        if (Given(document, "absolute") is { } absolute)
+            return !IsRead(absolute);
+        if (treatment.Percent is not null)
+            return false;
 
-        var deciding = Given(document, "absolute") ?? (treatment.Percent is null ? Given(document, "rate") : null);
-        return deciding is { } rate && rate.Deserialize<double?>(UpstreamIdentityJson.ReadOptions) is null;
+        return Given(document, "rate") is { } rate ? !IsRead(rate) : Given(document, "percent") is not null;
     }
+
+    private static bool IsRead(JsonElement value) => value.Deserialize<double?>(UpstreamIdentityJson.ReadOptions) is not null;
 
     /// <summary>The field <paramref name="name"/>, or null when the document has none, or holds a null or blank text there.</summary>
     private static JsonElement? Given(JsonElement document, string name) =>

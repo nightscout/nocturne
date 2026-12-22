@@ -19,7 +19,9 @@ public enum UnreadDoses
     Carbs = 2,
 
     /// <summary>
-    /// The rate of a temp basal, by the field that decides it: <c>absolute</c>, else <c>percent</c>, else <c>rate</c>.
+    /// The rate of a temp basal: an <c>absolute</c> that is not a number or, with no <c>absolute</c>, a <c>percent</c>
+    /// that is not one with no <c>rate</c> that is, or a <c>rate</c> that is not one with no <c>percent</c> that is. Not
+    /// set for a cancel, whose <c>duration</c> is zero.
     /// </summary>
     Rate = 4,
 }

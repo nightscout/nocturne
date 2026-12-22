@@ -302,6 +302,41 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     }
 
     [Fact]
+    public async Task A_temp_basal_changed_to_a_bolus_is_replaced_once_its_insulin_can_be_read()
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, DateTimeOffset.UtcNow.AddHours(-3), t =>
+        {
+            t["eventType"] = "Temp Basal";
+            t["duration"] = 30;
+            t["absolute"] = 0.8;
+            t["enteredBy"] = "Loop";
+        });
+        AddRecentCarbs();
+        await ImportAsync();
+        var before = (await DosesAsync(id)).TempBasals;
+
+        _upstream.Edit(id, t =>
+        {
+            t["eventType"] = "Correction Bolus";
+            t["insulin"] = "2,5";
+            t.Remove("absolute");
+            t.Remove("duration");
+        });
+        await CatchUpAsync();
+        var kept = await DosesAsync(id);
+        kept.TempBasals.Should().ContainSingle().And.Equal(before);
+        kept.Boluses.Should().BeEmpty();
+
+        _upstream.Edit(id, t => t["insulin"] = 2.5);
+        await CatchUpAsync();
+
+        var corrected = await DosesAsync(id);
+        corrected.TempBasals.Should().BeEmpty();
+        corrected.Boluses.Should().ContainSingle().Which.Amount.Should().Be(2.5);
+    }
+
+    [Fact]
     public async Task A_treatment_first_pulled_with_a_dose_that_cannot_be_read_stores_no_zero_in_its_place()
     {
         var id = AddMeal(DateTimeOffset.UtcNow.AddHours(-3));

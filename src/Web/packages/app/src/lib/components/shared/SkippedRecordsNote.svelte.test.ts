@@ -92,7 +92,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "1 dose was not updated because Nocturne could not read the amount. An amount from an earlier sync stays."
+          "1 dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
         )
       )
       .toBeVisible();
@@ -101,7 +101,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "3 doses were not updated because Nocturne could not read the amounts. Amounts from earlier syncs stay."
+          "3 doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
         )
       )
       .toBeVisible();

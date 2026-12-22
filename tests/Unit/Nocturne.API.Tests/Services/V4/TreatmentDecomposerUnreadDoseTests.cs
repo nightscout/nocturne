@@ -167,11 +167,45 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_temp_basal_retyped_as_a_bolus_with_unread_insulin_stays()
+    public async Task An_unread_percent_leaves_the_temp_basal_as_it_is()
+    {
+        var percent = TempBasal(null);
+        percent.Percent = -50;
+        await PullAsync(percent);
+
+        await PullAsync(TempBasal(null, UnreadDoses.Rate));
+
+        (await TempBasalsAsync()).Should().ContainSingle().Which.Percent.Should().Be(-50);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Synthetic note")]
+    public async Task A_temp_basal_changed_to_a_bolus_with_unread_insulin_stays_until_the_insulin_can_be_read(string? notes)
+    {
+        await PullAsync(TempBasal(0.8));
+        var unread = () => Document("Correction Bolus", unread: UnreadDoses.Insulin, notes: notes);
+        (await SelectedAsync(unread())).Should().Be(1);
+        await PullAsync(unread());
+
+        (await TempBasalsAsync()).Should().ContainSingle().Which.Rate.Should().Be(0.8);
+        (await BolusesAsync()).Should().BeEmpty();
+        (await SelectedAsync(unread())).Should().Be(0);
+
+        var corrected = () => Document("Correction Bolus", insulin: 2.5, notes: notes);
+        (await SelectedAsync(corrected())).Should().Be(1);
+        await PullAsync(corrected());
+
+        (await TempBasalsAsync()).Should().BeEmpty();
+        (await BolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(2.5);
+    }
+
+    [Fact]
+    public async Task A_bolus_pulled_straight_over_a_temp_basal_is_refused()
     {
         await PullAsync(TempBasal(0.8));
 
-        await PullAsync(Document("Correction Bolus", unread: UnreadDoses.Insulin));
+        await PullAsync(Document("Correction Bolus", insulin: 2.5));
 
         (await TempBasalsAsync()).Should().ContainSingle().Which.Rate.Should().Be(0.8);
         (await BolusesAsync()).Should().BeEmpty();
@@ -210,6 +244,64 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         (await BolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(2);
         (await CarbsAsync()).Should().BeEmpty();
         (await SelectedAsync(edited())).Should().Be(0);
+    }
+
+    public static TheoryData<string, double?, string?> OnePart => new()
+    {
+        { "Carb Correction", 30, null },
+        { "Note", null, "Synthetic note" },
+    };
+
+    /// <summary>The one row stored is not of the unread dose, so it is one the document leaves out.</summary>
+    [Theory]
+    [MemberData(nameof(OnePart))]
+    public async Task The_only_part_stored_is_removed_when_the_document_becomes_unread_insulin(
+        string eventType, double? carbs, string? notes)
+    {
+        await PullAsync(Document(eventType, carbs: carbs, notes: notes));
+        var edited = () => Document("Correction Bolus", unread: UnreadDoses.Insulin);
+        (await SelectedAsync(edited())).Should().Be(1);
+
+        await PullAsync(edited());
+
+        (await CarbsAsync()).Should().BeEmpty();
+        (await _context.Notes.AsNoTracking().CountAsync()).Should().Be(0);
+        (await SelectedAsync(edited())).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Carbs_a_failed_drop_left_beside_unread_insulin_are_dropped_by_the_next_sync()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30, notes: "Synthetic note"));
+        var edited = () => Document("Meal Bolus", unread: UnreadDoses.Insulin, notes: "Synthetic note");
+        await PullAsync(edited());
+        await _context.CarbIntakes.IgnoreQueryFilters()
+            .ExecuteUpdateAsync(c => c.SetProperty(x => x.DeletedAt, (DateTime?)null));
+        (await CarbsAsync()).Should().ContainSingle();
+
+        (await SelectedAsync(edited())).Should().Be(1);
+        await PullAsync(edited());
+
+        (await CarbsAsync()).Should().BeEmpty();
+        (await BolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(2);
+        (await SelectedAsync(edited())).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_unread_version_that_returns_after_another_is_written_again()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30, notes: "Synthetic note A"));
+        var first = () => Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, notes: "Synthetic note A");
+        await PullAsync(first());
+        await PullAsync(Document("Meal Bolus", insulin: 2.5, unread: UnreadDoses.Carbs, notes: "Synthetic note B"));
+
+        (await SelectedAsync(first())).Should().Be(1);
+        await PullAsync(first());
+
+        (await _context.Notes.AsNoTracking().SingleAsync()).Text.Should().Be("Synthetic note A");
+        (await BolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(2.5);
+        (await CarbsAsync()).Should().ContainSingle().Which.Carbs.Should().Be(45);
+        (await SelectedAsync(first())).Should().Be(0);
     }
 
     /// <summary>A kept row holds its old fingerprint, which alone would have every sync write the document again.</summary>
