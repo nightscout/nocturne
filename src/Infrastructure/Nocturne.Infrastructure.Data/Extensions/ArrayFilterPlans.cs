@@ -37,7 +37,8 @@ internal static class ArrayFilterPlans
     /// <summary>
     /// The shortest list a duplicate lookup (<see cref="LookUpPlannedForAsync"/>) is planned for. Every page of
     /// v1 and v3 records runs one, and on tables with statistics its generic plan searches the same index, so
-    /// there the transaction is pure cost: two round trips and the planning, from about 0.3 ms at 100 ids.
+    /// there the transaction is pure cost: the planning, from about 0.3 ms at 100 ids, and two round trips when
+    /// the lookup is one statement. With more, the one connection open saves what the transaction adds.
     /// Without statistics a list of 100 takes about twice as long generic-planned, and the gap grows with the
     /// list; below it the gain is a few milliseconds.
     /// </summary>
