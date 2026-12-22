@@ -23,7 +23,7 @@ const LOWER_CASE_WORDS = /^[a-z]+[,.;:?!]*\s+\S/;
  * or more as an argument of a `{@render}`. It reads a literal, also through `?:`, `??`, `||` and
  * `&&`. It does not see a text that a constant or a function gives, or one passed as an argument in
  * code. A `@wc-include` or `@wc-ignore` comment on the text, or on code that holds it, takes it
- * out.
+ * out. A `<!-- @wc-ignore -->` or `<!-- @wc-include -->` comment before an element does not.
  */
 export function lowerCaseLabels(path: string, source: string): SentencePart[] {
   const found: SentencePart[] = [];

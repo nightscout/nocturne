@@ -53,7 +53,10 @@ describe("labels that start in lower case", () => {
         .map(
           ({ path, line, text }) => `${relative(SRC, path).replaceAll("\\", "/")}:${line}: ${text}`
         );
-      expect(offences).toEqual([]);
+      expect(
+        offences,
+        "start each text with a capital, put @wc-include before it, or add it to ALLOWED with a reason"
+      ).toEqual([]);
 
       const shown = new Set(labels.map(({ text }) => text));
       const unused = Object.keys(ALLOWED).filter((text) => !shown.has(text));
