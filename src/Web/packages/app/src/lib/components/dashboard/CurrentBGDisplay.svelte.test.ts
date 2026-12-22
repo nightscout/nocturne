@@ -21,7 +21,6 @@ const { now, store, settings } = vi.hoisted(() => {
       currentReadingLoaded: true,
       direction: "Flat",
       demoMode: false,
-      pillsData: { cob: null, basal: null, iob: null, loop: null },
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -39,6 +38,10 @@ const { now, store, settings } = vi.hoisted(() => {
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
+}));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({

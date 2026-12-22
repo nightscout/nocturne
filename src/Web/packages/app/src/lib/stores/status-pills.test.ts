@@ -1,0 +1,286 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  AidAlgorithm,
+  BasalDeliveryOrigin,
+  LoopFailureKind,
+  MissingTherapySetting,
+  OnBoardSource,
+  type V4BasalStatus,
+  type V4LoopStatus,
+  type V4OnBoardDetail,
+  type V4SummaryResponse,
+} from "@nocturne/api-client";
+import { pillsOf } from "./status-pills.svelte";
+
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
+
+const MINUTE = 60_000;
+const NOW = Date.UTC(2026, 5, 14, 9, 30, 0);
+const NO_RECORDS = { boluses: [], carbIntakes: [] };
+
+const pills = (summary: V4SummaryResponse, now = NOW) => pillsOf(summary, NO_RECORDS, now);
+
+const detail = (over: V4OnBoardDetail = {}): V4OnBoardDetail => ({
+  source: OnBoardSource.Algorithm,
+  algorithm: AidAlgorithm.Loop,
+  holdsUntilMills: NOW + 10 * MINUTE,
+  ...over,
+});
+
+const onBoard = (over: V4OnBoardDetail = {}): V4SummaryResponse => ({
+  iob: 2.72,
+  iobKnown: true,
+  iobDetail: detail(over),
+  cob: 15,
+  cobKnown: true,
+  cobDetail: detail(over),
+});
+
+describe("pillsOf with nothing served", () => {
+  it.each([
+    ["no summary", undefined],
+    ["a summary with none of it", {}],
+  ])("shows every pill as unknown for %s", (_name, summary) => {
+    expect(pillsOf(summary, NO_RECORDS, NOW)).toEqual({
+      iob: null,
+      cob: null,
+      basal: null,
+      loop: null,
+      noInsulinActionTime: false,
+      cobMissingSettings: [],
+    });
+  });
+
+  it("passes on why the server has no IOB and COB", () => {
+    const { noInsulinActionTime, cobMissingSettings } = pills({
+      noInsulinActionTime: true,
+      cobMissingSettings: [MissingTherapySetting.CarbRatio],
+    });
+
+    expect(noInsulinActionTime).toBe(true);
+    expect(cobMissingSettings).toEqual([MissingTherapySetting.CarbRatio]);
+  });
+});
+
+describe("IOB and COB pills", () => {
+  it("show the served figures", () => {
+    const { iob, cob } = pills(onBoard({ basalIob: 1.5, device: "phone" }));
+
+    expect(iob).toMatchObject({
+      display: "2.72U",
+      basalIob: 1.5,
+      source: "Loop",
+      device: "phone",
+    });
+    expect(cob).toMatchObject({ display: "15g", source: "Loop" });
+  });
+
+  it("show a real zero as zero", () => {
+    const { iob, cob } = pills({ ...onBoard(), iob: 0, cob: 0 });
+
+    expect(iob?.display).toBe("0.00U");
+    expect(cob?.display).toBe("0g");
+  });
+
+  it("are unknown when the server says so, whatever number it sends", () => {
+    const { iob, cob } = pills({ iob: 0, iobKnown: false, cob: 0, cobKnown: false });
+
+    expect(iob).toBeNull();
+    expect(cob).toBeNull();
+  });
+
+  it("hold through their last instant and are unknown after it", () => {
+    const summary = onBoard();
+    const last = NOW + 10 * MINUTE;
+
+    expect(pills(summary, last).iob).not.toBeNull();
+    expect(pills(summary, last).cob).not.toBeNull();
+    expect(pills(summary, last + 1).iob).toBeNull();
+    expect(pills(summary, last + 1).cob).toBeNull();
+  });
+
+  it.each([
+    [{ algorithm: AidAlgorithm.Trio }, "Trio"],
+    [{ algorithm: AidAlgorithm.Loop }, "Loop"],
+    [{ algorithm: AidAlgorithm.AndroidAps }, "AAPS"],
+    [{ algorithm: AidAlgorithm.IAPS }, "iAPS"],
+    [{ algorithm: AidAlgorithm.OpenAps }, "OpenAPS"],
+    [{ algorithm: AidAlgorithm.Unknown }, "APS"],
+    [{ source: OnBoardSource.Pump, algorithm: undefined }, "Pump"],
+    [{ source: OnBoardSource.Calculated, algorithm: undefined }, "Calculated"],
+  ])("name the source of %o as %s", (over, label) => {
+    const { iob, cob } = pills(onBoard(over));
+
+    expect(iob?.source).toBe(label);
+    expect(cob?.source).toBe(label);
+  });
+
+  it("give the newest bolus and carbs of the last day that have an amount", () => {
+    const at = (minutes: number) => NOW - minutes * MINUTE;
+    const { iob, cob } = pillsOf(
+      onBoard(),
+      {
+        boluses: [
+          { mills: at(-5), insulin: 9 },
+          { mills: at(10), insulin: 0 },
+          { mills: at(90), insulin: 1 },
+          { mills: at(40), insulin: 3 },
+        ],
+        carbIntakes: [{ mills: at(24 * 60), carbs: 30 }],
+      },
+      NOW
+    );
+
+    expect(iob?.lastBolus).toEqual({ mills: at(40), insulin: 3 });
+    expect(cob?.lastCarbs).toBeUndefined();
+  });
+});
+
+describe("basal pill", () => {
+  const basal = (over: V4BasalStatus = {}): V4BasalStatus => ({
+    rate: 1.2,
+    origin: BasalDeliveryOrigin.Algorithm,
+    scheduledRate: 0.9,
+    profileName: "Day",
+    startMills: NOW - 5 * MINUTE,
+    endMills: NOW + 25 * MINUTE,
+    holdsUntilMills: NOW + 25 * MINUTE,
+    ...over,
+  });
+  const scheduled = basal({
+    rate: 0.9,
+    origin: BasalDeliveryOrigin.Inferred,
+    startMills: undefined,
+    endMills: undefined,
+  });
+  const basalInjection = { units: 18, mills: NOW - 9 * 60 * MINUTE, estimatedRate: 0.75 };
+
+  it("shows a running temp basal with its times", () => {
+    expect(pills({ basal: basal() }).basal).toEqual({
+      display: "1.200U/h",
+      scheduledBasal: 0.9,
+      activeProfile: "Day",
+      tempBasal: { rate: 1.2, startTime: NOW - 5 * MINUTE, duration: 30, remaining: 25 },
+    });
+  });
+
+  it("shows a suspended pump as suspended, not as a temp basal of 0", () => {
+    const { basal: pill } = pills({
+      basal: basal({ rate: 0, origin: BasalDeliveryOrigin.Suspended, endMills: undefined }),
+    });
+
+    expect(pill?.display).toBe("0.000U/h");
+    expect(pill?.suspension).toEqual({ startTime: NOW - 5 * MINUTE });
+    expect(pill?.tempBasal).toBeUndefined();
+  });
+
+  it.each([
+    ["the schedule", BasalDeliveryOrigin.Inferred],
+    ["a pump on its schedule", BasalDeliveryOrigin.Scheduled],
+  ])("shows no temp basal for %s", (_name, origin) => {
+    const { basal: pill } = pills({ basal: { ...scheduled, origin } });
+
+    expect(pill?.display).toBe("0.900U/h");
+    expect(pill?.tempBasal).toBeUndefined();
+  });
+
+  it("is unknown once the rate no longer holds", () => {
+    expect(pills({ basal: basal() }, NOW + 25 * MINUTE + 1).basal).toBeNull();
+  });
+
+  it("shows the last dose rather than the schedule's rate", () => {
+    expect(pills({ basal: scheduled, basalInjection }).basal).toEqual({
+      display: "18 U",
+      injection: basalInjection,
+    });
+    expect(pills({ basalInjection }).basal?.injection).toEqual(basalInjection);
+  });
+
+  it("shows a pump's rate rather than the last dose", () => {
+    const { basal: pill } = pills({ basal: basal(), basalInjection });
+
+    expect(pill?.display).toBe("1.200U/h");
+    expect(pill?.injection).toBeUndefined();
+  });
+});
+
+describe("loop pill", () => {
+  const loop = (over: V4LoopStatus = {}): V4LoopStatus => ({
+    algorithm: AidAlgorithm.Loop,
+    cycleMills: NOW,
+    warnFromMills: NOW + 30 * MINUTE,
+    urgentFromMills: NOW + 60 * MINUTE,
+    ...over,
+  });
+  const at = (minutes: number, over: V4LoopStatus = {}) =>
+    pills({ loop: loop(over) }, NOW + minutes * MINUTE).loop;
+
+  it.each([
+    [0, "looping", "none"],
+    [29, "looping", "none"],
+    [30, "warning", "warn"],
+    [59, "warning", "warn"],
+    [60, "warning", "urgent"],
+  ])("with no newer cycle after %i minutes is %s at level %s", (minutes, status, level) => {
+    expect(at(minutes)).toMatchObject({ status, level });
+  });
+
+  it("is enacted until the served instant", () => {
+    const enactedUntilMills = NOW + 15 * MINUTE;
+
+    expect(at(15, { enactedUntilMills })?.status).toBe("enacted");
+    expect(at(16, { enactedUntilMills })?.status).toBe("looping");
+  });
+
+  it("is an error for a cycle that failed, and gives the loop's reason", () => {
+    const failure = LoopFailureKind.Reported;
+
+    expect(at(1, { failure, failureReason: "Missing glucose" })).toMatchObject({
+      status: "error",
+      level: "urgent",
+      failure,
+      failureReason: "Missing glucose",
+    });
+  });
+
+  it("is an error for a command the pump did not receive, though the loop gave no reason", () => {
+    const failure = LoopFailureKind.CommandNotReceived;
+
+    expect(at(1, { failure })).toMatchObject({
+      status: "error",
+      failure,
+      failureReason: undefined,
+    });
+  });
+
+  it("dates the last command by its own time", () => {
+    const mills = NOW - 12 * MINUTE;
+
+    expect(at(0, { enacted: { mills, rate: 0.75, duration: 30 } })?.lastEnacted?.time).toBe(mills);
+  });
+
+  it("gives what the cycle acted on", () => {
+    expect(at(0, { iob: 2.7, cob: 10, eventualBg: 130 })).toMatchObject({
+      lastLoopTime: NOW,
+      iob: 2.7,
+      cob: 10,
+      eventualBG: 130,
+    });
+  });
+
+  it("names Rockit by its data source", () => {
+    const algorithm = AidAlgorithm.OpenAps;
+
+    expect(at(0, { algorithm, dataSource: "rockit" })?.loopName).toBe("Rockit");
+    expect(at(0, { algorithm })?.loopName).toBe("OpenAPS");
+  });
+
+  it.each([
+    [{ rate: 0.75, duration: 30 }, "temp_basal"],
+    [{ rate: 0, duration: 30 }, "temp_basal"],
+    [{ rate: 0, duration: 0 }, "cancel"],
+    [{ rate: 0, duration: 0, bolusVolume: 0.3 }, "bolus"],
+  ])("reads the command %o as %s", (enacted, type) => {
+    expect(at(0, { enacted })?.lastEnacted).toMatchObject({ time: NOW, type, ...enacted });
+  });
+});

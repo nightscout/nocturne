@@ -69,8 +69,27 @@ public sealed class IobCobReader(
     /// <inheritdoc />
     public Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default) =>
         live
-            ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeAsync(at, live: true, ct), LiveCacheDuration, ct)
+            ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeLiveAsync(at, ct), LiveCacheDuration, ct)
             : ComputeAsync(at, live: false, ct);
+
+    /// <inheritdoc />
+    public async Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default)
+    {
+        var reading = await ComputeAsync(now, live: true, ct);
+        if (LaterHeld(now) is null)
+            cache.SetLocal(LiveCacheKey, reading, LiveCacheDuration);
+        return reading;
+    }
+
+    /// <summary>The live reading at <paramref name="at"/>, or the one of a later instant that was cached while it was calculated.</summary>
+    private async Task<IobCobReading> ComputeLiveAsync(long at, CancellationToken ct)
+    {
+        var reading = await ComputeAsync(at, live: true, ct);
+        return LaterHeld(at) ?? reading;
+    }
+
+    private IobCobReading? LaterHeld(long at) =>
+        cache.TryGetLocal<IobCobReading>(LiveCacheKey, out var held) && held!.At > at ? held : null;
 
     private async Task<IobCobReading> ComputeAsync(long at, bool live, CancellationToken ct)
     {
@@ -84,6 +103,7 @@ public sealed class IobCobReader(
         var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
         return new IobCobReading(iob, cob, inputs)
         {
+            At = at,
             InsulinInWindow = insulinInWindow,
             CobMissingSettings = cobMissingSettings,
         };

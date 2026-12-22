@@ -684,6 +684,18 @@ public partial class AnalyticsReadScopeGuardTests
         Predictions = new V4Predictions(),
         Thresholds = new V4GlucoseThresholds { UrgentLow = 55, Low = 70, High = 180, UrgentHigh = 250 },
         BasalInjection = new V4BasalInjectionStatus { Units = 18, EstimatedRate = 0.75 },
+        IobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, BasalIob = 0.4 },
+        CobDetail = new V4OnBoardDetail { Source = OnBoardSource.Calculated },
+        Basal = new V4BasalStatus { Rate = 1.4, Origin = BasalDeliveryOrigin.Algorithm, ScheduledRate = 0.9, ProfileName = "Weekday" },
+        Loop = new V4LoopStatus
+        {
+            Algorithm = AidAlgorithm.Loop,
+            FailureReason = "pump did not answer",
+            EventualBg = 110,
+            Iob = 2,
+            Cob = 20,
+            Enacted = new V4LoopEnacted { Rate = 1.4, Duration = 30 },
+        },
         Trackers = [new V4TrackerStatus()],
     };
 
@@ -754,6 +766,93 @@ public partial class AnalyticsReadScopeGuardTests
         data.IobKnown.Should().BeTrue();
         data.CobKnown.Should().BeTrue();
         data.BasalInjection!.EstimatedRate.Should().Be(0.75);
+    }
+
+    [Fact]
+    public void WidgetSummary_GlucoseOnlyGrant_DropsTheSourcesTheBasalAndTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.GlucoseRead));
+
+        data.IobDetail.Should().BeNull();
+        data.CobDetail.Should().BeNull();
+        data.Basal.Should().BeNull();
+        data.Loop.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsGrant_KeepsTheBasalWithoutTheScheduleAndDropsTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TreatmentsRead));
+
+        data.IobDetail.Should().NotBeNull();
+        data.CobDetail.Should().NotBeNull();
+        data.Basal!.Rate.Should().Be(1.4);
+        data.Basal.ScheduledRate.Should().BeNull();
+        data.Basal.ProfileName.Should().BeNull();
+        data.Loop.Should().BeNull("the loop and the reason it gives for a failure are device data");
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsGrant_DropsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead)).Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead, Scope.TherapyRead))
+            .Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsTheSchedule()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TreatmentsRead, Scope.TherapyRead));
+
+        data.Basal!.ScheduledRate.Should().Be(0.9);
+        data.Basal.ProfileName.Should().Be("Weekday");
+    }
+
+    [Fact]
+    public void WidgetSummary_DevicesOnlyGrant_KeepsTheLoopAndItsCommandWithoutTheInsulinAndCarbsOnBoardAndTheGlucose()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.DevicesRead));
+
+        data.Loop!.FailureReason.Should().Be("pump did not answer");
+        data.Loop.Enacted.Should().NotBeNull();
+        data.Loop.Iob.Should().BeNull();
+        data.Loop.Cob.Should().BeNull();
+        data.Loop.EventualBg.Should().BeNull();
+        data.IobDetail.Should().BeNull();
+        data.CobDetail.Should().BeNull();
+        data.Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TherapyOnlyGrant_DropsTheBasalAndTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TherapyRead));
+
+        data.Basal.Should().BeNull();
+        data.Loop.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_GlucoseTreatmentsAndDevicesGrant_KeepsTheWholeLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(
+            Summary(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead));
+
+        data.Loop!.Iob.Should().Be(2);
+        data.Loop.Cob.Should().Be(20);
+        data.Loop.EventualBg.Should().Be(110);
     }
 
     /// <summary>
@@ -1865,7 +1964,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = Ok(await controller.GetDailyProfile(new LoopAnalysisQuery
         {
-            StartDate = new DateOnly(2024, 1, 1), EndDate = new DateOnly(2024, 5, 31), Compare = LoopAnalysisComparison.Previous,
+            StartDate = new DateOnly(2024, 1, 1),
+            EndDate = new DateOnly(2024, 5, 31),
+            Compare = LoopAnalysisComparison.Previous,
         }));
 
         data.PrimaryRange!.Shortened.Should().BeTrue();
@@ -1887,7 +1988,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = Ok(await controller.GetDailyProfile(new LoopAnalysisQuery
         {
-            StartDate = new DateOnly(2024, 1, 1), EndDate = new DateOnly(2024, 1, 7), Compare = LoopAnalysisComparison.Previous,
+            StartDate = new DateOnly(2024, 1, 1),
+            EndDate = new DateOnly(2024, 1, 7),
+            Compare = LoopAnalysisComparison.Previous,
         }));
 
         data.HistoryClamped.Should().BeTrue();
@@ -2222,8 +2325,12 @@ public partial class AnalyticsReadScopeGuardTests
         Days = [new LoopHealthDay { Date = "2024-06-03" }],
         Activity = new LoopHealthActivity
         {
-            AidActivePercent = 90, PumpUsePercent = 95, CgmActivePercent = 98,
-            ClosedLoop = Share(90), Pump = Share(95), Cgm = Share(98),
+            AidActivePercent = 90,
+            PumpUsePercent = 95,
+            CgmActivePercent = 98,
+            ClosedLoop = Share(90),
+            Pump = Share(95),
+            Cgm = Share(98),
         },
         Cadence = new LoopHealthCadence { LoopGaps = new LoopHealthGaps { Count = 1 }, UnrecordedDelivery = new LoopHealthGaps() },
         ZeroDelivery = new LoopHealthZeroDelivery(),

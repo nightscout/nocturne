@@ -468,6 +468,8 @@ public class IobCalculator(
             Device = reading.Device,
             Mills = reading.IobTime,
             ReportedByDevice = true,
+            DeviceAlgorithm = reading.Algorithm,
+            DeviceHoldsUntil = reading.IobHoldsUntil,
         };
     }
 
