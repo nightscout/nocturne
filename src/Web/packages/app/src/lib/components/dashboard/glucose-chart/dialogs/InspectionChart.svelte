@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { GlucoseThresholds } from "@nocturne/charts/core";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import GlucoseResponseChart from "./GlucoseResponseChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -8,8 +9,8 @@
     glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     centerTime: Date;
     predictionData: PredictionData | null;
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     beforeMs: number;
     afterMs: number;
     label?: string;
@@ -19,8 +20,7 @@
     glucoseData,
     centerTime,
     predictionData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     beforeMs,
     afterMs,
     label,
@@ -50,8 +50,7 @@
       glucoseData={windowedGlucoseData}
       {centerTime}
       {predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       {label}
       {glucoseUnits}
     />

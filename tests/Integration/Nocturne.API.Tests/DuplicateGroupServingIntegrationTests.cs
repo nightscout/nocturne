@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -635,6 +636,88 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         (await db.StateSpans.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.Id == relayId || s.Id == deviceId).Select(s => s.DeletedAt).ToListAsync())
             .Should().HaveCount(2).And.OnlyContain(d => d != null);
+    }
+
+    /// <summary>
+    /// A span treatment is announced as a dose is: a copy reads hide sends nothing, since a span is never
+    /// filled, and one that takes the group over updates the document clients hold.
+    /// </summary>
+    [Theory]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps, false)]
+    [InlineData(DataSources.TidepoolConnector, DataSources.AndroidAps, true)]
+    public async Task A_second_copy_of_a_temporary_target_is_announced_as_reads_serve_it(
+        string firstSource, string secondSource, bool takesOver)
+    {
+        var first = await AnnouncedAsync(TemporaryTarget("5f00000000000000000000e1", firstSource));
+        var second = await AnnouncedAsync(TemporaryTarget("5f00000000000000000000e2", secondSource));
+
+        var served = (await ServedSpansAsync()).Should().ContainSingle().Subject;
+        first.Created.Should().ContainSingle().Which.Id.Should().Be(served.Id);
+        first.Updated.Should().BeEmpty();
+        second.Created.Should().BeEmpty();
+        second.Updated.Where(t => t.Id == served.Id).Should().HaveCount(takesOver ? 1 : 0);
+        second.Updated.Should().HaveCount(takesOver ? 1 : 0);
+    }
+
+    /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
+    [Fact]
+    public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
+    {
+        Treatment Dose(string id, string eventType, string source, double? carbs) => new()
+        {
+            Id = id,
+            EventType = eventType,
+            Mills = AtMills,
+            Insulin = 2.35,
+            Carbs = carbs,
+            DataSource = source,
+        };
+        await AnnouncedAsync(Dose("5f00000000000000000000e3", "Correction Bolus", DataSources.MyLifeConnector, null));
+
+        var told = await AnnouncedAsync(
+            Dose("5f00000000000000000000e4", "Meal Bolus", DataSources.AndroidAps, 24), clamped: true);
+
+        var carbs = (await ServedSpansAsync()).Should().ContainSingle(t => t.Carbs != null).Subject;
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Id.Should().Be(carbs.Id);
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
+    private static Treatment TemporaryTarget(string id, string source) => new()
+    {
+        Id = id,
+        EventType = "Temporary Target",
+        Mills = AtMills,
+        Duration = 60,
+        TargetTop = 110,
+        TargetBottom = 110,
+        DataSource = source,
+    };
+
+    private Task<ServedChanges> AnnouncedAsync(Treatment upload, bool clamped = false) => InScopeAsync(async s =>
+    {
+        if (clamped)
+            s.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+        var told = new ServedChanges();
+        await ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told).CreateTreatmentsAsync([upload]);
+        return told;
+    });
+
+    /// <summary>What a client is told a write changed.</summary>
+    private sealed class ServedChanges : IDataEventSink<Treatment>
+    {
+        public List<Treatment> Created { get; } = [];
+        public List<Treatment> Updated { get; } = [];
+
+        public Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+        {
+            Created.AddRange(created);
+            Updated.AddRange(updated);
+            return Task.CompletedTask;
+        }
     }
 
     private Task<IReadOnlyList<Treatment>> ServedSpansAsync() =>

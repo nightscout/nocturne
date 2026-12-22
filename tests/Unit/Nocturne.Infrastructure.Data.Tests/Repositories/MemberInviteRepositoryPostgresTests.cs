@@ -61,7 +61,7 @@ public class MemberInviteRepositoryPostgresTests(MemberInviteRepositoryPostgresT
             BeforeStatement.WriteOf("tenant_members"), 1,
             async () =>
             {
-                creation = Task.Run(() => new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), Ct));
+                creation = Task.Run(() => new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), maker: null, Ct));
                 await Task.WhenAny(creation, PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, creation));
             },
             readers: true);
@@ -81,11 +81,11 @@ public class MemberInviteRepositoryPostgresTests(MemberInviteRepositoryPostgresT
     public async Task ACreationWhoseCommitReportsFailureStoresTheOneInviteItReturns(TransactionFault at)
     {
         var s = await SeedAsync("lost-commit");
-        await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), Ct);
+        await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), maker: null, Ct);
         var earlier = (await StoredAsync(s)).Single();
         var fault = new FirstTransactionFault(at);
 
-        var created = await new MemberInviteRepository(Contexts(s.Tenant, fault)).CreateAsync(Invite(s), Ct);
+        var created = await new MemberInviteRepository(Contexts(s.Tenant, fault)).CreateAsync(Invite(s), maker: null, Ct);
 
         fault.Fired.Should().BeTrue();
         (await StoredAsync(s)).Should().BeEquivalentTo([earlier, created.Id!.Value]);

@@ -9,6 +9,7 @@ import {
   solidSingleColorFillStops,
   areaY0Accessor,
   fillStopsFor,
+  drawnAreaMode,
 } from "./glucose-gradient-stops";
 import { glucoseRangeStops } from "../colors";
 import { AreaMode, LineColorMode } from "../enums";
@@ -251,5 +252,18 @@ describe("fillStopsFor", () => {
     expect(fillStopsFor(mode, undefined, "#123456", 0.5)).toEqual(
       singleColorFillStops("#123456", 0.5)
     );
+  });
+});
+
+describe("while the thresholds are not known", () => {
+  it.each(Object.values(LineColorMode))("gives a %s line no stops", (mode) => {
+    expect(lineStopsFor(mode, null, axisScale, chartHeight)).toBeUndefined();
+  });
+
+  it("has no deviation area, and keeps the others", () => {
+    expect(areaY0Accessor(AreaMode.Deviation, null)).toBeUndefined();
+    expect(drawnAreaMode(AreaMode.Deviation, null)).toBe(AreaMode.Off);
+    expect(drawnAreaMode(AreaMode.Full, null)).toBe(AreaMode.Full);
+    expect(drawnAreaMode(AreaMode.Deviation, thresholds)).toBe(AreaMode.Deviation);
   });
 });

@@ -3,7 +3,6 @@ using Nocturne.API.Reports;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
@@ -33,7 +32,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly CurrentBasalReader _currentBasal;
     private readonly ITrackerRepository _trackerRepository;
-    private readonly INotificationV1Service _notificationService;
+    private readonly IEngineAlarmRelay _alarms;
     private readonly IGlucoseStatusClassifier _statusClassifier;
     private readonly IAlertRepository _alertRepository;
     private readonly ICategoryReadContext _categoryReadContext;
@@ -67,7 +66,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         InsulinDeliveryReader insulinDelivery,
         CurrentBasalReader currentBasal,
         ITrackerRepository trackerRepository,
-        INotificationV1Service notificationService,
+        IEngineAlarmRelay alarms,
         IGlucoseStatusClassifier statusClassifier,
         IAlertRepository alertRepository,
         ICategoryReadContext categoryReadContext,
@@ -82,7 +81,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         _insulinDelivery = insulinDelivery;
         _currentBasal = currentBasal;
         _trackerRepository = trackerRepository;
-        _notificationService = notificationService;
+        _alarms = alarms;
         _statusClassifier = statusClassifier;
         _alertRepository = alertRepository;
         _categoryReadContext = categoryReadContext;
@@ -93,6 +92,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     public async Task<V4SummaryResponse> GetSummaryAsync(
         int hours = 0,
         bool includePredictions = false,
+        SummaryAlarmViewer? alarmViewer = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -100,6 +100,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         var response = new V4SummaryResponse
         {
             ServerMills = currentTime,
+            AlarmKnown = false,
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
@@ -129,8 +130,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         var trackerInstances = await _trackerRepository.GetActiveInstancesAsync(cancellationToken);
         response.Trackers = TrackerStatusCondenser.Condense(trackerInstances, _time.GetUtcNow().UtcDateTime);
 
-        // Get alarm state
-        await ProcessAlarmStateAsync(response, cancellationToken);
+        if (alarmViewer is not null)
+        {
+            await ReadAlarmAsync(response, alarmViewer, cancellationToken);
+        }
 
         // Include predictions if requested
         if (includePredictions)
@@ -417,50 +420,20 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
     }
 
-    /// <summary>
-    /// Process alarm state from notification service
-    /// </summary>
-    private async Task ProcessAlarmStateAsync(
+    private async Task ReadAlarmAsync(
         V4SummaryResponse response,
+        SummaryAlarmViewer viewer,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            // Get admin notifications which may include active alarms
-            var adminNotifies = await _notificationService.GetAdminNotifiesAsync(
-                null, // No subject filter for alarms
-                cancellationToken
-            );
-
-            if (adminNotifies?.Message?.Notifies?.Any() == true)
-            {
-                // Find the most recent/active notification
-                // Note: AdminNotification doesn't have alarm-specific fields like Level/Group
-                // This is a simplified version - for full alarm support, integrate with the alert system
-                var activeNotification = adminNotifies.Message.Notifies
-                    .OrderByDescending(n => n.LastRecorded)
-                    .FirstOrDefault();
-
-                if (activeNotification != null)
-                {
-                    // Create a basic alarm state from the admin notification
-                    response.Alarm = new V4AlarmState
-                    {
-                        Level = 1, // Default level for admin notifications
-                        Type = "admin",
-                        Message = activeNotification.Title,
-                        TriggeredMills = activeNotification.LastRecorded,
-                        IsSilenced = false,
-                        SilenceExpiresMills = null,
-                    };
-                }
-            }
+            response.Alarm = await _alarms.DisplayedAlarmAsync(viewer.SubjectId, cancellationToken);
+            response.AlarmKnown = true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Error processing alarm state for widget summary");
-            // Alarm state is optional, continue without it
+            _logger.LogWarning(ex, "Error reading the alarm for widget summary");
         }
     }
 

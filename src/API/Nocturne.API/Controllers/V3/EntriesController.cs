@@ -42,7 +42,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
     /// <summary>
     /// Get entries with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors <c>If-None-Match</c> and <c>If-Modified-Since</c>, returning 304 when nothing changed.
+    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -52,7 +52,7 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <remarks>
     /// Supports the full V3 query parameter set: limit, offset, fields, sort, sort$desc, filter,
     /// and <see cref="V3FilterCriteria"/>-based filtering (e.g., <c>type$eq=sgv</c>).
-    /// Conditional requests via If-None-Match and If-Modified-Since are honored, returning 304 when appropriate.
+    /// The if-none-match and if-modified-since query parameters are honored, returning 304 when appropriate; the headers are not read.
     /// Entries are transformed to the V3 response format via <c>ToV3Responses()</c> before being returned.
     /// </remarks>
     /// <response code="200">V3 collection of entries.</response>
@@ -100,7 +100,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
         if (ShouldReturn304(lastModified, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         // Transform entries to V3 response format with computed fields
@@ -145,6 +145,7 @@ public class EntriesController : BaseV3Controller<Entry>
         Response.Headers["ETag"] = FormatCursorETag(entry.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
+        // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(entry.ToV3Response());
     }
 

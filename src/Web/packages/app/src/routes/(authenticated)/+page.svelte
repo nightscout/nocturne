@@ -17,7 +17,6 @@
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
-  import PeoplePage from "#lib/components/people/PeoplePage.svelte";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
@@ -25,6 +24,7 @@
   import LogEventButton from "#lib/components/entries/LogEventButton.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { arrivesWithDocument } from "#lib/utils/served-with-document.js";
   import type { PageData } from "./$types";
 
   const { data }: { data: PageData } = $props();
@@ -36,12 +36,31 @@
   const featureSettings = $derived(uiSettings?.features);
   const realtimeStore = tryGetRealtimeStore();
 
+  // Chart data the document did not wait for arrives behind it.
+  let arrived = $state.raw<{
+    pending: PageData["streamedChartData"];
+    chartData: PageData["initialChartData"];
+  }>();
+  $effect(() => {
+    const pending = data.streamedChartData;
+    if (!pending) return;
+    void arrivesWithDocument(pending).then((chartData) => {
+      if (pending === data.streamedChartData) arrived = { pending, chartData };
+    });
+  });
+  const chartPending = $derived(
+    !!data.streamedChartData && arrived?.pending !== data.streamedChartData
+  );
+  const initialChartData = $derived(
+    data.initialChartData ?? (chartPending ? null : (arrived?.chartData ?? null))
+  );
+
   // Whether we already know this instance has data: server-loaded recent glucose,
   // or anything the realtime feed has surfaced (a live value, or its initial
   // undated most-recent fetch). When it does, the chart renders directly and the
   // first-reading check never runs; only an instance with nothing on hand pays
   // for it.
-  const hasInitialGlucose = $derived((data.initialChartData?.glucoseData?.length ?? 0) > 0);
+  const hasInitialGlucose = $derived((initialChartData?.glucoseData?.length ?? 0) > 0);
   const hasRecentHistory = $derived(realtimeStore?.entries.length ? true : false);
   const currentReadingLoaded = $derived(realtimeStore?.currentReadingLoaded ?? true);
   // A failed glucose read leaves `entries` empty without saying the instance has no readings, so
@@ -74,8 +93,8 @@
   const reserveFloatingAction = $derived(canLogEvents());
 </script>
 
-{#if data.tenantless}
-  <PeoplePage />
+{#if data.PeoplePage}
+  <data.PeoplePage />
 {:else}
   <div
     class="@container p-3 @md:p-6 space-y-3 @md:space-y-6 {reserveFloatingAction
@@ -129,10 +148,10 @@
               {showPredictions}
               initialPredictionsAvailable={data.initialPredictionsAvailable}
               defaultFocusHours={focusHours}
-              initialChartData={data.initialChartData}
+              {initialChartData}
+              initialDataPending={chartPending}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               initialWindowStart={data.initialWindowStart}
-              streamedHistoricalData={data.streamed?.historicalChartData}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
             />

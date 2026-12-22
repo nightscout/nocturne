@@ -19,7 +19,9 @@ namespace Nocturne.API.Services.Auth;
 ///   and the subject's sessions end. The identity stays, so signing in with Apple again reaches the
 ///   same account.</description></item>
 ///   <item><description><c>account-deleted</c>: the identity is removed, since that Apple Account
-///   can never sign in again, and the subject's sessions end.</description></item>
+///   can never sign in again, and the subject's sessions end, in one commit
+///   (<see cref="ISubjectRepository.RemoveDeadOidcIdentityAsync"/>). A failure leaves both as they were
+///   and fails the request, so another notification does all of it.</description></item>
 ///   <item><description><c>email-enabled</c>: the identity's email is updated.
 ///   <c>email-disabled</c> is only logged.</description></item>
 /// </list>
@@ -193,8 +195,13 @@ public class AppleNotificationService(
 
             case AccountDeleted:
             case AccountDelete:
-                await subjects.RemoveDeadOidcIdentityAsync(identity.Id, notification.Type, ct);
-                await EndSessionsAsync(identity, notification.Type, ct);
+                if (await subjects.RemoveDeadOidcIdentityAsync(identity.Id, notification.Type, ct))
+                {
+                    logger.LogInformation(
+                        "Apple {Event} notification for subject {SubjectId}: removed the identity and ended the sessions",
+                        notification.Type, identity.SubjectId);
+                }
+
                 break;
 
             case EmailEnabled when !string.IsNullOrEmpty(notification.Email):

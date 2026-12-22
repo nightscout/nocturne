@@ -57,12 +57,13 @@ public interface ITenantRoleService
     /// Updates a role's name, description, and permissions. Returns null when
     /// <paramref name="tenantId"/> has no role with that ID. A new name whose slug is reserved or
     /// already used by another role of the tenant is refused with <see cref="SaveRoleResult"/>; a
-    /// name that keeps the role's own slug is not. <paramref name="editorSubjectId"/> is the person
+    /// name that keeps the role's own slug is not. <paramref name="editor"/> is the member
     /// making the edit: only an owner may change the permissions of a role a team holds. Null is a caller held to
     /// no membership, which may remove a permission from such a role but not add one.
     /// <paramref name="readPermissions"/> is what the role held when the edit was judged against the
     /// caller, so the write applies only that change to what is stored by then (<see cref="PermissionEdit.Onto"/>).
     /// </summary>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="editor"/> holds less than the request judged the edit on.</exception>
     Task<SaveRoleResult?> UpdateRoleAsync(
         Guid tenantId,
         Guid roleId,
@@ -71,14 +72,17 @@ public interface ITenantRoleService
         List<string> permissions,
         IReadOnlyList<string> readPermissions,
         IReadOnlyCollection<string> granterScopes,
-        Guid? editorSubjectId,
+        CallerStanding? editor,
         CancellationToken ct = default);
 
     /// <summary>
     /// Deletes a role if it is not a system role and has no members assigned. A role ID
     /// belonging to another tenant is reported as not found.
     /// </summary>
-    Task<DeleteRoleResult> DeleteRoleAsync(Guid tenantId, Guid roleId, CancellationToken ct = default);
+    /// <param name="caller">The member who deletes it; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the deletion on.</exception>
+    Task<DeleteRoleResult> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, CancellationToken ct = default);
 
     /// <summary>Creates the default system roles (owner, member, follower) for a newly provisioned tenant.</summary>
     Task SeedRolesForTenantAsync(Guid tenantId, CancellationToken ct = default);

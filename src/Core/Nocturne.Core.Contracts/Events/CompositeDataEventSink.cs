@@ -35,6 +35,14 @@ public class CompositeDataEventSink<T>(
     }
 
     /// <inheritdoc />
+    public async Task OnServedChangedAsync(
+        IReadOnlyList<T> created, IReadOnlyList<T> updated, CancellationToken ct = default)
+    {
+        foreach (var sink in _sinks)
+            await InvokeAsync(sink, s => s.OnServedChangedAsync(created, updated, ct), ct);
+    }
+
+    /// <inheritdoc />
     public async Task OnDeletedAsync(T? item, CancellationToken ct = default)
     {
         foreach (var sink in _sinks)

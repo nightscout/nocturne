@@ -3,8 +3,8 @@
  *
  * Prefer the tenant's own thresholds: the backend owns them and ships them with the data
  * (`ChartData.thresholds`, `Actogram.thresholds`). Pass those through `resolveChartThresholds` so a
- * partial or absent payload falls back here. `FALLBACK_GLUCOSE_THRESHOLDS` is for surfaces that
- * have no access to them at all, and is the only hardcoded set in the app.
+ * partial payload falls back here. `FALLBACK_GLUCOSE_THRESHOLDS` is for surfaces that have no
+ * access to them at all, and is the only hardcoded set in the app.
  */
 
 import type { ChartThresholdsDto } from "./dto.js";
@@ -34,10 +34,21 @@ export const FALLBACK_GLUCOSE_THRESHOLDS: GlucoseThresholds = {
  * absent: the API sends 0 for a tenant with no profile yet and an all-zero DTO to a caller without
  * glucose read, and 0 would collapse the buckets onto each other. The targets are the backend's
  * call, so any value it sends is kept.
+ *
+ * Null is not an absent cut-point: it says the person's thresholds are not known (their read is out
+ * or failed), and stays null. A chart then draws no range and no range colour, since the fallbacks
+ * would read as the person's own.
  */
 export function resolveChartThresholds(
+  supplied?: ChartThresholdsDto | Partial<ChartThresholds>
+): ChartThresholds;
+export function resolveChartThresholds(
+  supplied: ChartThresholdsDto | Partial<ChartThresholds> | null | undefined
+): ChartThresholds | null;
+export function resolveChartThresholds(
   supplied?: ChartThresholdsDto | Partial<ChartThresholds> | null
-): ChartThresholds {
+): ChartThresholds | null {
+  if (supplied === null) return null;
   return {
     veryLow: supplied?.veryLow || FALLBACK_GLUCOSE_THRESHOLDS.veryLow,
     low: supplied?.low || FALLBACK_GLUCOSE_THRESHOLDS.low,

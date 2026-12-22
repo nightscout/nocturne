@@ -275,6 +275,10 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         _events.Verify(e => e.OnUpdatedAsync(
             It.Is<Treatment>(t => t.Location == "Side Left Upper Thigh" && t.Arrow == "Up Left"),
             It.IsAny<CancellationToken>()), Times.Once);
+        _events.Verify(e => e.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 1),
+            It.IsAny<CancellationToken>()), Times.Once);
         _events.VerifyNoOtherCalls();
     }
 
@@ -321,6 +325,10 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
 
         _events.Verify(e => e.OnUpdatedAsync(
             It.Is<Treatment>(t => t.Location == null && t.Arrow == null), It.IsAny<CancellationToken>()), Times.Once);
+        _events.Verify(e => e.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 1),
+            It.IsAny<CancellationToken>()), Times.Once);
         _events.VerifyNoOtherCalls();
     }
 

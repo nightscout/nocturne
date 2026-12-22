@@ -126,7 +126,7 @@ public sealed class RelayDiscordNoticeSweep(
         var sweep = new Sweep(
             Carried: health.State != RelayHealthState.NotConnected && record is not { Withdrawn: true },
             Relayed: health.IsRelayedPlatform(RelayProtocol.DiscordPlatform),
-            RelayLinks: chat.Snapshot().Discord?.Links.ToHashSet(StringComparer.Ordinal),
+            RelayLinks: chat.Discord?.Links.ToHashSet(StringComparer.Ordinal),
             Now: time.GetUtcNow());
 
         var seen = new HashSet<Guid>();

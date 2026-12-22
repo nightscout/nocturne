@@ -101,7 +101,7 @@ public partial class TeamAccessEndPostgresTests
         Func<Task> edit = async () => edited = await EditAsync(site, team, new TeamAccessTerms([site.ViewerRole, night], false, null));
         Func<Task> editRole = async () => roleEdited = await TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
-            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.MembersManage]), site.Owner, Now, Ct);
+            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.MembersManage]), OwnerEdits(site), Now, Ct);
         await RaceAsync(site, holder => holder.LockTenantOwnersAsync(site.Tenant, Ct), editFirst ? edit : editRole, editFirst ? editRole : edit);
 
         if (editFirst)

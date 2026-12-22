@@ -16,7 +16,7 @@ import {
   GLUCOSE_CHART_FETCH_HOURS,
 } from "#lib/stores/appearance-store.svelte.js";
 import { resolveChartThresholds } from "@nocturne/charts/core";
-import { mergeChartData, replaceWindow } from "#lib/utils/chart-data-merge.js";
+import { replaceWindow } from "#lib/utils/chart-data-merge.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { stableBy } from "#lib/utils/stable-by.js";
 import { mergeRealtimeGlucose } from "./merge-glucose";
@@ -39,9 +39,10 @@ export interface ChartDataEngineOptions {
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
   initialChartData?: TransformedChartData | null;
+  /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
+  initialDataPending?: boolean;
   /** Where `initialChartData`'s window starts, in ms; adopting a reload replaces from here. */
   initialWindowStart?: number;
-  streamedHistoricalData?: Promise<TransformedChartData | null>;
   externalPredictionData?: PredictionData | null;
   enablePredictions?: boolean;
   /**
@@ -75,7 +76,6 @@ export interface ChartDataEngineOptions {
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
-// Equals INITIAL_HOURS in routes/(authenticated)/+page.server.ts.
 const RECENT_REFRESH_HOURS = 6;
 const RECENT_REFRESH_DEBOUNCE_MS = 2000;
 const RECENT_REFRESH_FALLBACK_MS = FIVE_MINUTES_MS;
@@ -136,7 +136,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         : "unavailable"
   );
   const predictionServiceAvailable = $derived(predictionServiceStatus === "available");
-  let processedHistoricalPromise = $state<Promise<TransformedChartData | null> | null>(null);
 
   // ---- Time ranges ----
   const nowMinute = $derived(Math.floor(realtimeStore.now / 60000) * 60000);
@@ -275,39 +274,10 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     };
   });
 
-  // Handle streamed historical data when available
-  $effect(() => {
-    if (
-      !options.streamedHistoricalData ||
-      options.streamedHistoricalData === processedHistoricalPromise
-    )
-      return;
-
-    const currentPromise = options.streamedHistoricalData;
-    let cancelled = false;
-
-    currentPromise
-      .then((historicalData) => {
-        if (!cancelled && historicalData && serverChartData) {
-          serverChartData = mergeChartData(serverChartData, historicalData);
-          processedHistoricalPromise = currentPromise;
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error("Failed to load historical chart data:", err);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  // Skip if we already have initial data from SSR streaming
+  // Skip if we already have initial data from SSR
   $effect(() => {
     if (realtimeOnly) return;
-    if (options.initialChartData && untrack(() => serverChartData)) return;
+    if (options.initialChartData || options.initialDataPending) return;
 
     const range = stableFetchRange;
     if (!range) return;

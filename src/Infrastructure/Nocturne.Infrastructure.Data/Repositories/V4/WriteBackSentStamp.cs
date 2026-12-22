@@ -111,9 +111,9 @@ internal sealed class WriteBackSentStamp
 
     /// <summary>
     /// Takes the lock <see cref="RunAsync"/> stamps under, for a write that carries what a row stores over to
-    /// a row that replaces it, so no stamp commits between the read and the write and is lost. A stamp takes
-    /// no other advisory lock but writes rows under this one, so a writer may take it after its own advisory
-    /// locks, and must take it before it writes a row.
+    /// a row that replaces it, or clears it, so no stamp commits between the read and the write and is lost, or
+    /// lands after the clear. A stamp takes no other advisory lock but writes rows under this one, so a writer
+    /// may take it after its own advisory locks, and must take it before it writes a row.
     /// </summary>
     public static Task LockAsync(NocturneDbContext db, CancellationToken ct) =>
         db.LockForTransactionAsync(LockClass, db.TenantId, ct);

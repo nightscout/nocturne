@@ -27,9 +27,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// <c>/illness</c>, <c>/travel</c>, <c>/activities</c>) are thin wrappers that pre-filter
 /// <see cref="IStateSpanService.GetStateSpansAsync"/> by <see cref="StateSpanCategory"/>.
 ///
-/// Every read shares the caching posture argued at <see cref="GetStateSpans"/>. <c>GET /</c>, the
-/// category sub-routes and <c>GET /{id}</c> are annotated with <c>RemoteQueryAttribute</c>;
-/// create, update, and delete use <c>RemoteCommandAttribute</c> with cache invalidation hints.
+/// Every read shares the caching posture argued at <see cref="GetStateSpans"/>.
 /// </remarks>
 /// <seealso cref="IStateSpanService"/>
 /// <seealso cref="StateSpan"/>
@@ -78,7 +76,6 @@ public class StateSpansController : ControllerBase
     /// </remarks>
     [HttpGet]
     [ScopeDecidedBy(typeof(StateSpanReadScopeGuard))]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -119,7 +116,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("pump-modes")]
     [RequireScope(Scope.DevicesRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -137,7 +133,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("connectivity")]
     [RequireScope(Scope.DevicesRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -155,7 +150,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("overrides")]
     [RequireScope(Scope.TreatmentsRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -173,7 +167,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("temporary-targets")]
     [RequireScope(Scope.TreatmentsRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -191,7 +184,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("exercise")]
     [RequireScope(Scope.TreatmentsRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -209,7 +201,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("illness")]
     [RequireScope(Scope.TreatmentsRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -227,7 +218,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("travel")]
     [RequireScope(Scope.TreatmentsRead)]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -321,7 +311,6 @@ public class StateSpansController : ControllerBase
     /// </summary>
     [HttpGet("{id}")]
     [ScopeDecidedBy(typeof(StateSpanReadScopeGuard))]
-    [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     public async Task<ActionResult<StateSpan>> GetStateSpan(string id, CancellationToken cancellationToken = default)
@@ -338,8 +327,9 @@ public class StateSpansController : ControllerBase
     /// <remarks>
     /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
     /// `source` that a person moved to another category, only the start, end and state are written. Over a span
-    /// of another source, nothing is written and the request is refused with `409 Conflict`. A span that ends
-    /// before it starts is refused with `400 Bad Request` and the code `state_span_ends_before_start`.
+    /// of another source, nothing is written and the request is refused with `409 Conflict`. A span with no
+    /// `startMills` is refused with `400 Bad Request`. A span that ends before it starts is refused with
+    /// `400 Bad Request` and the code `state_span_ends_before_start`.
     /// </remarks>
     [HttpPost]
     [RemoteCommand]
@@ -364,7 +354,7 @@ public class StateSpansController : ControllerBase
         {
             Category = request.Category,
             State = request.State,
-            StartTimestamp = request.StartMills.ToUtcDateTime(),
+            StartTimestamp = request.StartMills!.Value.ToUtcDateTime(),
             EndTimestamp = request.EndMills.HasValue ? request.EndMills.Value.ToUtcDateTime() : null,
             Source = request.Source ?? "manual",
             Metadata = request.Metadata,
@@ -520,11 +510,15 @@ public class StateSpansController : ControllerBase
     [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<StateSpanBulkRestoreResult>> BulkRestoreStateSpans(
         [FromBody] string[] ids, CancellationToken cancellationToken = default)
     {
+        if (await this.ValidateEachAsync(ids, "State span id", cancellationToken) is { } rejected)
+            return rejected;
+
         var deleted = await _stateSpanService.ResolveDeletedAsync(ids, cancellationToken);
         var missingScope = StateSpanWriteScopeGuard.FindMissingScope(
             HttpContext.GetGrantedScopes(), deleted.Values.Select(d => d.Category).Distinct().ToArray());
@@ -565,7 +559,9 @@ public class CreateStateSpanRequest
 {
     public StateSpanCategory Category { get; set; }
     public string? State { get; set; }
-    public long StartMills { get; set; }
+
+    /// <summary>When the span starts, in Unix milliseconds. Required.</summary>
+    public long? StartMills { get; set; }
     public long? EndMills { get; set; }
     public string? Source { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }
