@@ -74,7 +74,7 @@ public sealed record ConnectorHealthUpdate(
 /// version stored, which cannot be run again.
 /// </param>
 /// <param name="Revision">How many times the record has been written since it was stored.</param>
-/// <param name="Interruptions">The runs in a row that died part way through a connector, with none finished since.</param>
+/// <param name="Interruptions">The runs in a row that were cut off part way through a connector and could not store it.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,

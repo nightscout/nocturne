@@ -8,8 +8,8 @@ namespace Nocturne.API.Services.Connectors;
 /// </summary>
 /// <remarks>
 /// A reset stores its own status and position, failure included, so the ledger row carries no cursor
-/// and a failed reset ends rather than being retried. A run the host stops throws, which leaves the row
-/// due for whichever process claims it next. A reset that waits for a busy connector ends its run and
+/// and a failed reset ends rather than being retried. A run the host stops leaves the row due for
+/// whichever process claims it next. A reset that waits for a busy connector ends its run and
 /// comes due again, so it holds none of the <see cref="MaxConcurrency"/> slots while it waits.
 /// </remarks>
 internal sealed class ConnectorCursorResetJob(IConnectorCursorResetJobService resets) : IScheduledJob

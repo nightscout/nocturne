@@ -17,18 +17,27 @@ namespace Nocturne.API.Services.Connectors;
 /// </para>
 /// <para>
 /// A run that is stopped puts its connector back to pending. A connector found running at the start
-/// therefore belongs to a run that died, and after <see cref="MaxInterruptions"/> of those in a row the
-/// reset ends, since a connector that brings the process down would do so for ever.
+/// therefore belongs to a run that could not store how it ended: its process died, or the store failed.
+/// After <see cref="MaxInterruptions"/> of those in a row the reset ends, since a connector that brings
+/// the process down, or a result that cannot be stored, would do so for ever.
+/// </para>
+/// <para>
+/// The host's stop ends a run as soon as it is announced, not when the job scheduler is stopped: open
+/// requests are waited for in between, and can leave no time to store the connector.
 /// </para>
 /// </remarks>
 internal sealed class ConnectorResetRun(
-    ConnectorResetJobRecord record, IConnectorResetJobRepository records, TimeProvider time, ILogger logger)
+    ConnectorResetJobRecord record, IConnectorResetJobRepository records, TimeProvider time, ILogger logger,
+    CancellationToken hostStopping)
 {
     /// <summary>How often a run reads its record, which is how it learns of a cancel made in another process.</summary>
     internal static readonly TimeSpan CancelPoll = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a reset waits before it tries the connectors another sync held.</summary>
-    internal static readonly TimeSpan BusyRetry = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// How long a reset waits for its next run when this one left it live: until a connector another sync
+    /// held is free, or until this process, which would claim it again, is gone.
+    /// </summary>
+    internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
 
     internal const int MaxInterruptions = 3;
 
@@ -60,14 +69,17 @@ internal sealed class ConnectorResetRun(
 
     /// <summary>Runs the reset from its record.</summary>
     /// <returns>When to run the reset again, or null when it has ended.</returns>
-    /// <exception cref="OperationCanceledException"><paramref name="ct"/> stopped the run; the reset is still live.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="ct"/> stopped the run; the reset is still live. The host's stop alone does not throw,
+    /// since the job scheduler would record a failed attempt.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The record was written by another holder. This run stored nothing after that, and the next one
     /// goes on from the record.
     /// </exception>
     public async Task<DateTimeOffset?> ExecuteAsync(IConnectorCursorResetService engine, CancellationToken ct)
     {
-        using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, _ended.Token);
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, hostStopping, _ended.Token);
         using var watch = CancellationTokenSource.CreateLinkedTokenSource(running.Token);
         var watching = WatchAsync(watch.Token);
         try
@@ -79,11 +91,13 @@ internal sealed class ConnectorResetRun(
             logger.LogDebug(ex, "Connector cursor reset job {JobId} stopped because its record has ended", _record.Id);
             return null;
         }
-        catch (Exception) when (ct.IsCancellationRequested)
+        catch (Exception ex) when (ct.IsCancellationRequested || (hostStopping.IsCancellationRequested && !_storing))
         {
-            if (Requeue())
-                await StoreAsync();
-            throw;
+            logger.LogDebug(ex, "Connector cursor reset job {JobId} stopped before its end", _record.Id);
+            var live = await PutBackAsync();
+            if (ct.IsCancellationRequested)
+                throw;
+            return live ? time.GetUtcNow() + RetryDelay : null;
         }
         catch (Exception ex) when (!_storing)
         {
@@ -107,7 +121,7 @@ internal sealed class ConnectorResetRun(
             if (_record.Interruptions >= MaxInterruptions)
             {
                 logger.LogError(
-                    "Connector cursor reset job {JobId} died with its process {Count} times; giving it up",
+                    "Connector cursor reset job {JobId} was cut off {Count} times in a row before it could store its connector; giving it up",
                     _record.Id, _record.Interruptions);
                 await EndAsync(ConnectorResetJobState.Interrupted, ConnectorResetJobStates.InterruptedMessage);
                 return null;
@@ -135,6 +149,11 @@ internal sealed class ConnectorResetRun(
             await StoreAsync();
 
             var result = await engine.ResetConnectorAsync(name, request.From, request.DataTypes, ct);
+
+            // A stop can surface as a failure of the connector, which would then not be reset again.
+            if (!result.Success)
+                ct.ThrowIfCancellationRequested();
+
             if (result.AlreadyRunning)
             {
                 _connectors[i] = new ConnectorResetConnectorProgress { ConnectorName = name };
@@ -155,7 +174,7 @@ internal sealed class ConnectorResetRun(
         }
 
         if (_connectors.Any(c => c.State == ConnectorResetConnectorState.Pending))
-            return time.GetUtcNow() + BusyRetry;
+            return time.GetUtcNow() + RetryDelay;
 
         if (_connectors.Any(c => c.State == ConnectorResetConnectorState.Failed))
             await EndAsync(ConnectorResetJobState.Failed, FailedCode);
@@ -174,6 +193,22 @@ internal sealed class ConnectorResetRun(
 
         _connectors[index] = _connectors[index] with { State = ConnectorResetConnectorState.Pending };
         return true;
+    }
+
+    /// <summary>Stores the connector the run was stopped in as pending.</summary>
+    /// <returns>Whether the reset is still live.</returns>
+    private async Task<bool> PutBackAsync()
+    {
+        try
+        {
+            if (Requeue())
+                await StoreAsync();
+            return true;
+        }
+        catch (OperationCanceledException) when (_ended.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private Task EndAsync(ConnectorResetJobState state, string? errorMessage)

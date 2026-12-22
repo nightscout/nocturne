@@ -76,7 +76,7 @@ public class ConnectorResetJobEntity
     [Column("revision")]
     public int Revision { get; set; }
 
-    /// <summary>The runs in a row that died part way through a connector, with none finished since.</summary>
+    /// <summary>The runs in a row that were cut off part way through a connector and could not store it.</summary>
     [Column("interruptions")]
     public int Interruptions { get; set; }
 }

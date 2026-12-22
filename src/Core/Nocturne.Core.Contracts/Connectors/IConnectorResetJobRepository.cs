@@ -12,8 +12,9 @@ namespace Nocturne.Core.Contracts.Connectors;
 /// read across tenants on a platform context.
 /// </para>
 /// <para>
-/// A job that has ended is never written again. <see cref="AdvanceAsync"/> writes only over the
-/// revision its caller last saw, so a holder whose lease was lost cannot overwrite the next one.
+/// No method here writes a job that has ended. An older version beside this one writes without that
+/// check, and only to jobs it started itself. <see cref="AdvanceAsync"/> writes only over the revision its
+/// caller last saw, so a holder whose lease was lost cannot overwrite the next one.
 /// </para>
 /// </remarks>
 public interface IConnectorResetJobRepository

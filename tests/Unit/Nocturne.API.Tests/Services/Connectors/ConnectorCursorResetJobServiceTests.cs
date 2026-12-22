@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Models;
@@ -28,6 +29,7 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
     private readonly TimerObservingClock _clock = new(Start);
     private readonly SqliteTestDatabase _db;
     private readonly ConnectorResetJobRepository _records;
+    private readonly ApplicationLifetime _host = new(NullLogger<ApplicationLifetime>.Instance);
     private readonly FakeEngine _engine;
     private readonly ServiceProvider _provider;
 
@@ -52,7 +54,7 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
     private TenantContext Tenant => new(_tenantId, "home", "Home", true, false);
 
     private ConnectorCursorResetJobService Process() =>
-        new(_clock, NullLogger<ConnectorCursorResetJobService>.Instance, _provider, _records);
+        new(_clock, NullLogger<ConnectorCursorResetJobService>.Instance, _provider, _records, _host);
 
     private Task<DateTimeOffset?> RunAsync(ConnectorCursorResetJobService process, CancellationToken ct = default) =>
         process.RunAsync(_provider, Tenant, ct);
@@ -165,10 +167,72 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, ConnectorResetConnectorState.Pending, 1)]
+    [InlineData(true, ConnectorResetConnectorState.Succeeded, 0)]
+    public async Task AResultReturnedAsTheRunIsStopped_IsStoredOnlyWhenItSucceeded(
+        bool success, ConnectorResetConnectorState stored, int resetsAgain)
+    {
+        using var stop = new CancellationTokenSource();
+        _engine.On("nightscout", async _ =>
+        {
+            await stop.CancelAsync();
+            return new SyncResult { Success = success };
+        });
+        var jobId = await StartAsync();
+
+        await FluentActions.Awaiting(() => RunAsync(Process(), stop.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        (await StatusAsync(jobId)).Connectors[0].State.Should().Be(stored);
+        _engine.Calls.Clear();
+        _engine.On("nightscout", new SyncResult { Success = true });
+        await RunAsync(Process());
+        _engine.Calls.Count(c => c.Connector == "nightscout").Should().Be(resetsAgain);
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Completed);
+    }
+
+    [Fact]
+    public async Task TheHostsStop_EndsTheRunWithoutAThrow_AndNoRunFollowsInThatProcess()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var process = Process();
+        var run = RunAsync(process);
+        await entered;
+
+        _host.StopApplication();
+
+        var later = Start + TimeSpan.FromSeconds(30);
+        (await run).Should().Be(later, "the scheduler is still running and would claim a row due at once");
+        var stopped = await RecordAsync(jobId);
+        stopped.State.Should().Be(nameof(ConnectorResetJobState.Running));
+        stopped.Interruptions.Should().Be(0);
+        (await StatusAsync(jobId)).Connectors.Should().OnlyContain(c => c.State == ConnectorResetConnectorState.Pending);
+
+        (await RunAsync(process)).Should().Be(later, "the reset stays due for the next process");
+        _engine.Calls.Should().ContainSingle();
+        (await RecordAsync(jobId)).Should().Be(stopped);
+    }
+
+    [Fact]
+    public async Task TheHostsStop_OfAResetCancelledInAnotherProcess_LeavesItCancelled()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var run = RunAsync(Process());
+        await entered;
+
+        await Process().CancelAsync(jobId);
+        _host.StopApplication();
+
+        (await run).Should().BeNull();
+        await ShouldBeCancelledAsync(jobId);
+    }
+
+    [Theory]
     [InlineData(0, ConnectorResetJobState.Completed)]
     [InlineData(1, ConnectorResetJobState.Completed)]
     [InlineData(2, ConnectorResetJobState.Interrupted)]
-    public async Task AResetWhoseProcessDied_RunsAgain_UntilTheThirdDeathInARow(int before, ConnectorResetJobState end)
+    public async Task AResetThatWasCutOff_RunsAgain_UntilTheThirdTimeInARow(int before, ConnectorResetJobState end)
     {
         var jobId = await StoreAsync(ConnectorResetConnectorState.Running, interruptions: before);
 

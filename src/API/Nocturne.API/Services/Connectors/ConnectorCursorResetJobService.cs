@@ -45,8 +45,9 @@ public interface IConnectorCursorResetJobService
     Task CancelAsync(Guid jobId, CancellationToken ct = default);
 
     /// <summary>
-    /// Runs the tenant's oldest live reset from where it stopped, until it ends or only connectors that
-    /// another sync holds are left. For <see cref="ConnectorCursorResetJob"/>.
+    /// Runs the tenant's oldest live reset from where it stopped, until it ends, only connectors that
+    /// another sync holds are left, or the host begins to stop. A run asked for after that does nothing.
+    /// For <see cref="ConnectorCursorResetJob"/>.
     /// </summary>
     /// <param name="services">A scope opened on <paramref name="tenant"/>.</param>
     /// <param name="tenant">The tenant whose reset runs.</param>
@@ -74,6 +75,7 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
     private readonly ILogger<ConnectorCursorResetJobService> _logger;
     private readonly IServiceProvider _serviceProvider;
     private readonly IConnectorResetJobRepository _records;
+    private readonly CancellationToken _hostStopping;
 
     /// <summary>The resets this process is running, so a cancel made here stops one at once.</summary>
     private readonly ConcurrentDictionary<Guid, ConnectorResetRun> _running = new();
@@ -83,12 +85,14 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
         TimeProvider timeProvider,
         ILogger<ConnectorCursorResetJobService> logger,
         IServiceProvider serviceProvider,
-        IConnectorResetJobRepository records)
+        IConnectorResetJobRepository records,
+        IHostApplicationLifetime lifetime)
     {
         _time = timeProvider;
         _logger = logger;
         _serviceProvider = serviceProvider;
         _records = records ?? throw new ArgumentNullException(nameof(records));
+        _hostStopping = lifetime.ApplicationStopping;
     }
 
     private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
@@ -201,10 +205,13 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
     /// <inheritdoc />
     public async Task<DateTimeOffset?> RunAsync(IServiceProvider services, TenantContext tenant, CancellationToken ct)
     {
+        if (_hostStopping.IsCancellationRequested)
+            return _time.GetUtcNow() + ConnectorResetRun.RetryDelay;
+
         if (await _records.OldestLiveAsync(tenant.TenantId, ct) is not { } record)
             return null;
 
-        var run = new ConnectorResetRun(record, _records, _time, _logger);
+        var run = new ConnectorResetRun(record, _records, _time, _logger, _hostStopping);
         _running[record.Id] = run;
         try
         {
