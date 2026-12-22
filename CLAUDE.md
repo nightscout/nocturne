@@ -314,10 +314,14 @@ ten rows. On tables without statistics, as after a first large import or a resto
 tens to hundreds of times longer from that tenth run, and a lock that joins its array can pass the
 statement timeout. A transaction that filters by an id list as long as the data (a source's rows, a
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
-the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
-and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
-The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`) open such a transaction themselves,
-from 100 ids (`ArrayFilterPlans.PlannedLookupLength`), and leave one that is already open as it is.
+the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore,
+the flag repair, the dedup merges and the prune of single links do. A filter by a handful of values needs
+nothing: no plan hashes fewer than nine. A long read with no transaction goes through
+`ReadPlannedForAsync`, which opens one for it, as the flag audit does for each page.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`). `LookUpPlannedForAsync`, which they use, leaves a transaction
+that is already open as it is.
 
 ### Unique indexes over existing data
 

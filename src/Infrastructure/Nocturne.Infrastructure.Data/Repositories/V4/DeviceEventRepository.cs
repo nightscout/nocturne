@@ -120,6 +120,11 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// A copy another source recorded means the change is gone whoever recorded it, so every copy goes,
     /// as it does for every other kind. Deleting the inference itself deletes it alone.
     /// </summary>
+    /// <remarks>
+    /// A batch that reclassifies its treatments deletes as many changes as it holds, so the groups are read
+    /// planned for them (<see cref="ArrayFilterPlans"/>). Inside the delete's open transaction that plans the rest
+    /// of it too, the delete of the same rows first.
+    /// </remarks>
     internal static async Task<DuplicateDelete> PersonsDeleteOfAsync(
         NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct)
     {
@@ -129,15 +134,19 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (deleted.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)))
             return DuplicateDelete.PromoteSurvivor;
 
-        var mates = await DuplicateGroupPrimaries.GroupMatesAsync(
-            ctx, RecordType.DeviceEvent, await rows.Select(e => e.Id).ToArrayAsync(ct), ct);
-        var others = await DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
-            .Where(e => mates.Contains(e.Id))
-            .Select(e => new { e.IsInferred, e.DataSource })
-            .ToListAsync(ct);
-        return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
-            ? DuplicateDelete.PromoteSurvivor
-            : DuplicateDelete.EveryCopy;
+        var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
+        return await ctx.ReadPlannedForAsync(ids.Length, async token =>
+        {
+            var mates = await DuplicateGroupPrimaries.GroupMatesAsync(ctx, RecordType.DeviceEvent, ids, token);
+            var stillToPlan = ids.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : mates.Length;
+            var others = await ctx.ReadPlannedForAsync(stillToPlan, inner => DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
+                .Where(e => mates.Contains(e.Id))
+                .Select(e => new { e.IsInferred, e.DataSource })
+                .ToListAsync(inner), token);
+            return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
+                ? DuplicateDelete.PromoteSurvivor
+                : DuplicateDelete.EveryCopy;
+        }, ct);
     }
 
     /// <inheritdoc />
