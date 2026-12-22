@@ -5,14 +5,35 @@ namespace Nocturne.API.Validators.V4;
 
 /// <summary>
 /// Validates the <see cref="UISettingsConfiguration"/> body: the features and notifications sections, as their
-/// own endpoints validate them.
+/// own endpoints validate them, and the devices and services sections. The connector catalog
+/// (<see cref="ServicesSettings.AvailableServices"/>) is never stored from a body, so it has no rule.
 /// </summary>
 public class UISettingsConfigurationValidator : AbstractValidator<UISettingsConfiguration>
 {
     public UISettingsConfigurationValidator()
     {
+        RuleFor(x => x.Devices!).SetValidator(new DeviceSettingsValidator());
         RuleFor(x => x.Features).SetValidator(new FeatureSettingsValidator());
         RuleFor(x => x.Notifications!).SetValidator(new NotificationSettingsValidator());
+        RuleFor(x => x.Services!).SetValidator(new ServicesSettingsValidator());
+    }
+}
+
+/// <summary>Validates <see cref="DeviceSettings"/>: no null connected device.</summary>
+public class DeviceSettingsValidator : AbstractValidator<DeviceSettings>
+{
+    public DeviceSettingsValidator()
+    {
+        RuleForEach(x => x.ConnectedDevices).NotNull();
+    }
+}
+
+/// <summary>Validates <see cref="ServicesSettings"/>: no null connected service.</summary>
+public class ServicesSettingsValidator : AbstractValidator<ServicesSettings>
+{
+    public ServicesSettingsValidator()
+    {
+        RuleForEach(x => x.ConnectedServices).NotNull();
     }
 }
 

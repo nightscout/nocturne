@@ -113,7 +113,8 @@ public class RootArrayBodyValidationTests
     private static Type ValidatorTypeOf(Type type) => typeof(IValidator<>).MakeGenericType(type);
 
     /// <summary>
-    /// A fresh item, or one whose strings are made longer than any column until its validator refuses it.
+    /// A fresh item, or one whose strings are made longer than any column, and whose lists are then given a null
+    /// item, until its validator refuses it.
     /// </summary>
     private static object InvalidItem(Type elementType)
     {
@@ -131,6 +132,17 @@ public class RootArrayBodyValidationTests
             }
 
             property.SetValue(item, new string('a', 100_000));
+        }
+
+        foreach (var property in elementType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                     .Where(p => p.CanWrite && ElementTypeOf(p.PropertyType) is { IsValueType: false }))
+        {
+            if (!validator.Validate(new ValidationContext<object>(item)).IsValid)
+            {
+                break;
+            }
+
+            property.SetValue(item, BodyValue(property.PropertyType, Array.CreateInstance(ElementTypeOf(property.PropertyType)!, 1)));
         }
 
         validator.Validate(new ValidationContext<object>(item)).IsValid.Should().BeFalse($"an invalid {elementType.Name} can be built");

@@ -1,8 +1,13 @@
 using FluentAssertions;
 using FluentValidation;
+using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Models.DevOnly;
+using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Validators.Admin;
 using Nocturne.API.Validators.Alerts;
@@ -11,6 +16,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Translations;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -124,6 +130,56 @@ public class NestedBodyRulesTests
             new UISettingsConfiguration { Notifications = new NotificationSettings { AlarmConfiguration = new UserAlarmConfiguration { EmergencyContacts = [new(), null!] } } },
             "Notifications.AlarmConfiguration.EmergencyContacts[1]"
         },
+        { new GlycemicVariabilityRequestValidator(), new GlycemicVariabilityRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new TimeInRangeRequestValidator(), new TimeInRangeRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new GlucoseDistributionRequestValidator(), new GlucoseDistributionRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new GlucoseDistributionRequestValidator(), new GlucoseDistributionRequest { Bins = new DistributionBin[] { new(), null! } }, "Bins[1]" },
+        { new TreatmentSummaryRequestValidator(), new TreatmentSummaryRequest { Boluses = new Bolus[] { new(), null! } }, "Boluses[1]" },
+        { new TreatmentSummaryRequestValidator(), new TreatmentSummaryRequest { CarbIntakes = new CarbIntake[] { new(), null! } }, "CarbIntakes[1]" },
+        { new GlucoseAnalyticsRequestValidator(), new GlucoseAnalyticsRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new GlucoseAnalyticsRequestValidator(), new GlucoseAnalyticsRequest { Boluses = new Bolus[] { new(), null! } }, "Boluses[1]" },
+        { new GlucoseAnalyticsRequestValidator(), new GlucoseAnalyticsRequest { CarbIntakes = new CarbIntake[] { new(), null! } }, "CarbIntakes[1]" },
+        { new ExtendedGlucoseAnalyticsRequestValidator(), new ExtendedGlucoseAnalyticsRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new ExtendedGlucoseAnalyticsRequestValidator(), new ExtendedGlucoseAnalyticsRequest { Boluses = new Bolus[] { new(), null! } }, "Boluses[1]" },
+        { new ExtendedGlucoseAnalyticsRequestValidator(), new ExtendedGlucoseAnalyticsRequest { CarbIntakes = new CarbIntake[] { new(), null! } }, "CarbIntakes[1]" },
+        { new DataSufficiencyRequestValidator(), new DataSufficiencyRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new SiteChangeImpactRequestValidator(), new SiteChangeImpactRequest { Entries = new SensorGlucose[] { new(), null! } }, "Entries[1]" },
+        { new SiteChangeImpactRequestValidator(), new SiteChangeImpactRequest { DeviceEvents = new DeviceEvent[] { new(), null! } }, "DeviceEvents[1]" },
+        { new DayDataValidator(), new DayData { Treatments = new Treatment[] { new(), null! } }, "Treatments[1]" },
+        {
+            new ClinicalAssessmentRequestValidator(),
+            new ClinicalAssessmentRequest { Analytics = new GlucoseAnalytics { DataQuality = new DataQuality { GapAnalysis = new GapAnalysis { Gaps = new DataGap[] { new(), null! } } } } },
+            "Analytics.DataQuality.GapAnalysis.Gaps[1]"
+        },
+        { new ClinicalAssessmentRequestValidator(), Assessed(new ClinicalTargetAssessment { ActionableInsights = [new(), null!] }), "Analytics.ClinicalAssessment.ActionableInsights[1]" },
+        { new ClinicalAssessmentRequestValidator(), Assessed(new ClinicalTargetAssessment { PriorityAreas = [new(), null!] }), "Analytics.ClinicalAssessment.PriorityAreas[1]" },
+        { new ClinicalAssessmentRequestValidator(), Assessed(new ClinicalTargetAssessment { Strengths = [new(), null!] }), "Analytics.ClinicalAssessment.Strengths[1]" },
+        { new EnterTherapySettingsRequestValidator(), new EnterTherapySettingsRequest { Basal = [new("00:00", 1), null!] }, "Basal[1]" },
+        { new EnterTherapySettingsRequestValidator(), new EnterTherapySettingsRequest { CarbRatio = [new("00:00", 1), null!] }, "CarbRatio[1]" },
+        { new EnterTherapySettingsRequestValidator(), new EnterTherapySettingsRequest { Sensitivity = [new("00:00", 1), null!] }, "Sensitivity[1]" },
+        { new EnterTherapySettingsRequestValidator(), new EnterTherapySettingsRequest { TargetRange = [new("00:00", 100, 120), null!] }, "TargetRange[1]" },
+        { new SaveAlertSetupRequestValidator(), new SaveAlertSetupRequest { Rules = [new(), null!] }, "Rules[1]" },
+        { new SaveAlertSetupRequestValidator(), new SaveAlertSetupRequest { Channels = [new(), null!] }, "Channels[1]" },
+        {
+            new TranslationContributionRequestValidator(),
+            new TranslationContributionRequest { Locale = "fr", Entries = [TranslationEntry(), null!], Contributor = new ContributionContributorDto { Name = "Translator" } },
+            "Entries[1]"
+        },
+        { new UpsertTranslationDraftsRequestValidator(), new UpsertTranslationDraftsRequest { Locale = "fr", Entries = [TranslationEntry(), null!] }, "Entries[1]" },
+        { new UISettingsConfigurationValidator(), new UISettingsConfiguration { Devices = new DeviceSettings { ConnectedDevices = [new(), null!] } }, "Devices.ConnectedDevices[1]" },
+        { new UISettingsConfigurationValidator(), new UISettingsConfiguration { Services = new ServicesSettings { ConnectedServices = [new(), null!] } }, "Services.ConnectedServices[1]" },
+        { new DevSnapshotDtoValidator(), new DevSnapshotDto { Tenants = [new(), null!] }, "Tenants[1]" },
+        { new DevSnapshotDtoValidator(), new DevSnapshotDto { Tenants = [new() { Subjects = [new(), null!] }] }, "Tenants[0].Subjects[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { Subjects = [new(), null!] }, "Subjects[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { PasskeyCredentials = [new(), null!] }, "PasskeyCredentials[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { Roles = [new(), null!] }, "Roles[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { Members = [new(), null!] }, "Members[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { MemberRoles = [new(), null!] }, "MemberRoles[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { OAuthClients = [new(), null!] }, "OAuthClients[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { ConnectorConfigurations = [new(), null!] }, "ConnectorConfigurations[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { PasskeyCredentials = [new() { Transports = ["internal", null!] }] }, "PasskeyCredentials[0].Transports[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { Roles = [new() { Permissions = ["glucose.read", null!] }] }, "Roles[0].Permissions[1]" },
+        { new TenantSnapshotDtoValidator(), new TenantSnapshotDto { Members = [new() { DirectPermissions = ["glucose.read", null!] }] }, "Members[0].DirectPermissions[1]" },
     };
 
     [Theory]
@@ -147,11 +203,33 @@ public class NestedBodyRulesTests
     [Fact]
     public void Settings_with_a_section_left_null_have_no_list_to_refuse()
     {
-        Errors(new UISettingsConfigurationValidator(), new UISettingsConfiguration { Notifications = null }).Should().BeEmpty();
+        Errors(new UISettingsConfigurationValidator(), new UISettingsConfiguration { Devices = null, Notifications = null, Services = null }).Should().BeEmpty();
+        Errors(new ClinicalAssessmentRequestValidator(), new ClinicalAssessmentRequest { Analytics = null! }).Should().BeEmpty();
+        Errors(new ClinicalAssessmentRequestValidator(), Assessed(null)).Should().BeEmpty();
         Errors(new AlarmProfileConfigurationValidator(), new AlarmProfileConfiguration { Schedule = null! }).Should().BeEmpty();
         Errors(new TherapySettingsValidator(), new TherapySettings { LoopSettings = null })
             .Should().NotContain(place => place.StartsWith("LoopSettings"));
     }
+
+    [Fact]
+    public void A_body_of_many_null_items_gives_one_error_for_each_list()
+    {
+        var request = new GlucoseAnalyticsRequest { Entries = new SensorGlucose[1000], Boluses = new Bolus[1000] };
+
+        Errors(new GlucoseAnalyticsRequestValidator(), request).Should().Equal("Entries[0]", "Boluses[0]");
+    }
+
+    /// <summary>The v1 food update runs this validator too, and it stores the null.</summary>
+    [Fact]
+    public void The_food_validator_leaves_a_null_quick_pick_item_to_the_v4_actions()
+    {
+        Errors(new FoodValidator(), new Food { Name = "Breakfast", Foods = [new(), null!] }).Should().BeEmpty();
+    }
+
+    private static ClinicalAssessmentRequest Assessed(ClinicalTargetAssessment? assessment) =>
+        new() { Analytics = new GlucoseAnalytics { ClinicalAssessment = assessment } };
+
+    private static TranslationEntryDto TranslationEntry() => new() { MsgId = "Save", Translations = ["Enregistrer"] };
 
     private static GlucoseProcessingSourceDefault SourceDefault(string? match, string? field) =>
         new() { Match = match!, Field = field!, Processing = GlucoseProcessing.Smoothed };
