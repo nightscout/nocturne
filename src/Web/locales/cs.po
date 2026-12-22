@@ -65349,6 +65349,6 @@ msgid "Maximum basal change"
 msgstr ""
 
 #. 0: name
-#: src/lib/stores/realtime-store.svelte.ts
+#: src/lib/stores/window-list.svelte.ts
 msgid "{0} backfill"
 msgstr ""
