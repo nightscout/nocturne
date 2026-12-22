@@ -230,6 +230,7 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         var result = await ImportAsync(dose);
 
         (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("Skipped 1 treatments from Nightscout whose insulin could not be read");
         (await _context.Boluses.CountAsync()).Should().Be(0);
         (await _context.CarbIntakes.CountAsync()).Should().Be(0);
     }
@@ -261,6 +262,7 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
             result = await Decomposer().DecomposeBatchAsync([dose], WriteOrigin.Live);
 
         (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((0, emptyDoses, unsupported));
+        _log.Messages.Should().NotContain(m => m.Contains("insulin could not be read"));
     }
 
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>
