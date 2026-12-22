@@ -251,12 +251,12 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             var (group, time) = (Guid.CreateVersion7(), DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime);
             seed.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-meal", DataSource = "loop",
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-meal",
                 Timestamp = time, Insulin = 3, CorrelationId = group,
             });
             seed.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-carbs", DataSource = "loop",
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-carbs",
                 Timestamp = time, Carbs = 40, CorrelationId = group,
             });
             await seed.SaveChangesAsync();
@@ -266,10 +266,10 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
-            new Treatment { Id = "apart-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at, DataSource = "loop" },
+            new Treatment { Id = "apart-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
             new Treatment
             {
-                Id = "apart-carbs", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "loop",
+                Id = "apart-carbs", EventType = "Note", Notes = "re-typed", Mills = at,
                 SyncIdentifier = new string('s', 300),
             },
         ], WriteOrigin.Live);
