@@ -801,6 +801,7 @@ public class StateSpanRepository : IStateSpanRepository
         [
             .. written.Zip(committed, (write, answer) => (write.Row, answer.Span, write.Outcome))
                 .Where(w => outcome == (w.Outcome == UpsertOutcome.Unchanged && settlement.Wrote(w.Row) ? UpsertOutcome.Updated : w.Outcome))
+                .DistinctBy(w => w.Row)
                 .Select(w => new WrittenSpan(w.Row, w.Span)),
         ];
     }

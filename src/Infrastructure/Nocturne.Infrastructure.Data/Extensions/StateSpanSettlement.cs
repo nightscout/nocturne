@@ -112,6 +112,7 @@ internal sealed class StateSpanSettlement(
         return await ctx.ExecuteInTransactionAsync(async token =>
         {
             _endHidden.Clear();
+            _written.Clear();
             var endingNothing = await ctx.EndCopiesTogetherAsync(ending, reopened, token);
             _written.UnionWith(_taken.Keys.Where(Writes).Select(r => r.Id));
             HashSet<Guid> changed = [.. ctx.ChangeTracker.Entries<StateSpanEntity>()
