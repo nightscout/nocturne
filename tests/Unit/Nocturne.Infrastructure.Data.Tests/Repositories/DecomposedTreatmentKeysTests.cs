@@ -282,6 +282,7 @@ public class DecomposedTreatmentKeysTests : IDisposable
             Id = Guid.CreateVersion7(),
             Timestamp = Stamp,
             Rate = 0.8,
+            Origin = "Algorithm",
             DataSource = Connector,
             LegacyId = legacyId,
             UpstreamFingerprint = "old",
