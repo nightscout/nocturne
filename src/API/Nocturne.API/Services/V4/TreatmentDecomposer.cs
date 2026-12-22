@@ -3736,9 +3736,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
             {
-                Id = s.LegacyId!,
-                At = s.StartTimestamp,
-                s.EndTimestamp,
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
                 Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
                     && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
             })

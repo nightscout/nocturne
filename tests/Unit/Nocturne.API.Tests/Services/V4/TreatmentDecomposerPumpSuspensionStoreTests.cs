@@ -1654,25 +1654,24 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     }
 
     /// <summary>
-    /// The fold reads the suspend that opened an ended suspension only for a suspend dated inside it, and reads nothing
-    /// more for a suspend or a resume after every stored one.
+    /// The fold reads the suspend that opened an ended suspension only for a suspend dated inside one that starts at a
+    /// resume, and reads nothing more for a suspend or a resume after every stored one.
     /// </summary>
     [Theory]
-    [InlineData("Pump Suspend", 30, 1, 1)]
+    [InlineData("Pump Suspend", 80, 1, 1)]
+    [InlineData("Pump Suspend", 30, 0, 1)]
     [InlineData("Pump Resume", 30, 0, 1)]
-    [InlineData("Pump Suspend", 90, 0, 0)]
-    [InlineData("Pump Resume", 90, 0, 0)]
-    public async Task AnEvent_ReadsTheSuspendOfAnEndedSuspensionOnlyWhenItIsASuspendInsideIt(
+    [InlineData("Pump Suspend", 100, 0, 0)]
+    [InlineData("Pump Resume", 100, 0, 0)]
+    public async Task AnEvent_ReadsTheSuspendOfAnEndedSuspensionOnlyWhenItIsASuspendInsideOneThatStartsAtAResume(
         string eventType, int minutes, int openerReads, int resumeReads)
     {
-        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
-        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddMinutes(60)));
-        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(90)));
+        await StoreMovedSuspensionAsync();
         _eventCalls.Clear();
 
         await DecomposeAsync(PumpEvent("event", eventType, Now.AddMinutes(minutes)));
 
-        OpenerReads("suspend").Should().Be(openerReads);
+        (OpenerReads("suspend") + OpenerReads("moved")).Should().Be(openerReads);
         _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(resumeReads);
     }
 

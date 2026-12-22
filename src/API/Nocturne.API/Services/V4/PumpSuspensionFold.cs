@@ -37,10 +37,12 @@ namespace Nocturne.API.Services.V4;
 /// again at its own time when the cut leaves it uncovered, and several uploads give what one gives. Two orders still
 /// differ. When the suspend dated in the span arrived before the resume that cuts, the first suspend does not open
 /// again, and the time from it to the old end is not suspended. A span moved past two suspensions, one after the other,
-/// keeps its time when a resume cuts the first.</para>
+/// keeps its time when a resume cuts one of them. A span whose start a person set keeps its time too, unless a resume
+/// is dated at that start.</para>
 /// <para>A late suspend event ends at the next suspension stored after it. When the stored record next after it is a
 /// suspend with no span to end it, as when a person deleted that span, it ends at the first stored resume after it, if
-/// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>).</para>
+/// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>). It stays open when its upload also sends again
+/// a suspend dated between the two whose span was deleted, and the record after that one is another such suspend.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
@@ -102,7 +104,8 @@ internal sealed class PumpSuspensionFold
     /// transitions need (<see cref="IPumpTransitionRecords"/>) when one is dated inside an ended suspension, and which
     /// suspends have a deleted span when one could end another suspension (<see cref="MayEndAnother"/>) or cover a
     /// stored suspend inside a cut. It asks which spans were moved past the suspension that covered their suspend when a
-    /// suspend with no span is dated inside an ended suspension, or a cut one ended where another starts.
+    /// suspend with no span is dated inside an ended suspension, or a cut one ended where another starts, and only of
+    /// spans that start at a resume.
     /// </summary>
     /// <param name="spans">The spans read around the transitions.</param>
     /// <param name="transitions">The transitions, in the order they fold.</param>
@@ -129,10 +132,24 @@ internal sealed class PumpSuspensionFold
             .Where(s => s.EndTimestamp > s.StartTimestamp && ended.Any(e => e.StartTimestamp < s.StartTimestamp
                 && e.EndTimestamp == s.StartTimestamp && inside.Any(t => IsInside(t, e))))
             .ToList();
-        var ends = new PumpSuspensionEnds(
-            pumpModes,
-            [.. records.Resumes, .. await records.ResumesAfterAsync(inside, [.. startingAtAnEnd.Select(s => s.StartTimestamp)], ct)],
-            records.Suspends);
+        var around = ended.Where(s => unheld.Any(t => IsInside(t, s))).ToList();
+        IReadOnlyCollection<PumpModeSpanClock.Transition> resumes =
+        [
+            .. records.Resumes,
+            .. await records.ResumesAfterAsync(
+                inside,
+                [
+                    .. startingAtAnEnd.Select(s => s.StartTimestamp),
+                    .. startingAtAnEnd.Concat(around).Select(s => s.StartTimestamp.AddMilliseconds(-1)),
+                ],
+                ct),
+        ];
+
+        // A person who sets a start, or an edit of the suspend's time, also leaves a span that starts later than its
+        // suspend. The fold moves one to where a resume ended the suspension around that suspend. One it moved to where
+        // a resume dated ahead arrived has no such resume, and keeps its time.
+        bool StartsAtAResume(StateSpan s) => resumes.Any(r => r.At == s.StartTimestamp);
+        var ends = new PumpSuspensionEnds(pumpModes, resumes, records.Suspends);
         var cuts = inside.OfType<PumpTransition.Resume>()
             .SelectMany(r => ended
                 .Where(s => ends.EndedByARecord(s, openerOf(s)) && PumpModeSpanClock.CutEnd(s, r.Clock, openerOf(s)) is not null)
@@ -141,10 +158,10 @@ internal sealed class PumpSuspensionFold
         var inCuts = cuts.Count == 0
             ? SuspendsInsideCuts.None
             : await records.SuspendsInsideAsync(
-                cuts, [.. startingAtAnEnd.Where(s => cuts.Any(c => c.Until == s.StartTimestamp))],
+                cuts, [.. startingAtAnEnd.Where(s => StartsAtAResume(s) && cuts.Any(c => c.Until == s.StartTimestamp))],
                 spanDeleted is null ? unheld : [], ct);
-        var around = ended.Where(s => unheld.Any(t => IsInside(t, s))).ToList();
-        IReadOnlyCollection<StateSpan> moved = around.Count == 0 ? [] : await records.MovedAsync(around, ct);
+        var mayBeMoved = around.Where(StartsAtAResume).ToList();
+        IReadOnlyCollection<StateSpan> moved = mayBeMoved.Count == 0 ? [] : await records.MovedAsync(mayBeMoved, ct);
         return new(
             spans, ends, openerOf,
             inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],

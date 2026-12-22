@@ -95,8 +95,8 @@ internal interface IPumpTransitionRecords
     /// <summary>
     /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:
     /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it. Also the
-    /// first after each of <paramref name="movedStarts"/>, where a suspension starts that may have been moved past the
-    /// one a transition is inside, in the same read.
+    /// first after each of <paramref name="movedStarts"/>, in the same read: where a suspension starts that may have been
+    /// moved past the one a transition is inside, or just before that, to find a resume dated there.
     /// </summary>
     Task<IReadOnlyCollection<PumpModeSpanClock.Transition>> ResumesAfterAsync(
         IReadOnlyCollection<PumpTransition> inside, IReadOnlyCollection<DateTime> movedStarts, CancellationToken ct);
@@ -116,8 +116,8 @@ internal interface IPumpTransitionRecords
         IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct);
 
     /// <summary>
-    /// Those of <paramref name="spans"/>, ended suspensions a suspend of the batch is dated inside, that start later
-    /// than their own suspend (<see cref="PumpSuspensionEnds.StartPastEnded"/>).
+    /// Those of <paramref name="spans"/>, ended suspensions that start at a resume and a suspend of the batch is dated
+    /// inside, that start later than their own suspend (<see cref="PumpSuspensionEnds.StartPastEnded"/>).
     /// </summary>
     Task<IReadOnlyCollection<StateSpan>> MovedAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct);
 
