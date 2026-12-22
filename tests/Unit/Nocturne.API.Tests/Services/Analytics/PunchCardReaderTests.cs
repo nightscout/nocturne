@@ -152,10 +152,7 @@ public class PunchCardReaderTests
     [Fact]
     public async Task ReadAsync_WithBasalInjections_DoesNotFillTheSchedule()
     {
-        _injections
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new BasalInjection { Timestamp = Window.Start.AddHours(1), Units = 22 }]);
+        ServeADoseEachEvening();
 
         var read = await ReadDayAsync(MockBasalSegments.Flat(1.0));
 
@@ -181,14 +178,30 @@ public class PunchCardReaderTests
     [Fact]
     public async Task ReadAsync_WithoutTheSchedule_WithBasalInjections_IsExact()
     {
-        _injections
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new BasalInjection { Timestamp = Window.Start.AddHours(1), Units = 22 }]);
+        ServeADoseEachEvening();
 
         var read = await ReaderOver(MockBasalSegments.Flat(1.0))
             .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
 
         read.Card.IsBasalEstimated.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ReadAsync_SaysForEachDayWhetherItsOwnBasalIsExact()
+    {
+        ServeTemps(Temp(10, 12, 2.0), Temp(30, 31, 0));
+
+        var read = await ReaderOver(MockBasalSegments.Flat(1.0))
+            .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, CancellationToken.None);
+
+        read.Card.Months.Single().Days.OrderBy(d => d.Date, StringComparer.Ordinal).Select(d => d.IsBasalEstimated)
+            .Should().Equal([true, false], "the loop's first record is ten hours into the first day");
+        read.Card.IsBasalEstimated.Should().BeTrue();
+    }
+
+    private void ServeADoseEachEvening() =>
+        _injections
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { -2, 22 }.Select(h => new BasalInjection { Timestamp = Window.Start.AddHours(h), Units = 22 })]);
 }

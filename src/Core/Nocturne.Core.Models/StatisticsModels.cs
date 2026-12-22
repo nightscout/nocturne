@@ -1845,9 +1845,10 @@ public class InsulinDeliveryStatistics
     public int BasalInjectionCount { get; set; }
 
     /// <summary>
-    /// True when <see cref="TotalBasal"/> may be less than the basal the pump delivered: some of the time
-    /// no delivery record covers has no basal schedule in force, or the reader did not read the schedule
-    /// because its caller may not read therapy settings.
+    /// True when <see cref="TotalBasal"/> is not exact. Some of the time has no known basal: no schedule is in force where
+    /// a pump reported nothing, the caller may not read therapy settings, the time is before a closed loop's first
+    /// record, or no record tells whether the person was on injections or a pump. Or the window holds both basal
+    /// injections and pump delivery, or time on injections with no dose given inside it.
     /// </summary>
     public bool IsBasalEstimated { get; set; }
 

@@ -226,7 +226,7 @@ public class StatisticsServiceReportsTests
     }
 
     [Fact]
-    public void PunchCard_AveragesTddOverTheDaysSoFarOfTheCurrentMonth()
+    public void PunchCard_AveragesTddOverTheDaysOfTheCurrentMonthThatAreOver()
     {
         var bolus = new Bolus { Timestamp = June1.AddHours(12), Insulin = 12 };
         var readings = Enumerable.Range(1, 10).Select(d => Reading(June1.AddDays(d - 1).AddHours(1), 100)).ToList();
@@ -236,7 +236,7 @@ public class StatisticsServiceReportsTests
             now: new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero),
             boluses: [bolus]).Months.Single().Summary!;
 
-        summary.Tdd.Should().BeApproximately(12.0 / 10, 1e-9);
+        summary.Tdd.Should().BeApproximately(12.0 / 9, 1e-9);
     }
 
     [Fact]
