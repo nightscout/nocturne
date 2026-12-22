@@ -44,7 +44,7 @@ public partial class TenantRoleService(
     }
 
     public async Task<RoleHolders> GetRoleHoldersAsync(
-        Guid tenantId, DateTime? callerEnd, CancellationToken ct = default)
+        Guid tenantId, DateTime? callerEnd, bool callerLimited, CancellationToken ct = default)
     {
         var all = await members.ListMembersAsync(tenantId, ct);
         var heldByPublic = all
@@ -53,21 +53,24 @@ public partial class TenantRoleService(
             .ToHashSet();
         var heldByTeam = await teams.ListRolesHeldByTeamsAsync(tenantId, ct);
 
-        if (callerEnd is null)
+        if (callerEnd is null && !callerLimited)
             return new RoleHolders([], [], heldByPublic, heldByTeam);
 
-        var heldPast = all
-            .Where(m => MembershipLiveness.Outlasts(callerEnd, m.AccessEndsAt))
-            .SelectMany(m => m.Roles.Select(r => r.RoleId))
-            .ToHashSet();
-
         var now = time.GetUtcNow().UtcDateTime;
-        var invitedPast = (await invites.GetForTenantAsync(tenantId, ct))
-            .Where(i => i.IsValidAt(now) && MembershipLiveness.Outlasts(callerEnd, i.AccessEndsAt))
-            .SelectMany(i => i.RoleIds)
-            .ToHashSet();
-
-        return new RoleHolders(heldPast, invitedPast, heldByPublic, heldByTeam);
+        var live = (await invites.GetForTenantAsync(tenantId, ct)).Where(i => i.IsValidAt(now)).ToList();
+        return new RoleHolders(
+            all.Where(m => MembershipLiveness.Outlasts(callerEnd, m.AccessEndsAt))
+                .SelectMany(m => m.Roles.Select(r => r.RoleId))
+                .ToHashSet(),
+            live.Where(i => MembershipLiveness.Outlasts(callerEnd, i.AccessEndsAt)).SelectMany(i => i.RoleIds).ToHashSet(),
+            heldByPublic,
+            heldByTeam)
+        {
+            HeldWithFullHistory = all.Where(m => callerLimited && m.HeldAccess.ReadsFullHistory)
+                .SelectMany(m => m.Roles.Concat(m.HeldReasons.SelectMany(r => r.Roles)).Select(r => r.RoleId))
+                .ToHashSet(),
+            InvitedWithFullHistory = live.Where(i => callerLimited && !i.LimitTo24Hours).SelectMany(i => i.RoleIds).ToHashSet(),
+        };
     }
 
     public async Task<TenantRoleDto?> GetRoleByIdAsync(
@@ -107,6 +110,7 @@ public partial class TenantRoleService(
         string name,
         string? description,
         List<string> permissions,
+        IReadOnlyList<string> readPermissions,
         IReadOnlyCollection<string> granterScopes,
         Guid? editorSubjectId,
         CancellationToken ct = default)
@@ -125,7 +129,8 @@ public partial class TenantRoleService(
         try
         {
             var updated = await TeamReasonWrites.EditRoleAsync(
-                contexts, grantRevocation, tenantId, roleId, new TenantRoleEdit(name, slug, description, permissions),
+                contexts, grantRevocation, tenantId, roleId,
+                new TenantRoleEdit(name, slug, description, permissions) { ReadPermissions = readPermissions },
                 editorSubjectId, time.GetUtcNow().UtcDateTime, ct);
             return updated switch
             {
@@ -259,7 +264,11 @@ public partial class TenantRoleService(
             role.IsSystem,
             role.MemberCount,
             role.SysCreatedAt,
-            Scope.ValidateGrant(role.Permissions, granterScopes) is null);
+            Scope.ValidateGrant(role.Permissions, granterScopes) is null)
+        {
+            AboveCaller = Scope.HeldAbove(role.Permissions, granterScopes).Count > 0,
+            LockedPermissions = Scope.AtomsAbove(granterScopes),
+        };
 
     private static string GenerateSlug(string name)
     {

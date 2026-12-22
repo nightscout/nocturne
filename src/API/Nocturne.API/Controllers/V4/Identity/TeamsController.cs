@@ -921,7 +921,7 @@ public static class TeamAccessProblems
         TeamAccessRefusal.AlreadyGiven => controller.ProblemWithCode(
             TeamProblemCodes.AccessAlreadyGiven, "This team already has access to this site.", StatusCodes.Status400BadRequest),
         TeamAccessRefusal.NotOwner => controller.ProblemWithCode(
-            TeamProblemCodes.AccessNotOwner, "Only an owner of the site can give a team access to it or change that access.", StatusCodes.Status403Forbidden),
+            TeamProblemCodes.AccessNotOwner, "Only an owner of the site can give a team access to it, change that access or stop it.", StatusCodes.Status403Forbidden),
         TeamAccessRefusal.NoRoles => controller.ProblemWithCode(
             TeamProblemCodes.AccessRolesRequired, "Choose at least one role.", StatusCodes.Status400BadRequest),
         TeamAccessRefusal.RoleNotInTenant => controller.ProblemWithCode(

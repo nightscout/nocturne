@@ -118,8 +118,8 @@ public sealed class TeamAccessService(
         AnnouncedAsync(TeamReasonWrites.EditAccessAsync(contexts, grantRevocation, tenantId, teamId, editor, terms, Now, ct));
 
     /// <inheritdoc cref="TeamReasonWrites.StopAsync"/>
-    public Task<bool> StopAsync(Guid tenantId, Guid teamId, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.StopAsync(contexts, grantRevocation, tenantId, teamId, Now, ct));
+    public Task<OwnerDecision> StopAsync(Guid tenantId, Guid teamId, Guid? stoppedBy, CancellationToken ct) =>
+        AnnouncedAsync(TeamReasonWrites.StopAsync(contexts, grantRevocation, tenantId, teamId, stoppedBy, Now, ct));
 
     /// <inheritdoc cref="TeamReasonWrites.DeleteTeamAsync"/>
     public Task<TeamDeletion> DeleteTeamAsync(Guid teamId, Guid callerSubjectId, CancellationToken ct) =>

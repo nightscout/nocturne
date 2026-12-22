@@ -34,6 +34,7 @@ interface ShareState {
   shareableScopes: string[];
   lastAccessedAt: string | null;
   callerAccessEndsAt: string | null;
+  callerMayNotAddScopes?: boolean;
 }
 
 const SHAREABLE_SCOPES = [
@@ -301,7 +302,33 @@ describe("PublicAccessCard", () => {
       expect(control.hasAttribute("disabled")).toBe(false);
     }
     expect(document.querySelector('[data-testid="public-access-locked"]')).toBeNull();
+    expect(document.getElementById("public-access-adding-locked")).toBeNull();
   });
+
+  it("lets a caller who may not add a category only turn one off, and says why", async () => {
+    share = { ...enabledShare, fullHistory: true, callerMayNotAddScopes: true };
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByRole("switch", { name: "Blood glucose" })).toBeEnabled();
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
+    const off = browser
+      .getByRole("switch")
+      .elements()
+      .filter((control) => control.getAttribute("aria-checked") === "false");
+    expect(off).toHaveLength(SHAREABLE_SCOPES.length - 1);
+    for (const control of off) {
+      expect(control.hasAttribute("disabled")).toBe(true);
+      expect(control.getAttribute("aria-describedby")).toBe("public-access-adding-locked");
+    }
+    await expect
+      .element(
+        browser.getByText(
+          "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+        )
+      )
+      .toBeVisible();
+  });
+
   describe.each([
     [
       "a caller whose access ends",

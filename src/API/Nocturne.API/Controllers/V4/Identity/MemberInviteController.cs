@@ -180,16 +180,23 @@ public class MemberInviteController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RemoveMember(Guid subjectId, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         if (IsCallersOwnMembership(subjectId))
             return this.BadRequestProblem(SelfRemovalDetail);
 
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        if (ceiling.AccessEndsAt is not null
-            && await _members.FindMemberAsync(_tenantAccessor.TenantId, subjectId, ct) is { } member
-            && this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
-            return outlasts;
+        if (await _members.FindMemberAsync(_tenantAccessor.TenantId, subjectId, ct) is { } member)
+        {
+            if (this.MemberOutlastsCallerRefusal(member.AccessEndsAt) is { } outlasts)
+                return outlasts;
+
+            if (member.DirectReason is not null && MemberAboveCallerRefusal(member, ceiling) is { } above)
+                return above;
+        }
 
         var result = await _tenantService.RemoveMemberAsync(_tenantAccessor.TenantId, subjectId, ct);
         if (result.AccessFromTeam)
@@ -319,11 +326,15 @@ public class MemberInviteController : ControllerBase
             return NotFound();
 
         var managesMembers = HttpContext.HasScope(Scope.MembersManage);
+        var ceiling = HttpContext.CallerGrantCeiling();
+        var locked = ceiling is null ? [] : Scope.AtomsAbove(ceiling.Scopes);
         return Ok(tenant.Members
             .Select(m => m with
             {
                 HasConfirmedRecoveryEmail = managesMembers ? m.HasConfirmedRecoveryEmail : null,
                 OutlastsCaller = HttpContext.OutlastsCallerAccess(m.AccessEndsAt),
+                AboveCaller = m is { IsSystemSubject: false, HeldAccess: { } held } ? ceiling?.Exceeding(held) : null,
+                LockedPermissions = m.IsSystemSubject ? [] : locked,
             })
             .ToList());
     }
@@ -338,19 +349,41 @@ public class MemberInviteController : ControllerBase
     [ProducesResponseType(typeof(List<TenantTeamAccess>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetTeamAccess(
-        [FromServices] ITeamRepository teams, [FromServices] TimeProvider time, CancellationToken ct) =>
-        Ok(await teams.ListAccessOfTenantAsync(_tenantAccessor.TenantId, time.GetUtcNow().UtcDateTime, ct));
+        [FromServices] ITeamRepository teams, [FromServices] TimeProvider time, CancellationToken ct)
+    {
+        var tenantId = _tenantAccessor.TenantId;
+        var onlyOwnersMayStop = HttpContext.IsCallerMember()
+            && !(HttpContext.GetSubjectId() is { } callerId && await _tenantService.IsOwnerAsync(tenantId, callerId, ct));
+        return Ok((await teams.ListAccessOfTenantAsync(tenantId, time.GetUtcNow().UtcDateTime, ct))
+            .Select(access => access with { OnlyOwnersMayStop = onlyOwnersMayStop })
+            .ToList());
+    }
 
-    /// <summary>Stops a team's access to the current tenant at once.</summary>
+    /// <summary>
+    /// Stops a team's access to the current tenant at once. Only an owner may, as only an owner may
+    /// give it.
+    /// </summary>
     [HttpDelete("team-access/{teamId:guid}")]
     [RequireScope(Scope.MembersManage)]
     [RemoteCommand(Invalidates = ["GetTeamAccess", "GetMembers", "GetMemberHistory"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> StopTeamAccess(
-        Guid teamId, [FromServices] TeamAccessService access, CancellationToken ct) =>
-        await access.StopAsync(_tenantAccessor.TenantId, teamId, ct) ? NoContent() : NotFound();
+        Guid teamId, [FromServices] TeamAccessService access, CancellationToken ct)
+    {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
+        // A credential held to no membership acts for the platform, which has no owner role to check.
+        var stoppedBy = HttpContext.IsCallerMember() ? HttpContext.GetSubjectId() : null;
+        return await access.StopAsync(_tenantAccessor.TenantId, teamId, stoppedBy, ct) switch
+        {
+            OwnerDecision.NotOwner => this.TeamAccessProblem(TeamAccessRefusal.NotOwner),
+            var decision => StaffDecisionResult(decision),
+        };
+    }
 
     /// <summary>
     /// Approves a staff member of a team with access to the current tenant, so they reach it through the
@@ -595,6 +628,9 @@ public class MemberInviteController : ControllerBase
         if (DeviceHolderDetail(member) is { } deviceHolder)
             return this.BadRequestProblem(deviceHolder);
 
+        if (HistoryAboveCallerRefusal(member, ceiling) is { } history)
+            return history;
+
         if (request.RoleIds.Count == 0 && (direct.DirectPermissions == null || direct.DirectPermissions.Count == 0))
         {
             const string reason = "Cannot remove all roles when member has no direct permissions";
@@ -610,7 +646,7 @@ public class MemberInviteController : ControllerBase
         if (!roleGrant.Ok)
             return RoleGrantProblem(roleGrant.Refusal);
 
-        if (!(await _tenantRoleService.ValidateRoleGrantAsync(tenantId, removed, grantedScopes, ct)).Ok)
+        if (Scope.HeldAbove(direct.Roles.Where(r => removed.Contains(r.RoleId)).SelectMany(r => r.Permissions), grantedScopes).Count > 0)
             return Problem(detail: UngrantableRoleRemovalDetail, statusCode: 403);
 
         var rolesAfter = await _tenantRoleService.GetRolePermissionsAsync(tenantId, request.RoleIds, ct);
@@ -689,7 +725,8 @@ public class MemberInviteController : ControllerBase
     }
 
     /// <summary>
-    /// Set direct permissions for a member.
+    /// Set direct permissions for a member. A permission the caller cannot grant can be neither added nor
+    /// removed; one the member already holds may stay in the set.
     /// </summary>
     [HttpPut("members/{id:guid}/permissions")]
     [RequireScope(Scope.MembersManage)]
@@ -732,11 +769,12 @@ public class MemberInviteController : ControllerBase
         if (DeviceHolderDetail(member) is { } deviceHolder)
             return this.BadRequestProblem(deviceHolder);
 
+        if (HistoryAboveCallerRefusal(member, ceiling) is { } history)
+            return history;
+
+        const string leavesNoAccess = "Cannot remove all permissions when member has no roles";
         if ((request.DirectPermissions == null || request.DirectPermissions.Count == 0) && direct.Roles.Count == 0)
-        {
-            const string reason = "Cannot remove all permissions when member has no roles";
-            return this.BadRequestProblem(reason);
-        }
+            return this.BadRequestProblem(leavesNoAccess);
 
         // The Public system subject serves the anonymous share viewer, so the granter's own
         // permissions are the wrong bound: an owner holding "*" would otherwise be able to give an
@@ -756,9 +794,14 @@ public class MemberInviteController : ControllerBase
         }
         else
         {
-            var violation = Scope.ValidateGrant(request.DirectPermissions, ceiling.Scopes);
+            var held = direct.DirectPermissions ?? [];
+            var requested = request.DirectPermissions ?? [];
+            var violation = Scope.ValidateGrant(requested.Except(held), ceiling.Scopes);
             if (violation != null)
                 return GrantProblem(violation);
+
+            if (Scope.HeldAbove(held.Except(requested), ceiling.Scopes).Count > 0)
+                return Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403);
         }
 
         var rolePermissions = await _tenantRoleService.GetRolePermissionsAsync(
@@ -767,7 +810,14 @@ public class MemberInviteController : ControllerBase
                 member, rolePermissions.Concat(request.DirectPermissions ?? []).Concat(member.PermissionsBesideDirect), ct))
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
-        await _members.SetDirectPermissionsAsync(tenantId, member.Id, request.DirectPermissions, DateTime.UtcNow, ct);
+        switch (await _members.EditDirectPermissionsAsync(
+                    tenantId, member.Id, direct.DirectPermissions, request.DirectPermissions, DateTime.UtcNow, ct))
+        {
+            case DirectPermissionEditOutcome.LeavesNoAccess:
+                return this.BadRequestProblem(leavesNoAccess);
+            case DirectPermissionEditOutcome.NotFound:
+                return NotFound();
+        }
 
         if (isPublicSubject)
             publicAccessCache.Evict(tenantId);
@@ -839,6 +889,9 @@ public class MemberInviteController : ControllerBase
         if (DeviceHolderDetail(member) is { } deviceHolder)
             return this.BadRequestProblem(deviceHolder);
 
+        if (MemberAboveCallerRefusal(member, ceiling) is { } above)
+            return above;
+
         if (!request.LimitTo24Hours && ceiling.HistoryClamped)
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
@@ -885,7 +938,7 @@ public class MemberInviteController : ControllerBase
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
-        if (HttpContext.CallerGrantCeiling() is null)
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
         var tenantId = _tenantAccessor.TenantId;
@@ -905,6 +958,9 @@ public class MemberInviteController : ControllerBase
 
         if (member.IsSystemSubject)
             return this.BadRequestProblem(AccessEndRequest.SystemSubjectDetail);
+
+        if (MemberAboveCallerRefusal(member, ceiling) is { } above)
+            return above;
 
         var now = time.GetUtcNow().UtcDateTime;
         var accessEndsAt = AccessEndRequest.Instant(request.AccessEndsAt);
@@ -927,6 +983,33 @@ public class MemberInviteController : ControllerBase
         "Cannot remove your own membership; ask another member with members.manage.";
 
     private const string UngrantableRoleRemovalDetail = "Cannot remove a role you cannot grant.";
+
+    /// <summary>
+    /// The 403 for a change that acts on the whole membership of a member who holds something the caller
+    /// could not grant (<see cref="GrantCeiling.Exceeding"/>), or null when the caller may go on. A
+    /// system subject is no person whose access a caller takes away, so the rule does not cover one.
+    /// </summary>
+    private ObjectResult? MemberAboveCallerRefusal(TenantMemberRecord member, GrantCeiling ceiling) =>
+        member.IsSystemSubject
+            ? null
+            : ceiling.Exceeding(member.HeldAccess) switch
+            {
+                MemberAboveCaller.Permissions => Problem(
+                    detail: HttpContextExtensions.MemberHoldsMoreDetail, statusCode: StatusCodes.Status403Forbidden),
+                MemberAboveCaller.History => Problem(
+                    detail: HttpContextExtensions.MemberReadsMoreHistoryDetail, statusCode: StatusCodes.Status403Forbidden),
+                _ => null,
+            };
+
+    /// <summary>
+    /// The 403 for a change to the roles or direct permissions of a member who reads full history by a
+    /// caller who can give only the last 24 hours, or null when the caller may go on: what the member gains
+    /// or loses reads history the caller could not give. It covers the Public member too.
+    /// </summary>
+    private ObjectResult? HistoryAboveCallerRefusal(TenantMemberRecord member, GrantCeiling ceiling) =>
+        ceiling.HistoryClamped && member.HeldAccess.ReadsFullHistory
+            ? Problem(detail: HttpContextExtensions.MemberReadsMoreHistoryDetail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
 
     /// <summary>
     /// The refusal of a change to a member who holds no direct reason. The member's access comes from

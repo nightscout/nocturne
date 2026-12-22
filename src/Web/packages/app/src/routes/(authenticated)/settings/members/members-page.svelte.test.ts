@@ -151,6 +151,19 @@ describe("members page saving a member", () => {
     mocks.setMemberAccessEnd.mockResolvedValue(undefined);
   });
 
+  it.each([
+    ["members.manage", 1],
+    ["sharing.manage", 0],
+  ])("offers the removal of a member to a caller who holds %s: %i", async (held, shown) => {
+    page.data.effectivePermissions = [held];
+    render(MembersPage);
+
+    await expect.element(browserPage.getByRole("group", { name: "Alex" })).toBeVisible();
+    expect(browserPage.getByRole("button", { name: "Remove member" }).elements()).toHaveLength(
+      shown
+    );
+  });
+
   it("saves only the 24-hour limit when that is all that changed", async () => {
     await expandMember();
     await browserPage.getByText("Only last 24 hours").click();

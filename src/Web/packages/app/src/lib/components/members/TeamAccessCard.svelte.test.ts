@@ -457,3 +457,22 @@ describe("TeamAccessCard stopping a staff member", () => {
     expect(onStale).toHaveBeenCalled();
   });
 });
+
+describe("TeamAccessCard stopping the access", () => {
+  const stop = () => page.getByRole("button", { name: "Stop the access of Clinic" });
+
+  it("disables the stop with the reason when the API says only an owner may", async () => {
+    show(false, { roles: [viewer] }, { ...team, onlyOwnersMayStop: true });
+
+    await expect.element(stop()).toBeDisabled();
+    await expect
+      .element(stop())
+      .toHaveAccessibleDescription("Only an owner of this site can stop the access of a team.");
+  });
+
+  it("offers the stop when the API does not", async () => {
+    show(true, { roles: [viewer] }, { ...team, onlyOwnersMayStop: false });
+
+    await expect.element(stop()).toBeEnabled();
+  });
+});

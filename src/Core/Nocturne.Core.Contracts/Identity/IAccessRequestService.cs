@@ -8,12 +8,18 @@ public enum ApproveAccessRequestOutcome
     Approved,
     NotFound,
     NothingGranted,
-    RoleGrantRefused,
+    GrantRefused,
+
+    /// <summary>The 24-hour limit was asked for with access it does not apply to.</summary>
+    ExemptFromHistoryClamp,
+
+    /// <summary>The access would end on a date and gives the owner role.</summary>
+    OwnerAccessEnds,
     AlreadyMember,
 }
 
 /// <param name="Outcome">What happened; only <see cref="ApproveAccessRequestOutcome.Approved"/> wrote anything.</param>
-/// <param name="Refusal">Why the roles were refused, set with <see cref="ApproveAccessRequestOutcome.RoleGrantRefused"/>.</param>
+/// <param name="Refusal">Why the roles or direct permissions were refused, set with <see cref="ApproveAccessRequestOutcome.GrantRefused"/>.</param>
 public record ApproveAccessRequestResult(ApproveAccessRequestOutcome Outcome, RoleGrantRefusal? Refusal = null);
 
 /// <summary>
@@ -29,8 +35,9 @@ public interface IAccessRequestService
     /// request are archived after the commit. With no tenant the subject is approved and joins
     /// none; a request it filed stays pending for that tenant's owner to decide.
     /// </summary>
+    /// <param name="accessEndsAt">When the membership ends, in UTC; null when it does not.</param>
     /// <param name="granterScopes">
-    /// The approving caller's resolved scopes: the grant ceiling the requested roles are checked against.
+    /// The scopes the approving caller may give: the grant ceiling the requested roles and direct permissions are checked against.
     /// </param>
     /// <param name="decidedBySubjectId">
     /// The approving caller, recorded on the membership request it decides; null for a platform
@@ -42,6 +49,7 @@ public interface IAccessRequestService
         List<Guid> roleIds,
         List<string>? directPermissions,
         bool limitTo24Hours,
+        DateTime? accessEndsAt,
         IReadOnlyCollection<string> granterScopes,
         Guid? decidedBySubjectId,
         CancellationToken ct = default);

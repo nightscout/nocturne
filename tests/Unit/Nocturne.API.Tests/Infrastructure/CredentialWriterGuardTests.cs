@@ -84,6 +84,7 @@ public class CredentialWriterGuardTests
         "ITenantService.ReplaceMemberRolesAsync",
         "ITenantMembershipRepository.AddMemberAsync",
         "ITenantMembershipRepository.SetDirectPermissionsAsync",
+        "ITenantMembershipRepository.EditDirectPermissionsAsync",
         "ITenantMembershipRepository.SetLimitTo24HoursAsync",
         "TenantMembershipRepository.ReplaceRolesUnlessLastOwnerAsync",
         "ITenantRoleService.UpdateRoleAsync",
