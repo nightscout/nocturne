@@ -532,6 +532,31 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         JsonNode.Parse(span.MetadataJson!)!["currentCorrectionRange.maxValue"]!.GetValue<double>().Should().Be(140);
     }
 
+    /// <summary>
+    /// Of three statuses of one time, the span keeps the latest end the two that remain declare, and none when one
+    /// of them declares none, whether or not the deleted one gave the end it had.
+    /// </summary>
+    [Theory]
+    [InlineData(1800d, null, 900d, 2, null)]
+    [InlineData(1800d, 3600d, 900d, 2, 3600d)]
+    [InlineData(3600d, 1800d, 2700d, 0, 2700d)]
+    public async Task A_delete_keeps_the_latest_end_the_remaining_statuses_of_the_same_time_declare(
+        double? first, double? second, double? third, int deleted, double? expected)
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://three-at-once-{Guid.NewGuid():N}";
+        var createdAt = Now(81);
+        var ids = new List<string>();
+        foreach (var duration in new[] { first, second, third })
+            ids.Add(await PostOverrideStatusAsync(client, device, createdAt, duration));
+
+        await DeleteAsync(client, ids[deleted]);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.DeletedAt.Should().BeNull();
+        LengthOf(span).Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_delete_keeps_the_end_a_person_gave_an_override_another_status_of_the_same_time_holds()
     {

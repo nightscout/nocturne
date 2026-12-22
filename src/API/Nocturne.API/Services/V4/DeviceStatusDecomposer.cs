@@ -466,14 +466,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     /// <summary>
-    /// Keys <paramref name="span"/> to the status that now holds it and gives it what that status sent, as
-    /// <see cref="BuildOverrideSpan"/> opens a span from it, in place of what the retracted one sent.
+    /// Keys <paramref name="span"/> to the status that now holds it and gives it what the remaining statuses of
+    /// its time sent, as <see cref="BuildOverrideSpan"/> reads them, in place of what the retracted one
+    /// <paramref name="sent"/>.
     /// </summary>
     /// <remarks>
     /// A person's edit leaves no mark on the row, so it is told by what no status accounts for. A metadata value
-    /// other than the one the retracted status sent is kept. So is an end that no status of this time declares,
-    /// no status stands at and no later span gave. An end a status accounts for becomes the holder's when that is
-    /// earlier; a later one would have extended the span when the holder was stored. While a later status lies in
+    /// other than the one the retracted status sent is kept. So is an end that the retracted status did not
+    /// declare, no status stands at and no later span gave. Any other end becomes
+    /// <see cref="OverrideHolder.DeclaredEnd"/> when that is earlier; a later one would have extended the span
+    /// when the status that declares it was stored. While a later status lies in
     /// the span, that status carries the end, as when the span moves to it. The end of a
     /// <paramref name="hidden"/> open copy is left, since ending it would end the span shown with it.
     /// </remarks>
@@ -486,10 +488,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (holder.Reported is not { } reported)
             return changed;
 
-        var held = BuildOverrideSpan(reported, span.Source, span.StartTimestamp, holder.Key);
-        if (sent is not null && span.Metadata is { } stored && held.Metadata is { } given)
+        if (sent is not null && span.Metadata is { } stored)
         {
             var replaced = BuildOverrideMetadata(sent);
+            var given = BuildOverrideMetadata(reported);
             foreach (var key in replaced.Keys.Union(given.Keys).ToList())
             {
                 if (!IsSameValue(stored, replaced, key) || IsSameValue(stored, given, key))
@@ -505,19 +507,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         if (hidden && span.EndTimestamp is null)
             return changed;
 
-        var end = TimeBounds.Earlier(held.EndTimestamp, span.EndTimestamp);
+        var end = TimeBounds.Earlier(holder.DeclaredEnd, span.EndTimestamp);
         if (end == span.EndTimestamp
             || await FirstApsBetweenAsync(span.Source, span.StartTimestamp, span.EndTimestamp, excludedKey: null, ct) is not null
-            || !await IsStatusEndAsync())
+            || !await IsReplaceableEndAsync())
             return changed;
 
         span.EndTimestamp = end;
         return true;
 
-        async Task<bool> IsStatusEndAsync() =>
+        async Task<bool> IsReplaceableEndAsync() =>
             span.SupersededById is not null
-            || new[] { sent }.Concat(holder.ReportedAtStart).OfType<OverrideStatus>()
-                .Any(o => DeclaredOverrideEnd(o, span.StartTimestamp) == span.EndTimestamp)
+            || (sent is not null && DeclaredOverrideEnd(sent, span.StartTimestamp) == span.EndTimestamp)
             || (span.EndTimestamp is { } at && (await StatusesAtAsync(_apsRepo, span.Source, at, ct)).Count > 0);
     }
 
@@ -598,9 +599,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// <summary>A stored status that holds a span at the time it starts.</summary>
     /// <param name="Key">The status's <see cref="StoredKey"/>.</param>
     /// <param name="Reported">The active override it sent, or null when it stored none that can be read.</param>
-    /// <param name="ReportedAtStart">The active override of each status of that time but the retracted one.</param>
-    private sealed record OverrideHolder(
-        string Key, OverrideStatus? Reported, IReadOnlyList<OverrideStatus> ReportedAtStart);
+    /// <param name="DeclaredEnd">
+    /// The latest end declared by the statuses of that time, but the retracted one, that report
+    /// <paramref name="Reported"/>, or null when one of them declares none.
+    /// </param>
+    private sealed record OverrideHolder(string Key, OverrideStatus? Reported, DateTime? DeclaredEnd);
 
     /// <summary>
     /// The stored status, other than <paramref name="retracted"/>, that holds <paramref name="span"/> at the time
@@ -617,12 +620,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             .OrderBy(a => a.Id)
             .Select(a => (Key: StoredKey(a), Reported: ReportedOverride(a.OverrideJson)))
             .ToList();
-        var reportedAtStart = aps.Select(a => a.Reported).OfType<OverrideStatus>().ToList();
         if (span.OriginalId is { } opener
             && (aps.Any(a => a.Key == opener)
                 || (await OthersAsync(_pumpRepo)).Any(p => StoredKey(p) == opener)
                 || (await OthersAsync(_uploaderRepo)).Any(u => StoredKey(u) == opener)))
-            return new OverrideHolder(opener, aps.FirstOrDefault(a => a.Key == opener).Reported, reportedAtStart);
+            return Holder(opener, aps.FirstOrDefault(a => a.Key == opener).Reported);
 
         var sentMetadata = sent is null ? null : BuildOverrideMetadata(sent);
         var reporting = aps.Where(a => a.Reported is { } reported && Reports(BuildOverrideMetadata(reported))).ToList();
@@ -632,8 +634,21 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var taken = await _stateSpanService.GetTakenKeysAsync([.. reporting.Select(a => a.Key)], ct);
         return reporting
             .Where(a => !taken.Contains(a.Key))
-            .Select(a => new OverrideHolder(a.Key, a.Reported, reportedAtStart))
+            .Select(a => Holder(a.Key, a.Reported))
             .FirstOrDefault();
+
+        OverrideHolder Holder(string key, OverrideStatus? held)
+        {
+            if (held is null)
+                return new OverrideHolder(key, null, null);
+
+            var metadata = BuildOverrideMetadata(held);
+            var ends = aps.Select(a => a.Reported).OfType<OverrideStatus>()
+                .Where(o => ReferenceEquals(o, held) || IsSameSentOverride(metadata, BuildOverrideMetadata(o)))
+                .Select(o => DeclaredOverrideEnd(o, span.StartTimestamp))
+                .ToList();
+            return new OverrideHolder(key, held, ends.Contains(null) ? null : ends.Max());
+        }
 
         bool Reports(Dictionary<string, object> reported) =>
             IsSameSentOverride(span.Metadata, reported) || IsSameSentOverride(sentMetadata, reported);

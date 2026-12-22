@@ -3031,11 +3031,11 @@ public class StateSpanRepositoryTests : IDisposable
         }
     }
 
-    private (StateSpanRepository Repository, RecordingChanges Changes) AnnouncingRepository()
+    private (StateSpanRepository Repository, RecordingChanges Changes) AnnouncingRepository(NocturneDbContext? context = null)
     {
         var changes = new RecordingChanges();
         return (new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes), changes);
+            (context ?? _context).AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes), changes);
     }
 
     [Fact]
@@ -3256,24 +3256,54 @@ public class StateSpanRepositoryTests : IDisposable
         change.Updated.Should().BeEmpty();
     }
 
-    /// <summary>A span hidden after it was read as shown is judged by its stored flag.</summary>
+    /// <summary>Runs <paramref name="before"/> as a context is about to begin its first transaction.</summary>
+    private sealed class BeforeFirstTransaction(Func<Task> before) : DbTransactionInterceptor
+    {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<System.Data.Common.DbTransaction>> TransactionStartingAsync(
+            System.Data.Common.DbConnection connection,
+            TransactionStartingEventData eventData,
+            InterceptionResult<System.Data.Common.DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_ran)
+            {
+                _ran = true;
+                await before();
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// A span hidden between the read that finds it and the transaction that deletes it is judged by its stored flag.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted(bool readAsShown)
+    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted(bool hiddenAfterRead)
     {
-        var (repository, changes) = AnnouncingRepository();
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown"), WriteOrigin.Live);
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden"), WriteOrigin.Live);
+        var link = () => Task.CompletedTask;
+        await using var context = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options)
+                .AddInterceptors(new BeforeFirstTransaction(() => link())).Options)
+        {
+            TenantId = TestTenantId,
+        };
+        context.AttributedTo(_auditContext);
+        var (seeding, _) = AnnouncingRepository();
+        var (repository, changes) = AnnouncingRepository(context);
+        await seeding.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown"), WriteOrigin.Live);
+        await seeding.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden"), WriteOrigin.Live);
         var hidden = await RowIdAsync("ov-hidden");
         var shown = await RowIdAsync("ov-shown");
-        _context.ChangeTracker.Clear();
-        if (readAsShown)
-            (await _context.StateSpans.SingleAsync(s => s.Id == hidden)).IsDuplicate.Should().BeFalse();
-        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown, hidden);
-        if (!readAsShown)
-            _context.ChangeTracker.Clear();
-        changes.Announced.Clear();
+        Task LinkAsync() => DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown, hidden);
+        if (hiddenAfterRead)
+            link = LinkAsync;
+        else
+            await LinkAsync();
 
         var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), WriteOrigin.Live);
 
@@ -3284,7 +3314,9 @@ public class StateSpanRepositoryTests : IDisposable
         change.Created.Should().BeEmpty();
         change.Updated.Should().BeEmpty();
         (await RowsForAsync("ov-shown")).Single().DeletedAt.Should().BeNull();
-        (await RowsForAsync("ov-hidden")).Single().DeletedAt.Should().NotBeNull();
+        var row = (await RowsForAsync("ov-hidden")).Single();
+        row.DeletedAt.Should().NotBeNull();
+        row.IsDuplicate.Should().BeTrue();
     }
 
     [Fact]
