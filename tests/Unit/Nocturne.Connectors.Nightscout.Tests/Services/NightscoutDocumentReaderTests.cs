@@ -87,7 +87,34 @@ public class NightscoutDocumentReaderTests
     [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"percent\":-50,\"duration\":30", false)]
     [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"duration\":30", true)]
     public void Insulin_the_document_holds_and_the_treatment_does_not_is_marked(string eventType, string fields, bool notTaken) =>
-        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""").InsulinNotTaken.Should().Be(notTaken);
+        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""")
+            .UnreadDoses.HasFlag(UnreadDoses.Insulin).Should().Be(notTaken);
+
+    [Theory]
+    [InlineData("Carb Correction", "\"carbs\":\"20 g\"", UnreadDoses.Carbs)]
+    [InlineData("Meal Bolus", "\"insulin\":\"2,5\",\"carbs\":[20]", UnreadDoses.Insulin | UnreadDoses.Carbs)]
+    [InlineData("Carb Correction", "\"carbs\":\"20\"", UnreadDoses.None)]
+    [InlineData("Carb Correction", "\"carbs\":null", UnreadDoses.None)]
+    [InlineData("Carb Correction", "\"carbs\":\" \"", UnreadDoses.None)]
+    [InlineData("Carb Correction", "\"notes\":\"a\"", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"rate\":\"0,8\"", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"absolute\":{\"rate\":0.8}", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"absolute\":\"0,8\",\"rate\":0.8", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"absolute\":0.8,\"rate\":\"0,8\"", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"percent\":-50,\"rate\":\"0,8\"", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"percent\":\"-50 %\",\"duration\":30", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"percent\":\"-50 %\",\"rate\":0.8", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"percent\":\"-50 %\",\"rate\":\"0,8\"", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"percent\":\"-50 %\",\"absolute\":0.8", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"percent\":\"\"", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"rate\":\"0,8\",\"duration\":0", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"rate\":\"0,8\",\"duration\":0,\"durationInMilliseconds\":20000", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"rate\":\"0,8\",\"duration\":\"30 min\"", UnreadDoses.Rate)]
+    [InlineData("Temp Basal", "\"rate\":\"\"", UnreadDoses.None)]
+    [InlineData("Temp Basal", "\"duration\":30", UnreadDoses.None)]
+    [InlineData("Note", "\"rate\":\"0,8\"", UnreadDoses.None)]
+    public void A_dose_that_is_there_and_cannot_be_read_is_told_from_one_that_is_not_there(string eventType, string fields, UnreadDoses unread) =>
+        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""").UnreadDoses.Should().Be(unread);
 
     [Fact]
     public void An_entry_takes_the_value_nightscout_shows() =>

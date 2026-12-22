@@ -108,17 +108,19 @@ public class MigrationSkippedRecordsTests
                   {"_id":"a5","eventType":"Meal Bolus","carbs":30,"insulin":"2,5",{{at}}},
                   {"_id":"a6","eventType":"Correction Bolus","insulin":"2,5",{{at}}},
                   {"_id":"a7","eventType":"Correction Bolus","insulin":2,{{at}}},
-                  {"_id":"a6","eventType":"Correction Bolus","insulin":"2,5",{{at}}}
+                  {"_id":"a6","eventType":"Correction Bolus","insulin":"2,5",{{at}}},
+                  {"_id":"a8","eventType":"Carb Correction","carbs":"20 g",{{at}}},
+                  {"_id":"a9","eventType":"Temp Basal","rate":"0,8","duration":30,{{at}}}
                 ]
                 """),
-            treatmentOutcome: _ => new DecompositionResult { SkippedInsulinNotTaken = 3 });
+            treatmentOutcome: _ => new DecompositionResult { SkippedUnreadDoses = 3 });
 
         var status = await MigrationJobHarness.RunAsync(provider, "treatments");
 
         var treatments = status.CollectionProgress["treatments"];
-        treatments.DosesNotTaken.Should().Be(6);
-        treatments.DocumentsSkippedInsulinNotTaken.Should().Be(3);
-        treatments.DocumentsMigrated.Should().Be(4, "one of the eight is a repeat and three were skipped");
+        treatments.DosesNotTaken.Should().Be(8);
+        treatments.DocumentsSkippedUnreadDose.Should().Be(3);
+        treatments.DocumentsMigrated.Should().Be(6, "one of the ten is a repeat and three were skipped");
         treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
     }
 

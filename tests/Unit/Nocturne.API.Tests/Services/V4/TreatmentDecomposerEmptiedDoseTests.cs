@@ -225,12 +225,12 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
     public async Task An_imported_treatment_with_nothing_but_insulin_not_taken_stores_nothing_and_says_so(string eventType, double? carbs)
     {
         var dose = Dose(eventType, insulin: null, carbs);
-        dose.InsulinNotTaken = true;
+        dose.UnreadDoses = UnreadDoses.Insulin;
 
         var result = await ImportAsync(dose);
 
-        (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
-        _log.Warnings.Should().ContainSingle().Which.Should().Contain("Skipped 1 treatments from Nightscout whose insulin could not be read");
+        (result.SkippedUnreadDoses, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("Skipped 1 treatments from Nightscout whose dose could not be read");
         (await _context.Boluses.CountAsync()).Should().Be(0);
         (await _context.CarbIntakes.CountAsync()).Should().Be(0);
     }
@@ -239,30 +239,29 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
     public async Task An_imported_meal_whose_insulin_was_not_taken_keeps_its_carbs()
     {
         var meal = Dose("Meal Bolus", insulin: null, carbs: 30);
-        meal.InsulinNotTaken = true;
+        meal.UnreadDoses = UnreadDoses.Insulin;
 
         var result = await ImportAsync(meal);
 
-        result.SkippedInsulinNotTaken.Should().Be(0, "a part of the treatment is stored");
+        result.SkippedUnreadDoses.Should().Be(0, "a part of the treatment is stored");
         (await _context.Boluses.CountAsync()).Should().Be(0);
         (await _context.CarbIntakes.SingleAsync()).Carbs.Should().Be(30);
     }
 
-    /// <summary>Only an import counts the insulin it did not take. A pull says what it always did of the same dose.</summary>
     [Theory]
-    [InlineData("Correction Bolus", 1, 0)]
-    [InlineData("Unlisted Kind", 0, 1)]
-    public async Task A_pulled_dose_whose_insulin_was_not_taken_is_counted_as_any_other(string eventType, int emptyDoses, int unsupported)
+    [InlineData("Correction Bolus")]
+    [InlineData("Unlisted Kind")]
+    public async Task A_pulled_dose_whose_insulin_was_not_taken_is_neither_empty_nor_of_an_unsupported_kind(string eventType)
     {
         var dose = Dose(eventType, insulin: null);
-        dose.InsulinNotTaken = true;
+        dose.UnreadDoses = UnreadDoses.Insulin;
 
         TreatmentDecomposition result;
         using (NightscoutPull.Begin())
             result = await Decomposer().DecomposeBatchAsync([dose], WriteOrigin.Live);
 
-        (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((0, emptyDoses, unsupported));
-        _log.Messages.Should().NotContain(m => m.Contains("insulin could not be read"));
+        (result.SkippedUnreadDoses, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("Skipped 1 treatments from Nightscout whose dose could not be read");
     }
 
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>

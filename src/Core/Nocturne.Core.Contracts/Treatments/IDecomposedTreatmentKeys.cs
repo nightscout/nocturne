@@ -73,6 +73,16 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Marks the live temp basals under <paramref name="legacyIds"/> as <see cref="StoredFingerprint.KeptForUnread"/>,
+    /// whichever source stored them.
+    /// </summary>
+    Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>The ids among <paramref name="legacyIds"/> whose live temp basal is <see cref="StoredFingerprint.KeptForUnread"/>.</summary>
+    Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
     /// <inheritdoc cref="IFingerprintedLegacyKeys.StampUnfingerprintedAsync"/>
     Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
@@ -80,8 +90,16 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>
-/// <param name="OnSpan">Whether the row is the state span of an override or a temporary target.</param>
-public readonly record struct StoredFingerprint(string? Fingerprint, bool OnSpan);
+/// <param name="Model">The model the row is stored as: one of the decomposed tables', or <see cref="StateSpan"/>.</param>
+public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
+{
+    /// <summary>
+    /// What a temp basal carries in place of a fingerprint when its document has become a dose that could not be read
+    /// (<see cref="Treatment.UnreadDoses"/>): it stands in for that dose until a version that can be read replaces it.
+    /// The next write from its source stamps the fingerprint again.
+    /// </summary>
+    public const string KeptForUnread = "kept for an unread dose";
+}
 
 /// <param name="Held">Every id a re-upload would find stored.</param>
 /// <param name="DeletedByUser">The ids in <paramref name="Held"/> held only by a record the user deleted.</param>

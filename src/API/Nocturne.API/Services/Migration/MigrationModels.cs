@@ -209,7 +209,7 @@ public record CollectionProgress
 
     /// <summary>
     /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/>,
-    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedInsulinNotTaken"/>,
+    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedUnreadDose"/>,
     /// <see cref="DocumentsSkippedDeleted"/> and <see cref="DocumentsSkippedUndated"/>.
     /// </summary>
     public long DocumentsMigrated { get; init; }
@@ -228,13 +228,13 @@ public record CollectionProgress
     public long DocumentsSkippedEmptyDose { get; init; }
 
     /// <summary>
-    /// Treatments with nothing else to store than the insulin that was not taken from them. Each is one of
+    /// Treatments with nothing else to store than a dose that could not be read. Each is one of
     /// <see cref="DosesNotTaken"/>.
     /// </summary>
-    public long DocumentsSkippedInsulinNotTaken { get; init; }
+    public long DocumentsSkippedUnreadDose { get; init; }
 
     /// <summary>
-    /// Treatments that hold insulin Nocturne did not take (<see cref="Nocturne.Core.Models.Treatment.InsulinNotTaken"/>), whether or not
+    /// Treatments that hold a dose Nocturne could not read (<see cref="Nocturne.Core.Models.Treatment.UnreadDoses"/>), whether or not
     /// another part of them, such as the carbs of a meal, was stored.
     /// </summary>
     public long DosesNotTaken { get; init; }
@@ -257,7 +257,7 @@ public record CollectionProgress
     /// measured by.
     /// </summary>
     public long DocumentsProcessed =>
-        DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken
+        DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedUnreadDose
         + DocumentsSkippedDeleted + DocumentsSkippedUndated;
 
     /// <summary>

@@ -86,6 +86,7 @@
   const realtimeStore = createRealtimeStore(config);
   // svelte-ignore state_referenced_locally
   if (data.canViewRealtimeData) realtimeStore.firstReading ??= page.data.firstReading ?? null;
+  if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally

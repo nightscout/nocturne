@@ -317,7 +317,8 @@ public interface ISubjectRepository
     /// nothing else could make someone else the owner: it is active, neither a system nor a demo
     /// subject, not a platform admin, a member of no tenant, holds no passkey and no authenticator,
     /// and <paramref name="identityId"/> is the only provider identity it holds. A session and a last
-    /// login are allowed, and the holder's refresh tokens are revoked in the same transaction. The
+    /// login are allowed, and the holder's refresh tokens are revoked in the same transaction and once
+    /// more after it, so a session of the holder issued before this returns does not last. The
     /// owner step can resume an earlier subject, so the created subject is deleted only when it holds
     /// what that step writes and is otherwise unclaimed, by the same rule as
     /// <see cref="TakeUnclaimedOidcIdentityAsync"/>: its one membership is of the tenant
