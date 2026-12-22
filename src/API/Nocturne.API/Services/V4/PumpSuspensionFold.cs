@@ -380,7 +380,8 @@ internal sealed class PumpSuspensionFold
     /// The earliest end, not the end of the first pair: a status sent before the span starts ends it when that status
     /// arrived, which a backlog makes hours late, while a status sent after it can end it sooner. The read stops at
     /// the first pair sent at or past the end found so far, since only a pump clock behind could give a later pair an
-    /// earlier end.
+    /// earlier end. For the same reason <paramref name="newest"/> decides only that a span ends, not where: its clock
+    /// can have gone back.
     /// </remarks>
     /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
     /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
@@ -392,15 +393,17 @@ internal sealed class PumpSuspensionFold
         var ended = new List<StateSpan>();
         while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
         {
-            var end = newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
+            DateTime? read = null;
             await foreach (var pair in sentSince(_openerOf(open)!.Value.SentAt!.Value))
             {
-                if (pair.Repeated.SentAt >= end)
+                if (pair.Repeated.SentAt >= read)
                     break;
-                if (ContradictedAt(open, pair) is { } sooner && sooner < end)
-                    end = sooner;
+                if (ContradictedAt(open, pair) is { } at && !(at >= read))
+                    read = at;
             }
 
+            // The read gives none only when another upload changed the stored statuses after the newest were read.
+            var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
             if (await replacedEnd(open) is { } replaced && replaced >= open.StartTimestamp && replaced < end)
                 end = replaced;
             End(open, end);

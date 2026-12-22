@@ -2678,6 +2678,101 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         WritesNoSpan(await FoldAsync(T.AddMinutes(601), statuses));
     }
 
+    /// <summary>
+    /// The pump clock goes back between the first delivering status and the second. The first still ends the suspension,
+    /// since the pump did not say delivering before it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeliveringStatusesWhosePumpClockGoesBack_EndTheOpenSuspensionAtTheFirstOfThem(bool oneBatch)
+    {
+        await LeaveALateSuspendOpenAsync();
+        DeviceStatus[] statuses =
+        [
+            Sent("one", 70, suspended: false), Sent("two", 80, suspended: false, clock: 10),
+            Sent("three", 90, suspended: false, clock: 20),
+        ];
+
+        if (oneBatch)
+        {
+            await FoldAsync(T.AddMinutes(90), statuses);
+        }
+        else
+        {
+            foreach (var status in statuses)
+                await FoldAsync(DateTime.UnixEpoch.AddMilliseconds(status.Mills), status);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(70)));
+    }
+
+    /// <summary>
+    /// The statuses at 80 and 90 end the suspension. One at 70 does not say delivering, alone or beside one that does,
+    /// so no pair before 90 gives the end.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoredStatusThatDoesNotSayDelivering_GivesNoEnd(bool besideADeliveringOne)
+    {
+        await LeaveALateSuspendOpenAsync();
+        if (besideADeliveringOne)
+        {
+            _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(70)));
+            await _pumps.BulkUpsertAsync(
+            [
+                new V4Models.PumpSnapshot
+                {
+                    LegacyId = "delivering",
+                    Timestamp = T.AddMinutes(70),
+                    Device = "openaps://test",
+                    Suspended = false,
+                    Clock = Iso(T.AddMinutes(70)),
+                },
+            ], WriteOrigin.Live);
+            // The first by id is the one a reader of one status a date would take, and ids are ordered by the millisecond.
+            await Task.Delay(5);
+        }
+
+        await FoldAsync(T.AddMinutes(70), Sent("unset", 70, suspended: null));
+        await FoldAsync(T.AddMinutes(80), Sent("two", 80, suspended: false));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+
+        await FoldAsync(T.AddMinutes(90), Sent("three", 90, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(90)));
+    }
+
+    /// <summary>
+    /// The replaced row started an hour late, by a misdated pump clock, and ended at 90. Moved with its start, that end is
+    /// 30, sooner than the 70 the delivering statuses give. Not moved, it is later than theirs.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 30)]
+    [InlineData(false, 70)]
+    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(bool moved, int end)
+    {
+        await LeaveALateSuspendOpenAsync();
+        await FoldAsync(T.AddMinutes(70), Sent("one", 70, suspended: false));
+        await _context.StateSpans.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.StartTimestamp, T.AddMinutes(60))
+            .SetProperty(s => s.EndTimestamp, T.AddMinutes(90))
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(100)));
+        _context.ChangeTracker.Clear();
+        _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(101)));
+        var opening = await _context.PumpSnapshots.AsNoTracking()
+            .Where(p => p.Suspended == true || p.Timestamp == T.AddMinutes(61)).Select(p => p.Id).ToListAsync();
+        var delivering = await _context.PumpSnapshots.AsNoTracking()
+            .Where(p => p.Timestamp == T.AddMinutes(70)).Select(p => p.Id).ToListAsync();
+
+        await _decomposer.ReplayPumpModesAsync(opening, WriteOrigin.Live, moved);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+        await _decomposer.ReplayPumpModesAsync(delivering, WriteOrigin.Live, moved);
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+    }
+
     public enum NotDeliveringTwice
     {
         /// <summary>The newest status does not say whether the pump is suspended.</summary>

@@ -106,7 +106,19 @@ public class PumpSnapshotRepositoryTests : IDisposable
 
         read.Select(r => r.Battery).Should().BeEquivalentTo(new int?[] { 2, 3, 4, 5 });
         read.Select(r => r.At).Should().BeInAscendingOrder();
-        (await _repository.GetPageAfterAsync((t, Guid.Empty), t.AddMinutes(10), 9, storedBy: t.AddYears(-1))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetPageAfterAsync_reads_only_the_snapshots_stored_by_the_bound()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t, t.AddMinutes(1)), (t.AddMinutes(5), t.AddMinutes(30)), (t.AddMinutes(10), t.AddMinutes(20)),
+            (t.AddMinutes(15), t.AddMinutes(21)));
+
+        var read = await _repository.GetPageAfterAsync((t, Guid.Empty), t.AddMinutes(15), 9, storedBy: t.AddMinutes(20));
+
+        read.Select(p => p.Id).Should().Equal(ids[0], ids[2]);
     }
 
     [Fact]
