@@ -510,6 +510,108 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         (await CarbIntakesAsync(legacyId)).Should().BeEmpty();
     }
 
+    private static JsonObject CarbsDocument(string id, DateTimeOffset at, string key, double carbs) => new()
+    {
+        ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = At(at), ["syncIdentifier"] = key,
+    };
+
+    private static JsonObject NoteDocument(string id, DateTimeOffset at) => new()
+    {
+        ["_id"] = id, ["eventType"] = "Note", ["notes"] = "re-typed", ["created_at"] = At(at),
+    };
+
+    private async Task<List<(Guid Id, string Table, string? LegacyId)>> RowsAsync(params string[] legacyIds)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var carbs = await db.CarbIntakes.AsNoTracking().Where(c => legacyIds.Contains(c.LegacyId!)).ToListAsync();
+        var notes = await db.Notes.AsNoTracking().Where(n => legacyIds.Contains(n.LegacyId!)).ToListAsync();
+        return [.. carbs.Select(c => (c.Id, "carbs", c.LegacyId)).Concat(notes.Select(n => (n.Id, "note", n.LegacyId))).OrderBy(r => r.Item1)];
+    }
+
+    /// <summary>
+    /// The other record is written onto the row that holds its sync key, which is the re-typed treatment's, so the row
+    /// takes the record's id: a pull that reads the re-typed treatment alone removes only what that treatment held.
+    /// </summary>
+    [Fact]
+    public async Task AnImportedRecordOnTheRowOfARetypedTreatment_OutlivesAPullOfThatTreatmentAlone()
+    {
+        var slot = UniqueSlot();
+        string retyped = MongoObjectId.NewObjectId(), other = MongoObjectId.NewObjectId(), key = Guid.NewGuid().ToString();
+        await ImportAsync([CarbsDocument(retyped, slot, key, 30)]);
+        JsonObject[] served = [NoteDocument(retyped, slot), CarbsDocument(other, slot.AddMinutes(5), key, 45)];
+
+        await ImportAsync(served);
+
+        var rows = await RowsAsync(retyped, other);
+        rows.Select(r => (r.Table, r.LegacyId)).Should().BeEquivalentTo([("note", retyped), ("carbs", other)]);
+        await ImportAsync(served);
+        (await RowsAsync(retyped, other)).Should().Equal(rows, "a second import finds each record under its own id");
+
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [NoteDocument(retyped, slot)]);
+
+        (await RowsAsync(retyped, other)).Should().Equal(rows);
+        (await CarbIntakesAsync(other)).Should().ContainSingle().Which.Amount.Should().Be(45);
+    }
+
+    [Fact]
+    public async Task APulledRecordWithTheSyncKeyOfOneRetypedInTheSamePull_IsStoredUnderItsOwnId()
+    {
+        var slot = UniqueSlot();
+        string retyped = MongoObjectId.NewObjectId(), other = MongoObjectId.NewObjectId(), key = Guid.NewGuid().ToString();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await PullAsync(upstream, [CarbsDocument(retyped, slot, key, 30)]);
+
+        await PullAsync(upstream, [NoteDocument(retyped, slot), CarbsDocument(other, slot.AddMinutes(5), key, 45)]);
+
+        (await RowsAsync(retyped, other)).Select(r => (r.Table, r.LegacyId))
+            .Should().BeEquivalentTo([("note", retyped), ("carbs", other)]);
+        (await CarbIntakesAsync(other)).Should().ContainSingle().Which.Amount.Should().Be(45);
+    }
+
+    /// <summary>
+    /// Write-back sent an edit of the treatment before upstream re-typed it. What the row keeps of that send stays with
+    /// the treatment, on its note, so the other record reads as never sent: a changed copy of it is applied.
+    /// </summary>
+    [Fact]
+    public async Task AnImportedRecordOnTheRowOfASentTreatmentRetypedUpstream_ReadsAsNeverSent_AndTheTreatmentAsSent()
+    {
+        var slot = UniqueSlot();
+        string retyped = MongoObjectId.NewObjectId(), other = MongoObjectId.NewObjectId(), key = Guid.NewGuid().ToString();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var original = CarbsDocument(retyped, slot, key, 30);
+        upstream.Documents.Add(new FakeNightscoutTreatments.Stored(retyped, IsObjectId: true, original));
+        await ImportAsync([original]);
+        await UpdateAsync(upstream, retyped, new Treatment
+        {
+            Id = retyped,
+            EventType = "Carb Correction",
+            Carbs = 35,
+            CreatedAt = At(slot),
+            DataSource = DataSources.NightscoutApiImport,
+            SyncIdentifier = key,
+        });
+        var sent = (await CarbIntakesAsync(retyped)).Should().ContainSingle().Subject;
+        (sent.Amount, sent.WrittenLive).Should().Be((35d, true));
+        sent.SentFingerprint.Should().NotBeNull();
+        var writes = upstream.Writes.Count;
+        var note = Copied(upstream).Single();
+        note["eventType"] = "Note";
+        note["notes"] = "re-typed";
+        note.Remove("carbs");
+
+        await ImportAsync([note, CarbsDocument(other, slot.AddMinutes(5), key, 45)]);
+
+        (await CarbIntakesAsync(retyped)).Should().BeEmpty();
+        (await CarbIntakesAsync(other)).Should().Equal(new StoredRow(45, DataSources.NightscoutApiImport, false, null));
+
+        var echo = await PullAsync(upstream, [note]);
+        echo.Created.Should().BeEmpty();
+        echo.Updated.Should().BeEmpty();
+        upstream.Writes.Count.Should().Be(writes);
+        await PullAsync(upstream, [CarbsDocument(other, slot.AddMinutes(5), key, 60)]);
+        (await CarbIntakesAsync(other)).Should().ContainSingle().Which.Amount.Should().Be(60);
+    }
+
     [Fact]
     public async Task AnImportedInvalidation_OrEmptiedDose_DeletesNothing()
     {

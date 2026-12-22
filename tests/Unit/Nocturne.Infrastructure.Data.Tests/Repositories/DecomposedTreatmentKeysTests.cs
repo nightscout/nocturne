@@ -255,6 +255,50 @@ public class DecomposedTreatmentKeysTests : IDisposable
     }
 
     [Fact]
+    public async Task AHandoverGivesTheRowItsNewIdAndClearsItsSends()
+    {
+        var row = Carbs("old", Uploader);
+        (row.WrittenLive, row.WriteBackSentFingerprint) = (true, "sent");
+        var other = Carbs("other", Uploader);
+        (other.WrittenLive, other.WriteBackSentFingerprint) = (true, "sent-other");
+        await StoreAsync(_tenant, row, other);
+
+        var moved = await Keys(_tenant).HandOverAsync([Handover(row, "old", "new")]);
+
+        moved.Should().Equal(row.Id);
+        await using var db = _db.CreateContext(_tenant);
+        (await db.CarbIntakes.Select(c => new { c.Id, c.LegacyId, c.WrittenLive, c.WriteBackSentFingerprint, c.Carbs }).ToListAsync())
+            .Should().BeEquivalentTo([
+                new { row.Id, LegacyId = (string?)"new", WrittenLive = false, WriteBackSentFingerprint = (string?)null, Carbs = 10.0 },
+                new { other.Id, LegacyId = (string?)"other", WrittenLive = true, WriteBackSentFingerprint = (string?)"sent-other", Carbs = 10.0 },
+            ]);
+    }
+
+    [Fact]
+    public async Task AHandoverLeavesARowWhoseNewIdIsHeldOrThatNoLongerHoldsTheOldOne()
+    {
+        var (toLive, toDeleted, moved) = (Carbs("a", Uploader), Carbs("b", Uploader), Carbs("c", Uploader));
+        var theirs = Carbs("d", Uploader);
+        await StoreAsync(_tenant, toLive, toDeleted, moved, Carbs("live", Connector));
+        await DeleteAsync(_tenant, Carbs("user-deleted", Connector), byUser: true);
+        await StoreAsync(_otherTenant, theirs);
+
+        var answer = await Keys(_tenant).HandOverAsync([
+            Handover(toLive, "a", "live"), Handover(toDeleted, "b", "user-deleted"),
+            Handover(moved, "before", "new-c"), Handover(theirs, "d", "new-d"),
+        ]);
+
+        answer.Should().BeEmpty();
+        await using var db = _db.CreateContext(_tenant);
+        (await db.CarbIntakes.Select(c => c.LegacyId).ToListAsync()).Should().BeEquivalentTo(["a", "b", "c", "live"]);
+        await using var otherDb = _db.CreateContext(_otherTenant);
+        (await otherDb.CarbIntakes.Select(c => c.LegacyId).ToListAsync()).Should().Equal("d");
+    }
+
+    private static LegacyIdHandover Handover(CarbIntakeEntity row, string from, string to) =>
+        new(typeof(Nocturne.Core.Models.V4.CarbIntake), row.Id, from, to);
+
+    [Fact]
     public async Task FingerprintsAreReadAndStampedForTheSourceInTheTenantOnly()
     {
         await StoreAsync(_tenant, Bolus("id", Connector, "old"), Note("id", Connector), Carbs("id", Uploader, "theirs"));

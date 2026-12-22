@@ -247,6 +247,31 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Saved through the change tracker, which stamps the row as updated: a v3 history reader follows the update
+    /// stamp, and would otherwise keep the record under its old id.
+    /// </remarks>
+    public async Task<IReadOnlySet<Guid>> HandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
+    {
+        var moved = new HashSet<Guid>();
+        if (handovers.Count == 0)
+            return moved;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            var rows = handovers.Where(h => h.Model == table.Model).ToList();
+            if (rows.Count > 0)
+                moved.UnionWith(await table.StageHandoverAsync(db, rows, ct));
+        }
+
+        if (moved.Count > 0)
+            await db.SaveChangesAsync(ct);
+        return moved;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {

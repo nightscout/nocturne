@@ -67,6 +67,16 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives each live row of <paramref name="handovers"/> the legacy id of the record it now holds, and clears
+    /// what it keeps of the sends of the record it held before: that record's sends name its own documents, and
+    /// kept here they would make a copy of the new one read as an echo or an upstream edit of them. A row that
+    /// no longer holds <see cref="LegacyIdHandover.From"/> keeps its id and its sends, and so does one whose
+    /// <see cref="LegacyIdHandover.To"/> a live row of its table or a record the user deleted from it holds.
+    /// </summary>
+    /// <returns>The ids of the rows that took their new legacy id.</returns>
+    Task<IReadOnlySet<Guid>> HandOverAsync(IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default);
+
+    /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
     /// <paramref name="legacyIds"/>, by legacy id. An id with no such row is absent.
     /// </summary>
@@ -124,6 +134,12 @@ public sealed record StoredGroupRow(
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);
+
+/// <summary>
+/// The row <paramref name="RowId"/> of the table served as <paramref name="Model"/>, stored under the legacy id
+/// <paramref name="From"/> and written with the record <paramref name="To"/> names.
+/// </summary>
+public sealed record LegacyIdHandover(Type Model, Guid RowId, string From, string To);
 
 /// <param name="Moved">The records moved onto a server id.</param>
 /// <param name="Written">Whether anything was moved or copied.</param>

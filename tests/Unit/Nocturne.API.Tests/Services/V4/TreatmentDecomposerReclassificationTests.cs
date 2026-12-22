@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
@@ -567,17 +568,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     /// <summary>
     /// The new carbs hold the sync key of the carbs the batch re-types, so outside an import their own write deletes
-    /// that row, apart from the drops after it.
+    /// that row, apart from the drops after it. The import leaves the row, under the id of the carbs it now holds.
     /// </summary>
     [Fact]
     public async Task An_import_deletes_no_row_when_a_record_holds_the_sync_key_of_one_the_batch_retypes()
     {
-        async Task ImportAsync(params Treatment[] treatments)
-        {
-            using (NightscoutImport.Begin())
-                await Decomposer().DecomposeBatchAsync(treatments, WriteOrigin.Backfill);
-        }
-
         await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
         SeedSpan("span-1");
         await _context.SaveChangesAsync();
@@ -590,7 +585,136 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped", "the re-type was applied");
         (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId.Should().Be("span-1");
         (await _context.StateSpans.CountAsync()).Should().Be(1);
-        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Carbs.Should().Be(45);
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+    }
+
+    private Task<TreatmentDecomposition> ImportAsync(params Treatment[] treatments) => ImportAsync(Decomposer(), treatments);
+
+    private static async Task<TreatmentDecomposition> ImportAsync(TreatmentDecomposer decomposer, params Treatment[] treatments)
+    {
+        using (NightscoutImport.Begin())
+            return await decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill);
+    }
+
+    private async Task<List<(string? LegacyId, double Carbs)>> StoredCarbsAsync()
+    {
+        _context.ChangeTracker.Clear();
+        return [.. (await _context.CarbIntakes.AsNoTracking().OrderBy(c => c.LegacyId).ToListAsync()).Select(c => (c.LegacyId, c.Carbs))];
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pull_of_the_retyped_treatment_alone_leaves_the_record_an_import_wrote_onto_its_row(bool retypedFirst)
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        Treatment[] batch = [RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45)];
+        await ImportAsync(retypedFirst ? batch : [.. Enumerable.Reverse(batch)]);
+
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+        (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped");
+    }
+
+    [Fact]
+    public async Task A_second_import_of_a_retyped_treatment_and_the_record_on_its_row_gives_the_same_rows()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+        var row = await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).SingleAsync();
+        var note = await _context.Notes.AsNoTracking().Select(n => n.Id).SingleAsync();
+
+        await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(row);
+        (await _context.Notes.AsNoTracking().SingleAsync()).Id.Should().Be(note);
+        (await DeletedRowsAsync()).Should().Be(0);
+    }
+
+    /// <summary>A row a live write made, whose sends name the documents of the treatment it no longer holds.</summary>
+    [Fact]
+    public async Task A_row_an_import_hands_to_another_record_keeps_nothing_of_the_sends_of_the_retyped_one()
+    {
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", SyncIdentifier = "sync-1",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 40, CorrelationId = Guid.CreateVersion7(),
+            WrittenLive = true, WriteBackSentFingerprint = "sent-as-retyped",
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+
+        _context.ChangeTracker.Clear();
+        var row = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (row.LegacyId, row.WrittenLive, row.WriteBackSentFingerprint).Should().Be(("new-carbs", false, (string?)null));
+    }
+
+    [Fact]
+    public async Task An_import_of_two_records_with_one_sync_key_and_no_retype_leaves_the_row_under_the_first_id()
+    {
+        await ImportAsync(Carbs("first", "aaps", "sync-1"));
+
+        await ImportAsync(Carbs("second", "aaps", "sync-1", grams: 45));
+
+        (await StoredCarbsAsync()).Should().Equal(("first", 45));
+    }
+
+    [Fact]
+    public async Task An_import_leaves_the_row_under_the_retyped_id_when_the_user_deleted_a_record_of_the_new_id()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        var deleted = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "new-carbs", DataSource = "aaps",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 45, DeletedAt = DateTime.UtcNow,
+        };
+        _context.CarbIntakes.Add(deleted);
+        _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+
+        (await StoredCarbsAsync()).Should().ContainSingle().Which.LegacyId.Should().Be("retyped");
+    }
+
+    /// <summary>
+    /// The refused re-type stored no row of its own, so the carb row is the only one that says write-back sent the
+    /// treatment.
+    /// </summary>
+    [Fact]
+    public async Task An_import_leaves_the_row_under_the_retyped_id_when_the_retype_is_refused()
+    {
+        await ImportAsync(Carbs("retyped", "loop", "sync-1"));
+
+        var result = await ImportAsync(
+            RefusingTempBasals(), RetypedTempBasal("retyped"), Carbs("new-carbs", "loop", "sync-1", grams: 45));
+
+        result.Rejected.Keys.Should().Equal(0);
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 45));
+
+        await ImportAsync(RetypedTempBasal("retyped"), Carbs("new-carbs", "loop", "sync-1", grams: 45));
+
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+    }
+
+    [Fact]
+    public async Task A_pull_of_a_retyped_treatment_and_a_record_with_its_sync_key_stores_the_record_under_its_own_id()
+    {
+        using (NightscoutPull.Begin())
+        {
+            await Decomposer().DecomposeBatchAsync([Carbs("retyped", "aaps", "sync-1")], WriteOrigin.Live);
+            await Decomposer().DecomposeBatchAsync(
+                [RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45)], WriteOrigin.Live);
+        }
+
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+        (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped");
     }
 
     private static Treatment Reclassified(string id) =>
