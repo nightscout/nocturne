@@ -257,7 +257,8 @@ public class TenantController : ControllerBase
                 AdminOidcAttachProblemCodes.IssuerMismatch, "The issuer is not the issuer of this provider.", StatusCodes.Status400BadRequest);
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
-            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
+            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false,
+            audit: new OidcLinkAudit(TenantId: id));
 
         return outcome switch
         {
@@ -305,7 +306,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId);
+        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId, auditTenantId: id);
         return result == FactorRemovalResult.Removed ? NoContent() : this.FactorRemovalRefusal(result, "OIDC identity");
     }
 

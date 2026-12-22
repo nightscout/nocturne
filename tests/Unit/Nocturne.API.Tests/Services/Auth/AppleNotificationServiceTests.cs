@@ -30,6 +30,7 @@ public class AppleNotificationServiceTests : IDisposable
     private readonly NocturneDbContext _db = TestDbContextFactory.CreateInMemoryContext();
     private readonly RsaSecurityKey _appleKey = new(RSA.Create(2048)) { KeyId = "apple-key" };
     private readonly Mock<IRefreshTokenService> _sessions = new();
+    private readonly Mock<IAuthAuditService> _audit = new();
     private readonly Mock<IOidcProviderService> _providers = new();
     private readonly Mock<IOidcConfigurationSource> _configurations = new();
     private readonly AppleNotificationService _service;
@@ -57,7 +58,7 @@ public class AppleNotificationServiceTests : IDisposable
 
         _service = new AppleNotificationService(
             _providers.Object, _configurations.Object, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), _sessions.Object,
-            Mock.Of<IAuthAuditService>(), NullLogger<AppleNotificationService>.Instance);
+            _audit.Object, NullLogger<AppleNotificationService>.Instance);
 
         _db.Subjects.Add(new SubjectEntity { Id = _subjectId, Name = "ada", IsActive = true });
         _db.OidcProviders.Add(new OidcProviderEntity { Id = _providerId, Name = "Apple", ProviderType = "apple", IssuerUrl = Issuer, ClientId = ServicesId });
@@ -110,17 +111,31 @@ public class AppleNotificationServiceTests : IDisposable
         await _db.Entry(identity).ReloadAsync();
         identity.ProviderRefreshTokenEncrypted.Should().BeNull();
         _sessions.Verify(s => s.RevokeAllSessionsForSubjectAsync(_subjectId, It.IsAny<string>(), It.IsAny<CancellationToken>()));
+        var details = $$"""{"method":"apple_notification","appleEvent":"consent-revoked","identityId":"{{identity.Id}}"}""";
+        _audit.Verify(a => a.LogAsync(
+            AuthAuditEventType.TokenRevoked, _subjectId, true, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            details,
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+        _db.AuthAuditLog.Should().BeEmpty("no identity was linked or unlinked");
     }
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task AccountDeleted_RemovesTheIdentityAndEndsSessions()
+    public async Task AccountDeleted_RemovesTheIdentityWithItsAuditRowAndEndsSessions()
     {
+        var identityId = _db.SubjectOidcIdentities.Single().Id;
+
         (await _service.HandleAsync(Notification("account-deleted"))).Should().BeTrue();
 
         _db.ChangeTracker.Clear();
         _db.SubjectOidcIdentities.Should().BeEmpty();
         _sessions.Verify(s => s.RevokeAllSessionsForSubjectAsync(_subjectId, It.IsAny<string>(), It.IsAny<CancellationToken>()));
+        var row = _db.AuthAuditLog.Single();
+        row.EventType.Should().Be(AuthAuditEventType.OidcIdentityUnlinked);
+        row.TargetSubjectId.Should().Be(_subjectId);
+        row.DetailsJson.Should().Be(
+            $$"""{"identityId":"{{identityId}}","providerId":"{{_providerId}}","method":"apple_notification","appleEvent":"account-deleted"}""");
+        _audit.VerifyNoOtherCalls();
     }
 
     [Fact]

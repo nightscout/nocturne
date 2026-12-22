@@ -295,7 +295,8 @@ public class OidcAuthServiceAppleTests
         var subjectId = Guid.NewGuid();
         _subjects
             .Setup(s => s.AttachOidcIdentityAsync(
-                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>()))
+                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
         var request = await _service.GenerateRecoveryLinkAuthorizationUrlAsync(ProviderId, subjectId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");

@@ -180,6 +180,9 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
                 "Google", "google-sub", "https://accounts.google.com/", "owner@gmail.com", SubjectId: null));
 
         result.SubjectId.Should().Be(linked);
+        await using var check = _db.CreateContext();
+        (await check.AuthAuditLog.AnyAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked))
+            .Should().BeFalse("the identity was linked before");
     }
 
     /// <remarks>Its row is locked after Public's, which the order allows whatever its id, since no one else can see it.</remarks>
@@ -297,6 +300,9 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
 
         (await LinkedProviderAsync(result.SubjectId)).Should().Be(served);
         await using var db = _db.CreateContext();
+        var row = await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked);
+        row.TargetSubjectId.Should().Be(result.SubjectId);
+        row.TenantId.Should().Be(result.TenantId);
         (await db.OidcProviders.CountAsync()).Should().Be(2);
     }
 

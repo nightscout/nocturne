@@ -516,7 +516,8 @@ public partial class TenantService : ITenantService
                             normalizedIssuer!,
                             oidcIdentity.Email,
                             _time.GetUtcNow().UtcDateTime),
-                        token);
+                        token,
+                        new OidcLinkAudit(tenantId));
                 }
                 else
                 {
