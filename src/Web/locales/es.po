@@ -66287,3 +66287,19 @@ msgstr ""
 #: src/lib/components/rbac/PermissionCategorySelector.svelte
 msgid "You cannot change a permission that you cannot give."
 msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings."
+msgstr ""
