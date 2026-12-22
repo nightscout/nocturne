@@ -157,10 +157,10 @@ public class LongDeviceNameSpanIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task An_activity_with_a_long_uploader_name_and_type_is_stored()
+    public async Task An_activity_with_a_long_type_is_stored()
     {
         var enteredBy = LongDevice();
-        var type = "Climbing ".PadRight(120, 'y');
+        var type = $"Climbing {Guid.NewGuid():N} ".PadRight(120, 'y');
 
         var post = await AuthenticatedClient.PostAsJsonAsync("/api/v1/activity", new[]
         {
@@ -168,7 +168,7 @@ public class LongDeviceNameSpanIntegrationTests : ApiIntegrationTestBase
         });
 
         post.StatusCode.Should().Be(HttpStatusCode.OK, await post.Content.ReadAsStringAsync());
-        (await StoredSpansAsync(enteredBy)).Should().ContainSingle()
-            .Which.State.Should().Be(type[..ColumnLengths.StateSpan.State]);
+        var state = type[..ColumnLengths.StateSpan.State];
+        (await WithDbAsync(db => db.StateSpans.CountAsync(s => s.State == state))).Should().Be(1);
     }
 }

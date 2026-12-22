@@ -68,7 +68,7 @@ public class StateSpan
     public long? EndMills => EndTimestamp.HasValue ? EndTimestamp.Value.ToMills() : null;
 
     /// <summary>
-    /// What wrote the span: a data source, or the name of a device or a person, as <see cref="StoredSource"/> keeps it.
+    /// What wrote the span: a data source, or the name of a device, as <see cref="StoredSource"/> keeps it.
     /// </summary>
     [JsonPropertyName("source")]
     public string? Source { get => _source; set => _source = StoredSource(value); }
