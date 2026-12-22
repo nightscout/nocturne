@@ -146,6 +146,7 @@ public class StateSpanRepository : IStateSpanRepository
                 deleted ?? [])
             {
                 Hidden = hidden,
+                Joined = (moves ?? CopyMoves.None).Joined,
                 Replaced = [.. beside.Where(row => hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
             },
         ]);
@@ -776,7 +777,7 @@ public class StateSpanRepository : IStateSpanRepository
                     RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken);
                 if (linked is not null)
                 {
-                    moves = new CopyMoves(linked.Hidden, linked.Promoted);
+                    moves = new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
                     if (origin == WriteOrigin.Live)
                         beside = await MovedBesideAsync(db, moves, writtenRows, cancellationToken);
                 }
@@ -1752,7 +1753,8 @@ public class StateSpanRepository : IStateSpanRepository
             .ToListAsync(ct);
         return new CopyMoves(
             [.. group.Demoted, .. flags.Where(s => s.IsDuplicate).Select(s => s.Id)],
-            [.. group.Promoted, .. flags.Where(s => !s.IsDuplicate).Select(s => s.Id)]);
+            [.. group.Promoted, .. flags.Where(s => !s.IsDuplicate).Select(s => s.Id)],
+            Joined: []);
     }
 
     /// <summary>

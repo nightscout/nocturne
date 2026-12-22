@@ -47,6 +47,13 @@ public interface ITempBasalRepository
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
 
     /// <summary>
+    /// The live temp basals of <paramref name="ids"/>, each with whether it can be served as part of a duplicate
+    /// group: it is a copy reads hide, or such a copy starts close enough to it to be its duplicate. One statement.
+    /// </summary>
+    Task<IReadOnlyList<(TempBasal Record, bool BesideCopy)>> GetByIdsBesideCopiesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the start timestamp of the most recently stored <see cref="TempBasal"/>, optionally scoped to a data source.
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
