@@ -430,6 +430,47 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await Shares(s).GetAsync(s.Tenant, Ct)).FullHistory.Should().BeFalse();
     }
 
+    /// <summary>The audit rows of the Public member of this site, whose subject every site of the database shares.</summary>
+    private async Task<List<string>> PublicAuditAsync(Site s)
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString, s.Tenant);
+        return await db.AuthAuditLog.AsNoTracking()
+            .Where(r => r.TenantId == s.Tenant && r.TargetSubjectId == s.Public)
+            .Select(r => r.EventType)
+            .ToListAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData(Act.SetScopes, true)]
+    [InlineData(Act.SetScopes, false)]
+    [InlineData(Act.GiveFullHistory, true)]
+    [InlineData(Act.GiveFullHistory, false)]
+    public async Task What_a_link_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
+    {
+        var s = await SeedAsync("off");
+        var audited = await PublicAuditAsync(s);
+        var request = await StartAsync(s);
+        Func<Task> turnOff = () => Shares(s).DisableAsync(s.Tenant);
+
+        IActionResult result;
+        if (turnedOffMeanwhile)
+        {
+            result = await QueueAsync(s, s.Public, turnOff, () => RunAsync(act, request));
+        }
+        else
+        {
+            await turnOff();
+            result = await RunAsync(act, request);
+        }
+
+        ShareLinkControllerTests.ShouldSayTheLinkIsOff(result);
+        var member = (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!;
+        member.LimitTo24Hours.Should().BeTrue();
+        member.EffectivePermissions().Should().BeEmpty();
+        (await PublicAuditAsync(s)).Should().BeEquivalentTo(
+            audited.Append(AuthAuditEventType.RoleRemoved), "turning off takes the one category away, and the refusal adds no row");
+    }
+
     [Fact]
     public async Task A_limited_caller_turns_on_a_link_that_had_full_history_before_it_was_turned_off()
     {
