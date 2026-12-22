@@ -13,4 +13,19 @@ public interface ICollectionLastModifiedReader
     /// <param name="collection">One of <c>entries</c>, <c>treatments</c>, <c>profile</c> and <c>devicestatus</c>.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="collection"/> is not one of those.</exception>
     Task<DateTime?> LastModifiedAsync(string collection, CancellationToken ct);
+
+    /// <summary>When what the profile reads serve last changed, for a conditional read.</summary>
+    Task<ProfileChange> ProfileChangeAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// The newest change to any table a profile is read from: its <c>profile</c>
+/// <see cref="ICollectionLastModifiedReader.LastModifiedAsync"/>, and the delete of a row since erased, which that
+/// stamp forgets with the row.
+/// </summary>
+/// <param name="At">The time of the change, or null when nothing was ever written.</param>
+/// <param name="Unreadable">
+/// Whether the reader is a public share, which cannot read the erased rows' deletes, so no conditional read of its can
+/// be answered 304.
+/// </param>
+public readonly record struct ProfileChange(DateTime? At, bool Unreadable = false);

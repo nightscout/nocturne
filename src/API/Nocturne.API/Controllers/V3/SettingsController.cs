@@ -85,7 +85,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -143,6 +143,7 @@ public class SettingsController : BaseV3Controller<Settings>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(typeof(V3Envelope<Settings>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
@@ -166,6 +167,9 @@ public class SettingsController : BaseV3Controller<Settings>
         {
             return await SettingsMissingAsync(id, cancellationToken);
         }
+
+        if (DocumentNotModified(settings.SrvModified) is { } notModified)
+            return notModified;
 
         var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { settings }, parameters.Fields).First();

@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -52,7 +53,8 @@ public class ProfileCurrentRouteTests
     private static readonly Profile Day = new() { Id = "5f8d0c1e8a7b4c3d9e5f0001", DefaultProfile = "Day" };
 
     /// <summary>A profile read at <see cref="Now"/>, of a profile whose collection last changed at <paramref name="changedAt"/>.</summary>
-    private static ProfileController Changed(DateTimeOffset changedAt, DateTimeOffset ifModifiedSince)
+    private static ProfileController Changed(
+        DateTimeOffset changedAt, DateTimeOffset ifModifiedSince, ProfileChange? change = null)
     {
         var projection = new Mock<IProfileProjectionService>();
         projection
@@ -66,8 +68,8 @@ public class ProfileCurrentRouteTests
             .ReturnsAsync([Day]);
         var collections = new Mock<ICollectionLastModifiedReader>();
         collections
-            .Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(changedAt.UtcDateTime);
+            .Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(change ?? new ProfileChange(changedAt.UtcDateTime));
 
         var controller = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
         controller.Request.Headers.IfModifiedSince = ifModifiedSince.ToString("R", CultureInfo.InvariantCulture);
@@ -106,6 +108,53 @@ public class ProfileCurrentRouteTests
         result.Should().BeOfType<OkObjectResult>();
         controller.Response.Headers.LastModified.Should().BeEmpty(
             "a poller echoing it would be answered 304 over a write later in the same second");
+    }
+
+    [Fact]
+    public async Task EveryProfileRead_OfAShare_SendsNoLastModified_AndAnswersInFull()
+    {
+        foreach (var read in new Func<ProfileController, Task<ActionResult?>>[]
+        {
+            async c => await c.GetCurrentProfile() as ActionResult,
+            async c => (await c.GetProfiles()).Result,
+            async c => (await c.GetProfile(Day.Id!)).Result,
+        })
+        {
+            var controller = Changed(Now.AddHours(-1), ifModifiedSince: Now, new ProfileChange(null, Unreadable: true));
+
+            (await read(controller)).Should().BeOfType<OkObjectResult>();
+            controller.Response.Headers.LastModified.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(-10, 200)]
+    [InlineData(-5, 304)]
+    public async Task GetCurrentProfile_InForceSinceItsLastWrite_IsModifiedAtTheTimeItCameIntoForce(int since, int status)
+    {
+        var projection = new Mock<IProfileProjectionService>();
+        projection.Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = Day.Id, Mills = Now.AddSeconds(-5).ToUnixTimeMilliseconds() });
+        var collections = new Mock<ICollectionLastModifiedReader>();
+        collections.Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileChange(Now.AddHours(-1).UtcDateTime));
+        var controller = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
+        controller.Request.Headers.IfModifiedSince = Now.AddSeconds(since).ToString("R", CultureInfo.InvariantCulture);
+
+        (await controller.GetCurrentProfile()).Should().BeAssignableTo<IStatusCodeActionResult>()
+            .Which.StatusCode.Should().Be(status);
+    }
+
+    [Fact]
+    public async Task GetProfiles_NothingStoredAndNothingEverWritten_IsModifiedADayAgo()
+    {
+        var projection = NothingStoredProjecting();
+        projection.Setup(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>())).ReturnsAsync((Profile?)null);
+        var controller = NewController(projection.Object, time: new FakeTimeProvider(Now));
+
+        (await controller.GetProfiles()).Result.Should().BeOfType<OkObjectResult>();
+
+        controller.Response.Headers.LastModified.ToString().Should().Be("Mon, 30 Nov 2026 12:00:05 GMT");
     }
 
     private static readonly Profile Projected = new() { Id = "5f8d0c1e8a7b4c3d9e5f00aa", DefaultProfile = "Default" };
@@ -183,14 +232,14 @@ public class ProfileCurrentRouteTests
         var projection = NothingStoredProjecting();
         var collections = new Mock<ICollectionLastModifiedReader>();
         var stamp = Now.AddSeconds(-30);
-        collections.Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stamp.UtcDateTime);
+        collections.Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileChange(stamp.UtcDateTime));
         var seen = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
         seen.Request.Headers.IfModifiedSince = stamp.ToString("R", CultureInfo.InvariantCulture);
         (await seen.GetCurrentProfile()).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
 
-        collections.Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stamp.AddSeconds(10).UtcDateTime);
+        collections.Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileChange(stamp.AddSeconds(10).UtcDateTime));
         var changed = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
         changed.Request.Headers.IfModifiedSince = stamp.ToString("R", CultureInfo.InvariantCulture);
 
