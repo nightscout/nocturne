@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -19,7 +20,7 @@ namespace Nocturne.API.Tests.Services.V4;
 /// The Nightscout connector reads a pulled bolus's insulin from <c>insulin</c> alone, so a dose it pulls with
 /// no insulin and no carbs holds nothing. An upstream edit that leaves a bolus write-back sent so removes it, as
 /// the system; the same document pulled first, or as a copy of a record Nocturne did not send, stores nothing
-/// and removes nothing. An upload that is not a pull keeps the dose it was sent.
+/// and removes nothing. An import reads a dose the same way and removes nothing at all. An upload keeps the dose it was sent.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentDecomposerEmptiedDoseTests : IDisposable
@@ -139,6 +140,12 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
             await Decomposer().DecomposeBatchAsync([treatment], WriteOrigin.Live);
     }
 
+    private async Task<TreatmentDecomposition> ImportAsync(Treatment treatment)
+    {
+        using (NightscoutImport.Begin())
+            return await Decomposer().DecomposeBatchAsync([treatment], WriteOrigin.Backfill);
+    }
+
     private List<IReadOnlyDictionary<string, object?>> Logged(LogLevel level) =>
         [.. _log.Entries.Zip(_log.Properties).Where(e => e.First.Level == level).Select(e => e.Second)];
 
@@ -153,6 +160,57 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         await PullAsync(Dose("Correction Bolus", insulin: null));
 
         (await AllBolusesAsync()).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>The import leaves the bolus and does not keep the edit as applied, so the pull after it settles it.</summary>
+    [Fact]
+    public async Task An_imported_edit_that_removes_a_sent_boluss_insulin_leaves_the_bolus_to_the_next_pull()
+    {
+        await SeedBolusAsync("aaps", writtenLive: true, SentOnce());
+
+        var result = await ImportAsync(Dose("Correction Bolus", insulin: null));
+
+        result.SkippedEmptyDoses.Should().Be(1);
+        result.SkippedUnsupported.Should().Be(0);
+        (await AllBolusesAsync()).Should().ContainSingle().Which.Should().Match<BolusEntity>(b => b.DeletedAt == null && b.Insulin == 2);
+
+        await PullAsync(Dose("Correction Bolus", insulin: null));
+
+        (await AllBolusesAsync()).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Meal Bolus")]
+    public async Task An_imported_dose_with_neither_field_stores_nothing_and_is_counted(string eventType)
+    {
+        var result = await ImportAsync(Dose(eventType, insulin: null));
+
+        result.SkippedEmptyDoses.Should().Be(1);
+        (await AllBolusesAsync()).Should().BeEmpty();
+        (await _context.CarbIntakes.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_imported_dose_with_neither_field_keeps_its_note()
+    {
+        var dose = Dose("Correction Bolus", insulin: null);
+        dose.Notes = "Changed the pen needle";
+
+        var result = await ImportAsync(dose);
+
+        result.SkippedEmptyDoses.Should().Be(0, "a part of the treatment is stored");
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+        (await _context.Notes.AsNoTracking().SingleAsync()).Text.Should().Be("Changed the pen needle");
+    }
+
+    [Fact]
+    public async Task An_imported_dose_with_an_explicit_insulin_of_zero_is_stored()
+    {
+        var result = await ImportAsync(Dose("Correction Bolus", insulin: 0));
+
+        result.SkippedEmptyDoses.Should().Be(0);
+        (await AllBolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(0);
     }
 
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>

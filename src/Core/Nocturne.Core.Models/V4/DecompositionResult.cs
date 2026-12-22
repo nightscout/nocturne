@@ -47,4 +47,9 @@ public class DecompositionResult
     /// sensor reading, meter reading or calibration, or one <see cref="FutureDatedReadings"/> refuses.
     /// </summary>
     public int SkippedUnsupported { get; set; }
+
+    /// <summary>
+    /// Doses read from a Nightscout site that name neither insulin nor carbohydrates and nothing else to store.
+    /// </summary>
+    public int SkippedEmptyDoses { get; set; }
 }

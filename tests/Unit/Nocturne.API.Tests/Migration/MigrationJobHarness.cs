@@ -156,7 +156,7 @@ internal static class MigrationJobHarness
             .ReturnsAsync((IReadOnlyList<Profile> batch, WriteOrigin _, CancellationToken _) =>
                 profileOutcome?.Invoke(batch.Single()) ?? new InvalidatingDecomposition<Profile>());
 
-        var activities = new Mock<IActivityDecomposer>();
+        var activities = new Mock<IActivityDecomposer>().OutsideAPull();
         activities
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<Activity> page, WriteOrigin _, CancellationToken _) =>

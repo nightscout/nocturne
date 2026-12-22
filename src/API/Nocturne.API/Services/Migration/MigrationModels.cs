@@ -208,8 +208,8 @@ public record CollectionProgress
     public long TotalDocuments { get; init; }
 
     /// <summary>
-    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/> and
-    /// <see cref="DocumentsSkippedDeleted"/>.
+    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/>,
+    /// <see cref="DocumentsSkippedEmptyDose"/> and <see cref="DocumentsSkippedDeleted"/>.
     /// </summary>
     public long DocumentsMigrated { get; init; }
 
@@ -219,6 +219,12 @@ public record CollectionProgress
     /// Documents of a kind Nocturne does not store, so nothing was written for them.
     /// </summary>
     public long DocumentsSkippedUnsupported { get; init; }
+
+    /// <summary>
+    /// Doses that name neither insulin nor carbohydrates and nothing else to store, so nothing was written for
+    /// them. A dose that names an insulin of zero is stored.
+    /// </summary>
+    public long DocumentsSkippedEmptyDose { get; init; }
 
     /// <summary>
     /// Documents whose one record was not written because the user had deleted it. Only a collection
@@ -231,7 +237,8 @@ public record CollectionProgress
     /// Documents that need no further work: migrated or skipped. What the collection's progress is
     /// measured by.
     /// </summary>
-    public long DocumentsProcessed => DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedDeleted;
+    public long DocumentsProcessed =>
+        DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedDeleted;
 
     /// <summary>
     /// <see cref="DocumentsProcessed"/> as a share of <see cref="TotalDocuments"/>; a finished

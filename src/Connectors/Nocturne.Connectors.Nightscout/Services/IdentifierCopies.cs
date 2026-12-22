@@ -3,7 +3,7 @@ using Nocturne.Core.Models;
 namespace Nocturne.Connectors.Nightscout.Services;
 
 /// <summary>
-///     The documents of one read a pull leaves out when the source holds two copies of one record: a
+///     The documents of one read a pull or an import leaves out when the source holds two copies of one record: a
 ///     document that names a key by its <c>identifier</c> alone, beside one served under that key as its
 ///     <c>_id</c>. Write-back moving a reading, or an uploader copying a document, leaves such a pair, and
 ///     both name the record the key is stored under, so each would be written over it in turn, sync after
@@ -27,10 +27,14 @@ internal sealed class IdentifierCopies
     public void Read(IEnumerable<ProcessableDocumentBase> page)
     {
         foreach (var document in page)
-        {
-            if (LegacyIdCase.Stored(document.Id) is { } id)
-                _ids.Add(id);
-        }
+            Serve(document.Id);
+    }
+
+    /// <summary>Adds <paramref name="id"/> to the <c>_id</c>s the read has served, for a document that could not be read.</summary>
+    public void Serve(string? id)
+    {
+        if (LegacyIdCase.Stored(id) is { } served)
+            _ids.Add(served);
     }
 
     /// <summary>Whether <paramref name="document"/> is a copy the read served another document's <c>_id</c> for.</summary>

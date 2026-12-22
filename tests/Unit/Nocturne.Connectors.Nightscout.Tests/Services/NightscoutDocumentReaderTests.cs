@@ -1,0 +1,139 @@
+using System.Text.Json;
+using FluentAssertions;
+using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Core.Models;
+using Xunit;
+
+namespace Nocturne.Connectors.Nightscout.Tests.Services;
+
+/// <summary>How a Nightscout document is read, for the connector and an import alike.</summary>
+public class NightscoutDocumentReaderTests
+{
+    private const string Key = "65f1a2b3c4d5e6f7a8b9c0d1";
+    private const string Minted = "65f1a2b3c4d5e6f7a8b9c0d2";
+
+    private static JsonElement[] Page(params string[] documents) =>
+        JsonSerializer.Deserialize<JsonElement[]>($"[{string.Join(',', documents)}]")!;
+
+    private static T ReadOne<T>(string document) where T : class =>
+        new NightscoutDocumentReader<T>().Read(Page(document)).Documents.Should().ContainSingle().Subject;
+
+    [Fact]
+    public void Numbers_and_booleans_in_strings_and_null_numbers_are_read()
+    {
+        var treatment = ReadOne<Treatment>(
+            $$"""{"_id":"{{Key}}","eventType":"Meal Bolus","insulin":"1.5","carbs":null,"isValid":"false"}""");
+
+        treatment.Insulin.Should().Be(1.5);
+        treatment.Carbs.Should().BeNull();
+        treatment.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_identifier_is_kept_beside_the_id_it_differs_from()
+    {
+        var treatment = ReadOne<Treatment>($$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}""");
+
+        (treatment.Id, treatment.UpstreamIdentifier).Should().Be((Minted, Key));
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("""{"a":["b"]}""")]
+    [InlineData("""["b"]""")]
+    public void An_identifier_that_is_not_text_reads_as_none(string identifier)
+    {
+        var treatment = ReadOne<Treatment>(
+            $$"""{"_id":"{{Key}}","identifier":{{identifier}},"eventType":"Carb Correction","carbs":20}""");
+
+        treatment.UpstreamIdentifier.Should().BeNull();
+        treatment.Carbs.Should().Be(20, "the fields after it are read");
+    }
+
+    [Theory]
+    [InlineData("Correction Bolus", null)]
+    [InlineData("Temp Basal", 0.8)]
+    public void An_amount_with_no_insulin_is_read_on_a_temp_basal_alone(string eventType, double? amount)
+    {
+        var treatment = ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}","amount":0.8}""");
+
+        treatment.Amount.Should().Be(amount);
+        if (amount is null)
+            treatment.Insulin.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_explicit_insulin_of_zero_is_read_as_zero() =>
+        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"Correction Bolus","insulin":0}""").Insulin.Should().Be(0);
+
+    [Fact]
+    public void An_entry_takes_the_value_nightscout_shows() =>
+        ReadOne<Entry>($$"""{"_id":"{{Key}}","type":"sgv","date":1770000000000,"sgv":150,"mgdl":120}""").Mgdl.Should().Be(150);
+
+    [Fact]
+    public void One_unreadable_document_costs_no_other_and_names_where_it_sat()
+    {
+        var page = new NightscoutDocumentReader<Treatment>().Read(Page(
+            $$"""{"_id":"{{Key}}","eventType":"Note"}""",
+            "null",
+            """{"_id":"broken","eventType":["private words"]}""",
+            """{"_id":{"a":1},"eventType":"Note"}""",
+            """{"eventType":["private words"]}"""));
+
+        page.Documents.Select(t => t.Id).Should().Equal(Key);
+        page.Unreadable.Should().Equal(
+            new UnreadableDocument(1, null, null),
+            new UnreadableDocument(2, "\"broken\"", "$.eventType"),
+            new UnreadableDocument(3, """{"a":1}""", "$._id"),
+            new UnreadableDocument(4, null, "$.eventType"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void In_one_page_the_id_copy_applies_and_the_identifier_copy_does_not_in_either_order(bool idCopyFirst)
+    {
+        string[] pair = [$$"""{"_id":"{{Key}}","eventType":"Note"}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""];
+        var reader = new NightscoutDocumentReader<Treatment>();
+
+        var page = reader.Read(Page(idCopyFirst ? pair : [pair[1], pair[0]]));
+
+        page.Documents.Where(reader.Applies).Select(t => t.Id).Should().Equal(Key);
+    }
+
+    [Fact]
+    public void An_id_copy_served_on_an_earlier_page_leaves_the_identifier_copy_out()
+    {
+        var reader = new NightscoutDocumentReader<Treatment>();
+        reader.Read(Page($$"""{"_id":"{{Key}}","eventType":"Note"}"""));
+
+        var later = reader.Read(Page($$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""));
+
+        reader.Applies(later.Documents.Single()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_identifier_copy_served_before_the_id_copy_applies_until_that_copy_is_served()
+    {
+        var reader = new NightscoutDocumentReader<Treatment>();
+        var copy = reader.Read(Page($$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}""")).Documents.Single();
+
+        reader.Applies(copy).Should().BeTrue();
+
+        reader.Read(Page($$"""{"_id":"{{Key}}","eventType":"Note"}"""));
+        reader.Applies(copy).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_id_of_an_unreadable_document_counts_as_served()
+    {
+        var reader = new NightscoutDocumentReader<Treatment>();
+
+        var page = reader.Read(Page(
+            $$"""{"_id":"{{Key}}","eventType":[]}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""));
+
+        reader.Applies(page.Documents.Single()).Should().BeFalse();
+    }
+}

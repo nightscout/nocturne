@@ -7,6 +7,8 @@
     deleted?: number;
     /** Records of a kind Nocturne does not store. */
     unsupported?: number;
+    /** Doses with no insulin and no carbohydrates. */
+    emptyDoses?: number;
     /** Records with a value Nocturne could not store, kept as rejected uploads. */
     refused?: number;
     /** Records the source holds in a form Nocturne could not read. */
@@ -19,6 +21,7 @@
   const {
     deleted = 0,
     unsupported = 0,
+    emptyDoses = 0,
     refused = 0,
     unreadable = 0,
     heldByAnotherSource = 0,
@@ -39,6 +42,14 @@
     {plural(unsupported, [
       "# record was not added because Nocturne does not store that kind of record.",
       "# records were not added because Nocturne does not store that kind of record.",
+    ])}
+  </p>
+{/if}
+{#if emptyDoses > 0}
+  <p class={className}>
+    {plural(emptyDoses, [
+      "# dose was not added because it has no insulin and no carbohydrates.",
+      "# doses were not added because they have no insulin and no carbohydrates.",
     ])}
   </p>
 {/if}

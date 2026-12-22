@@ -71,6 +71,22 @@ public class MigrationSkippedRecordsTests
     }
 
     [Fact]
+    public async Task A_dose_with_no_insulin_and_no_carbs_is_counted_apart_from_an_unsupported_kind()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            ThreeDocuments("treatments"),
+            treatmentOutcome: _ => new DecompositionResult { SkippedEmptyDoses = 2 });
+
+        var status = await MigrationJobHarness.RunAsync(provider, "treatments");
+
+        var treatments = status.CollectionProgress["treatments"];
+        treatments.DocumentsSkippedEmptyDose.Should().Be(2);
+        treatments.DocumentsSkippedUnsupported.Should().Be(0);
+        treatments.DocumentsMigrated.Should().Be(1);
+        treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
+    }
+
+    [Fact]
     public async Task A_page_stored_in_full_reports_nothing_skipped()
     {
         await using var provider = MigrationJobHarness.BuildProvider(

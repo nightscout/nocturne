@@ -293,7 +293,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The models of <see cref="DecomposedTreatmentTables"/> a treatment decomposes into, plus the state-span
     /// sub-kind flags and the parsed device-event type, as <see cref="ClassifyTreatment"/> reads them.
-    /// <c>IsEmptyDose</c> marks a pulled dose with no insulin, carbs or other nutrition to store.
+    /// <c>IsEmptyDose</c> marks a dose read from Nightscout with no insulin, carbs or other nutrition to store.
     /// </summary>
     internal readonly record struct TreatmentClassification(
         IReadOnlySet<Type> Tables,
@@ -331,8 +331,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var hasInsulin = treatment.Insulin is > 0;
         var hasFatOrProtein = treatment.Fat is > 0 || treatment.Protein is > 0;
         var hasNutrition = treatment.Carbs is > 0 || hasFatOrProtein;
-        // A pull with no dose or nutrition can remove a stored dose. Explicit zero insulin or carbs count as supplied.
-        var keepsEmptyDose = !NightscoutPull.IsUnderWay || treatment.Insulin is not null
+        // A bolus read from Nightscout takes its insulin from `insulin` alone, so a dose with no insulin field and
+        // no nutrition is empty: it stores nothing, and as an upstream edit a pull applies it removes its record
+        // (Writing). Explicit zero insulin or carbs count as supplied.
+        var keepsEmptyDose = !ReadFromNightscout || treatment.Insulin is not null
             || treatment.Carbs is not null || hasFatOrProtein;
 
         HashSet<Type> writes = [];
@@ -1235,6 +1237,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return await ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider).DropAsync(drop, origin, ct);
     }
 
+    /// <summary>
+    /// The legacy ids that hold a part <see cref="DropAbsentAsync"/> would remove, which a write that
+    /// <see cref="DecomposerBase.RemovesNothing"/> leaves stored.
+    /// </summary>
+    private static HashSet<string> KeepsAbsent(BatchModels models, StoredRows stored)
+    {
+        var kinds = stored.Kinds();
+        return
+        [
+            .. models.Classified
+                .Where(w => w.Treatment.Id is { } id
+                    && ((kinds.GetValueOrDefault(id) ?? []).Except(w.Classification.Tables).Any()
+                        || (!w.Classification.WritesSpan && stored.SpanKeys.ContainsKey(id))))
+                .Select(w => w.Treatment.Id!),
+            .. models.AbsentMealCarbs.Select(m => m.MealId),
+        ];
+    }
+
     /// <summary>The audit actor of a history-clamped writer's drop (<see cref="DropAbsentAsync"/>).</summary>
     private const string ReclassifiedActor = "treatment-reclassified";
 
@@ -1653,11 +1673,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : record.CorrelationId is { } group && groups.TryGetValue(group, out index) ? index
             : null;
 
+        HashSet<string> appliedInPart = [];
         using (origin == WriteOrigin.Live ? null : SystemAttributedBatchWrites(_auditContext))
         {
-            var reclassified = await DropAbsentAsync(models.Classified, stored, models.HiddenAbsentMealCarbs, origin, ct);
-            if (models.AbsentMealCarbs.Count > 0)
-                await DeleteByLegacyIdsAsync([.. models.AbsentMealCarbs.Distinct(StringComparer.Ordinal)], origin, ct);
+            HashSet<string> reclassified = [];
+            if (RemovesNothing)
+                appliedInPart = KeepsAbsent(models, stored);
+            else
+            {
+                reclassified = await DropAbsentAsync(models.Classified, stored, models.HiddenAbsentMealCarbs, origin, ct);
+                if (models.AbsentMealCarbs.Count > 0)
+                    await DeleteByLegacyIdsAsync(
+                        [.. models.AbsentMealCarbs.Select(m => m.CarbsKey).Distinct(StringComparer.Ordinal)], origin, ct);
+            }
+
             foreach (var meal in models.UnkeyedMealCarbs)
                 await _repositories.CarbIntakes.UpdateAsync(meal.Id, meal, origin, ct);
             await WriteHiddenMealCarbsAsync(models.HiddenMealCarbs, result, origin, ct);
@@ -1715,7 +1744,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await _keys.RecordAppliedAsync(
             [.. upstreamEdits
-                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index))
+                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index)
+                    && !(e.Treatment.Treatment.Id is { } id && appliedInPart.Contains(id)))
                 .Select(e => new WriteBackSentRecord(
                     e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
@@ -1859,14 +1889,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// resolved, so a deleted document registers no device. Both are the system's
     /// (<see cref="InvalidUploads{TUpload}"/>). One that cannot be mapped is stored as nothing. An invalidating upload is marked
     /// <see cref="TreatmentDecomposition.Invalidated"/> once its delete commits, so a batch that fails
-    /// after it still announces the delete, and one that fails in it announces none.
+    /// after it still announces the delete, and one that fails in it announces none. A write that
+    /// <see cref="DecomposerBase.RemovesNothing"/> leaves the invalidated treatments as they are.
     /// </summary>
     private async Task SettleInvalidAsync(
         InvalidUploads<BatchTreatment> invalid, IPatientDeviceLinks links, StoredRows stored,
         IReadOnlyDictionary<string, Guid> storedCorrelations, TreatmentDecomposition result, WriteOrigin origin,
         CancellationToken ct)
     {
-        if (invalid.Invalidating.Count > 0)
+        if (invalid.Invalidating.Count > 0 && !RemovesNothing)
         {
             await InvalidateAsync(
                 [.. invalid.Invalidating.Select(t => t.Treatment.Id!).Distinct(StringComparer.Ordinal)],
@@ -1984,7 +2015,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public HashSet<string> CalculationLinks { get; } = new(StringComparer.Ordinal);
 
         /// <summary>The legacy ids of meal carbs a connector keyed apart from a bolus whose treatment no longer carries carbs.</summary>
-        public List<string> AbsentMealCarbs { get; } = [];
+        public List<(string MealId, string CarbsKey)> AbsentMealCarbs { get; } = [];
 
         /// <summary>The <see cref="AbsentMealCarbs"/> the caller's history clamp hides (<see cref="DropAbsentAsync"/>).</summary>
         public List<string> HiddenAbsentMealCarbs { get; } = [];
@@ -2068,7 +2099,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// nothing from being written, and so does one settled onto the content id of a record the user
     /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
-    /// (<see cref="DropAbsentAsync"/>). A bolus or carbs under a temp basal's legacy id writes nothing
+    /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. A bolus or carbs under a temp basal's legacy id writes nothing
     /// while the temp basal is in force, whether it is stored or an earlier version in the batch; a
     /// version that replaces it (a note) ends that, as it does when the versions are sent one at a time:
     /// an AAPS that read a temp basal served with insulin holds it as a bolus under the temp basal's
@@ -2089,7 +2120,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
         var writing = new List<BatchTreatment>();
         var unsupported = new HashSet<string>(StringComparer.Ordinal);
-        var emptyDoses = 0;
         foreach (var treatment in batch)
         {
             if (echoes.Contains(treatment.Treatment))
@@ -2099,14 +2129,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             var c = treatment.Classification;
-            if (c.ProducesNothing && UpstreamEditOf(treatment.Treatment) is null)
+            if (c.ProducesNothing && (RemovesNothing || UpstreamEditOf(treatment.Treatment) is null))
             {
-                result.SkippedUnsupported++;
                 result.WritesNothing(treatment.Index);
                 if (c.IsEmptyDose)
-                    emptyDoses++;
+                {
+                    result.SkippedEmptyDoses++;
+                }
                 else
+                {
+                    result.SkippedUnsupported++;
                     unsupported.Add(treatment.Treatment.EventType ?? "(none)");
+                }
                 continue;
             }
 
@@ -2155,9 +2189,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (unsupported.Count > 0)
             Logger.LogWarning(
                 "Skipped {Count} treatments whose event type Nocturne does not store: {EventTypes}",
-                result.SkippedUnsupported - emptyDoses, string.Join(", ", unsupported.Select(LogText.Sanitize)));
-        if (emptyDoses > 0)
-            Logger.LogInformation("Skipped {Count} pulled doses that name no insulin and no carbs", emptyDoses);
+                result.SkippedUnsupported, string.Join(", ", unsupported.Select(LogText.Sanitize)));
+        if (result.SkippedEmptyDoses > 0)
+            Logger.LogInformation("Skipped {Count} doses from Nightscout that name no insulin and no carbs", result.SkippedEmptyDoses);
 
         return [.. writing.Concat(last.Values).OrderBy(t => t.Index)];
     }
@@ -2793,7 +2827,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (bolus is not null && calculation is not null && id is not null) models.CalculationLinks.Add(id);
         if (!c.Writes<V4Models.CarbIntake>() && isStored
             && mealCarbs.GetValueOrDefault(id!) is { Record.LegacyId: { Length: > 0 } carbsKey } absent && carbsKey != id)
-            (absent.Hidden ? models.HiddenAbsentMealCarbs : models.AbsentMealCarbs).Add(carbsKey);
+        {
+            if (absent.Hidden)
+                models.HiddenAbsentMealCarbs.Add(carbsKey);
+            else
+                models.AbsentMealCarbs.Add((id!, carbsKey));
+        }
+
         models.Classified.Add((treatment, c));
     }
 

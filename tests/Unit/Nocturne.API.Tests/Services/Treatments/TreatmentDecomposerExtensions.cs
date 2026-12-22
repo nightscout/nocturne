@@ -148,6 +148,7 @@ internal static class PerTreatmentDecomposerExtensions
                     Join(one.UnchangedRecords, result.UnchangedRecords, groups[i], result);
                     result.SkippedDeleted += one.SkippedDeleted;
                     result.SkippedUnsupported += one.SkippedUnsupported;
+                    result.SkippedEmptyDoses += one.SkippedEmptyDoses;
                 }
 
                 return result;
