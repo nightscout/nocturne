@@ -90,6 +90,7 @@ public sealed class LegacySocketWriteService(
             {
                 logger.LogDebug(ex, "Classic socket dbAdd to {Collection} could not be read", collection.Name);
             }
+            // Stryker disable once Block : the block only logs
             catch (HistoryClampRefusalException ex)
             {
                 // Stryker disable once Statement,String : a log line no behaviour depends on
