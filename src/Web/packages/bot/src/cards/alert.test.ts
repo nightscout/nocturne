@@ -10,7 +10,8 @@ import {
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import { MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
-import type { AlertPayload } from "../types.js";
+import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
+import type { AlertPayload, AlertRecipient } from "../types.js";
 
 const TENANT = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6";
 const EXCURSION = "33333333-3333-3333-3333-333333333333";
@@ -71,6 +72,8 @@ describe("AlertCard button values", () => {
 });
 
 describe("AlertCard for a rule that cannot run", () => {
+  const owner: AlertRecipient = { canSetTherapy: true, hasFullAccess: true };
+  const writer: AlertRecipient = { canSetTherapy: true, hasFullAccess: false };
   const notice: AlertPayload = {
     ...payload,
     kind: "unevaluable",
@@ -114,16 +117,51 @@ describe("AlertCard for a rule that cannot run", () => {
   it.each([
     [MissingTherapySetting.Sensitivity, "no insulin sensitivity", "Set the insulin sensitivity in the therapy profile."],
     [MissingTherapySetting.CarbRatio, "no carb ratio", "Set a carb ratio in the therapy profile."],
-  ])("names the setting a rule's forecast lacks: %s", (missingSetting, phrase, help) => {
-    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting } });
+    [
+      MissingTherapySetting.InsulinActionTime,
+      "no insulin action time",
+      "Set a rapid-acting insulin and its action time in Devices.",
+    ],
+  ])("tells an owner what to set when a rule's forecast lacks a setting: %s", (missingSetting, phrase, help) => {
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: owner });
 
     expect(cardTexts(card)).toEqual([
       `This rule uses the glucose forecast. Forecast off: ${phrase} set. ${help}`,
     ]);
   });
 
+  it("sends a therapy writer without full access to the patient record for the insulin", () => {
+    const text = (missingSetting: MissingTherapySetting) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: writer }));
+
+    expect(text(MissingTherapySetting.InsulinActionTime)).toEqual([
+      "This rule uses the glucose forecast. Forecast off: no insulin action time set. Set a rapid-acting insulin and its action time in the patient record.",
+    ]);
+    expect(text(MissingTherapySetting.Sensitivity)).toEqual([
+      "This rule uses the glucose forecast. Forecast off: no insulin sensitivity set. Set the insulin sensitivity in the therapy profile.",
+    ]);
+  });
+
+  it.each([
+    ["who cannot set therapy", { canSetTherapy: false, hasFullAccess: false }],
+    ["who is not known", undefined],
+  ])("tells a recipient %s only what is missing", (_who, recipient) => {
+    const text = (missingSetting?: MissingTherapySetting) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient }));
+
+    for (const setting of Object.values(MissingTherapySetting)) {
+      expect(text(setting), setting).toEqual([
+        `This rule uses the glucose forecast. Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`,
+      ]);
+    }
+    const generic =
+      "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.";
+    expect(text()).toEqual([generic]);
+    expect(text("future_setting" as MissingTherapySetting)).toEqual([generic]);
+  });
+
   it("says a rule that uses the forecast has none because a setting is not set", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" } });
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" }, recipient: owner });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -136,6 +174,7 @@ describe("AlertCard for a rule that cannot run", () => {
   it("keeps the generic forecast text for a setting this build does not know", () => {
     const card = AlertCard({
       payload: { ...notice, kind: "forecast_off", missingSetting: "future_setting" as MissingTherapySetting },
+      recipient: owner,
     });
 
     expect(cardTexts(card)).toEqual([CARD_TEXT.forecastOff]);

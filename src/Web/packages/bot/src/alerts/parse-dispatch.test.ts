@@ -30,6 +30,24 @@ describe("parseChatAlertDispatch", () => {
     expect(parsed?.payload.alertType).toBeUndefined();
   });
 
+  it("reads what the recipient may change", () => {
+    const recipient = { canSetTherapy: true, hasFullAccess: false };
+
+    expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
+  });
+
+  it.each([
+    ["that is absent, as an older API leaves it", undefined],
+    ["that is null", null],
+    ["with no fields", {}],
+    ["whose fields are not booleans", { canSetTherapy: "true", hasFullAccess: 1 }],
+  ])("reads a recipient %s as one who can change nothing", (_what, recipient) => {
+    expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({
+      canSetTherapy: false,
+      hasFullAccess: false,
+    });
+  });
+
   it("delivers a severity this build does not know", () => {
     expect(parse({ severity: "emergency" })?.payload.severity).toBe("emergency");
   });

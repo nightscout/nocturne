@@ -3,6 +3,7 @@ import type {
   AlertMetPoint,
   AlertPayload as GeneratedAlertPayload,
   ChatAlertDispatch as GeneratedChatAlertDispatch,
+  ChatAlertRecipient,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
@@ -124,11 +125,15 @@ export type MetPoint = Omit<AlertMetPoint, "kind" | "curve" | "limitFact"> & {
   limitFact?: string;
 };
 
+/** What the person an alert goes to may change; all false when they are not known, as in a group. */
+export type AlertRecipient = Required<ChatAlertRecipient>;
+
 /**
  * The generated dispatch as the dispatch boundary hands it on: every field present, the channel
  * type a plain string as the payload's enum fields are, and the payload an {@link AlertPayload}.
  */
-export type ChatAlertDispatch = Required<Omit<GeneratedChatAlertDispatch, "channelType" | "payload">> & {
+export type ChatAlertDispatch = Required<Omit<GeneratedChatAlertDispatch, "channelType" | "payload" | "recipient">> & {
   channelType: string;
   payload: AlertPayload;
+  recipient: AlertRecipient;
 };
