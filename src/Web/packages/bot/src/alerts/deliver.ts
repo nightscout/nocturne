@@ -47,7 +47,7 @@ export class AlertDeliveryHandler {
   }
 
   async deliver(event: ChatAlertDispatch): Promise<void> {
-    const { deliveryId, channelType, destination, payload } = event;
+    const { deliveryId, channelType, destination, payload, recipient } = event;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
 
@@ -61,7 +61,7 @@ export class AlertDeliveryHandler {
       }
 
       const sentAt = Date.now();
-      const card = AlertCard({ payload });
+      const card = AlertCard({ payload, recipient });
       const sent = await withAlertSend(() => withAlertAccent(payload.severity, () => target.post(card)));
 
       if (window && sent?.id) {

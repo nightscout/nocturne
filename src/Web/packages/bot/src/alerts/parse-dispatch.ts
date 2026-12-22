@@ -1,5 +1,5 @@
 import type { HeldFact } from "@nocturne/api-client";
-import type { ChatAlertDispatch, AlertPayload, MetPoint } from "../types.js";
+import type { AlertPayload, AlertRecipient, ChatAlertDispatch, MetPoint } from "../types.js";
 
 const field = (source: object, name: string): unknown => (name in source ? Reflect.get(source, name) : undefined);
 
@@ -30,6 +30,15 @@ const asMetBy = (value: unknown): MetPoint[] | undefined =>
           limitOffset: asNumber(field(p, "limitOffset")),
         }))
     : undefined;
+
+/** A server that does not send the recipient leaves them unknown, who can change nothing. */
+function asRecipient(value: unknown): AlertRecipient {
+  const source = typeof value === "object" && value !== null ? value : {};
+  return {
+    canSetTherapy: field(source, "canSetTherapy") === true,
+    hasFullAccess: field(source, "hasFullAccess") === true,
+  };
+}
 
 /**
  * Reads the payload without judging its values: a chat alert that is refused is dropped, so only
@@ -76,5 +85,6 @@ export function parseChatAlertDispatch(body: unknown): ChatAlertDispatch | undef
   ) {
     return undefined;
   }
-  return { deliveryId, channelType, destination, tenantSlug, payload };
+  const recipient = asRecipient(field(body, "recipient"));
+  return { deliveryId, channelType, destination, tenantSlug, payload, recipient };
 }

@@ -91,14 +91,21 @@ describe("the app's and the bot's alert text", () => {
     }
   });
 
-  it("words the forecast-off card as the app's notice to an owner for each missing setting", () => {
-    for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-      const copy = missingTherapySettingCopy(setting, ["*"]);
-      expect(forecastOffText(setting), setting).toBe(
-        `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.fix?.help}`
-      );
+  it.each([
+    { reader: "an owner", granted: ["*"], hasFullAccess: true },
+    { reader: "another therapy writer", granted: ["therapy.readwrite"], hasFullAccess: false },
+  ])(
+    "words the forecast-off card as the app's notice to $reader for each missing setting",
+    ({ granted, hasFullAccess }) => {
+      for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
+        const copy = missingTherapySettingCopy(setting, granted);
+        expect(copy.fix, setting).not.toBeNull();
+        expect(forecastOffText(setting, { canSetTherapy: true, hasFullAccess }), setting).toBe(
+          `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.fix?.help}`
+        );
+      }
     }
-  });
+  );
 
   it("gives the same text for each notice about a rule", () => {
     expect(CARD_TEXT.unevaluable).toBe(
