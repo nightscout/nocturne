@@ -169,8 +169,8 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// Writes an edit of the span <paramref name="id"/> names, as a person's, and settles its neighbours. An end the store
-    /// gave the span, where a later span started, does not bind the edit: when the new start is past it, the span
-    /// opens and ends again at its first successor.
+    /// gave the span, where a later span started, does not bind the edit in a category where a later span ends an
+    /// open one: when the new start is past it, the span opens and ends again at its first successor.
     /// </summary>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>

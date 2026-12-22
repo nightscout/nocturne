@@ -384,8 +384,10 @@ public class StateSpansController : ControllerBase
     /// <remarks>
     /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written
     /// and the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the
-    /// span has only because a later span started is not a reason to refuse: the span opens, and ends again at the
-    /// next span that follows it.
+    /// span has only because a later span started is not a reason to refuse in the categories where a later span
+    /// ends an open one (`Override`, `TemporaryTarget`, `PumpMode` and `Motion`): the span opens, and ends again at
+    /// the next span that follows it. In any other category, send an end. Sending such a stored end back counts as
+    /// leaving it out.
     /// </remarks>
     [HttpPut("{id}")]
     [RemoteCommand]

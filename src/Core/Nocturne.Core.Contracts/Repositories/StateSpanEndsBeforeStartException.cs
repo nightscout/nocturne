@@ -4,7 +4,7 @@ namespace Nocturne.Core.Contracts.Repositories;
 
 /// <summary>
 /// An edit of a state span was refused, and nothing was written, because the span it leaves would end before
-/// it starts. An end the store gave the span is never the reason (<see cref="IStateSpanRepository.UpdateStateSpanAsync"/>).
+/// it starts. <see cref="IStateSpanRepository.UpdateStateSpanAsync"/> says when an end the store gave is not a reason.
 /// </summary>
 public sealed class StateSpanEndsBeforeStartException(DateTime start, DateTime end)
     : Exception($"The {nameof(StateSpan)} would end before it starts.")

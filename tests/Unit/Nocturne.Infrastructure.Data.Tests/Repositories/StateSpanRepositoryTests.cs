@@ -137,11 +137,7 @@ public class StateSpanRepositoryTests : IDisposable
         var start = DateTime.UtcNow.AddHours(-3);
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TestTenantId,
-            Category = "Override",
-            State = "Custom",
-            StartTimestamp = start,
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Category = "Override", State = "Custom", StartTimestamp = start,
         };
         _context.StateSpans.Add(span);
         await _context.SaveChangesAsync();
@@ -1178,18 +1174,14 @@ public class StateSpanRepositoryTests : IDisposable
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
-            ["reason"] = reason,
-            ["insulinNeedsScaleFactor"] = factor,
-            ["enteredBy"] = enteredBy,
+            ["reason"] = reason, ["insulinNeedsScaleFactor"] = factor, ["enteredBy"] = enteredBy,
         };
 
     private static Dictionary<string, object> DeviceStatusMetadata(string name, double multiplier) =>
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.DeviceStatusCollection,
-            ["name"] = name,
-            ["multiplier"] = multiplier,
-            ["currentCorrectionRange.minValue"] = 100,
+            ["name"] = name, ["multiplier"] = multiplier, ["currentCorrectionRange.minValue"] = 100,
         };
 
     [Fact]
@@ -1333,14 +1325,14 @@ public class StateSpanRepositoryTests : IDisposable
 
     private static StateSpan Span(
         StateSpanCategory category, string state, int startHour, string originalId, int? endHour = null) => new()
-        {
-            Category = category,
-            State = state,
-            StartTimestamp = BatchDay.AddHours(startHour),
-            EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
-            Source = "connector",
-            OriginalId = originalId,
-        };
+    {
+        Category = category,
+        State = state,
+        StartTimestamp = BatchDay.AddHours(startHour),
+        EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
+        Source = "connector",
+        OriginalId = originalId,
+    };
 
     private Task<Dictionary<string, StateSpanEntity>> LiveRowsAsync() =>
         _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -1929,12 +1921,8 @@ public class StateSpanRepositoryTests : IDisposable
         var category = nameof(StateSpanCategory.TemporaryTarget);
         StateSpanEntity Stored(Guid id, int hour, string legacyId) => new()
         {
-            Id = id,
-            TenantId = TestTenantId,
-            Category = category,
-            State = "Custom",
-            StartTimestamp = BatchDay.AddHours(hour),
-            LegacyId = legacyId,
+            Id = id, TenantId = TestTenantId, Category = category, State = "Custom",
+            StartTimestamp = BatchDay.AddHours(hour), LegacyId = legacyId,
         };
         var passedOver = Enumerable.Range(0, StateSpanSuccession.Candidates - 1)
             .Select(i => Stored(Guid.CreateVersion7(), 300 + i, $"tt-passed-{i}")).ToList();
@@ -3161,26 +3149,52 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     /// <summary>The end is the start of the span that followed, so it does not hold the moved span back.</summary>
-    [Theory]
-    [InlineData(StateSpanCategory.Override, 14, "ov-c")]
-    [InlineData(StateSpanCategory.Exercise, null, null)]
-    public async Task UpdateStateSpanAsync_ASpanMovedPastTheEndSupersessionGaveIt_OpensAndSettlesAgain(
-        StateSpanCategory category, int? endHour, string? endedBy)
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastTheEndSupersessionGaveIt_OpensAndSettlesAgain()
     {
-        await _repository.BulkUpsertAsync(
-        [
-            Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),
-            Span(StateSpanCategory.Override, "Custom", 10, "ov-b"),
-            Span(StateSpanCategory.Override, "Custom", 14, "ov-c"),
-        ], WriteOrigin.Live);
-        (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(10));
+        await SeedOverrideChainAsync();
 
-        await _repository.UpdateStateSpanAsync("ov-a", Span(category, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.Override, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
 
         var rows = await LiveRowsAsync();
-        rows["ov-a"].EndTimestamp.Should().Be(endHour is { } end ? (DateTime?)BatchDay.AddHours(end) : null);
-        rows["ov-a"].SupersededById.Should().Be(endedBy is null ? (Guid?)null : rows[endedBy].Id);
+        rows["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(14));
+        rows["ov-a"].SupersededById.Should().Be(rows["ov-c"].Id);
     }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoAnotherExclusiveCategory_Opens()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.TemporaryTarget, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-a"];
+        row.EndTimestamp.Should().BeNull();
+        row.SupersededById.Should().BeNull();
+    }
+
+    /// <summary>No later span would end it there, and an open data exclusion leaves every later reading out.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise)]
+    [InlineData(StateSpanCategory.DataExclusion)]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoACategoryNothingSupersedes_IsRefused(StateSpanCategory category)
+    {
+        await SeedOverrideChainAsync();
+
+        var edit = () => _repository.UpdateStateSpanAsync("ov-a", Span(category, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+        (refused.Start, refused.End).Should().Be((BatchDay.AddHours(12), BatchDay.AddHours(10)));
+        var row = (await LiveRowsAsync())["ov-a"];
+        (row.Category, row.StartTimestamp, row.EndTimestamp).Should().Be(("Override", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
+    }
+
+    private Task SeedOverrideChainAsync() => _repository.BulkUpsertAsync(
+    [
+        Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),
+        Span(StateSpanCategory.Override, "Custom", 10, "ov-b"),
+        Span(StateSpanCategory.Override, "Custom", 14, "ov-c"),
+    ], WriteOrigin.Live);
 
     /// <summary>A V1 or V3 upload and a connector's are stored as sent.</summary>
     [Fact]
@@ -3306,9 +3320,7 @@ public class StateSpanRepositoryTests : IDisposable
         {
             var snapshot = new PumpSnapshotEntity
             {
-                Id = Guid.CreateVersion7(),
-                Timestamp = BatchDay.AddMinutes(i),
-                SysUpdatedAt = BatchDay.AddMinutes(i),
+                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(i), SysUpdatedAt = BatchDay.AddMinutes(i),
             };
             _context.PumpSnapshots.Add(snapshot);
             await repository.UpsertStateSpanAsync(new StateSpan
