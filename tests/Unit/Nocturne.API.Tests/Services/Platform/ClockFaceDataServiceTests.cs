@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -29,7 +30,8 @@ public class ClockFaceDataServiceTests
     private readonly Mock<IPredictionService> _predictions = new(MockBehavior.Strict);
 
     private ClockFaceDataService Service() => new(
-        _iobCob.Object, _charts.Object, _glucose.Object, _statistics.Object, _trackers.Object,
+        _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object,
+        _glucose.Object, _statistics.Object, _trackers.Object,
         new ConfigurationBuilder().Build(), _time, NullLogger<ClockFaceDataService>.Instance, _predictions.Object);
 
     [Fact]

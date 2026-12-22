@@ -13,6 +13,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -21,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// <summary>
 /// The basal, the loop and the insulin and carbs on board of <c>GET /api/v4/summary</c> for a token without
 /// therapy or device access, a history-clamped member, a guest link and a public share, on PostgreSQL. The schedule of the
-/// profile is 1 U/h.
+/// profile is 1 U/h. A clock face shows the same basal.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -443,6 +444,64 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
         basal.GetProperty("rate").GetDouble().Should().Be(1.0);
         Absent(basal, "startMills").Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_clock_shows_a_suspension_of_twenty_hours_and_not_the_schedule(bool clampedOwner)
+    {
+        await SeedProfileAsync("UTC");
+        await SeedAsync(Suspension(DateTime.UtcNow.AddHours(-20)));
+
+        (await ClockAsync(clampedOwner)).GetProperty("basal").GetProperty("rate").GetDouble().Should().Be(0);
+        BasalOf(await GetOkAsync(AuthenticatedClient, Summary))!.Value.GetProperty("rate").GetDouble().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, 2.5)]
+    [InlineData(true, 1.0)]
+    public async Task A_clock_reads_no_more_history_than_its_owner(bool clampedOwner, double rate)
+    {
+        var now = DateTime.UtcNow;
+        await SeedProfileAsync("UTC");
+        await SeedAsync(Temp(now.AddHours(-25), now.AddHours(1), 2.5));
+
+        (await ClockAsync(clampedOwner)).GetProperty("basal").GetProperty("rate").GetDouble().Should().Be(rate);
+    }
+
+    [Fact]
+    public async Task A_temp_basal_that_ended_with_no_schedule_after_it_is_unknown_on_a_clock()
+    {
+        var now = DateTime.UtcNow;
+        await SeedAsync(Temp(now.AddHours(-2), now.AddHours(-1), 2.5));
+
+        Absent(await ClockAsync(clampedOwner: false), "basal").Should().BeTrue();
+        BasalOf(await GetOkAsync(AuthenticatedClient, Summary)).Should().BeNull();
+    }
+
+    /// <summary>What anyone with the link reads of a new clock face that shows the basal.</summary>
+    private async Task<JsonElement> ClockAsync(bool clampedOwner)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (ownerId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, Fixture.TenantId, "Clock Owner", [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingManage]);
+        await conn.ExecuteAsync(
+            "UPDATE tenant_members SET limit_to_24_hours = @clamped WHERE subject_id = @subject",
+            ("clamped", clampedOwner), ("subject", ownerId));
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, ownerId));
+        var created = await owner.PostAsJsonAsync("/api/v4/clockfaces", new
+        {
+            name = "Kitchen",
+            config = new { rows = new[] { new { elements = new[] { new { type = "basal" } } } } },
+        });
+        var body = await created.Content.ReadAsStringAsync();
+        created.StatusCode.Should().Be(HttpStatusCode.Created, body);
+        var id = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("id").GetGuid();
+
+        using var viewer = Fixture.CreateHttpClient(new HttpClientHandler());
+        return await GetOkAsync(viewer, $"/api/v4/clockfaces/{id}/data");
     }
 
     private const string UploaderDevice = "an-uploaders-phone";
