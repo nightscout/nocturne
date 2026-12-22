@@ -305,6 +305,9 @@ public class PatientRecordController : ControllerBase
         [FromBody] IReadOnlyList<DeviceRankAssignment> ranks,
         CancellationToken cancellationToken = default)
     {
+        if (await this.ValidateEachAsync(ranks, "Device rank", cancellationToken) is { } rejected)
+            return rejected;
+
         var changed = await _deviceRepo.ReorderAsync(
             ranks.Select(r => (r.Id, r.Rank)).ToList(), WriteOrigin.Live, cancellationToken);
         return Ok(changed);

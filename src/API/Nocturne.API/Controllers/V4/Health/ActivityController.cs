@@ -170,7 +170,7 @@ public class ActivityController : ControllerBase
     }
 
     /// <summary>
-    /// Update an existing activity record
+    /// Update an existing activity record. An update with no time keeps the stored time.
     /// </summary>
     [HttpPut("{id}")]
     [RequireScope(Scope.TreatmentsReadWrite, Scope.SleepReadWrite)]
@@ -188,12 +188,13 @@ public class ActivityController : ControllerBase
         // Gate on both what is being written (the payload's destination) and what is being
         // modified (the existing record's destination) — updating an exercise record into a
         // sleep one, or editing a sleep session addressed by its id, both need sleep.readwrite.
-        var toCheck = new List<Activity> { activity };
-        toCheck.AddRange(await _activityService.GetStoredActivitiesAsync(id, cancellationToken));
+        var stored = await _activityService.GetStoredActivitiesAsync(id, cancellationToken);
         var missingScope = ActivityWriteScopeGuard.FindMissingScope(
-            toCheck, _activityDecomposer, HttpContext.GetGrantedScopes());
+            [activity, .. stored], _activityDecomposer, HttpContext.GetGrantedScopes());
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
+
+        KeepStoredTime(activity, stored);
 
         var updated = await _activityService.UpdateActivityAsync(id, activity, WriteOrigin.Live, cancellationToken);
         if (updated == null)
@@ -226,6 +227,26 @@ public class ActivityController : ControllerBase
             return NotFound();
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Gives an update that carries no time the time of the record it changes. Without one,
+    /// <see cref="IActivityService.UpdateActivityAsync"/> dates it by receipt, as the v1 save wants.
+    /// </summary>
+    /// <remarks>
+    /// One id can name a state span and a sleep session, and the update goes to the one its own type is stored as.
+    /// </remarks>
+    private static void KeepStoredTime(Activity activity, IReadOnlyList<Activity> stored)
+    {
+        if (!ActivityTime.IsUndated(activity))
+            return;
+
+        var destination = ActivityRouting.Classify(activity);
+        if ((stored.FirstOrDefault(s => ActivityRouting.Classify(s) == destination) ?? stored.FirstOrDefault()) is not { } kept)
+            return;
+
+        activity.Mills = kept.Mills;
+        activity.UtcOffset ??= kept.UtcOffset;
     }
 
     private static Activity MapToActivity(UpsertActivityRequest request) => new()

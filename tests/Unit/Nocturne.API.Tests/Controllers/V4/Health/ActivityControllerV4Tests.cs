@@ -227,6 +227,70 @@ public class ActivityControllerV4Tests
         _service.Verify(x => x.UpdateActivityAsync(id, It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private async Task<Activity> UpdatedWith(UpsertActivityRequest request, params Activity[] stored)
+    {
+        const string id = "record-1";
+        GrantScopes(Scope.TreatmentsReadWrite);
+        _service.Setup(x => x.GetStoredActivitiesAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync([.. stored]);
+        Activity? sent = null;
+        _service.Setup(x => x.UpdateActivityAsync(id, It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, Activity a, WriteOrigin _, CancellationToken _) => sent = a)
+            .ReturnsAsync((string _, Activity a, WriteOrigin _, CancellationToken _) => a);
+
+        await _controller.UpdateActivity(id, request, CancellationToken.None);
+
+        return sent!;
+    }
+
+    [Fact]
+    public async Task UpdateActivity_WithNoTime_KeepsTheStoredTimeAndOffset()
+    {
+        var sent = await UpdatedWith(
+            new UpsertActivityRequest { Type = "exercise", Notes = "slower" },
+            new Activity { Type = "exercise", Mills = 1700000000000, UtcOffset = 600 });
+
+        (sent.Mills, sent.UtcOffset, sent.Notes).Should().Be((1700000000000L, (int?)600, "slower"));
+    }
+
+    [Fact]
+    public async Task UpdateActivity_WithATime_MovesTheRecord()
+    {
+        var sent = await UpdatedWith(
+            new UpsertActivityRequest { Type = "exercise", Mills = 1700000600000 },
+            new Activity { Type = "exercise", Mills = 1700000000000, UtcOffset = 600 });
+
+        (sent.Mills, sent.UtcOffset).Should().Be((1700000600000L, (int?)null));
+    }
+
+    [Theory]
+    [InlineData("exercise", 1700000000000)]
+    [InlineData("sleep", 1700050000000)]
+    public async Task UpdateActivity_WithNoTime_TakesTheTimeOfTheRecordItsTypeIsStoredAs(string type, long kept)
+    {
+        var sent = await UpdatedWith(
+            new UpsertActivityRequest { Type = type },
+            new Activity { Type = "exercise", Mills = 1700000000000 },
+            new Activity { Type = "sleep", Mills = 1700050000000 });
+
+        sent.Mills.Should().Be(kept);
+    }
+
+    [Fact]
+    public async Task UpdateActivity_WithNoTime_OfARecordOfAnotherType_KeepsItsTime()
+    {
+        var sent = await UpdatedWith(
+            new UpsertActivityRequest { Type = "exercise" },
+            new Activity { Type = "sleep", Mills = 1700050000000 });
+
+        sent.Mills.Should().Be(1700050000000);
+    }
+
+    [Fact]
+    public async Task UpdateActivity_WithNoTime_OfNothingStored_IsPassedOnUndated()
+    {
+        (await UpdatedWith(new UpsertActivityRequest { Type = "sleep" })).Mills.Should().Be(0);
+    }
+
     [Fact]
     public async Task DeleteActivity_ExistingRecordIsSleep_WithSleepScope_Proceeds()
     {
