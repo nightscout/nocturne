@@ -99,16 +99,16 @@ public class NightscoutDocumentReaderTests
         var page = new NightscoutDocumentReader<Treatment>().Read(Page(
             $$"""{"_id":"{{Key}}","eventType":"Note"}""",
             "null",
-            """{"_id":"broken","eventType":["private words"]}""",
+            """{"_id":"broken","boluscalc":"private words"}""",
             """{"_id":{"a":1},"eventType":"Note"}""",
-            """{"eventType":["private words"]}"""));
+            """{"boluscalc":"private words"}"""));
 
         page.Documents.Select(t => t.Id).Should().Equal(Key);
         page.Unreadable.Should().Equal(
             new UnreadableDocument(1, null, null),
-            new UnreadableDocument(2, "\"broken\"", "$.eventType"),
+            new UnreadableDocument(2, "\"broken\"", "$.boluscalc"),
             new UnreadableDocument(3, """{"a":1}""", "$._id"),
-            new UnreadableDocument(4, null, "$.eventType"));
+            new UnreadableDocument(4, null, "$.boluscalc"));
     }
 
     [Theory]
@@ -184,7 +184,7 @@ public class NightscoutDocumentReaderTests
         var reader = new NightscoutDocumentReader<Treatment>();
 
         var page = reader.Read(Page(
-            $$"""{"_id":"{{Key}}","eventType":[]}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""),
+            $$"""{"_id":"{{Key}}","boluscalc":[]}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""),
             takes: d => d.Id != Key);
 
         reader.Applies(page.Documents.Single()).Should().BeFalse();

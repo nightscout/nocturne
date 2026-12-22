@@ -77,7 +77,7 @@ public class NightscoutTreatmentReconcileTests
 
     /// <summary>A treatment whose <c>eventType</c> is a list, which no treatment can be read with.</summary>
     private static string Unreadable(string? mongoId, DateTimeOffset at) =>
-        $$"""{{{(mongoId is null ? "" : $"\"_id\":\"{mongoId}\",")}}"eventType":["{{UnreadableText}}"],"created_at":"{{at.UtcDateTime:o}}"}""";
+        $$"""{{{(mongoId is null ? "" : $"\"_id\":\"{mongoId}\",")}}"boluscalc":"{{UnreadableText}}","created_at":"{{at.UtcDateTime:o}}"}""";
 
     /// <summary>
     /// The rest of the page is published, the run counts what it left out and still succeeds, and the document's
@@ -100,7 +100,7 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().BeEmpty();
         var warnings = harness.Log.Warnings.Where(w => w.Contains("could not be read", StringComparison.Ordinal)).ToList();
         warnings.Should().HaveCount(harness.TreatmentReads, "each page is logged once")
-            .And.OnlyContain(w => w.Contains("1 at $.eventType"));
+            .And.OnlyContain(w => w.Contains("1 at $.boluscalc"));
         harness.Log.Text.Should().NotContain(t => t.Contains(UnreadableText));
     }
 

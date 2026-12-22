@@ -48,7 +48,7 @@ public class MigrationReadsAsTheConnectorTests
         },
         {
             "documents that cannot be read",
-            $$"""null,{"_id":"b1","eventType":[],{{Dated}}},{"_id":{"a":1},"eventType":"Note",{{Dated}}},{"_id":"{{Key}}","eventType":"Note",{{Dated}}}"""
+            $$"""null,{"_id":"b1","boluscalc":[],{{Dated}}},{"_id":{"a":1},"eventType":"Note",{{Dated}}},{"_id":"{{Key}}","eventType":"Note",{{Dated}}}"""
         },
     };
 
