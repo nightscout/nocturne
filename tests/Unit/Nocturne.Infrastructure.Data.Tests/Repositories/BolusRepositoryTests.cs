@@ -224,4 +224,18 @@ public class BolusRepositoryTests : IDisposable
         var only = await _context.Boluses.FirstAsync();
         only.Insulin.Should().Be(6.4);
     }
+
+    [Fact]
+    public async Task GetAlgorithmTimesAsync_ReadsTheAlgorithmBolusesOfTheWindowAndSourcesAskedFor()
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        foreach (var (hours, kind, source) in new[]
+                 {
+                     (-1, BolusKind.Algorithm, "a"), (2, BolusKind.Algorithm, "b"), (1, BolusKind.Algorithm, "a"), (1, BolusKind.Manual, "a"),
+                 })
+            await _repo.CreateAsync(new Bolus { Timestamp = from.AddHours(hours), Insulin = 1, Kind = kind, DataSource = source }, WriteOrigin.Live);
+
+        (await _repo.GetAlgorithmTimesAsync(from, from.AddHours(3), null)).Should().Equal(from.AddHours(1), from.AddHours(2));
+        (await _repo.GetAlgorithmTimesAsync(from, from.AddHours(3), ["a"])).Should().Equal(from.AddHours(1));
+    }
 }

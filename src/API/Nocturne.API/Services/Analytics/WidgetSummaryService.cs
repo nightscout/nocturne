@@ -293,8 +293,8 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
-    /// temp basals in <see cref="PumpLookback"/>. Unlike <see cref="InsulinDeliveryReader.InjectionsReach"/>, which asks
-    /// whether a dose runs inside a window, a last dose that no longer covers now still shows; it then has no rate.
+    /// temp basals in <see cref="PumpLookback"/>. Unlike in a delivery over a window
+    /// (<see cref="InsulinDeliveryReader.DeliverAsync"/>), a last dose that no longer covers now still shows; it then has no rate.
     /// The rate is the piece of <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
     /// </summary>
     private async Task ReadBasalInjectionAsync(

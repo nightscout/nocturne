@@ -415,6 +415,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return query.ExcludeDuplicatesWhereFlagged();
     }
 
+    /// <summary>The rows of any of <paramref name="dataSources"/>, or every row when it is null.</summary>
+    protected static IQueryable<TEntity> OfSources(IQueryable<TEntity> query, IReadOnlyCollection<string>? dataSources) =>
+        dataSources is null ? query : query.Where(e => e.DataSource != null && dataSources.Contains(e.DataSource));
+
     /// <summary>Returns the records sharing <paramref name="correlationId"/>.</summary>
     public async Task<IEnumerable<TModel>> GetByCorrelationIdAsync(Guid correlationId, CancellationToken ct = default)
     {

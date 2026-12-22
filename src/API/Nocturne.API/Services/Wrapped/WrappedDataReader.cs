@@ -77,9 +77,9 @@ public sealed record WrappedReadRequest(
 /// <list type="bullet">
 /// <item><description><paramref name="Glucose"/>: canonical readings from the window's start to <see cref="WrappedMeals.AfterMealMs"/> past its end.</description></item>
 /// <item><description><paramref name="Insulin"/>: boluses from <see cref="EventAnchors.BolusBeforeMealMs"/> before the window, temp basals, injections and carbs.</description></item>
-/// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time no temp basal covers, empty when
-/// long-acting injections were the basal; null when the basal delivered is not fully known (no <c>therapy.read</c>, a
-/// failed read, or time with no schedule), which leaves out the facts that total it.</description></item>
+/// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time a pump reported nothing, empty when
+/// long-acting injections were the basal; null when the basal delivered is not fully known
+/// (<see cref="DeliveredBasal.IsEstimated"/>), which leaves out the facts that total it.</description></item>
 /// <item><description><paramref name="DeviceEvents"/>: sensor and site events from <see cref="EventAnchors.SensorSessionMergeMs"/> before the window.</description></item>
 /// <item><description><paramref name="Steps"/>: null when the caller may not read steps.</description></item>
 /// <item><description><paramref name="Acknowledgements"/>: null when the caller may not read alerts.</description></item>
@@ -223,30 +223,18 @@ public sealed class WrappedDataReader(
     }
 
     /// <summary>
-    /// The schedule over the time the records leave to it, as <c>StatisticsController</c> adds it: none when
-    /// long-acting injections were delivered in the window, since a profile basal on top of them would count the
-    /// basal twice. Null when the basal delivered cannot be known: no <c>therapy.read</c>, a failed read, time
-    /// with no schedule (<see cref="ScheduledBasalFill.Uncounted"/>), or a window that holds both injections and
-    /// pump records (a move from pens to a pump, or back), where neither rule covers the whole year.
+    /// The schedule over the time the records leave to it (<see cref="DeliveredBasal.Fill"/>), or null when the basal
+    /// delivered is not all known. Without <c>therapy.read</c>, or when its read fails, the schedule is not known.
     /// </summary>
     private async Task<IReadOnlyList<TempBasal>?> ScheduledFillAsync(
         InsulinRecords records, WrappedAccess access, DateTime from, DateTime to, CancellationToken ct)
     {
-        var until = to.ToMills();
-        if (StatisticsService.BasalInjectionsDeliveredWithin(records.BasalInjections, from, until).Count > 0)
-            return HoldsPumpRecords(records, from, until) ? null : [];
-        if (!access.Therapy)
-            return null;
-        var fill = await Optional<ScheduledBasalFill?>("scheduled basal", async () => await insulin.ScheduledBasalFillAsync(
-            records.TempBasals, records.AlgorithmBoluses, records.Suspensions, from, to, until, ct), null, ct);
-        return fill is { Uncounted: false } ? fill.Pieces : null;
-    }
-
-    private static bool HoldsPumpRecords(InsulinRecords records, DateTime from, long until)
-    {
-        var fromMills = from.ToMills();
-        return records.AlgorithmBoluses.Any(b => b.Mills >= fromMills && b.Mills < until)
-            || StatisticsService.DeliveredWithin(records.TempBasals, records.Suspensions, from, until).Any();
+        var schedule = access.Therapy
+            ? BasalScheduleAccess.From(token => Optional<ProfileBasalSchedule?>(
+                "basal schedule", async () => await insulin.ReadBasalScheduleAsync(from, to, token), null, token))
+            : BasalScheduleAccess.NotReadable;
+        var basal = await insulin.DeliverAsync(records.Basal, from, to, schedule, ct);
+        return basal.IsEstimated ? null : basal.Fill;
     }
 
     private static async Task<T> GatedAsync<T>(SemaphoreSlim gate, Func<Task<T>> read, CancellationToken ct)

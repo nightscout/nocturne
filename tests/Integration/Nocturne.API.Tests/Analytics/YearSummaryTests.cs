@@ -45,7 +45,7 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
                 context.Boluses.AddRange(
                     new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Insulin = 2.345, BolusKind = "Manual", DataSource = "vendor-a" },
                     new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Insulin = 0.117, BolusKind = "Algorithm", DataSource = "vendor-a" });
-                context.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Rate = 1.13, Origin = "Pump", DataSource = "vendor-a" });
+                context.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp, EndTimestamp = timestamp.AddMinutes(2), Rate = 1.13, Origin = "Pump", DataSource = "vendor-a" });
                 context.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Carbs = 30.257, DataSource = "vendor-a" });
             }
             await context.SaveChangesAsync();
@@ -65,11 +65,13 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
         var daily = await service.GetDailySummaryAsync(2024, sources);
         var gri = await service.GetGriTimelineAsync(2024, sources);
         var standaloneCommands = commands.Count;
-        standaloneCommands.Should().Be(source is null ? 15 : 14);
+        standaloneCommands.Should().Be(14);
+        commands.TempBasalReads.Should().HaveCount(2)
+            .And.OnlyContain(sql => !sql.Contains("additional_properties"), "a year of temp basals is read without the columns no total needs");
         commands.Reset();
         ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
         var combined = await service.GetYearSummaryAsync(2024, sources);
-        commands.Count.Should().Be(standaloneCommands - 5);
+        commands.Count.Should().Be(standaloneCommands / 2, "each projection is read once for both reports");
         JsonSerializer.Serialize(combined.DailySummary).Should().Be(JsonSerializer.Serialize(daily));
         JsonSerializer.Serialize(combined.GriTimeline).Should().Be(JsonSerializer.Serialize(gri));
         if (clamped || categories == "")
@@ -95,7 +97,9 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
     {
         private readonly Guid _tenantId;
         private readonly List<IDisposable> _subscriptions = [];
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _tempBasalReads = new();
         private int _count;
+        public IReadOnlyCollection<string> TempBasalReads => _tempBasalReads;
         public int Count => Volatile.Read(ref _count);
 
         public MetricCommands(Guid tenantId)
@@ -122,9 +126,14 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
                 || data.Context is not Nocturne.Infrastructure.Data.NocturneDbContext context || context.TenantId != _tenantId)
                 return;
             var sql = data.Command.CommandText;
-            if (sql.StartsWith("SELECT", StringComparison.Ordinal)
-                && new[] { ".mgdl", ".insulin", ".rate", ".carbs" }.Any(sql.Contains))
-                Interlocked.Increment(ref _count);
+            // The schedule read is cached for a few seconds, so how often it reaches the database varies.
+            if (!sql.StartsWith("SELECT", StringComparison.Ordinal)
+                || sql.Contains("therapy_settings")
+                || !new[] { ".mgdl", ".insulin", ".rate", ".carbs" }.Any(sql.Contains))
+                return;
+            Interlocked.Increment(ref _count);
+            if (sql.Contains("FROM temp_basals"))
+                _tempBasalReads.Enqueue(sql);
         }
 
         public void OnCompleted() { }

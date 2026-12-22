@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -17,6 +18,7 @@ public class GlucoseStreamRecomputeJobTests
     private static readonly DateTimeOffset Now = new(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
 
     private readonly Mock<ISensorGlucoseRepository> _glucose = new();
+    private readonly Mock<ITenantCache> _cache = new();
 
     [Fact]
     public void Each_tenant_runs_once_a_day_spread_over_the_day()
@@ -95,6 +97,57 @@ public class GlucoseStreamRecomputeJobTests
         outcome.Should().Be(JobOutcome.Done);
     }
 
+    public static TheoryData<string> Jobs => new()
+    {
+        ISensorGlucoseRepository.RecomputeStreamsJob,
+        ISensorGlucoseRepository.RecomputeStreamsRequestedJob,
+        ISensorGlucoseRepository.RecomputeStreamsRepairJob,
+    };
+
+    private static IScheduledJob JobNamed(string name) =>
+        new IScheduledJob[]
+        {
+            new GlucoseStreamRecomputeJob(NullLogger<GlucoseStreamRecomputeJob>.Instance),
+            new GlucoseStreamRequestedRecomputeJob(),
+            new GlucoseStreamRepairRecomputeJob(),
+        }.Single(job => job.Name == name);
+
+    [Theory]
+    [MemberData(nameof(Jobs))]
+    public async Task A_run_that_changed_a_reading_clears_every_ehba1c_timeline(string job)
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        await RunAsync(JobNamed(job));
+
+        _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.EHbA1c, It.IsAny<CancellationToken>()), Times.Once);
+        _cache.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [MemberData(nameof(Jobs))]
+    public async Task A_run_that_changed_no_reading_clears_nothing(string job)
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+
+        await RunAsync(JobNamed(job));
+
+        _cache.Invocations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Jobs))]
+    public async Task A_run_that_stopped_part_way_clears_every_ehba1c_timeline(string job)
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var run = () => RunAsync(JobNamed(job));
+
+        await run.Should().ThrowAsync<TimeoutException>();
+        _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.EHbA1c, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
     public void An_inactive_tenants_row_is_not_claimed() =>
@@ -102,7 +155,7 @@ public class GlucoseStreamRecomputeJobTests
 
     private async Task<JobOutcome> RunAsync(IScheduledJob job, bool tenant = true)
     {
-        await using var services = new ServiceCollection().AddSingleton(_glucose.Object).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton(_glucose.Object).AddSingleton(_cache.Object).BuildServiceProvider();
         var context = tenant ? new TenantContext(Guid.CreateVersion7(), "t", "T", true, IsDemo: false) : null;
         return await job
             .RunAsync(new JobRun(context, null, 0, services, Now), CancellationToken.None);

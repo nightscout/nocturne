@@ -1021,8 +1021,8 @@ public class RecordDatasetTests
 
         (field.Name, field.Label, field.Kind, field.Scope, field.OnRequest)
             .Should().Be(("basalEstimated", "Basal not exact", ReportFieldKind.Category, Scope.TreatmentsRead, true));
-        field.Description.Should().StartWith("true when the basal insulin may be less than the pump delivered:")
-            .And.EndWith("so the schedule is not counted.");
+        field.Description.Should().StartWith("true when the basal insulin is not exact:")
+            .And.EndWith("where the pump reported nothing.");
         new DailySummaryDataset().Fields.Select(f => f.Name).Should().Contain("basalEstimated");
         DailySummaryDataset.TreatmentFields.Should().BeEquivalentTo(
             new DailySummaryDataset().Fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => f.Name));
@@ -1069,7 +1069,7 @@ public class RecordDatasetTests
         harness.WithBasalSchedule(1.0);
         harness.Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new BasalInjection { Timestamp = Now.AddHours(-30).UtcDateTime, Units = 20 }]);
+            .ReturnsAsync([.. new[] { -54, -30 }.Select(h => new BasalInjection { Timestamp = Now.AddHours(h).UtcDateTime, Units = 20 })]);
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
 
         var row = (await runner.RunAsync(Spec("""
@@ -1077,7 +1077,7 @@ public class RecordDatasetTests
               { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalEstimated"] } } ] }
             """), context, CancellationToken.None)).Panels.Single().Rows.Single();
 
-        row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection, over two days");
+        row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection of the period, over two days");
         row["basalEstimated"].Should().Be(false);
         harness.BasalScheduleReads.Should().Be(0);
         readLog.Datasets.Should().NotContain("profiles");
@@ -1157,8 +1157,9 @@ public class RecordDatasetTests
         var from = Now.AddDays(-14).UtcDateTime;
         var analysis = await harness.RangeAnalytics().ReadAsync(from, Now.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         var reader = context.Services.GetRequiredService<InsulinDeliveryReader>();
-        var insulin = reader.Calculate(
-            await reader.ReadDeliveryRecordsAsync(from, Now.UtcDateTime, CancellationToken.None), from, Now.UtcDateTime);
+        var records = await reader.ReadDeliveryRecordsAsync(from, Now.UtcDateTime, CancellationToken.None);
+        var basal = await reader.DeliverAsync(records.Insulin.Basal, from, Now.UtcDateTime, BasalScheduleAccess.NotReadable, CancellationToken.None);
+        var insulin = reader.Calculate(records, basal, from, Now.UtcDateTime);
         var period = new PeriodComparisonCalculator.PeriodFigures(analysis, insulin);
         var compared = PeriodComparisonCalculator.Build(period, period, GlucoseUnit.MgDl).Metrics.ToDictionary(m => m.Metric);
 

@@ -14,22 +14,36 @@ public sealed class PumpSuspensions
 
     private readonly (Guid Id, long Start, long? End)[] _spans;
 
-    private PumpSuspensions((Guid Id, long Start, long? End)[] spans) => _spans = spans;
+    private PumpSuspensions((Guid Id, long Start, long? End)[] spans, long[] recordedChanges)
+    {
+        _spans = spans;
+        RecordedChanges = recordedChanges;
+    }
 
     /// <summary>
     /// No suspension. A reader that asks what temp basal records the pump reported, not what it
     /// delivered, passes this: a suspension reported only as pump state is not a temp basal record.
     /// </summary>
-    public static PumpSuspensions None { get; } = new([]);
+    public static PumpSuspensions None { get; } = new([], []);
 
     /// <summary>The suspensions among <paramref name="spans"/>; spans of any other category or line are ignored.</summary>
-    public static PumpSuspensions Of(IEnumerable<StateSpan> spans) =>
-        new([
+    public static PumpSuspensions Of(IEnumerable<StateSpan> spans)
+    {
+        (Guid Id, long Start, long? End)[] held =
+        [
             .. spans
                 .Where(IsSuspension)
                 .Select(s => (IdOf(s), s.StartMills, s.EndMills))
                 .OrderBy(s => s.StartMills),
-        ]);
+        ];
+        return new(held, [.. held.Select(s => s.Start).Concat(held.Select(s => s.End).OfType<long>())]);
+    }
+
+    /// <summary>
+    /// Each start and each end the pump reported, in no order. An end <see cref="ResumedBy"/> inferred is not one:
+    /// no pump record was made then.
+    /// </summary>
+    public IReadOnlyList<long> RecordedChanges { get; }
 
     /// <summary>
     /// For each suspension still open, the time in which a delivery ends it (<see cref="ResumedBy"/>):
@@ -58,9 +72,9 @@ public sealed class PumpSuspensions
                 .Concat(boluses.Select(b => b.Mills))
                 .Order(),
         ];
-        return new([
-            .. _spans.Select(s => (s.Id, s.Start, s.End ?? Math.Min(FirstAfter(deliveries, s.Start), StopOf(s.Start, null)))),
-        ]);
+        return new(
+            [.. _spans.Select(s => (s.Id, s.Start, s.End ?? Math.Min(FirstAfter(deliveries, s.Start), StopOf(s.Start, null))))],
+            [.. RecordedChanges]);
     }
 
     /// <summary>
