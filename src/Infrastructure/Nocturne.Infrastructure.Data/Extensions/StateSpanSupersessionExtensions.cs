@@ -42,27 +42,28 @@ internal static class StateSpanSupersessionExtensions
         Deleted,
 
         /// <summary>
-        /// They are being purged. The purge takes the pointer of a soft-deleted span that names one, which is
-        /// all a later restore could tell its superseded end by, so such an end is cleared with it.
+        /// They are being purged, which takes the pointer of every span that names one.
         /// </summary>
         Purged,
 
         /// <summary>
-        /// They are being purged and their source written again straight after: a soft-deleted span they
-        /// ended is cleared as for <see cref="Purged"/>, a live one released as for <see cref="Rewritten"/>.
+        /// They are being purged and their source written again straight after: a live span they ended is
+        /// released as for <see cref="Rewritten"/>.
         /// </summary>
         Replaced,
     }
 
     /// <summary>
-    /// Undoes what <paramref name="removedIds"/> did to the other live spans they superseded. A span
+    /// Undoes what <paramref name="removedIds"/> did to the other spans they superseded. A live span
     /// whose end is its superseder's start is reopened and ended at its next live successor other than
     /// a removed one, if it has one, or, when <paramref name="cause"/> is <see cref="ReleaseCause.Deleted"/> or
     /// <see cref="ReleaseCause.Purged"/> and its superseder had an end of its own
     /// (<see cref="StateSpanSuccession.RemovedSupersederEnd"/>), at that end if no successor starts
     /// before it. A copy of one event it would leave open while the group's shown copy is ended keeps its end
     /// (<see cref="HoldReleasedCopiesAsync"/>). A span whose end is another loses only
-    /// <see cref="StateSpanEntity.SupersededById"/>. A
+    /// <see cref="StateSpanEntity.SupersededById"/>. A soft-deleted span they ended loses that end and its
+    /// pointer, whatever the cause: once its superseder has moved or gone, a restore could no longer tell the
+    /// end from the span's own, and the restore settles an open span anew. A
     /// soft delete calls it once every row is stamped, a purge before its rows go, while the superseders'
     /// starts can still be read.
     /// </summary>
@@ -84,10 +85,7 @@ internal static class StateSpanSupersessionExtensions
             async token =>
             {
                 await ctx.PlanForEachArrayAsync(ids.Length, token);
-                var pointing = cause is ReleaseCause.Purged or ReleaseCause.Replaced
-                    ? ctx.StateSpans.IncludingDeleted()
-                    : ctx.StateSpans;
-                var superseded = await pointing.AsNoTracking()
+                var superseded = await ctx.StateSpans.IncludingDeleted().AsNoTracking()
                     .Where(s => ids.Contains(s.SupersededById) && !rowIds.Contains(s.Id))
                     .Join(
                         ctx.StateSpans.IncludingDeleted(),

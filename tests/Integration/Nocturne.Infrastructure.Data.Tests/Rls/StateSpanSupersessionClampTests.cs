@@ -460,7 +460,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             [new("a", 8, 10, "b"), new("b", 10, 12, "c"), new("c", 12)],
             [new("c", 13), new("b", 11), new("a", 9)],
             new() { ["a"] = (11, "b"), ["b"] = (13, "c"), ["c"] = (null, null) }),
-        ["a deleted span is neither moved nor a successor"] = new(
+        ["a deleted span is no successor, and loses the end its superseder gave it"] = new(
             [
                 new("a", 8, 10, "b"), new("b", 10),
                 new("deleted-ended", 7, 10, "b", Deleted: true), new("deleted-open", 9, Deleted: true),
@@ -470,7 +470,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             {
                 ["a"] = (11, "b"),
                 ["b"] = (null, null),
-                ["deleted-ended"] = (10, "b"),
+                ["deleted-ended"] = (null, null),
                 ["deleted-open"] = (null, null),
             }),
         ["both copies of one event follow the superseder"] = new(
