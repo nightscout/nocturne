@@ -166,6 +166,16 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansAroundAsync(category, from, through, followingSources, following, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansAroundPastClampAsync(category, from, through, followingSources, following, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,

@@ -1212,6 +1212,30 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             .Which.Should().BeCloseTo(at.AddMinutes(20), TimeSpan.FromSeconds(1));
     }
 
+    /// <summary>
+    /// A status that reads the pump as delivering, dated between statuses of a suspension that ended before the
+    /// window, makes the next of them a suspend. The suspension that one opens ends at the stored resume.
+    /// </summary>
+    [Fact]
+    public async Task A_late_delivering_status_inside_a_suspension_from_before_the_window_leaves_none_open()
+    {
+        var at = ThreeDaysAgo().AddDays(-6);
+        foreach (var (minute, suspended) in new[] { (0, true), (5, true), (15, true), (20, false) })
+            await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(minute), suspended));
+        const string ends = """
+            SELECT end_timestamp FROM state_spans
+            WHERE state = 'Suspended' AND deleted_at IS NULL AND start_timestamp BETWEEN @key::timestamptz AND @key::timestamptz + interval '1 hour'
+            """;
+        (await ColumnAsync<DateTime?>(ends, Iso(at))).Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(10), suspended: false));
+
+        var after = await ColumnAsync<DateTime?>(ends, Iso(at));
+        after.Should().HaveCountGreaterThan(1).And.NotContainNulls();
+        after.Max().Should().BeCloseTo(at.AddMinutes(20), TimeSpan.FromSeconds(1));
+    }
+
     /// <summary>The ends of the suspensions the status stored under <c>@key</c> opened.</summary>
     private const string SuspensionEnds = """
         SELECT s.end_timestamp FROM state_spans s JOIN pump_snapshots p ON s.original_id = 'pump-suspended:' || p.id

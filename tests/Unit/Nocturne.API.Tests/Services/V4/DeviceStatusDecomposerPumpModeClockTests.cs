@@ -2351,7 +2351,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var result = base.Invoke(targetMethod, args);
-            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundPastClampAsync)
                 && args![0] is StateSpanCategory.PumpMode
                     ? RecordAsync((Task<IReadOnlyList<StateSpan>>)result!, (int)args[4]!)
                     : result;

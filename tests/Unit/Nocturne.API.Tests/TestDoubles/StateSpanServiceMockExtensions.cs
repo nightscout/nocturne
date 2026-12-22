@@ -27,19 +27,12 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.GetStateSpansAroundAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, DateTime from, DateTime through,
-                IReadOnlyCollection<string?> sources, int following, CancellationToken _) =>
-            {
-                var inCategory = rows.Where(s => s.Category == category).ToList();
-                var around = inCategory
-                    .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
-                    .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
-                        .SelectMany(source => inCategory
-                            .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
-                            .OrderBy(s => s.StartTimestamp)
-                            .Take(following)));
-                return (IReadOnlyList<StateSpan>)[.. around.Distinct().Select(Copy)];
-            });
+            .Returns(Around);
+        mock
+            .Setup(s => s.GetStateSpansAroundPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(Around);
         mock
             .Setup(s => s.GetStateSpansKeyedOrEndingAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
@@ -57,6 +50,21 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
         return rows;
+
+        Task<IReadOnlyList<StateSpan>> Around(
+            StateSpanCategory category, DateTime from, DateTime through, IReadOnlyCollection<string?> sources,
+            int following, CancellationToken ct)
+        {
+            var inCategory = rows.Where(s => s.Category == category).ToList();
+            var around = inCategory
+                .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
+                .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
+                    .SelectMany(source => inCategory
+                        .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
+                        .OrderBy(s => s.StartTimestamp)
+                        .Take(following)));
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. around.Distinct().Select(Copy)]);
+        }
 
         Task<IReadOnlyList<StateSpan>> KeyedOrEnding(
             StateSpanCategory category, IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,

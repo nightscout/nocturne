@@ -458,6 +458,32 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadAroundAsync(db, category, from, through, followingSources, following, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadAroundAsync(db, category, from, through, followingSources, following, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadAroundAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken)
+    {
         var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
