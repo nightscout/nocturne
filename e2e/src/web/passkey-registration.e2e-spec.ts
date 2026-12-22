@@ -2,11 +2,12 @@ import { env } from "../helpers/env.ts";
 import { instanceKeyHeaders } from "../helpers/instance-key.ts";
 import { uniqueSlug, type Tenant } from "../helpers/tenant.ts";
 import { test as base } from "../helpers/virtual-authenticator.ts";
-import { expect, expectDashboard, signIn } from "./fixtures.ts";
+import { expect, signIn } from "./fixtures.ts";
 import {
   ceremony,
   chooseFromUserMenu,
   createAccount,
+  expectDashboardOf,
   hasSession,
   saveRecoveryCodes,
   signInWithPasskey,
@@ -49,7 +50,12 @@ test.describe("passkey registration", () => {
   test("an owner adds a passkey to their account and signs in with it", async ({ page, seed }) => {
     const tenant = await seed();
     await signIn(page, tenant);
-    await chooseFromUserMenu(page, tenant.username, "Account");
+    await chooseFromUserMenu(
+      page,
+      tenant.username,
+      "Account",
+      page.getByRole("button", { name: "Add passkey", exact: true }),
+    );
     await expect(page).toHaveURL(`${tenant.webUrl}/settings/account`);
 
     const { signedInBy } = await ceremony(
@@ -70,11 +76,11 @@ test.describe("passkey registration", () => {
     // The seeded owner never had recovery codes, so the first sign-in of their own shows them.
     await expect(page.getByTestId("first-recovery-codes")).toBeVisible();
     await saveRecoveryCodes(page, "Continue");
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, tenant.username, tenant.webUrl);
 
     await signOut(page, tenant.username, tenant.webUrl);
     await signInWithPasskey(page);
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, tenant.username, tenant.webUrl);
   });
 
   test("a person joins from an invite link and signs in with the passkey they made", async ({ page, seed }) => {
@@ -94,11 +100,11 @@ test.describe("passkey registration", () => {
     expect(signedInBy).toBe("complete");
     await expect(page.getByText("You are in", { exact: true })).toBeVisible();
     await saveRecoveryCodes(page, "Continue to Nocturne");
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, person.name, tenant.webUrl);
 
     await signOut(page, person.name, tenant.webUrl);
     await signInWithPasskey(page);
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, person.name, tenant.webUrl);
   });
 
   test("a person makes a site from a creation link and signs in to it with the passkey they made", async ({
@@ -139,11 +145,11 @@ test.describe("passkey registration", () => {
     await signInWithPasskey(page);
     await expect(page).toHaveURL(`${site}/setup`);
     await page.getByRole("button", { name: "Exit setup", exact: true }).click();
-    await expectDashboard(page, site);
+    await expectDashboardOf(page, person.name, site);
 
     await signOut(page, person.name, site);
     await signInWithPasskey(page);
-    await expectDashboard(page, site);
+    await expectDashboardOf(page, person.name, site);
   });
 
   test("a person who asked for access signs in with their passkey once the owner approves", async ({ page, seed }) => {
@@ -178,10 +184,10 @@ test.describe("passkey registration", () => {
     await signInWithPasskey(page);
     await expect(page.getByTestId("first-recovery-codes")).toBeVisible();
     await saveRecoveryCodes(page, "Continue");
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, name, tenant.webUrl);
 
     await signOut(page, name, tenant.webUrl);
     await signInWithPasskey(page);
-    await expectDashboard(page, tenant.webUrl);
+    await expectDashboardOf(page, name, tenant.webUrl);
   });
 });

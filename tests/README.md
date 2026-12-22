@@ -116,7 +116,9 @@ passkey flows that can run beside other specs: adding a passkey, a member invite
 link and an access request. First-run setup exists once per instance, so
 `src/setup/first-run-setup.e2e-spec.ts` runs alone (`playwright.setup.config.ts`), before the other
 suites of `pnpm e2e` and `pnpm e2e:web`, and deletes its site after each attempt, which opens setup
-again. By hand, `pnpm test:setup` needs a stack with no sites, which one from `pnpm e2e:up` is not.
+again. The account it made stays, with its passkey and its platform administrator right, so the suites
+that follow start with one administrator who belongs to no site. By hand, `pnpm test:setup` needs a
+stack with no sites, which one from `pnpm e2e:up` is not.
 
 **Fake vendors.** `e2e/mocks/server.ts` serves each vendor under a path prefix; a connector is
 pointed at `http://mocks:8080/<vendor>`. Every vendor also answers `GET /<vendor>/__requests`
