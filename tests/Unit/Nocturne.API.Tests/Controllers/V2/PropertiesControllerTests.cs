@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V2;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V2;
@@ -212,5 +214,30 @@ public class PropertiesControllerTests
 
         // Assert
         await Assert.ThrowsAsync<Exception>(act);
+    }
+
+    [Fact]
+    public async Task PrettyProperties_LeaveOutTheFieldsNightscoutHasNot()
+    {
+        var entry = EntryProjection.FromSensorGlucose(
+            new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 120, DataSource = "manual" });
+        var properties = new Dictionary<string, object> { ["buckets"] = new[] { entry } };
+        _mockPropertiesService
+            .Setup(x => x.GetAllPropertiesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(properties);
+        _mockPropertiesService
+            .Setup(x => x.GetPropertiesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(properties);
+
+        var all = await _controller.GetAllProperties(pretty: true, cancellationToken: CancellationToken.None);
+        var some = await _controller.GetSpecificProperties("buckets", pretty: true, cancellationToken: CancellationToken.None);
+
+        foreach (var result in new[] { all, some })
+        {
+            var content = Assert.IsType<ContentResult>(result.Result).Content;
+            Assert.Contains("\"sgv\": 120", content);
+            Assert.DoesNotContain("recordId", content);
+            Assert.DoesNotContain("data_source", content);
+        }
     }
 }

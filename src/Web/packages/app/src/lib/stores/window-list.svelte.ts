@@ -27,10 +27,36 @@ export interface WindowListOptions<T> {
   };
 }
 
-/** `records`, newest first, with no more than `cap` of them. */
-export function newestCapped<T extends { mills?: number }>(records: T[], cap: number): T[] {
-  return records.sort((a, b) => (b.mills || 0) - (a.mills || 0)).slice(0, cap);
+type RecordId<T> = (row: T) => string | undefined;
+
+/**
+ * Sorts `rows` in place as the server does: by time, then by the uuid of the stored record, latest
+ * first. The text of a lowercase uuid sorts as PostgreSQL sorts the uuid. When a row has no record id,
+ * nothing says where it goes among the rows of its time, so those keep the order given.
+ */
+export function newestFirst<T extends { mills?: number }>(rows: T[], recordId: RecordId<T>): T[] {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this sort; nothing renders from it
+  const unordered = new Set(rows.filter((row) => !recordId(row)).map((row) => row.mills || 0));
+  return rows.sort((a, b) => {
+    const mills = b.mills || 0;
+    const later = mills - (a.mills || 0);
+    if (later !== 0 || unordered.has(mills)) return later;
+    const [idA, idB] = [recordId(a) ?? "", recordId(b) ?? ""];
+    return idA === idB ? 0 : idA < idB ? 1 : -1;
+  });
 }
+
+/** `rows` as {@link newestFirst} sorts them, with no more than `cap` of them. */
+export function newestCapped<T extends { mills?: number }>(
+  rows: T[],
+  cap: number,
+  recordId: RecordId<T> = () => undefined
+): T[] {
+  return newestFirst(rows, recordId).slice(0, cap);
+}
+
+/** The id of the record behind `entry`, whose own `_id` can be the uploader's. */
+export const entryRecordId = (entry: Entry): string | undefined => entry.recordId;
 
 /**
  * The newest rows of one kind, kept from reads and live events, and the period those reads cover.
@@ -89,6 +115,14 @@ export abstract class WindowList<T extends { mills?: number }> {
   /** Finds the row of `rows` that is the one given, by the list's own identity. */
   protected abstract finder(rows: readonly T[]): (row: T) => T | undefined;
 
+  /** The uuid the server orders rows of one time by. */
+  protected abstract recordId(row: T): string | undefined;
+
+  /** `rows` in the list's order, within its cap. */
+  protected ordered(rows: T[]): T[] {
+    return newestCapped(rows, this.options.cap, (row) => this.recordId(row));
+  }
+
   /** Whether the list's read serves rows of this kind, so that its answer can show one is gone. */
   protected serves: (row: T) => boolean = () => true;
 
@@ -130,7 +164,7 @@ export abstract class WindowList<T extends { mills?: number }> {
   add(added: T[]): void {
     this.change((rows) => {
       const unseen = this.unseen(rows, added);
-      return unseen.length === 0 ? rows : newestCapped([...rows, ...unseen], this.options.cap);
+      return unseen.length === 0 ? rows : this.ordered([...rows, ...unseen]);
     });
   }
 
@@ -249,7 +283,7 @@ export abstract class WindowList<T extends { mills?: number }> {
       return deepEqual(known, row) ? known : row;
     });
     const kept = this.rows.filter((row) => !matched.has(row) && !(this.serves(row) && covers(row)));
-    const rows = newestCapped([...answered, ...kept], this.options.cap);
+    const rows = this.ordered([...answered, ...kept]);
     if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
       this.rows = rows;
     }
@@ -280,6 +314,10 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
     return (row) => byId.get(row.id);
   }
 
+  protected recordId(row: T): string | undefined {
+    return row.id;
+  }
+
   /**
    * Applies one native record broadcast and returns whether it changed the rows. A create or update
    * replaces the record by id; one stamped over a day ago is outside the list's window, so it is
@@ -296,7 +334,7 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
       const others = rows.filter((record) => record.id !== id);
       return added.length === 0 && others.length === rows.length
         ? rows
-        : newestCapped([...added, ...others], this.options.cap);
+        : this.ordered([...added, ...others]);
     });
     return this.rows !== before;
   }
@@ -317,16 +355,18 @@ export class GlucoseList extends WindowList<Entry> {
       (row._id ? byId.get(row._id) : undefined) ?? byReading.get(entryReadingIdentity(row));
   }
 
+  protected recordId(row: Entry): string | undefined {
+    return entryRecordId(row);
+  }
+
   /** The read answers sensor readings only; meter and calibration entries arrive live. */
   protected override serves = (row: Entry): boolean => row.type === "sgv";
 
-  /** Adds live creates, given oldest first; the latest leads among readings of one time. */
+  /** Adds live creates, given oldest first; the latest leads where no record id gives an order. */
   addCreated(created: Entry[]): void {
     this.change((rows) => {
       const additions = this.unseen(rows, created);
-      return additions.length === 0
-        ? rows
-        : newestCapped([...additions.reverse(), ...rows], this.options.cap);
+      return additions.length === 0 ? rows : this.ordered([...additions.reverse(), ...rows]);
     });
   }
 
@@ -336,8 +376,8 @@ export class GlucoseList extends WindowList<Entry> {
     const held = this.rows.some(named);
     this.change((rows) => {
       const index = rows.findIndex(named);
-      if (index !== -1) return rows.with(index, doc);
-      return held ? newestCapped([doc, ...rows], this.options.cap) : rows;
+      if (index !== -1) return this.ordered(rows.with(index, doc));
+      return held ? this.ordered([doc, ...rows]) : rows;
     });
     return held;
   }

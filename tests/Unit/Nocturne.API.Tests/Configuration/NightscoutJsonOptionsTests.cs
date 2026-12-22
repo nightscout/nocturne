@@ -3,11 +3,13 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Configuration;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Configuration;
 
-/// <summary><see cref="NightscoutJsonOptions.OmitIndefiniteDuration"/>.</summary>
+/// <summary><see cref="NightscoutJsonOptions"/>.</summary>
 public class NightscoutJsonOptionsTests
 {
     private static JsonObject Serialize(Treatment treatment) =>
@@ -64,7 +66,9 @@ public class NightscoutJsonOptionsTests
     {
         var served = Serialize(new Treatment
         {
-            EventType = "Temporary Override", DurationType = "indefinite", Duration = 25,
+            EventType = "Temporary Override",
+            DurationType = "indefinite",
+            Duration = 25,
         });
 
         served["duration"]!.GetValue<double>().Should().Be(25);
@@ -129,5 +133,34 @@ public class NightscoutJsonOptionsTests
         var served = ServedProfile($$"""{"overridePresets":[{"targetRange":{{stored}}}]}""");
 
         served["overridePresets"]![0]!.AsObject().ContainsKey("targetRange").Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_entry_is_served_without_the_id_of_its_record()
+    {
+        var entry = EntryProjection.FromSensorGlucose(new SensorGlucose
+        {
+            Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"),
+            Timestamp = new DateTime(2026, 4, 24, 12, 0, 0, DateTimeKind.Utc),
+            Mgdl = 120,
+        });
+
+        var served = JsonNode.Parse(JsonSerializer.Serialize(entry, NightscoutJsonOptions.Create()))!.AsObject();
+
+        entry.RecordId.Should().NotBeNull();
+        served["sgv"]!.GetValue<double>().Should().Be(120);
+        served.ContainsKey("recordId").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("\"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f\"")]
+    [InlineData("\"not-a-uuid\"")]
+    [InlineData("7")]
+    public void An_uploaded_record_id_is_ignored(string recordId)
+    {
+        var entry = JsonSerializer.Deserialize<Entry>($$"""{"type":"sgv","sgv":120,"recordId":{{recordId}}}""")!;
+
+        entry.Sgv.Should().Be(120);
+        entry.RecordId.Should().BeNull();
     }
 }
