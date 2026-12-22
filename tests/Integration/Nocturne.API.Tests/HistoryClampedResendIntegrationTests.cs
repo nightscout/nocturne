@@ -1054,8 +1054,11 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         });
         var direct = await clamped.PostAsJsonAsync("/api/v4/state-spans", new
         {
-            category = "Exercise", state = "Active", startMills = new DateTimeOffset(start).ToUnixTimeMilliseconds(),
-            source, originalId = id,
+            category = "Exercise",
+            state = "Active",
+            startMills = new DateTimeOffset(start).ToUnixTimeMilliseconds(),
+            source,
+            originalId = id,
         });
 
         direct.StatusCode.Should().Be(HttpStatusCode.Conflict, await direct.Content.ReadAsStringAsync());
@@ -1145,6 +1148,33 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             "SELECT count(*) FROM state_spans WHERE category = 'PumpMode' AND source = @key AND end_timestamp IS NULL AND deleted_at IS NULL", "stored-pump"))
             .Should().Equal([0L], "the suspension stays ended");
         (await KeysAsync("device_events", id)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_resent_suspended_status_whose_suspension_ended_before_the_window_is_stored_and_leaves_it_ended()
+    {
+        var at = ThreeDaysAgo().AddDays(-2);
+        static Dictionary<string, object> PumpStatus(DateTime when, bool suspended)
+        {
+            var status = Status(when, withExtras: false);
+            status["device"] = "openaps://AndroidAPS";
+            status["pump"] = new { clock = Iso(when), status = new { status = suspended ? "suspended" : "normal", suspended } };
+            return status;
+        }
+        var suspended = PumpStatus(at, suspended: true);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", suspended);
+        await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", PumpStatus(at.AddMinutes(20), suspended: false));
+        const string ends = """
+            SELECT s.end_timestamp FROM state_spans s JOIN pump_snapshots p ON s.original_id = 'pump-suspended:' || p.id
+            WHERE p.legacy_id = @key AND s.deleted_at IS NULL
+            """;
+        var stored = await ColumnAsync<DateTime?>(ends, Id(suspended));
+        stored.Should().ContainSingle().Which.Should().NotBeNull();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/devicestatus", suspended);
+
+        (await ColumnAsync<DateTime?>(ends, Id(suspended))).Should().Equal(stored);
     }
 
     private static object MealBolus(string id, DateTime at, double carbs) => new

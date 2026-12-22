@@ -68,7 +68,8 @@ internal sealed class SpanState
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="refuse">
     /// Given, a span the store refuses is passed here and writes nothing, as
-    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, the refusal fails the write.
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, a span the
+    /// writer's history clamp refuses stays as stored, and any other refusal fails the write.
     /// </param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
@@ -132,7 +133,10 @@ internal sealed class SpanState
         Action<IReadOnlyList<StateSpan>, IReadOnlyList<TWritten?>> fold,
         Action<StateSpan, DbUpdateException>? refuse)
     {
-        return StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
+        return refuse is null
+            ? StoreRefusal.WriteEachRefusedAloneAsync(
+                spans, WriteAndFoldAsync, reject: (_, _) => { }, refuses: ex => ex is HistoryClampRefusalException)
+            : StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
 
         async Task<IReadOnlyList<TWritten>> WriteAndFoldAsync(IReadOnlyList<StateSpan> these)
         {

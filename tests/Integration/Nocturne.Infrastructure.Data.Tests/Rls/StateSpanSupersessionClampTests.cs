@@ -373,28 +373,32 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
 
     /// <summary>
     /// The shown copy's uploader resyncs its suspend, open. The hold reads the shown copy as the upload leaves
-    /// it, not as the clamp hides it stored, ended.
+    /// it, not as the clamp hides it stored, ended, so the write would open a row the clamp hides.
     /// </summary>
     [Fact]
-    public async Task ClampedWriterUpsert_OfTheShownCopyOpenAgain_OpensIt()
+    public async Task ClampedWriterUpsert_OfTheShownCopyOpenAgain_IsRefused()
     {
         var (shown, _) = await SeedSuspensionEndedADayAgoAsync();
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Resent(shown)], WriteOrigin.Live);
+        {
+            var write = () => ClampedRepository(scope).BulkUpsertAsync([Resent(shown)], WriteOrigin.Live);
+            await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        }
 
-        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeNull();
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeCloseTo(shown.EndTimestamp!.Value, TimeSpan.FromMilliseconds(1));
     }
 
     /// <summary>
     /// One batch ends the shown copy and sends the hidden copy, ended before the clamp's window, open again. The
-    /// hidden copy takes the shown copy's end, as it does for a writer the clamp does not narrow.
+    /// hidden copy takes the shown copy's end, as it does for a writer the clamp does not narrow. That end is
+    /// before the window too, so the hidden copy stays out of it.
     /// </summary>
     [Fact]
     public async Task ClampedWriterUpsert_EndingTheShownCopyAndOpeningTheHiddenCopy_EndsThemTogether()
     {
         var (shown, hidden) = await SeedSuspensionEndedADayAgoAsync(shownOpen: true);
-        var resumedAt = DateTime.UtcNow.AddHours(-1);
+        var resumedAt = DateTime.UtcNow.AddHours(-24.5);
         var resumed = Resent(shown);
         resumed.EndTimestamp = resumedAt;
 
