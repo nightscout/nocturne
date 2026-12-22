@@ -24,7 +24,6 @@ public sealed class MemberRecoveryControllerTests : IDisposable
 {
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly Mock<ITenantRoleService> _roles = new();
     private readonly Mock<IRecoveryCodeService> _recoveryCodes = new();
     private readonly Mock<ILoginCodeService> _loginCodes = new();
     private readonly MemberRecoveryController _controller;
@@ -42,15 +41,17 @@ public sealed class MemberRecoveryControllerTests : IDisposable
         _context.Subjects.Add(new SubjectEntity { Id = _adminId, Name = "Admin", IsActive = true });
         _context.Subjects.Add(new SubjectEntity { Id = _orphanId, Name = "Orphan", Username = "orphan", IsActive = true });
         _context.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = _adminId });
-        _context.TenantMembers.Add(new TenantMemberEntity { Id = _orphanMemberId, TenantId = _tenantId, SubjectId = _orphanId });
+        _context.TenantMembers.Add(new TenantMemberEntity { Id = _orphanMemberId, TenantId = _tenantId, SubjectId = _orphanId, DirectPermissions = [Scope.GlucoseRead] });
         _context.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = _adminId, CredentialId = [9], PublicKey = [1], CreatedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            SubjectId = _adminId,
+            CredentialId = [9],
+            PublicKey = [1],
+            CreatedAt = DateTime.UtcNow,
         });
         _context.SaveChanges();
 
-        _roles.Setup(r => r.GetEffectivePermissionsAsync(_orphanMemberId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Scope.GlucoseRead]);
         _loginCodes
             .Setup(l => l.IssueJudgedAsync(
                 It.IsAny<NocturneDbContext>(), It.IsAny<Guid>(), It.IsAny<LoginCodePurpose>(),
@@ -72,7 +73,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
             contexts,
             new TenantMembershipRepository(contexts, linkRoute),
             SettableTenantAccessor.Resolved(_tenantId),
-            _roles.Object,
+            linkRoute,
             new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System), linkRoute),
             _recoveryCodes.Object,
             _loginCodes.Object)
@@ -93,7 +94,10 @@ public sealed class MemberRecoveryControllerTests : IDisposable
         http.RequestServices ??= TestRequestServices.Build(clamped: false);
         http.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = authType, SubjectId = _adminId, TenantId = _tenantId,
+            IsAuthenticated = true,
+            AuthType = authType,
+            SubjectId = _adminId,
+            TenantId = _tenantId,
             SessionId = LiveSession.Id,
         };
         http.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(scopes);
@@ -198,8 +202,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     [Fact]
     public async Task A_caller_cannot_recover_a_member_holding_more_than_they_do()
     {
-        _roles.Setup(r => r.GetEffectivePermissionsAsync(_orphanMemberId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Scope.FullAccess]);
+        OrphanHoldsFullAccess();
 
         var result = await _controller.IssueRecoveryCode(_orphanId, CancellationToken.None);
 
@@ -319,6 +322,12 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     private void CallerIsHistoryClamped() =>
         _controller.ControllerContext.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
 
+    private void OrphanHoldsFullAccess()
+    {
+        _context.TenantMembers.Single(m => m.Id == _orphanMemberId).DirectPermissions = [Scope.FullAccess];
+        _context.SaveChanges();
+    }
+
     private void OrphanIsLimitedTo24Hours()
     {
         _context.TenantMembers.Single(m => m.Id == _orphanMemberId).LimitTo24Hours = true;
@@ -345,8 +354,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
                 GiveOrphanAnotherTenant();
                 break;
             case RecoveryIssueRefusal.MissingPermissions:
-                _roles.Setup(r => r.GetEffectivePermissionsAsync(_orphanMemberId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([Scope.FullAccess]);
+                OrphanHoldsFullAccess();
                 break;
             case RecoveryIssueRefusal.HistoryClamped:
                 CallerIsHistoryClamped();
@@ -410,8 +418,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
     public async Task The_operator_only_reason_comes_before_every_other()
     {
         GiveOrphanAnotherTenant();
-        _roles.Setup(r => r.GetEffectivePermissionsAsync(_orphanMemberId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Scope.FullAccess]);
+        OrphanHoldsFullAccess();
         CallerIsHistoryClamped();
 
         (await Listed()).Refusal.Should().Be(RecoveryIssueRefusal.OperatorOnly);

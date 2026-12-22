@@ -279,10 +279,6 @@ public class GuestLinkService : IGuestLinkService
     }
 
     /// <inheritdoc />
-    public Task<int> GetActiveCountAsync(Guid dataOwnerSubjectId, CancellationToken ct = default) =>
-        _grants.CountLiveGuestLinksAsync(dataOwnerSubjectId, Now(), ct);
-
-    /// <inheritdoc />
     public Task<bool> HasRedeemableCodeAsync(CancellationToken ct = default) =>
         _grants.HasRedeemableGuestCodeAsync(Now(), ct);
 

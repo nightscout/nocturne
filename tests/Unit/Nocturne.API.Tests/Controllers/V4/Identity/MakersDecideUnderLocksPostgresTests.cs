@@ -34,6 +34,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using SkiaSharp;
 
 namespace Nocturne.API.Tests.Controllers.V4.Identity;
@@ -67,10 +68,13 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
     /// <param name="Member">A member with no way to sign in.</param>
     private sealed record Site(Guid Tenant, Guid Caller, Guid Member);
 
+    /// <summary>What the makers' requests connect through; the test's own reads and held locks use the fixture's.</summary>
+    private string _connection = database.AppConnectionString;
+
     private SuppliedContextFactory Contexts(Guid tenant, FirstTransactionFault? fault = null) => new(() => fault is null
-        ? TestContexts.Context(database.AppConnectionString, tenant)
+        ? TestContexts.Context(_connection, tenant)
         : TestContexts.Context(
-            database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+            _connection, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
 
     private TenantMembershipRepository Members(Guid tenant) => new(Contexts(tenant), AccountLinkRoutes.Off);
 
@@ -129,6 +133,10 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
 
     private Func<Task> LimitCaller(Site s) => Change(s, s.Caller, new MemberChange { LimitTo24Hours = true });
 
+    /// <summary>Far off, so that no clock a service reads has passed it.</summary>
+    private Func<Task> EndCallersAccess(Site s) =>
+        Change(s, s.Caller, new MemberChange { AccessEnd = new MemberAccessEnd(Now.UtcDateTime.AddYears(20)) });
+
     private Func<Task> Remove(Site s, Guid subject) => async () =>
         (await TestTenantService.Build(Contexts(s.Tenant), time: _clock)
             .RemoveMemberAsync(s.Tenant, subject, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
@@ -170,13 +178,9 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
 
     private Task<IActionResult> IssueCodeAsync(Site s, ControllerContext request, FirstTransactionFault? fault = null)
     {
-        var contexts = Contexts(s.Tenant);
         var members = Members(s.Tenant);
-        var roles = new TenantRoleService(
-            members, _clock, new MemberInviteRepository(contexts), new TeamRepository(contexts), contexts,
-            new GrantRevocationService(new GuestSessionCacheService(_cache), _cache));
         return new MemberRecoveryController(
-            Contexts(s.Tenant, fault), members, SettableTenantAccessor.Resolved(s.Tenant), roles,
+            Contexts(s.Tenant, fault), members, SettableTenantAccessor.Resolved(s.Tenant), AccountLinkRoutes.Off,
             new MemberRecoveryEligibility(new TenantMemberService(members, _clock), AccountLinkRoutes.Off),
             Mock.Of<IRecoveryCodeService>(), LoginCodes())
         {
@@ -238,6 +242,45 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
 
         ShouldBeForbidden(result).Detail.Should().Be(HttpContextExtensions.HistoryCeilingDetail);
         (await LiveCodesAsync(s)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_caller_given_an_end_date_while_the_code_waited_cannot_recover_a_member_whose_access_has_none()
+    {
+        var s = await SeedAsync("code-ends");
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(s, s.Caller, EndCallersAccess(s), () => IssueCodeAsync(s, request));
+
+        ShouldBeForbidden(result).Detail.Should().Be(HttpContextExtensions.AccessEndCeilingDetail);
+        (await LiveCodesAsync(s)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Both requests hold a connection of the pool while they wait, so the one that gets the locks has no other to
+    /// read on.
+    /// </summary>
+    [Fact]
+    public async Task Codes_that_fill_the_connection_pool_while_they_wait_are_both_made()
+    {
+        var s = await SeedAsync("code-pool");
+        var requests = new[] { await StartAsync(s), await StartAsync(s) };
+        _connection = new NpgsqlConnectionStringBuilder(database.AppConnectionString)
+        {
+            Pooling = true,
+            MaxPoolSize = 2,
+            Timeout = 5,
+        }.ConnectionString;
+        await using var holder = TestContexts.Context(database.AppConnectionString, s.Tenant);
+        await using var held = await holder.Database.BeginTransactionAsync(Ct);
+        await holder.LockTenantOwnersAsync(s.Tenant, Ct);
+
+        var issuing = requests.Select(request => IssueCodeAsync(s, request)).ToArray();
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, issuing);
+        await held.RollbackAsync(Ct);
+        var issued = await Task.WhenAll(issuing).WaitAsync(Eventually.DefaultPatience);
+
+        issued.Select(HashOf).Should().Contain((await LiveCodesAsync(s)).Should().ContainSingle().Subject);
     }
 
     [Fact]
@@ -508,6 +551,18 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
         var refused = ShouldBeForbidden(result);
         refused.Detail.Should().Be(today.Detail);
         refused.Extensions["code"].Should().Be(WrappedLinkProblemCodes.HistoryLimited).And.Be(today.Extensions["code"]);
+        (await StoryLinksAsync(s)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_maker_given_an_end_date_while_their_year_in_review_link_waited_makes_none()
+    {
+        var s = await SeedAsync("story-ends");
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(s, s.Caller, EndCallersAccess(s), () => MakeStoryLinkAsync(s, request));
+
+        ShouldBeForbidden(result).Extensions["code"].Should().Be(WrappedLinkProblemCodes.AccessEnds);
         (await StoryLinksAsync(s)).Should().BeEmpty();
     }
 

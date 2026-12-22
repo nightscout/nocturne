@@ -43,7 +43,7 @@ public class MemberRecoveryController : ControllerBase
     private readonly INocturneDbContextFactory _contexts;
     private readonly ITenantMembershipRepository _members;
     private readonly ITenantAccessor _tenantAccessor;
-    private readonly ITenantRoleService _tenantRoleService;
+    private readonly IAccountLinkRoute _linkRoute;
     private readonly MemberRecoveryEligibility _eligibility;
     private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly ILoginCodeService _loginCodeService;
@@ -52,7 +52,7 @@ public class MemberRecoveryController : ControllerBase
         INocturneDbContextFactory contexts,
         ITenantMembershipRepository members,
         ITenantAccessor tenantAccessor,
-        ITenantRoleService tenantRoleService,
+        IAccountLinkRoute linkRoute,
         MemberRecoveryEligibility eligibility,
         IRecoveryCodeService recoveryCodeService,
         ILoginCodeService loginCodeService)
@@ -60,7 +60,7 @@ public class MemberRecoveryController : ControllerBase
         _contexts = contexts;
         _members = members;
         _tenantAccessor = tenantAccessor;
-        _tenantRoleService = tenantRoleService;
+        _linkRoute = linkRoute;
         _eligibility = eligibility;
         _recoveryCodeService = recoveryCodeService;
         _loginCodeService = loginCodeService;
@@ -86,6 +86,7 @@ public class MemberRecoveryController : ControllerBase
                 s.Id, s.Name, s.Username,
                 HasRecoveryCodes: await _recoveryCodeService.GetRemainingCountAsync(s.Id) > 0,
                 Refusal: await RefusalAsync(
+                    _members,
                     _tenantAccessor.TenantId,
                     s.Id,
                     await _eligibility.IsOperatorOnlyAsync(_tenantAccessor.TenantId, s.Id, s.IsPlatformAdmin, ct),
@@ -113,6 +114,9 @@ public class MemberRecoveryController : ControllerBase
     /// <para>
     /// The caller and the member are judged once before any lock, so a refused caller takes none, and again under
     /// the site's owners lock and team access lock, which hold both people's access until the code is stored.
+    /// Under them every read is on the transaction's own connection: one that waited for another connection could
+    /// wait for the requests that wait for these locks. So the member's other sites are read only before them, and
+    /// again when the code is redeemed.
     /// </para>
     /// </remarks>
     [HttpPost("{subjectId:guid}/code")]
@@ -136,7 +140,8 @@ public class MemberRecoveryController : ControllerBase
 
         var tenantId = _tenantAccessor.TenantId;
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
-        if (await IssueRefusalAsync(unit.Context, tenantId, subjectId, ct) is { } refused)
+        var eligibility = await _eligibility.CheckAsync(unit.Context, tenantId, subjectId, ct);
+        if (await IssueRefusalAsync(_members, eligibility, tenantId, subjectId, ct) is { } refused)
             return refused;
 
         IActionResult? refusedUnderLocks = null;
@@ -149,7 +154,10 @@ public class MemberRecoveryController : ControllerBase
                     await unit.LockSubjectRowsSharedAsync([subjectId], token);
                     await TenantMembershipRepository.LockSiteAccessAsync(unit, tenantId, token);
                     await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, HttpContext.MemberCaller(), token);
-                    refusedUnderLocks = await IssueRefusalAsync(unit.Context, tenantId, subjectId, token);
+                    refusedUnderLocks = await IssueRefusalAsync(
+                        new TenantMembershipRepository(unit, _linkRoute),
+                        await _eligibility.CheckOnSiteAsync(unit.Context, tenantId, subjectId, token),
+                        tenantId, subjectId, token);
                     return refusedUnderLocks is null;
                 },
                 HttpContext.GetClientAddress(),
@@ -167,14 +175,13 @@ public class MemberRecoveryController : ControllerBase
 
     /// <summary>The answer to a caller who may not issue the member's code as things stand; null when they may.</summary>
     private async Task<IActionResult?> IssueRefusalAsync(
-        NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct)
+        ITenantMembershipRepository members, RecoveryEligibility eligibility, Guid tenantId, Guid subjectId, CancellationToken ct)
     {
-        var eligibility = await _eligibility.CheckAsync(db, tenantId, subjectId, ct);
         if (eligibility == RecoveryEligibility.NotLockedOut)
             return NotFound();
 
         var refusal = await RefusalAsync(
-            tenantId, subjectId, eligibility == RecoveryEligibility.OperatorOnly, ct);
+            members, tenantId, subjectId, eligibility == RecoveryEligibility.OperatorOnly, ct);
         return refusal is null ? null : RefusalResult(refusal.Value);
     }
 
@@ -186,17 +193,16 @@ public class MemberRecoveryController : ControllerBase
     /// still answers 403.
     /// </summary>
     private async Task<RecoveryIssueRefusal?> RefusalAsync(
-        Guid tenantId, Guid subjectId, bool operatorOnly, CancellationToken ct)
+        ITenantMembershipRepository members, Guid tenantId, Guid subjectId, bool operatorOnly, CancellationToken ct)
     {
         if (operatorOnly)
             return RecoveryIssueRefusal.OperatorOnly;
 
-        var member = await _members.FindMemberAsync(tenantId, subjectId, ct)
+        var member = await members.FindMemberAsync(tenantId, subjectId, ct)
             ?? throw new InvalidOperationException($"Subject {subjectId} is not a member of tenant {tenantId}.");
 
-        var memberPermissions = await _tenantRoleService.GetEffectivePermissionsAsync(member.Id, ct);
         if (HttpContext.CallerGrantCeiling() is not { } ceiling
-            || Scope.ValidateGrant(memberPermissions, ceiling.Scopes) is not null)
+            || Scope.ValidateGrant(member.EffectivePermissions(), ceiling.Scopes) is not null)
             return RecoveryIssueRefusal.MissingPermissions;
 
         if (!member.LimitTo24Hours && ceiling.HistoryClamped)
