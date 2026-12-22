@@ -206,7 +206,7 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         var result = await _service.ApproveAsync(
             requestorId, _tenantId, [], [Scope.GlucoseRead, permission], limitTo24Hours: false, accessEndsAt: null,
-            [Scope.MembersManage, Scope.GlucoseRead], Approver);
+            [Scope.MembersManage, Scope.GlucoseRead], Approver, caller: null);
 
         result.Outcome.Should().Be(ApproveAccessRequestOutcome.GrantRefused);
         result.Refusal!.Code.Should().Be(code);
@@ -272,7 +272,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
 
         var result = await _service.ApproveAsync(
-            requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver);
+            requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver, caller: null);
 
         result.Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
@@ -299,7 +299,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
         var requestId = await FileRequestAsync(requestorId);
 
-        (await _service.ApproveAsync(requestorId, _tenantId, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, decidedBySubjectId: null))
+        (await _service.ApproveAsync(requestorId, _tenantId, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, decidedBySubjectId: null, caller: null))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
@@ -313,7 +313,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync();
         var requestId = await FileRequestAsync(requestorId);
 
-        (await _service.ApproveAsync(requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver))
+        (await _service.ApproveAsync(requestorId, tenantId: null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver, caller: null))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         (await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId)).Status
@@ -328,7 +328,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         var requestorId = await SeedPendingRequestAsync(username: "sam-login");
 
         (await _service.ApproveAsync(
-                requestorId, intoTheTenant ? _tenantId : null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver))
+                requestorId, intoTheTenant ? _tenantId : null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver, caller: null))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         _log.Messages.Should().ContainSingle(m => m.Contains(requestorId.ToString()));
@@ -356,7 +356,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         List<string>? directPermissions = null,
         bool limitTo24Hours = false,
         DateTime? accessEndsAt = null) =>
-        _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, accessEndsAt, Granter, Approver);
+        _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, accessEndsAt, Granter, Approver, caller: null);
 
     private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending", string? username = null)
     {

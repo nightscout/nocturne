@@ -575,7 +575,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     private async Task RejoinAsync(Site site)
     {
         var caretaker = (await site.Members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        (await TestTenantService.Build(site.Contexts, time: site.Clock).AddMemberAsync(site.Tenant, site.Guest, [caretaker])).Should().BeTrue();
+        (await TestTenantService.Build(site.Contexts, time: site.Clock).AddMemberAsync(site.Tenant, site.Guest, [caretaker], caller: null)).Should().BeTrue();
     }
 
     [Fact]

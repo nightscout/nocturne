@@ -233,7 +233,7 @@ public partial class TeamAccessEndPostgresTests
 
         var edited = await TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
-            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
+            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), OwnerEdits(site), Now, Ct);
 
         edited.Outcome.Should().Be(RoleChangeOutcome.Changed);
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(
@@ -253,7 +253,7 @@ public partial class TeamAccessEndPostgresTests
 
         await TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
-            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
+            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), OwnerEdits(site), Now, Ct);
 
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([night], null, false, null));
         (await AuditCountAsync(site)).Should().Be(audited + 1, "only the role's own change is recorded");

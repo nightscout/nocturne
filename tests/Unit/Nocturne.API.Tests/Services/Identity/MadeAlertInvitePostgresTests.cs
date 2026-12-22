@@ -197,7 +197,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         var others = await AlertInviteAsync(s, s.Other);
         var owners = await AlertInviteAsync(s, s.Owner);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         var stored = await StoredInvitesAsync(s);
         stored.Should().NotContain([first, second], "an invite a removed member made is no longer redeemable");
@@ -287,7 +287,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             (await new AlertInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.Revoked),
             s.Owner);
 
-        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null)).Ok.Should().BeTrue();
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await StoredAsync(s, invite)).Should().BeNull();
         (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct)).Should().BeNull();
@@ -321,7 +321,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
                 .Should().Be(AlertInviteRedemption.Redeemed),
             s.Owner);
 
-        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null)).Ok.Should().BeTrue();
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await StoredAsync(s, invite)).Should().BeEquivalentTo(
             new { IsUsed = true, UsedBy = (Guid?)s.Other }, "a redeemed invite has done its work, whenever its redeem committed");
@@ -334,7 +334,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         Task<MemberRemovalResult>? removal = null;
         var creating = new AlertInviteRepository(Creating(s.Tenant, async () =>
         {
-            removal = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, Ct));
+            removal = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null, Ct));
             await Task.WhenAny(removal, Task.Delay(LockWait));
         }));
 

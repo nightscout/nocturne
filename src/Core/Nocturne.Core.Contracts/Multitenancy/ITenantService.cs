@@ -101,11 +101,13 @@ public interface ITenantService
     /// directly and that access has not ended, including when another request let them in in the meantime;
     /// any other failure throws.
     /// </summary>
+    /// <param name="caller">The member who adds them; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the add on.</exception>
     /// <exception cref="Nocturne.Core.Models.Authorization.RemoteAccountAccessException">
     /// The subject has no account on this server and is given more than data access, or does not exist: an
     /// account that is not found is read as another server's (<see cref="Nocturne.Core.Models.Authorization.AccountOfThisServer"/>), whatever it is given.
     /// </exception>
-    Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
+    Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, CallerStanding? caller, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
 
     /// <summary>
     /// Removes a subject's membership from the specified tenant. Refuses to remove a system
@@ -117,9 +119,12 @@ public interface ITenantService
     /// Whether the caller may remove the member, as read under the locks the removal holds; false changes nothing.
     /// Null when nothing about the member bounds the caller.
     /// </param>
+    /// <param name="caller">The member who removes them; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the removal on.</exception>
     /// <returns>A refusal with no reason when <paramref name="allows"/> refused, which knows it.</returns>
     Task<MemberRemovalResult> RemoveMemberAsync(
-        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default);
+        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Changes the roles, direct permissions, 24-hour limit and end date of a member's direct reason in one
@@ -142,9 +147,11 @@ public interface ITenantService
     /// and answers <see cref="OwnerGuardedChange.NotAllowed"/>. It also refuses a change that leaves the member
     /// with neither a role nor a direct permission. Null when nothing about the member bounds the caller.
     /// </param>
+    /// <param name="caller">The member who makes the change; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the change on.</exception>
     Task<OwnerGuardedChange> ChangeMemberAsync(
         Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
-        CancellationToken ct = default);
+        CallerStanding? caller, CancellationToken ct = default);
 
     /// <summary>
     /// Returns all tenants that the specified subject is a member of: tenants the subject owns

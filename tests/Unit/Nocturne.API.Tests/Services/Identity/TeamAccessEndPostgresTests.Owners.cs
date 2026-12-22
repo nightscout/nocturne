@@ -71,7 +71,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<Guid> SecondOwnerAsync(Site site)
     {
         var owner = await NewSubjectAsync("second-owner");
-        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], ct: Ct)).Should().BeTrue();
+        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], caller: null, ct: Ct)).Should().BeTrue();
         return owner;
     }
 
@@ -189,7 +189,7 @@ public partial class TeamAccessEndPostgresTests
                 break;
             case Owning.Request:
                 (await Requests(site, site.Owner).ApproveRequestAsync(
-                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct))
+                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct))
                     .Success.Should().BeTrue();
                 break;
         }
@@ -213,7 +213,7 @@ public partial class TeamAccessEndPostgresTests
         await JoinStaffAsync(team, owner);
         await HoldsOnlyTheDirectReasonAsync(site, owner);
 
-        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, allows: null, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         (await KindsAsync(site, owner)).Should().Equal($"{MembershipReasonKind.Team}:{access}");
         await HoldsTeamReasonAsync(site, owner, access);
@@ -324,7 +324,7 @@ public partial class TeamAccessEndPostgresTests
         DecideMembershipRequestResult? approved = null;
 
         Func<Task> approve = async () => approved = await Requests(site, site.Owner).ApproveRequestAsync(
-            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct);
+            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct);
         Func<Task> delete = () => Deletion(subject).DeleteAsync(subject, false, Ct);
         if (approveFirst)
             await RaceAsync(site, subject, approve, delete);

@@ -209,7 +209,7 @@ public class TenantRoleServiceTests : IDisposable
     {
         await _service.SeedRolesForTenantAsync(_tenantId);
         var caretaker = await _context.TenantRoles.FirstAsync(r => r.TenantId == _tenantId && r.Slug == RoleSeeds.Caretaker);
-        (await _service.DeleteRoleAsync(_tenantId, caretaker.Id)).Success.Should().BeTrue();
+        (await _service.DeleteRoleAsync(_tenantId, caretaker.Id, caller: null)).Success.Should().BeTrue();
 
         var result = await _service.CreateRoleAsync(_tenantId, "Caretaker", null, ["glucose.read"], [Scope.FullAccess]);
 
@@ -435,7 +435,7 @@ public class TenantRoleServiceTests : IDisposable
     {
         await _service.SeedRolesForTenantAsync(_tenantId);
         var ownerRole = await _context.TenantRoles.FirstAsync(r => r.Slug == "owner" && r.TenantId == _tenantId);
-        var result = await _service.DeleteRoleAsync(_tenantId, ownerRole.Id);
+        var result = await _service.DeleteRoleAsync(_tenantId, ownerRole.Id, caller: null);
         result.Success.Should().BeFalse();
         result.ErrorCode.Should().Be("owner_role_protected");
     }
@@ -457,7 +457,7 @@ public class TenantRoleServiceTests : IDisposable
         );
         await _context.SaveChangesAsync();
 
-        var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id);
+        var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id, caller: null);
         result.Success.Should().BeTrue();
 
         var remainingRoles = await _context.TenantMemberRoles.Where(mr => mr.TenantMemberId == member.Id).ToListAsync();
@@ -478,7 +478,7 @@ public class TenantRoleServiceTests : IDisposable
         _context.TenantMemberRoles.Add(new TenantMemberRoleEntity { Id = Guid.CreateVersion7(), TenantMemberId = member.Id, TenantRoleId = followerRole.Id });
         await _context.SaveChangesAsync();
 
-        var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id);
+        var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id, caller: null);
         result.Success.Should().BeFalse();
         result.ErrorCode.Should().Be("members_would_lose_all_permissions");
     }
@@ -527,7 +527,7 @@ public class TenantRoleServiceTests : IDisposable
     {
         var otherRoleId = await SeedOtherTenantViewerRoleAsync();
 
-        var result = await _service.DeleteRoleAsync(_tenantId, otherRoleId);
+        var result = await _service.DeleteRoleAsync(_tenantId, otherRoleId, caller: null);
 
         result.Success.Should().BeFalse();
         result.ErrorCode.Should().Be("role_not_found");
