@@ -26,8 +26,8 @@ internal static class TenantOwnerLock
 
     /// <summary>
     /// Holds the subject's row <c>FOR UPDATE</c> to the commit, against every write that inserts a row
-    /// naming the subject (<see cref="LockSubjectRowSharedAsync"/>): what account deletion takes before
-    /// any other lock (<see cref="MembershipLock"/>).
+    /// naming the subject (<see cref="LockSubjectRowSharedAsync"/>): what account deletion and the end of
+    /// the subject's sessions take before any other lock (<see cref="MembershipLock"/>).
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     internal static Task LockSubjectRowAsync(
@@ -48,6 +48,42 @@ internal static class TenantOwnerLock
         [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
         LockRowAsync(db, subjectId, exclusive: false, $"SELECT 1 FROM subjects WHERE id = {subjectId} FOR KEY SHARE", file, line, ct);
 
+    /// <summary>
+    /// <see cref="LockSubjectRowSharedAsync"/> that also returns whether the row is the demo's shared visitor,
+    /// in the one statement; false when there is no row.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<bool> LockSubjectRowSharedReadingDemoAsync(
+        this NocturneDbContext db, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var isDemo = false;
+        await db.TakeInOrderAsync(
+            RankedLock.On(LockRank.SubjectRow, subjectId),
+            async () =>
+            {
+                if (!db.Database.IsNpgsql())
+                {
+                    isDemo = await db.Subjects.AnyAsync(s => s.Id == subjectId && s.IsDemoSubject, ct);
+                    return;
+                }
+
+                RequireTransaction(db);
+                var rows = await db.Database
+                    .SqlQuery<bool>($"""SELECT is_demo_subject AS "Value" FROM subjects WHERE id = {subjectId} FOR KEY SHARE""")
+                    .ToListAsync(ct);
+                isDemo = rows.Contains(true);
+            },
+            file, line);
+        return isDemo;
+    }
+
+    private static void RequireTransaction(NocturneDbContext db)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A row lock is taken inside a transaction");
+    }
+
     private static Task LockRowAsync(
         NocturneDbContext db, Guid subjectId, bool exclusive, FormattableString sql, string file, int line, CancellationToken ct) =>
         db.TakeInOrderAsync(
@@ -56,9 +92,8 @@ internal static class TenantOwnerLock
             {
                 if (!db.Database.IsNpgsql())
                     return;
-                if (db.Database.CurrentTransaction is null)
-                    throw new InvalidOperationException("A row lock is taken inside a transaction");
 
+                RequireTransaction(db);
                 await db.Database.ExecuteSqlAsync(sql, ct);
             },
             file, line);

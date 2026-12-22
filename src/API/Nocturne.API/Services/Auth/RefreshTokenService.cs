@@ -158,6 +158,11 @@ public class RefreshTokenService : IRefreshTokenService
         var claimed = await _repository.TryRotateAsync(oldRecord.Id, newRecord);
         if (!claimed)
         {
+            // The session ended between our read and our claim: a revoked token, not a race.
+            var current = await _repository.FindByHashAsync(tokenHash);
+            if (current is null or { RevokedAt: not null, ReplacedByTokenId: null })
+                return null;
+
             // A concurrent request rotated this token between our read and our claim. Treat
             // it as a benign race: don't create a second successor (no fork) and don't revoke
             // the family. If the winner has already published its successor, hand that back so
@@ -236,7 +241,8 @@ public class RefreshTokenService : IRefreshTokenService
                 "Revoking session {OidcSessionId}.",
                 oldRecord.SubjectId, timeSinceRevocation.TotalSeconds, oldRecord.OidcSessionId);
 
-            await _repository.RevokeByOidcSessionAsync(oldRecord.OidcSessionId, "Token reuse detected");
+            await _repository.RevokeSessionForSubjectAsync(
+                oldRecord.SubjectId, oldRecord.OidcSessionId, "Token reuse detected");
         }
         else
         {

@@ -55,7 +55,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// takes the subject's row, the owners lock and the team access lock, then syncs the subject's team
 /// reasons there. Adding a member takes the subject's row before the membership lock, and a caller
 /// that takes one of these locks before the add takes the row first; setup's adoption of a provider
-/// holder takes the holder's row before the setup lock and its two membership locks. A consent takes its
+/// holder takes the holder's row <c>FOR UPDATE</c>, since it also ends the holder's sessions, before the setup
+/// lock and its two membership locks. A consent takes its
 /// own lock on the subject and client, then the subject row, then one membership lock
 /// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). The creation of an alert
 /// invite or a member invite takes its maker's row, then that one membership lock
@@ -74,6 +75,16 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// memberships after a team write that removes one of their reasons commits. Only then does it stop what the subject made, which takes
 /// none of these locks, so a write that caps what the subject made under one of them has committed before
 /// the deletion writes those rows.
+/// </para>
+/// <para>
+/// A subject's sessions (<c>refresh_tokens</c>) are ordered by the subject's row, which comes before any row of
+/// theirs. A refresh takes it <c>FOR KEY SHARE</c>, the lock its successor's foreign key would take later, and
+/// then revokes the presented token and inserts the successor
+/// (<see cref="Repositories.EfFirstPartyTokenRepository.TryRotateAsync"/>). An end of all the subject's sessions,
+/// of one or of all others, and the delete of their tokens, take it <c>FOR UPDATE</c> before they read the tokens.
+/// So an end waits for each refresh or sign-in under way and then reads the token it stored, and a refresh that
+/// waits for an end finds its token revoked and stores none. Taken after the token, the row would make a refresh wait
+/// for an account deletion that waits for the token.
 /// </para>
 /// </remarks>
 internal static class MembershipLock

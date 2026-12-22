@@ -288,7 +288,7 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
         AddToken(_subjectId, "reused", revokedAt: DateTime.UtcNow.AddMinutes(-5));
         AddToken(_subjectId, "reused");
 
-        await _repository.RevokeByOidcSessionAsync("reused", "Token reuse detected");
+        await _repository.RevokeSessionForSubjectAsync(_subjectId, "reused", "Token reuse detected");
 
         (await IsLiveAsync("reused")).Should().BeFalse();
     }
