@@ -318,6 +318,37 @@ public class OidcAuthServiceLinkTests
         result.Error.Should().Be("identity_already_linked");
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TakingAnIdentityFromAnUnclaimedSubject_SaysWhetherItWasARecovery(bool recovery)
+    {
+        var subjectId = Guid.NewGuid();
+        var takenId = Guid.NewGuid();
+        var provider = Provider();
+        var audit = recovery ? new OidcLinkAudit(null, OidcIdentityAuditMethod.Recovery) : null;
+        _subjectService
+            .Setup(s => s.AttachOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
+            .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
+        _subjectService
+            .Setup(s => s.TakeUnclaimedOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcLinkAudit?>()))
+            .ReturnsAsync((Guid?)takenId);
+
+        var result = await _service.AttachVerifiedIdentityAsync(
+            recovery ? RecoveryState(subjectId) : LinkState(subjectId), provider, Claims(), subjectId,
+            recovery ? OidcAuthService.RecoveryIntent : OidcAuthService.LinkIntent);
+
+        result.IdentityId.Should().Be(takenId);
+        _subjectService.Verify(
+            s => s.TakeUnclaimedOidcIdentityAsync(subjectId, "ext-1", provider.IssuerUrl, "user@x", false, audit),
+            Times.Once);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task OnlyARecoveryLinksState_ReadsAsARecoveryState()

@@ -271,6 +271,26 @@ public class CredentialAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task AnIdentityLinkedAndUnlinked_IsRecordedWithTheAddressAndAgentOfTheRequest()
+    {
+        await Passkeys().CreateAsync(Passkey(_holder), Ct);
+        await ClearRowsAsync();
+        var caller = SignedIn(_holder);
+        caller.IpAddress = "203.0.113.7";
+        caller.UserAgent = "test-agent";
+
+        var id = await Subjects(caller).AddOidcIdentityAsync(Identity(_holder), Ct);
+        await Subjects(caller).TryRemoveFactorAsync(_holder, new SignInFactor.OidcIdentity(id), Ct);
+
+        (await RowsAsync()).Select(r => (r.EventType, r.IpAddress, r.UserAgent)).Should().BeEquivalentTo(
+            new (string, string?, string?)[]
+            {
+                ("oidc_identity_linked", "203.0.113.7", "test-agent"),
+                ("oidc_identity_unlinked", "203.0.113.7", "test-agent"),
+            });
+    }
+
+    [Fact]
     public async Task AnIdentityLinkedForAnotherTenant_IsRecordedOnThatTenant_WithItsOwnerAsTheActor()
     {
         var otherTenant = Guid.CreateVersion7();

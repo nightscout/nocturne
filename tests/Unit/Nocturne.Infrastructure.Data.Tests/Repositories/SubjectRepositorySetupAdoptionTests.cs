@@ -566,6 +566,22 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         row.DetailsJson.Should().Be($$"""{"identityId":"{{taken}}","providerId":"{{_provider}}","method":"recovery"}""");
     }
 
+    [Fact]
+    public async Task ATakeWhoseAuditRowIsRefused_LeavesTheHolderAndItsIdentity()
+    {
+        var (_, taker, identity) = TakeScene();
+        var before = await SnapshotAsync();
+        var refusing = TestDbContextFactory.ForOptions(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options).AddInterceptors(new AuditRowRejector()).Options,
+            _tenant);
+
+        var take = () => new SubjectRepository(refusing, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .TakeUnclaimedOidcIdentityAsync(identity, taker, "t@x.example", CancellationToken.None);
+
+        await take.Should().ThrowAsync<DbUpdateException>();
+        (await SnapshotAsync()).Should().Be(before, "the holder's deletion and the link are one transaction");
+    }
+
     [Theory]
     [MemberData(nameof(TakenFromClauses))]
     public async Task TakingRefusesAHolderThat(string clause)

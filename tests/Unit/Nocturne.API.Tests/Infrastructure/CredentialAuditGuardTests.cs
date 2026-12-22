@@ -11,9 +11,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <remarks>
 /// It sees <c>Add</c>, <c>Remove</c> and their range and async forms on the set of one of
 /// <see cref="Rows"/>, and an <c>ExecuteDelete</c> over one of them or over a type parameter. It does not
-/// see a row added or removed through the context itself or through a navigation, the cascade of a deleted
-/// subject, a recovery code cancelled by an edit, or whether the row staged is the right one:
-/// <c>CredentialAuditTests</c> covers the rows.
+/// see raw SQL, a delete over a type parameter in a file that names none of the sets or rows, a row added
+/// or removed through the context itself or through a navigation, the cascade of a deleted subject, a
+/// recovery code cancelled by an edit, or whether the row staged is the right one: <c>CredentialAuditTests</c>
+/// covers the rows.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
