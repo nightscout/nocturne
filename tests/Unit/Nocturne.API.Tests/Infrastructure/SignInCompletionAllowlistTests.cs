@@ -9,7 +9,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// written from its outcome by <c>ApplySignInAsync</c>. The members below are the only others allowed
 /// to do one of those, each with its reason. The module trusts three things its caller says: that the
 /// attempt's subject is the one its method proved (<see cref="SignInAttempt"/>), that no membership is
-/// to be checked (<c>SignInAdmission.Invite</c>, <c>SignInAdmission.Account</c>) and that the code was
+/// to be checked (<c>SignInAdmission.Invite</c>, <c>SignInAdmission.Account</c>, and the
+/// <c>EnrolmentStanding.WithoutTenant</c> an enrolment turns into the second) and that the code was
 /// verified (<c>SecondFactorProof.CodeVerified</c>). So the members that build an attempt or hold the
 /// module, and those that construct the others and the verified code result, are pinned too. A new
 /// member is added deliberately or not at all.
@@ -31,6 +32,7 @@ public class SignInCompletionAllowlistTests
     private const string Api = "src/API/Nocturne.API/";
     private const string Module = Api + "Services/Auth/SignInCompletion.cs: SignInCompletion.CompleteAsync";
     private const string ModuleReason = "the sign-in completion";
+    private const string Enrolment = Api + "Services/Auth/PasskeyEnrolment.cs: PasskeyEnrolment.";
 
     private const string LastLogin = "LastLoginAt";
 
@@ -112,10 +114,10 @@ public class SignInCompletionAllowlistTests
         },
         source => !SessionCookieNames.Any(name => source.Text.Contains(name, StringComparison.Ordinal)) ? [] :
             SourceMentions.Where(source, node => node is InvocationExpressionSyntax
-        {
-            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Append" },
-            ArgumentList.Arguments: [var name, ..],
-        } && name.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+            {
+                Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Append" },
+                ArgumentList.Arguments: [var name, ..],
+            } && name.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Any(id => SessionCookieNames.Contains(id.Identifier.ValueText))));
 
     private static readonly AllowlistFence TrustedClaimBuilders = new(
@@ -130,11 +132,14 @@ public class SignInCompletionAllowlistTests
                 + "tenant, or on a host with no tenant an existing subject or a link that authorises an account",
             [Api + "Controllers/Authentication/PasskeyController.cs: PasskeyController.TenantInviteComplete"] =
                 "a creation link whose tenant was refused: the passkey is stored and the account is a member nowhere",
+            [Enrolment + "CompleteAsync"] =
+                "the account a join answered EnrolmentStanding.WithoutTenant for, which only the creation link listed "
+                + "above builds",
             [Api + "Services/Auth/TotpService.cs: TotpService.VerifyStepUpAsync"] =
                 "the result of a code accepted for the subject its step-up token names",
         },
         source => SourceMentions.Constructing(
-            source, ["SignInAdmission.Invite", "SignInAdmission.Account", "CodeVerified", nameof(TotpLoginResult)]));
+            source, ["SignInAdmission.Invite", "SignInAdmission.Account", "EnrolmentStanding.WithoutTenant", "CodeVerified", nameof(TotpLoginResult)]));
 
     private const string Passkey = Api + "Controllers/Authentication/PasskeyController.cs: PasskeyController.";
     private const string Totp = Api + "Controllers/Authentication/TotpController.cs: TotpController.";
@@ -153,25 +158,21 @@ public class SignInCompletionAllowlistTests
         {
             [Passkey + "LoginComplete"] =
                 "the subject of a passkey assertion CompleteAssertionAsync verified against its challenge",
-            [Passkey + "InviteComplete"] =
-                "the subject a passkey was just registered for in the member-invite ceremony, once the invite was "
-                + "accepted for it",
-            [Passkey + "TenantInviteComplete"] =
-                "the subject a passkey was just registered for in the creation-link ceremony, once the link was "
-                + "claimed",
+            [Enrolment + "SignInAsync"] =
+                "the subject CompleteRegistrationAsync just stored a passkey for, against the challenge minted for that "
+                + "subject and flow, once the flow's join answered that the person is a member or stands without a tenant",
             [Totp + "Login"] = "the subject the step-up token names, once VerifyStepUpAsync accepted its code",
             [Oidc + "CompleteLoginAsync"] =
                 "the subject linked to the identity in the claims it is handed (HandleCallbackAsync)",
             [Oidc + "HandleCallbackAsync"] =
                 "calls CompleteLoginAsync with the claims ValidateCallbackAndParseIdTokenAsync accepted: the state "
                 + "cookie, the nonce and the provider's code exchange",
-            [Setup + "SignInOwnerAsync"] = "the setup owner its callers proved (OwnerComplete, OidcCallback)",
-            [Setup + "OwnerComplete"] =
-                "calls SignInOwnerAsync for the subject a passkey was just registered for in the setup-owner "
-                + "ceremony, on the sole tenant while it has no owner",
+            [Setup + "SignInOwnerAsync"] = "the setup owner its caller proved (OidcCallback)",
             [Setup + "OidcCallback"] =
                 "calls SignInOwnerAsync for the subject HandleSetupCallbackAsync linked, on the sole tenant while it "
                 + "has no owner",
+            [Enrolment + "_signIn"] = HoldsTheModule,
+            [Enrolment + "PasskeyEnrolment"] = HoldsTheModule,
             [Passkey + "_signIn"] = HoldsTheModule,
             [Passkey + "PasskeyController"] = HoldsTheModule,
             [Totp + "_signIn"] = HoldsTheModule,
@@ -256,6 +257,8 @@ public class SignInCompletionAllowlistTests
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new Nocturne.API.Services.Auth.SignInAdmission.Invite(t); }", "C.M")]
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.CodeVerified(r); }", "C.M")]
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new TotpLoginResult(s, t, false); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.WithoutTenant(); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.Member(t); }", null)]
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SignInAdmission.Member(t); }", null)]
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentMatch.Invite(u); }", null)]
     [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.Primary(d); }", null)]

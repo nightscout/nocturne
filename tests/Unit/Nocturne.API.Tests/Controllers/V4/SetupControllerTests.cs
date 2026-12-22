@@ -114,6 +114,12 @@ public class SetupControllerTests : IDisposable
             new Mock<ILogger<SetupController>>().Object);
     }
 
+    private TenantMemberService Members() =>
+        new(new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
+
+    private SignInCompletion SignIn() =>
+        new(_totpService.Object, Members(), _sessionService.Object, _subjectService.Object, _auditService.Object);
+
     private SetupController BuildController(
         OperatorConfiguration operatorConfig,
         IHttpClientFactory httpClientFactory,
@@ -122,15 +128,16 @@ public class SetupControllerTests : IDisposable
         new(
             _tenantService.Object,
             _passkeyService.Object,
-            _recoveryCodeService.Object,
-            new SignInCompletion(
-                _totpService.Object,
-                new TenantMemberService(
-                    new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-                    TimeProvider.System),
-                _sessionService.Object,
-                _subjectService.Object,
-                _auditService.Object),
+            new PasskeyEnrolment(
+                _passkeyService.Object,
+                Mock.Of<IPasskeyCredentialRepository>(),
+                new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+                Members(),
+                SignIn(),
+                _recoveryCodeService.Object,
+                _auditService.Object,
+                NullLogger<PasskeyEnrolment>.Instance),
+            SignIn(),
             _subjectService.Object,
             new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantRepository(_dbFactory.Object.AsNocturneFactory()),
@@ -251,11 +258,16 @@ public class SetupControllerTests : IDisposable
         var subjectId = Guid.CreateVersion7();
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "ownerless", DisplayName = "Ownerless",
+            Id = Guid.CreateVersion7(),
+            Slug = "ownerless",
+            DisplayName = "Ownerless",
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = "Stray", Username = "stray", IsActive = true,
+            Id = subjectId,
+            Name = "Stray",
+            Username = "stray",
+            IsActive = true,
         });
         _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
@@ -345,11 +357,15 @@ public class SetupControllerTests : IDisposable
         // Arrange
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "a", DisplayName = "A",
+            Id = Guid.CreateVersion7(),
+            Slug = "a",
+            DisplayName = "A",
         });
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "b", DisplayName = "B",
+            Id = Guid.CreateVersion7(),
+            Slug = "b",
+            DisplayName = "B",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -416,12 +432,16 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = "Incomplete Owner",
-            IsActive = true, IsSystemSubject = false,
+            Id = subjectId,
+            Name = "Incomplete Owner",
+            IsActive = true,
+            IsSystemSubject = false,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
@@ -462,8 +482,11 @@ public class SetupControllerTests : IDisposable
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = "Incomplete Owner", Username = "owner",
-            IsActive = true, IsSystemSubject = false,
+            Id = subjectId,
+            Name = "Incomplete Owner",
+            Username = "owner",
+            IsActive = true,
+            IsSystemSubject = false,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
@@ -499,14 +522,19 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         _dbContext.Subjects.AddRange(
             new SubjectEntity { Id = candidateId, Name = "Candidate", Username = "candidate", IsActive = true },
             new SubjectEntity { Id = formerId, Name = "Former", Username = "taken", IsActive = true });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = formerId, Username = "taken",
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = formerId,
+            Username = "taken",
         });
         _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
         await _dbContext.SaveChangesAsync();
@@ -619,7 +647,9 @@ public class SetupControllerTests : IDisposable
         var tenantId = Guid.CreateVersion7();
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
         await _dbContext.SaveChangesAsync();
@@ -653,7 +683,9 @@ public class SetupControllerTests : IDisposable
         var tenantId = Guid.CreateVersion7();
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
         await _dbContext.SaveChangesAsync();
@@ -745,7 +777,10 @@ public class SetupControllerTests : IDisposable
         var subjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = "First Name", Username = "first", IsActive = true,
+            Id = subjectId,
+            Name = "First Name",
+            Username = "first",
+            IsActive = true,
         });
         (await _dbContext.Set<TenantEntity>().SingleAsync(t => t.Id == tenantId)).SetupOwnerSubjectId = subjectId;
         await _dbContext.SaveChangesAsync();
@@ -952,7 +987,9 @@ public class SetupControllerTests : IDisposable
     {
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "test", DisplayName = "Test",
+            Id = Guid.CreateVersion7(),
+            Slug = "test",
+            DisplayName = "Test",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -970,7 +1007,9 @@ public class SetupControllerTests : IDisposable
     {
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "test", DisplayName = "Test",
+            Id = Guid.CreateVersion7(),
+            Slug = "test",
+            DisplayName = "Test",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1239,7 +1278,9 @@ public class SetupControllerTests : IDisposable
     {
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "my-instance", DisplayName = "My Instance",
+            Id = Guid.CreateVersion7(),
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1282,11 +1323,15 @@ public class SetupControllerTests : IDisposable
     {
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "a", DisplayName = "A",
+            Id = Guid.CreateVersion7(),
+            Slug = "a",
+            DisplayName = "A",
         });
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = Guid.CreateVersion7(), Slug = "b", DisplayName = "B",
+            Id = Guid.CreateVersion7(),
+            Slug = "b",
+            DisplayName = "B",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1586,8 +1631,11 @@ public class SetupControllerTests : IDisposable
         var bystanderId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = bystanderId, Name = "Bystander", Username = "bystander",
-            IsActive = true, IsSystemSubject = false,
+            Id = bystanderId,
+            Name = "Bystander",
+            Username = "bystander",
+            IsActive = true,
+            IsSystemSubject = false,
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1791,12 +1839,9 @@ public class SetupControllerTests : IDisposable
         VerifyNoLoginRow();
     }
 
-    /// <summary>
-    /// The session cookies are already on the response when the codes fail; the exception handler
-    /// clears the response before it writes the 500, so none is delivered.
-    /// </summary>
+    /// <summary>The cookies are written only once the codes are made.</summary>
     [Fact]
-    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_LeavesAnUndeliveredSessionAndAnOwnerWhoSignsInWithThePasskey()
+    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_SetsNoCookieAndLeavesAnOwnerWhoSignsInWithThePasskey()
     {
         var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
         StubStoredPasskey(subjectId);
@@ -1809,6 +1854,7 @@ public class SetupControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
         await AssertOwnerCanSignInAsync(tenantId, subjectId);
     }
 
@@ -2148,7 +2194,11 @@ public class SetupControllerTests : IDisposable
 
     private static TenantRoleEntity OwnerRole(Guid tenantId) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenantId, Name = "Owner", Slug = RoleSeeds.Owner, IsSystem = true,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenantId,
+        Name = "Owner",
+        Slug = RoleSeeds.Owner,
+        IsSystem = true,
     };
 
     /// <summary>Seeds the sole tenant of a damaged install: it holds no owner role.</summary>
@@ -2157,7 +2207,9 @@ public class SetupControllerTests : IDisposable
         var tenantId = Guid.CreateVersion7();
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
         });
         await _dbContext.SaveChangesAsync();
         return tenantId;
@@ -2235,16 +2287,24 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "demo", DisplayName = "Demo", IsDemo = true,
+            Id = tenantId,
+            Slug = "demo",
+            DisplayName = "Demo",
+            IsDemo = true,
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = DemoTenantService.DemoMemberName,
-            IsActive = true, IsSystemSubject = false, IsDemoSubject = true,
+            Id = subjectId,
+            Name = DemoTenantService.DemoMemberName,
+            IsActive = true,
+            IsSystemSubject = false,
+            IsDemoSubject = true,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
             Username = DemoTenantService.DemoMemberUsername,
         });
         await _dbContext.SaveChangesAsync();
@@ -2266,24 +2326,38 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = subjectId, Name = "Owner", Username = "owner",
-            IsActive = true, IsSystemSubject = false,
+            Id = subjectId,
+            Name = "Owner",
+            Username = "owner",
+            IsActive = true,
+            IsSystemSubject = false,
         });
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance", SetupOwnerSubjectId = subjectId,
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
+            SetupOwnerSubjectId = subjectId,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = memberId, TenantId = tenantId, SubjectId = subjectId,
+            Id = memberId,
+            TenantId = tenantId,
+            SubjectId = subjectId,
         });
         _dbContext.Set<TenantRoleEntity>().Add(new TenantRoleEntity
         {
-            Id = ownerRoleId, TenantId = tenantId, Name = "Owner", Slug = "owner", IsSystem = true,
+            Id = ownerRoleId,
+            TenantId = tenantId,
+            Name = "Owner",
+            Slug = "owner",
+            IsSystem = true,
         });
         _dbContext.Set<TenantMemberRoleEntity>().Add(new TenantMemberRoleEntity
         {
-            Id = Guid.CreateVersion7(), TenantMemberId = memberId, TenantRoleId = ownerRoleId,
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = memberId,
+            TenantRoleId = ownerRoleId,
         });
         await _dbContext.SaveChangesAsync();
 

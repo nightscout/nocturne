@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -41,7 +40,7 @@ public partial class SetupController : ControllerBase
 {
     private readonly ITenantService _tenantService;
     private readonly IPasskeyService _passkeyService;
-    private readonly IRecoveryCodeService _recoveryCodeService;
+    private readonly PasskeyEnrolment _enrolment;
     private readonly SignInCompletion _signIn;
     private readonly ISubjectService _subjectService;
     private readonly ISubjectRepository _subjects;
@@ -58,7 +57,7 @@ public partial class SetupController : ControllerBase
     public SetupController(
         ITenantService tenantService,
         IPasskeyService passkeyService,
-        IRecoveryCodeService recoveryCodeService,
+        PasskeyEnrolment enrolment,
         SignInCompletion signIn,
         ISubjectService subjectService,
         ISubjectRepository subjects,
@@ -74,7 +73,7 @@ public partial class SetupController : ControllerBase
     {
         _tenantService = tenantService;
         _passkeyService = passkeyService;
-        _recoveryCodeService = recoveryCodeService;
+        _enrolment = enrolment;
         _signIn = signIn;
         _subjectService = subjectService;
         _subjects = subjects;
@@ -205,15 +204,16 @@ public partial class SetupController : ControllerBase
     /// <summary>
     /// Complete passkey registration for the first owner account.
     /// Verifies attestation, ends setup, signs the owner in, and generates the owner's first recovery codes
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// before the session cookies are set (<see cref="PasskeyEnrolment.CompleteAsync{T}"/>).
     /// </summary>
     /// <remarks>
     /// Setup closes when the passkey is stored (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
     /// and the store claims the setup (<see cref="IPasskeyCredentialRepository.CreateForSetupOwnerAsync"/>), so
     /// of two completions under way at once only one stores a passkey; the other is answered as a
     /// completion that arrives after setup closed. A failure after the store leaves an owner who
-    /// signs in with the passkey on the login page, and that sign-in gives them their codes
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
+    /// signs in with the passkey on the login page. That sign-in gives them their codes
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>) unless the failure came after the
+    /// codes were made, while the cookies were written.
     /// </remarks>
     [HttpPost("owner/complete")]
     [EnableRateLimiting("setup")]
@@ -237,52 +237,52 @@ public partial class SetupController : ControllerBase
         if (ownerSubjectId == null)
             return StartSetupAgain();
 
-        PasskeyCredentialResult credResult;
+        EnrolmentOutcome<Guid> outcome;
         try
         {
-            credResult = await _passkeyService.CompleteRegistrationAsync(
-                request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.SetupOwner, tenant!.Id,
-                expectedSubjectId: ownerSubjectId.Value);
-        }
-        catch (PasskeyRefusedException ex)
-        {
-            return RegistrationFailed(ex);
-        }
-        catch (JsonException ex)
-        {
-            return RegistrationFailed(ex);
+            outcome = await _enrolment.CompleteAsync<Guid>(
+                new PasskeyCeremony(
+                    new EnrollingSubject(ownerSubjectId.Value, request.ChallengeToken, PasskeyRegistrationFlow.SetupOwner),
+                    request.AttestationResponseJson,
+                    tenant!.Id,
+                    HttpContext.SignInForEnrolment(
+                        SignInEnrolment.Setup, "Setup Passkey", _oidcOptions, showsCodesWhenACodeIsOwed: false)),
+                async stored =>
+                {
+                    await GrantFirstOwnerPlatformAdminAsync(stored.SubjectId);
+                    // The owner step made the membership before the ceremony; the sign-in checks it.
+                    return new(new EnrolmentStanding.Member(tenant!.Id), stored.SubjectId);
+                });
         }
         catch (SetupOwnerTakenException)
         {
             return OwnerAlreadyExists();
         }
 
-        await GrantFirstOwnerPlatformAdminAsync(credResult.SubjectId);
-
-        var outcome = await SignInOwnerAsync(
-            credResult.SubjectId, tenant!, SignInMethod.Passkey, "Setup Passkey");
-
         switch (outcome)
         {
-            case SignInOutcome.SignedIn signedIn:
-                var recoveryCodes = await _recoveryCodeService.GenerateFirstCodesAsync(credResult.SubjectId) ?? [];
+            case EnrolmentOutcome<Guid>.NotRegistered refused:
+                return RegistrationFailed(refused.Refusal);
+            case EnrolmentOutcome<Guid>.Completed { SignIn: SignInOutcome.SignedIn signedIn } completed:
                 _logger.LogInformation(
                     "Setup complete: first owner {SubjectId} registered with passkey for tenant {TenantId}",
-                    credResult.SubjectId, tenant!.Id);
+                    completed.Answer, tenant!.Id);
                 return Ok(new SetupOwnerCompleteResponse
                 {
                     Success = true,
-                    RecoveryCodes = recoveryCodes,
+                    RecoveryCodes = completed.RecoveryCodes,
                     AccessToken = signedIn.Session.AccessToken,
                     RefreshToken = signedIn.Session.RefreshToken,
                     ExpiresIn = signedIn.Session.ExpiresInSeconds,
                 });
-            case SignInOutcome.SecondFactorRequired:
+            case EnrolmentOutcome<Guid>.Completed { SignIn: SignInOutcome.SecondFactorRequired owed } completed:
+                LogNotSignedIn(completed.Answer, owed);
                 return OwnerAlreadyExists();
-            case SignInOutcome.Refused:
+            case EnrolmentOutcome<Guid>.Completed { SignIn: SignInOutcome.Refused notSignedIn } completed:
+                LogNotSignedIn(completed.Answer, notSignedIn);
                 return StartSetupAgain();
             default:
-                throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
+                throw new InvalidOperationException($"Setup cannot end as {outcome.GetType().Name}.");
         }
     }
 
@@ -397,7 +397,7 @@ public partial class SetupController : ControllerBase
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
 
         var outcome = await SignInOwnerAsync(
-            ownerSubjectId, tenant!, SignInMethod.Oidc, "Setup OIDC", result.OidcSessionId, result.ProviderId);
+            ownerSubjectId, tenant!, result.OidcSessionId, result.ProviderId);
 
         return outcome switch
         {
@@ -534,7 +534,8 @@ public partial class SetupController : ControllerBase
         // False means the subject is already a member, which a retry wants; any other failed add throws.
         _ = await _members.AddMemberAsync(
             new NewTenantMember(
-                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member) { How = MembershipJoinHow.Setup, By = null },
+                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member)
+            { How = MembershipJoinHow.Setup, By = null },
             ct);
 
         // Set per-tenant username on the membership
@@ -566,7 +567,7 @@ public partial class SetupController : ControllerBase
     }
 
     /// <summary>
-    /// Signs in the owner setup has just completed, and writes the cookies the outcome calls for.
+    /// Signs in the owner whose provider identity ended setup, and writes the cookies the outcome calls for.
     /// </summary>
     /// <remarks>
     /// <see cref="SignInAdmission.Member"/>: the owner step made the membership before the
@@ -579,17 +580,16 @@ public partial class SetupController : ControllerBase
     /// </para>
     /// </remarks>
     private async Task<SignInOutcome> SignInOwnerAsync(
-        Guid subjectId, TenantRecord tenant, SignInMethod method, string deviceDescription,
-        string? oidcSessionId = null, Guid? providerId = null)
+        Guid subjectId, TenantRecord tenant, string? oidcSessionId, Guid? providerId)
     {
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             subjectId,
-            method,
+            SignInMethod.Oidc,
             new SignInAdmission.Member(tenant.Id),
             new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
             new SessionContext(
                 OidcSessionId: oidcSessionId,
-                DeviceDescription: deviceDescription,
+                DeviceDescription: "Setup OIDC",
                 IpAddress: HttpContext.GetClientAddress(),
                 UserAgent: Request.Headers.UserAgent.ToString()),
             providerId,
@@ -598,12 +598,15 @@ public partial class SetupController : ControllerBase
         await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
 
         if (outcome is not SignInOutcome.SignedIn)
-            _logger.LogWarning(
-                "Setup: owner {SubjectId} completed setup but was not signed in ({Outcome})",
-                subjectId, outcome.GetType().Name);
+            LogNotSignedIn(subjectId, outcome);
 
         return outcome;
     }
+
+    private void LogNotSignedIn(Guid subjectId, SignInOutcome outcome) =>
+        _logger.LogWarning(
+            "Setup: owner {SubjectId} completed setup but was not signed in ({Outcome})",
+            subjectId, outcome.GetType().Name);
 
     /// <summary>
     /// The answer to a refused setup registration. The refusal types are the ones
