@@ -1883,7 +1883,7 @@ internal class MigrationJob
             DocumentsSkippedUnsupported = tally.DocumentsSkippedUnsupported,
             DocumentsSkippedDeleted = tally.DocumentsSkippedDeleted,
             DocumentsSkippedEmptyDose = tally.DocumentsSkippedEmptyDose,
-            DocumentsSkippedInsulinNotTaken = tally.DocumentsSkippedInsulinNotTaken,
+            DocumentsSkippedUnreadDose = tally.DocumentsSkippedUnreadDose,
             DosesNotTaken = tally.DosesNotTaken,
             DocumentsSkippedUndated = tally.DocumentsSkippedUndated,
             RecordsStored = tally.RecordsStored,
@@ -1899,11 +1899,11 @@ internal class MigrationJob
     /// </summary>
     internal readonly record struct DecompositionTally(
         long RecordsStored, long RecordsSkippedDeleted, long DocumentsSkippedDeleted, long DocumentsSkippedUnsupported,
-        long DocumentsSkippedEmptyDose, long DocumentsSkippedInsulinNotTaken, long DosesNotTaken,
+        long DocumentsSkippedEmptyDose, long DocumentsSkippedUnreadDose, long DosesNotTaken,
         long DocumentsSkippedUndated)
     {
         public long DocumentsSkipped =>
-            DocumentsSkippedDeleted + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedInsulinNotTaken
+            DocumentsSkippedDeleted + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedUnreadDose
             + DocumentsSkippedUndated;
 
         /// <remarks>
@@ -1916,7 +1916,7 @@ internal class MigrationJob
             DocumentsSkippedDeleted + (oneRecordPerDocument ? result.SkippedDeleted : 0),
             DocumentsSkippedUnsupported + result.SkippedUnsupported,
             DocumentsSkippedEmptyDose + result.SkippedEmptyDoses,
-            DocumentsSkippedInsulinNotTaken + result.SkippedInsulinNotTaken,
+            DocumentsSkippedUnreadDose + result.SkippedUnreadDoses,
             DosesNotTaken,
             DocumentsSkippedUndated + result.SkippedUndated);
     }
@@ -2090,14 +2090,14 @@ internal class MigrationJob
     }
 
     /// <summary>
-    /// How many treatments of <paramref name="page"/> hold insulin that was not taken
-    /// (<see cref="Treatment.InsulinNotTaken"/>), less those already in <paramref name="counted"/>, which it adds
+    /// How many treatments of <paramref name="page"/> hold a dose that could not be read
+    /// (<see cref="Treatment.UnreadDoses"/>), less those already in <paramref name="counted"/>, which it adds
     /// their ids to: a page can serve a treatment a second time.
     /// </summary>
     private static long CountDosesNotTaken<T>(T[] page, NightscoutDocumentReader<T> reader, HashSet<string> counted)
         where T : class =>
         page.Where(reader.Applies).OfType<Treatment>()
-            .Count(t => t.InsulinNotTaken && (t.Id is not { Length: > 0 } id || counted.Add(id)));
+            .Count(t => t.UnreadDoses != UnreadDoses.None && (t.Id is not { Length: > 0 } id || counted.Add(id)));
 
     /// <summary>
     /// Reads a page's documents through <paramref name="reader"/>, where one Nocturne cannot read is counted

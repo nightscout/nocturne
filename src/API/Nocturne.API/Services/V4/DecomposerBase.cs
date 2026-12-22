@@ -338,12 +338,6 @@ public abstract class DecomposerBase
     protected static bool RemovesNothing => NightscoutImport.IsUnderWay;
 
     /// <summary>
-    /// Whether the write under way counts the insulin it could not take from a treatment
-    /// (<see cref="Treatment.InsulinNotTaken"/>) and stores no zero dose in its place, as an import does.
-    /// </summary>
-    protected static bool CountsInsulinNotTaken => NightscoutImport.IsUnderWay;
-
-    /// <summary>
     /// Whether the write under way leaves out and counts a record that carries no time of its own
     /// (<see cref="DecompositionResult.SkippedUndated"/>), as an import does: the time it arrives is not the
     /// record's. An upload or a connector's read is dated by its receipt.

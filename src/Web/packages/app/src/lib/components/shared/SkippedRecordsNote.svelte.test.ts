@@ -53,13 +53,13 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
-  it("writes one dose whose insulin was not taken in the singular, and several in the plural", async () => {
+  it("writes one dose left out of an import in the singular, and several in the plural", async () => {
     const { rerender } = render(SkippedRecordsNote, { dosesNotTaken: 1 });
 
     await expect
       .element(
         page.getByText(
-          "1 dose of insulin was left out because Nocturne could not read the amount from Nightscout."
+          "1 dose was left out because Nocturne could not read the amount from Nightscout."
         )
       )
       .toBeVisible();
@@ -68,7 +68,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "4 doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
+          "4 doses were left out because Nocturne could not read the amounts from Nightscout."
         )
       )
       .toBeVisible();
@@ -81,6 +81,27 @@ describe("SkippedRecordsNote", () => {
       .element(
         page.getByText(
           "1 record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("writes one dose a sync could not read in the singular, and several in the plural", async () => {
+    const { rerender } = render(SkippedRecordsNote, { dosesUnreadable: 1 });
+
+    await expect
+      .element(
+        page.getByText(
+          "1 dose was not updated because Nocturne could not read the amount. An amount from an earlier sync stays."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ dosesUnreadable: 3 });
+    await expect
+      .element(
+        page.getByText(
+          "3 doses were not updated because Nocturne could not read the amounts. Amounts from earlier syncs stay."
         )
       )
       .toBeVisible();

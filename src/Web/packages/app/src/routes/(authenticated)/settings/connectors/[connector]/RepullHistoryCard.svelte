@@ -221,6 +221,7 @@
               deleted={result.itemsSkipped}
               refused={result.itemsRefused}
               unreadable={result.itemsUnreadable}
+              dosesUnreadable={result.dosesUnreadable}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />
           </Alert.Description>
