@@ -1949,8 +1949,9 @@ public class DailyBasalBolusRatioResponse
     public double? CompleteDayAverageTdd { get; set; }
 
     /// <summary>
-    /// Local days that are over, lie wholly in the window, hold a record of insulin and have a basal that is exact
-    /// (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>).
+    /// Local days that are over, lie wholly in the window, hold a bolus, have a basal that is exact
+    /// (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>), and have a record of insulin on the day before and the
+    /// day after.
     /// </summary>
     public int CompleteDays { get; set; }
 

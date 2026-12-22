@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getDailyBasalBolusRatios = vi.fn();
@@ -44,13 +45,13 @@ describe("getPackingHints", () => {
     expect(getDailyBasalBolusRatios).not.toHaveBeenCalled();
   });
 
-  it("asks for the patient's 14 days before today and today, across a new year", async () => {
+  it("asks for the patient's 14 days before today and the day on each side of them, across a new year", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-05T12:00:00.000Z") });
 
     await getPackingHints();
 
     expect(getDailyBasalBolusRatios.mock.calls[0].slice(0, 2)).toEqual([
-      "2025-12-22T11:00:00.000Z",
+      "2025-12-21T11:00:00.000Z",
       "2026-01-06T10:59:59.999Z",
     ]);
   });
@@ -77,7 +78,21 @@ describe("getPackingHints", () => {
       avgTdd: null,
       completeDays: 0,
       doseHistoryFailed: false,
+      timeZoneUnavailableReason: null,
       eventIntervals: {},
+    });
+  });
+
+  it("passes on why the server has no local days to average", async () => {
+    getDailyBasalBolusRatios.mockResolvedValue({
+      completeDays: 0,
+      timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
+    });
+
+    await expect(getPackingHints()).resolves.toMatchObject({
+      avgTdd: null,
+      doseHistoryFailed: false,
+      timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     });
   });
 

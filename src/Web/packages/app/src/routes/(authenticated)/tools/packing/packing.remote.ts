@@ -4,6 +4,7 @@
  * Fetches TDD averages and device event intervals server-side
  */
 import { getRequestEvent, query } from "$app/server";
+import type { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { getDailyBasalBolusReport } from "#lib/api/reports.remote.js";
 
 /** The days before today that the dose average looks at. */
@@ -11,8 +12,9 @@ const DOSE_HISTORY_DAYS = 14;
 
 /**
  * Get packing hints: the average TDD of the complete days in the 14 days before today, and device
- * event change intervals from 90-day history. `avgTdd` is null when no day is complete, and also
- * when the read failed, which `doseHistoryFailed` says.
+ * event change intervals from 90-day history. `avgTdd` is null when no day is complete, when the
+ * read failed (`doseHistoryFailed`), and when there is no time zone to cut days in
+ * (`timeZoneUnavailableReason`).
  */
 export const getPackingHints = query(async () => {
   const { locals } = getRequestEvent();
@@ -24,12 +26,15 @@ export const getPackingHints = query(async () => {
   let avgTdd: number | null = null;
   let completeDays = 0;
   let doseHistoryFailed = false;
+  let timeZoneUnavailableReason: TimeZoneUnavailableReason | null = null;
 
   try {
-    // The range ends today, which the server leaves out.
-    const doses = await getDailyBasalBolusReport({ days: DOSE_HISTORY_DAYS + 1 });
+    // Today and the day before the history are not averaged. The server reads them to see that the
+    // records run through the days beside them.
+    const doses = await getDailyBasalBolusReport({ days: DOSE_HISTORY_DAYS + 2 });
     avgTdd = doses.completeDayAverageTdd ?? null;
     completeDays = doses.completeDays ?? 0;
+    timeZoneUnavailableReason = doses.timeZoneUnavailableReason ?? null;
   } catch (err) {
     console.error("Error loading the dose history for packing hints:", err);
     doseHistoryFailed = true;
@@ -82,6 +87,7 @@ export const getPackingHints = query(async () => {
     avgTdd,
     completeDays,
     doseHistoryFailed,
+    timeZoneUnavailableReason,
     eventIntervals,
   };
 });

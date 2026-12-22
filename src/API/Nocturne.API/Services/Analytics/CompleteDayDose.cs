@@ -11,39 +11,39 @@ public static class CompleteDayDose
     /// <summary>
     /// Sets <see cref="DailyBasalBolusRatioResponse.CompleteDayAverageTdd"/> and
     /// <see cref="DailyBasalBolusRatioResponse.CompleteDays"/> of <paramref name="ratios"/>, which were computed from
-    /// <paramref name="insulin"/> and <paramref name="basal"/> over <c>[startUtc, endUtc]</c>.
+    /// <paramref name="insulin"/> and <paramref name="basal"/> over a window from <paramref name="startUtc"/>.
     /// </summary>
     /// <remarks>
-    /// A day counts when it is over, the window holds all of it, its basal is exact
-    /// (<see cref="DeliveredBasal.IsEstimatedWithin"/>) and a record of insulin starts in it. Without such a record the
-    /// day's total is only the profile's schedule, and its boluses are missing.
+    /// A day counts when it is over, starts in the window, has an exact basal
+    /// (<see cref="DeliveredBasal.IsEstimatedWithin"/>) and holds a bolus, and the days before and after it hold a record of
+    /// insulin. A day on which an uploader starts or stops has no such neighbour: the schedule fills its basal, so only that
+    /// shows that boluses are missing. Every record is of the window, so a day whose next day has one lies wholly in it.
+    /// A hole inside one day, with records on both sides, is not seen.
     /// </remarks>
     public static void AddTo(
         DailyBasalBolusRatioResponse ratios,
         InsulinRecords insulin,
         DeliveredBasal basal,
         DateTime startUtc,
-        DateTime endUtc,
         DateTimeOffset now,
         TimeZoneInfo timeZone)
     {
         var today = LocalSlotBinning.LocalDay(now.ToUnixTimeMilliseconds(), timeZone);
-        var recorded = insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Where(b => b.Insulin > 0).Select(b => b.Mills)
-            .Concat(insulin.TempBasals.Select(t => t.StartMills))
-            .Concat(insulin.BasalInjections.Where(i => i.Units > 0).Select(i => i.Mills))
-            .Select(mills => LocalSlotBinning.LocalDay(mills, timeZone))
-            .ToHashSet();
+        HashSet<DateOnly> DaysOf(IEnumerable<long> mills) => [.. mills.Select(at => LocalSlotBinning.LocalDay(at, timeZone))];
 
-        // A report's window ends at the last millisecond of its last day.
-        var (windowStart, windowEnd) = (startUtc.ToMills(), endUtc.ToMills() + 1);
+        var withBolus = DaysOf(insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Where(b => b.Insulin > 0).Select(b => b.Mills));
+        var recorded = DaysOf(insulin.TempBasals.Select(t => t.StartMills)
+            .Concat(insulin.BasalInjections.Where(i => i.Units > 0).Select(i => i.Mills)));
+        recorded.UnionWith(withBolus);
 
         bool IsComplete(DateOnly day)
         {
             var (start, end) = (LocalSlotBinning.DayStartMills(day, timeZone), LocalSlotBinning.DayStartMills(day.AddDays(1), timeZone));
             return day < today
-                && start >= windowStart
-                && end <= windowEnd
-                && recorded.Contains(day)
+                && start >= startUtc.ToMills()
+                && withBolus.Contains(day)
+                && recorded.Contains(day.AddDays(-1))
+                && recorded.Contains(day.AddDays(1))
                 && !basal.IsEstimatedWithin(start, end);
         }
 
