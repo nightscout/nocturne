@@ -249,7 +249,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                using var mealCarbs = ServedMealCarbs.Open(ServesMealCarbsAsync);
+                using var finds = new FindAllowance(_logger, ConnectorSource);
+                using var mealCarbs = ServedMealCarbs.Open((carbs, ct) => ServesMealCarbsAsync(carbs, finds, ct));
 
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
                 // with none stored it is this connector's own open first-sync start.

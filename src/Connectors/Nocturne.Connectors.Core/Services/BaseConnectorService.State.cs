@@ -59,8 +59,9 @@ public abstract partial class BaseConnectorService<TConfig>
 
     /// <remarks>
     ///     The crawl writes with <see cref="CancellationToken.None"/>: <c>CatchUpAsync</c> and
-    ///     <c>ResumeGapAsync</c> record what they owe from their <c>catch</c>, where the run's token
-    ///     may already be cancelled and would throw before the owed range was written.
+    ///     <c>ResumeGapAsync</c> record what they owe from their <c>catch</c>, and <c>CrawlFullAsync</c>
+    ///     from its <c>finally</c>, where the run's token may already be cancelled and would throw
+    ///     before the owed range was written.
     /// </remarks>
     private async Task WriteResumeStateAsync(
         Dictionary<string, DateTime?> changes, CancellationToken cancellationToken)

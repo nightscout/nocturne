@@ -1925,7 +1925,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
                 || echoed.Contains(carbsKey) || EchoedTreatments.Names(carbsKey)
                 || await ServedMealCarbs.StillServedAsync(
-                    new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, treatments[byLegacyId[meal]]), ct))
+                    new StoredMealCarbs(
+                        carbsKey, carbs.Id, carbs.Timestamp, carbs.Carbs > 0, treatments[byLegacyId[meal]]), ct))
                 models.AbsentMealCarbs.Remove(meal);
         }
 

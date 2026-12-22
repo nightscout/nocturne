@@ -12,7 +12,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 public class ServedMealCarbsTests
 {
     private static StoredMealCarbs Carbs() =>
-        new("carbs-1", Guid.CreateVersion7(), new DateTime(2026, 1, 2, 8, 0, 0, DateTimeKind.Utc), new Treatment { Id = "meal-1" });
+        new("carbs-1", Guid.CreateVersion7(), new DateTime(2026, 1, 2, 8, 0, 0, DateTimeKind.Utc), true, new Treatment { Id = "meal-1" });
 
     [Fact]
     public async Task With_no_scope_open_no_carbs_are_served() =>

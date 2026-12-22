@@ -3,7 +3,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -16,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
@@ -144,6 +144,58 @@ public class NightscoutMealCarbsTests
         cutOffEarly.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Finds that never end are cut off after ten seconds for a meal; finds that are slow and succeed use up the same
+    /// time without one that fails.
+    /// </summary>
+    [Theory]
+    [InlineData(10.0, 3, 2)]
+    [InlineData(2.5, 12, 1)]
+    public async Task All_finds_by_id_of_a_sync_share_thirty_seconds(double secondsEach, int finds, int mealsNotSearchedFor)
+    {
+        var harness = new Harness { OtherMeals = 4 };
+        harness.FindsTake(TimeSpan.FromSeconds(secondsEach));
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(new bool?[] { false, false, false, false, false });
+        harness.Upstream.IdReads.Should().HaveCount(finds);
+        harness.Log.Warnings.Where(w => w.Contains("not searched for", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain($"carbs of {mealsNotSearchedFor} meals");
+    }
+
+    [Fact]
+    public async Task The_next_sync_of_the_same_connector_has_its_own_time_for_finds()
+    {
+        var harness = new Harness { OtherMeals = 4 };
+        harness.FindsTake(TimeSpan.FromSeconds(10));
+
+        await harness.SyncAsync();
+        await harness.SyncAsync();
+
+        harness.Answers.Should().HaveCount(10).And.OnlyContain(answer => answer == false);
+        harness.Upstream.IdReads.Should().HaveCount(6);
+    }
+
+    [Theory]
+    [InlineData("fat", false)]
+    [InlineData("protein", false)]
+    [InlineData("fat", true)]
+    [InlineData("protein", true)]
+    public async Task A_document_with_only_fat_or_protein_is_held_only_for_a_record_without_carbs(string field, bool hasCarbs)
+    {
+        var harness = new Harness { HasCarbs = hasCarbs };
+        harness.Upstream.Add(ObjectIdKey, MealAt, d =>
+        {
+            d["eventType"] = "Carb Correction";
+            d[field] = 12;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(!hasCarbs);
+    }
+
     /// <summary>The carbs' document was edited into one without carbs, at a time the sync does not read.</summary>
     [Fact]
     public async Task A_document_under_the_carbs_id_that_has_no_carbs_is_not_the_carbs()
@@ -262,6 +314,12 @@ public class NightscoutMealCarbsTests
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
 
+        /// <summary>Whether the stored record has carbs, and not only fat or protein.</summary>
+        public bool HasCarbs { get; init; } = true;
+
+        /// <summary>How many other meals the store asks about after the first, each with a stored record of its own.</summary>
+        public int OtherMeals { get; init; }
+
         /// <summary>Whether the store asks about the carbs twice, then about those of another record.</summary>
         public bool AsksAgainAndForOthers { get; init; }
 
@@ -269,6 +327,8 @@ public class NightscoutMealCarbsTests
 
         public FakeTimeProvider Clock { get; } = new(Now);
         public Mock<IRetryDelayStrategy> Delays { get; } = new();
+        public ListLogger<NightscoutConnectorService> Log { get; } = new();
+        private NightscoutConnectorService? _service;
 
         /// <summary>Each answer the store got; null when the source did not answer.</summary>
         public List<bool?> Answers { get; } = [];
@@ -276,10 +336,25 @@ public class NightscoutMealCarbsTests
         /// <summary>How many reads of the source each of <see cref="Answers"/> took.</summary>
         public List<int> ReadsOfEachAnswer { get; } = [];
 
+        /// <summary>Makes each find by id take <paramref name="time"/>, unless its request is cancelled by then.</summary>
+        public void FindsTake(TimeSpan time) => Upstream.BeforeAnswer = (query, ct) =>
+        {
+            if (query.Contains("find[_id]", StringComparison.Ordinal) || query.Contains("find[id]", StringComparison.Ordinal)
+                || query.Contains("find[identifier]", StringComparison.Ordinal))
+            {
+                Clock.Advance(time);
+                ct.ThrowIfCancellationRequested();
+            }
+
+            return Task.CompletedTask;
+        };
+
         public async Task SyncAsync(bool succeeds = true)
         {
-            Upstream.Add(MealId, MealTime, Meal);
-            var result = await NewService().SyncDataAsync(
+            if (_service is null)
+                Upstream.Add(MealId, MealTime, Meal);
+            _service ??= NewService();
+            var result = await _service.SyncDataAsync(
                 new SyncRequest { From = SyncFrom, DataTypes = [SyncDataType.Boluses] },
                 new NightscoutConnectorConfiguration { Url = "https://nightscout.example.com", ApiSecret = "test-secret" },
                 CancellationToken.None);
@@ -292,13 +367,16 @@ public class NightscoutMealCarbsTests
                 return true;
 
             var answered = true;
-            Guid[] records = AsksAgainAndForOthers ? [RecordId, RecordId, Guid.CreateVersion7()] : [RecordId];
+            Guid[] records = AsksAgainAndForOthers
+                ? [RecordId, RecordId, Guid.CreateVersion7()]
+                : [RecordId, .. Enumerable.Range(0, OtherMeals).Select(_ => Guid.CreateVersion7())];
             foreach (var record in records)
             {
                 var before = Upstream.Reads.Count;
                 try
                 {
-                    Answers.Add(await ServedMealCarbs.StillServedAsync(new StoredMealCarbs(CarbsKey, record, CarbsAt, meal), ct));
+                    Answers.Add(await ServedMealCarbs.StillServedAsync(
+                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal), ct));
                 }
                 catch (MealCarbsUnansweredException)
                 {
@@ -347,7 +425,7 @@ public class NightscoutMealCarbsTests
             return new NightscoutConnectorService(
                 new HttpClient(Upstream),
                 Mock.Of<IConnectorServerResolver<NightscoutConnectorConfiguration>>(),
-                NullLogger<NightscoutConnectorService>.Instance,
+                Log,
                 Delays.Object,
                 registration.Object,
                 new NightscoutLookups(),

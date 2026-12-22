@@ -6,19 +6,20 @@ namespace Nocturne.Connectors.Core.Services;
 /// <param name="LegacyId">The legacy id the carbs are stored under.</param>
 /// <param name="RecordId">The carbs' own id, which an earlier write-back may have sent them as.</param>
 /// <param name="At">The time the carbs are stored at.</param>
+/// <param name="HasCarbs">Whether the stored record has carbs, and not only fat or protein.</param>
 /// <param name="Meal">The meal as the source served it.</param>
-public sealed record StoredMealCarbs(string LegacyId, Guid RecordId, DateTime At, Treatment Meal);
+public sealed record StoredMealCarbs(string LegacyId, Guid RecordId, DateTime At, bool HasCarbs, Treatment Meal);
 
 /// <summary>The source did not say whether it still holds the carbs of a meal, so the meal cannot be written.</summary>
 /// <param name="inner">What went wrong.</param>
 /// <param name="sourceResponded">
-/// Whether the source responded, with something that is no answer for these carbs. One that did not is not asked about
-/// other carbs either.
+/// True when the source was read and what it served is no answer for these carbs. False when the read failed: no
+/// response, an error status, or a body that could not be read. The source is then not asked about other carbs either.
 /// </param>
 public sealed class MealCarbsUnansweredException(Exception inner, bool sourceResponded)
     : Exception("The source did not say whether it still holds the carbs of a meal", inner)
 {
-    /// <summary>Whether the source responded, with something that is no answer for these carbs.</summary>
+    /// <summary>Whether the source was read; false when the read failed, also with an error the source sent.</summary>
     public bool SourceResponded { get; } = sourceResponded;
 }
 
@@ -29,10 +30,10 @@ public sealed class MealCarbsUnansweredException(Exception inner, bool sourceRes
 /// <remarks>
 /// Ambient so that the publisher, the service and the store between the connector and the batch do not each pass it
 /// on. The connector's treatment sync opens it and disposes of it. What flows is the question to the source and the
-/// answers it gave, one for each stored record, so a retry asks nothing again. Once the source did not respond, every
+/// answers it gave, one for each stored record, so a retry asks nothing again. Once a read of the source failed, every
 /// record it has not answered for is unanswered without a request: each would cost the whole of its retries, and a few
-/// use up the time a sync has. A scope inside another is an error. Work
-/// that outlives the scope reads none: disposing closes the scope itself, not only the flow that opened it.
+/// use up the time a sync has. A scope inside another is an error. Work that outlives the scope reads none: disposing
+/// closes the scope itself, not only the flow that opened it.
 /// </remarks>
 public static class ServedMealCarbs
 {
