@@ -21,10 +21,15 @@ export function createTestRealtimeStore(): RealtimeStore {
 }
 
 /**
- * Sets how a list's first read ended, as `initialize()` would, on a store that is never
+ * Sets how a list's latest read ended, as `initialize()` would, on a store that is never
  * initialized.
  */
 export function setListRead(store: RealtimeStore, list: ReadList, read: ListRead): void {
-  (store as unknown as { failed: Partial<Record<ReadList, boolean>> }).failed[list] =
-    read === "failed";
+  const { lists, failed } = store as unknown as {
+    lists: Partial<Record<ReadList, { failed: boolean }>>;
+    failed: Partial<Record<ReadList, boolean>>;
+  };
+  const held = lists[list];
+  if (held) held.failed = read === "failed";
+  else failed[list] = read === "failed";
 }
