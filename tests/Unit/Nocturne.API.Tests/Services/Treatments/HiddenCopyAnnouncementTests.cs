@@ -282,6 +282,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The meal's event type fills the dose served, so that dose is updated too.</summary>
     [Fact]
     public async Task A_meal_whose_bolus_is_hidden_creates_its_carbs()
     {
@@ -290,8 +291,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await UploadAsync(Meal(OtherPump));
 
-        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
-        _sent.Should().NotContain(s => s.Id == bolus);
+        _sent.Should().HaveCount(2).And.Contain(("update", bolus)).And.ContainSingle(s => s.Action == "create");
         await HoldsWhatReadsServeAsync();
         _v1.Should().HaveCount(2);
     }
@@ -299,12 +299,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Fact]
     public async Task A_meal_whose_carbs_are_hidden_creates_its_bolus()
     {
-        await UploadAsync(Dose("Carb Correction", Pump));
+        var carbs = await UploadAsync(Dose("Carb Correction", Pump));
         Forget();
 
         await UploadAsync(Meal(OtherPump));
 
-        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        _sent.Should().HaveCount(2).And.Contain(("update", carbs)).And.ContainSingle(s => s.Action == "create");
         await HoldsWhatReadsServeAsync();
         _v1.Should().HaveCount(2);
     }
