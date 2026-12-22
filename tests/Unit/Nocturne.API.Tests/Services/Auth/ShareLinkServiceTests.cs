@@ -421,6 +421,36 @@ public sealed class ShareLinkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_with_full_history_reads_as_24_hours_once_off_and_starts_there_when_on_again()
+    {
+        await _service.RotateAsync(TenantId);
+        await _service.SetScopesAsync(TenantId, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await _service.SetFullHistoryAsync(TenantId, fullHistory: true);
+
+        var off = await _service.DisableAsync(TenantId);
+        var read = await _service.GetAsync(TenantId);
+        var on = await _service.RotateAsync(TenantId);
+
+        off.FullHistory.Should().BeFalse();
+        read.FullHistory.Should().BeFalse();
+        on.FullHistory.Should().Be(read.FullHistory);
+        on.Scopes.Should().BeEquivalentTo(read.NewLinkScopes);
+        (await GetPublicMemberAsync()).LimitTo24Hours.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Full_history_chosen_while_the_link_is_off_does_not_reach_the_next_link()
+    {
+        await _service.RotateAsync(TenantId);
+        await _service.DisableAsync(TenantId);
+
+        (await _service.SetFullHistoryAsync(TenantId, fullHistory: true)).FullHistory.Should().BeFalse();
+
+        (await _service.RotateAsync(TenantId)).FullHistory.Should().BeFalse();
+        (await GetPublicMemberAsync()).LimitTo24Hours.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Get_reflects_disabled_state_by_default()
     {
         var dto = await _service.GetAsync(TenantId);

@@ -123,7 +123,9 @@ of the link is the exception: the link has only the part of that day that it sho
 There is no expiry: the link works until you turn public access off. Two controls
 end it:
 
-- **Switch public access off.** The link stops working immediately.
+- **Switch public access off.** The link stops working immediately. If you turn
+  public access on again, you get a new link. It does not keep your earlier choices:
+  it shares only **Blood glucose**, for the last 24 hours, until you change it.
 - **Regenerate.** Nocturne issues a brand-new link and the old one stops working
   immediately. Use this when a link has spread further than you meant it to, but
   you still want the daycare (or whoever) to have one. You just have to hand out

@@ -106,6 +106,11 @@
   const hiddenLabels = $derived(
     shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
+  const newLinkLabels = $derived(
+    share?.enabled === false
+      ? categoriesIn(share.newLinkScopes).map((c) => dataCategoryName(c))
+      : []
+  );
   // @wc-include
   const windowPhrase = $derived(fullHistory ? "your entire history" : "the last 24 hours");
 
@@ -507,6 +512,11 @@
           <strong class="font-medium text-foreground">Public access is off.</strong>
           Only signed-in members and people with a guest link from you can see your data. Turn it on to
           share a read-only public link.
+          {#if newLinkLabels.length > 0}
+            <span data-testid="public-access-new-link">
+              A new link shares data from {windowPhrase}: {formatList(newLinkLabels)}.
+            </span>
+          {/if}
         </p>
       </div>
     {/if}

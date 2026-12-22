@@ -409,6 +409,30 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await StateAsync(s)).Should().Be(before);
     }
 
+    [Fact]
+    public async Task A_limited_caller_turns_on_a_link_that_had_full_history_before_it_was_turned_off()
+    {
+        var s = await SeedAsync("on-again", SharingOnly, callerLimited: true);
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true);
+
+        ShouldRefuseMoreHistory(await RunAsync(Act.Rotate, await StartAsync(s)));
+        LinkOf(await RunAsync(Act.TurnOff, await StartAsync(s))).Enabled.Should().BeFalse();
+
+        var shown = LinkOf((await (await StartAsync(s)).GetShareLink(Ct)).Result!);
+        shown.FullHistory.Should().BeFalse();
+        shown.CallerMayNotAddScopes.Should().BeFalse();
+
+        var link = LinkOf(await RunAsync(Act.Rotate, await StartAsync(s)));
+
+        link.Enabled.Should().BeTrue();
+        link.FullHistory.Should().BeFalse();
+        link.Scopes.Should().BeEquivalentTo(shown.NewLinkScopes);
+        (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!.LimitTo24Hours.Should().BeTrue();
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(link))).Should().NotBeNull();
+        ShouldRefuseMoreHistory(await RunAsync(Act.GiveFullHistory, await StartAsync(s)));
+    }
+
     [Theory]
     [InlineData(Act.Rotate)]
     [InlineData(Act.SetScopes)]

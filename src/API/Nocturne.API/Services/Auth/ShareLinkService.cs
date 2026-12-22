@@ -349,7 +349,7 @@ public sealed class ShareLinkService : IShareLinkService
             CanReveal = attemptedDecrypt
                 ? token != null
                 : enabled && tenant.ShareTokenEncrypted != null && _secrets.IsConfigured,
-            FullHistory = member is { LimitTo24Hours: false },
+            FullHistory = enabled && member is { LimitTo24Hours: false },
             Scopes = ComputeScopes(member),
             LastAccessedAt = tenant.ShareLastAccessedAt,
         };

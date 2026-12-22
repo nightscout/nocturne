@@ -30,7 +30,10 @@ public class ShareLinkDto
     /// </summary>
     public bool CanReveal { get; set; }
 
-    /// <summary>When true the public view shows full history; when false, only the last 24 hours.</summary>
+    /// <summary>
+    /// When true the public view shows full history; when false, only the last 24 hours. False while no link is
+    /// active, since a new link starts with the last 24 hours whatever the one before it showed.
+    /// </summary>
     public bool FullHistory { get; set; }
 
     /// <summary>
@@ -45,6 +48,14 @@ public class ShareLinkDto
     /// </summary>
     public List<string> ShareableScopes { get; set; } =
         [.. Nocturne.Core.Models.Authorization.Scope.PublicShareScopes.Order(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The data categories a new link shares when public access is turned on:
+    /// <see cref="Nocturne.Core.Models.Authorization.Scope.DefaultPublicShareScopes"/>. Making a new link while one is
+    /// active keeps <see cref="Scopes"/> instead.
+    /// </summary>
+    public List<string> NewLinkScopes { get; set; } =
+        [.. Nocturne.Core.Models.Authorization.Scope.DefaultPublicShareScopes];
 
     /// <summary>When the share link was last accessed, or null if never (or not yet recorded).</summary>
     public DateTime? LastAccessedAt { get; set; }

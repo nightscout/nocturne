@@ -32,6 +32,7 @@ interface ShareState {
   fullHistory: boolean;
   scopes: string[];
   shareableScopes: string[];
+  newLinkScopes: string[];
   lastAccessedAt: string | null;
   callerAccessEndsAt: string | null;
   callerMayNotAddScopes?: boolean;
@@ -56,6 +57,7 @@ const enabledShare: ShareState = {
   fullHistory: false,
   scopes: ["glucose.read"],
   shareableScopes: SHAREABLE_SCOPES,
+  newLinkScopes: ["glucose.read"],
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -67,6 +69,7 @@ const disabledShare: ShareState = {
   fullHistory: false,
   scopes: [],
   shareableScopes: SHAREABLE_SCOPES,
+  newLinkScopes: ["glucose.read"],
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -135,6 +138,25 @@ describe("PublicAccessCard", () => {
 
     expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
     expect(document.body.textContent).toContain("Public access is off.");
+  });
+
+  it("says what a new link shares, as the API answers it, before public access is turned on", async () => {
+    share = { ...disabledShare, newLinkScopes: ["glucose.read", "heartrate.read"] };
+    render(PublicAccessCard);
+
+    await expect
+      .element(browser.getByTestId("public-access-new-link"))
+      .toHaveTextContent(
+        "A new link shares data from the last 24 hours: Blood glucose and Heart rate."
+      );
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
+  });
+
+  it("does not describe a new link while one is on", async () => {
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
+    expect(document.querySelector('[data-testid="public-access-new-link"]')).toBeNull();
   });
 
   it("names each category the link can share, with what it holds", async () => {
