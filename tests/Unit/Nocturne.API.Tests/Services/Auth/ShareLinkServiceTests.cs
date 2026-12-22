@@ -508,6 +508,53 @@ public sealed class ShareLinkServiceTests : IDisposable
         dto.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead]);
     }
 
+    /// <summary>Gives the Public subject a role holding <paramref name="permission"/>, beside what the link shares.</summary>
+    private async Task GivePublicMemberARoleAsync(string permission)
+    {
+        var member = await GetPublicMemberAsync();
+        var role = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Name = "Made for the link",
+            Slug = "made-for-the-link",
+            Permissions = [permission],
+            SysCreatedAt = DateTime.UtcNow,
+            SysUpdatedAt = DateTime.UtcNow,
+        };
+        _db.TenantRoles.Add(role);
+        _db.TenantMemberRoles.Add(new TenantMemberRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = member.Id,
+            TenantRoleId = role.Id,
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task Get_lists_the_read_a_write_permission_of_a_role_shares()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.TreatmentsReadWrite);
+
+        var dto = await _service.GetAsync(TenantId);
+
+        dto.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
+    }
+
+    [Fact]
+    public async Task Get_lists_every_category_but_alerts_for_a_full_access_role()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.FullAccess);
+
+        var dto = await _service.GetAsync(TenantId);
+
+        dto.Scopes.Should().BeEquivalentTo(Scope.PublicShareScopes.Where(s => s != Scope.AlertsRead));
+    }
+
     [Fact]
     public async Task SetScopes_replaces_direct_permissions_and_drops_role_grants()
     {

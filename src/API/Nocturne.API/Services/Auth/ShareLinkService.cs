@@ -396,18 +396,7 @@ public sealed class ShareLinkService : IShareLinkService
         return null;
     }
 
-    /// <summary>
-    /// The public-shareable read scopes the Public subject currently resolves to — the union of any
-    /// role-granted permissions and direct permissions, narrowed to <see cref="Scope.PublicShareScopes"/>.
-    /// </summary>
-    private static List<string> ComputeScopes(TenantMemberRecord? member)
-    {
-        if (member == null)
-            return [];
-
-        return member.EffectivePermissions()
-            .Where(scope => Scope.PublicShareScopes.Contains(scope)
-                            && Scope.SharesWithPublic(scope, member.DirectPermissions))
-            .ToList();
-    }
+    /// <summary>The categories the link serves an anonymous viewer (<see cref="Scope.PublicShareOf"/>).</summary>
+    private static List<string> ComputeScopes(TenantMemberRecord? member) =>
+        member is null ? [] : [.. Scope.PublicShareOf([.. member.EffectivePermissions()], member.DirectPermissions)];
 }

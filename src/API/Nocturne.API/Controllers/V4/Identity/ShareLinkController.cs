@@ -86,7 +86,7 @@ public class ShareLinkController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is null)
             return this.CallerAccessFromTeamProblem();
 
-        ObjectResult? Refusal(ShareLinkDto shown) => SharingRefusal(SharedNow(shown), shown.FullHistory);
+        ObjectResult? Refusal(ShareLinkDto shown) => this.SharingRefusal(SharedNow(shown), shown.FullHistory);
 
         if (Refusal(await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct)) is { } refusal)
             return refusal;
@@ -131,7 +131,7 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
+            link => this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
             allows => _shareLinkService.RotateAsync(_tenantAccessor.TenantId, allows, HttpContext.MemberCaller(), ct),
             () => RotateShareLink(ct), ct);
     }
@@ -176,7 +176,7 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => request.FullHistory ? SharingRefusal(SharedNow(link), fullHistory: true) : null,
+            link => request.FullHistory ? this.SharingRefusal(SharedNow(link), fullHistory: true) : null,
             allows => _shareLinkService.SetFullHistoryAsync(
                 _tenantAccessor.TenantId, request.FullHistory, allows, HttpContext.MemberCaller(), ct),
             () => SetShareLinkFullHistory(request, ct), ct);
@@ -207,7 +207,7 @@ public class ShareLinkController : ControllerBase
         try
         {
             return await ChangeAsync(
-                link => SharingRefusal(
+                link => this.SharingRefusal(
                     request.Scopes, link.FullHistory && request.Scopes.Except(link.Scopes).Any()),
                 allows => _shareLinkService.SetScopesAsync(
                     _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
@@ -245,23 +245,6 @@ public class ShareLinkController : ControllerBase
             return (ActionResult)await this.JudgeAgainAsync(
                 lowered, Scope.SharingManage, async () => (await again()).Result!);
         }
-    }
-
-    /// <summary>
-    /// The refusal of an action that hands out or widens a link which then shares <paramref name="categories"/>, or null
-    /// when the caller may go on. A caller can only share the categories they can read, and one limited to the last
-    /// 24 hours cannot give <paramref name="fullHistory"/>. A member's own access counts, not what a team gives them
-    /// (<see cref="HttpContextExtensions.CallerGrantCeiling"/>).
-    /// </summary>
-    private ObjectResult? SharingRefusal(IEnumerable<string> categories, bool fullHistory)
-    {
-        var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
-        if (Scope.ValidateDelegation(categories, ceiling.Scopes) is { } violation)
-            return Problem(detail: violation.Description, statusCode: 403, title: violation.Code);
-
-        return fullHistory && ceiling.HistoryClamped
-            ? Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403)
-            : null;
     }
 
     /// <summary>What the link shows anyone who has it: nothing while it is off.</summary>
