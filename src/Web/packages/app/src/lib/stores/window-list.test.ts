@@ -195,6 +195,75 @@ describe("RecordList", () => {
     });
   });
 
+  describe("a held row missing from a short answer", () => {
+    async function lostRow() {
+      const made = makeList();
+      await made.readAt(NOW, [row("a", NOW)]);
+      await made.readAt(NOW + MINUTE, []);
+      return made;
+    }
+
+    it("makes the next read whole, which finds the row where it moved to", async () => {
+      const { list, readAt, lastFrom } = await lostRow();
+      expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+      expect(list.wholeDue).toBe(true);
+
+      await readAt(NOW + MINUTE, [row("a", NOW - HOUR)]);
+
+      expect(lastFrom()).toBe(NOW + MINUTE - 24 * HOUR);
+      expect(list.rows).toEqual([row("a", NOW - HOUR)]);
+    });
+
+    it("asks for no second whole read, whatever the first one lacks", async () => {
+      const { list, read, readAt, lastFrom } = await lostRow();
+      list.add([row("b", NOW)]);
+
+      await readAt(NOW + 2 * MINUTE, []);
+      expect(ids(list)).toEqual([]);
+      expect(list.wholeDue).toBe(false);
+      read.mockResolvedValueOnce([]);
+      (await list.read(NOW + 3 * MINUTE))();
+
+      expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+    });
+
+    it("still owes the whole read after it fails, and does not ask for it at once", async () => {
+      const { list, readAt, lastFrom } = await lostRow();
+
+      await readAt(NOW + 2 * MINUTE, offline());
+      expect(list.wholeDue).toBe(false);
+      await readAt(NOW + 3 * MINUTE);
+
+      expect(lastFrom()).toBe(NOW + 3 * MINUTE - 24 * HOUR);
+    });
+
+    it("is not one that arrived live during the read", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      vi.setSystemTime(NOW + MINUTE);
+      const answer = ask();
+
+      list.apply("create", { doc: row("live", NOW + MINUTE) });
+      await answer([row("a", NOW)]);
+
+      expect(ids(list)).toEqual(["live", "a"]);
+      expect(list.wholeDue).toBe(false);
+    });
+  });
+
+  it("marks the list for an answer it cannot merge, and stops recording live events", async () => {
+    const { list, readAt } = makeList();
+    await readAt(NOW, [row("a", NOW)]);
+    const recorded = () => (list as unknown as { arrived: unknown[] }).arrived;
+
+    expect(await readAt(NOW + MINUTE, [null as unknown as Row])).toBe(0);
+    list.apply("create", { doc: row("live", NOW + MINUTE) });
+
+    expect(list.failed).toBe(true);
+    expect(recorded()).toEqual([]);
+    expect(ids(list)).toEqual(["live", "a"]);
+  });
+
   describe("a live event during a read", () => {
     it("keeps a delete, which the answer was taken before", async () => {
       const { list, readAt, ask } = makeList();

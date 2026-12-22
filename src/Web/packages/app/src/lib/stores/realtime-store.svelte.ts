@@ -1551,10 +1551,18 @@ export class RealtimeStore {
       await reservoirRefresh;
       const heldRecords = this.recordRows();
 
-      const backfilledCount = landings.reduce((count, land, i) => {
-        const added = land();
-        return asked[i] === this.lists.apsSnapshots ? count : count + added;
-      }, 0);
+      const land = (lists: typeof asked, landings: (() => number)[]) =>
+        landings.reduce((count, landOne, i) => {
+          const added = landOne();
+          return lists[i] === this.lists.apsSnapshots ? count : count + added;
+        }, 0);
+      let backfilledCount = land(asked, landings);
+      const due = asked.filter((list) => list.wholeDue);
+      if (due.length > 0 && this.backfillAskedAt === this.stops) {
+        const again = Date.now();
+        const wholeLandings = await Promise.all(due.map((list) => list.read(again, true)));
+        backfilledCount += land(due, wholeLandings);
+      }
       if (this.recordRows().some((rows, i) => rows !== heldRecords[i])) this.treatmentRevision++;
 
       if (backfilledCount > 0) {

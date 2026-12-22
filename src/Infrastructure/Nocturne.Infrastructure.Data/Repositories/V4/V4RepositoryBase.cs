@@ -969,7 +969,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         ctx.Set<TEntity>().Add(entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
-        var moves = await DedupCommittedAsync([entity], ct);
+        var moves = await DedupCommittedAsync([entity], [], ct);
         var created = ToDomain(entity);
         await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden);
         await AnnounceShownAsync(moves, [], origin, ct);
@@ -1167,7 +1167,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         if (inserted.Count > 0 || split.UpdatedInPlace.Count > 0)
         {
-            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), ct);
+            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, ct);
             await RaiseBroadcastAsync(
                 inserted.Select(i => outcomes[i.LegacyId].Record).ToList(),
                 split.MateriallyChanged.Select(ToDomain).ToList(),
@@ -1530,10 +1530,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     /// <returns>
     /// What the linking changed in what reads show, for the write's broadcast; nothing when it failed. A
-    /// client follows every glucose stream, so linking tells it only that an inserted reading is itself a
-    /// copy: linking stamps the stored readings it moves, and announces none of them.
+    /// client follows every glucose stream, so linking tells it only whether a reading this write inserted
+    /// or updated (<paramref name="updated"/>) is a copy: linking stamps the other stored readings it moves,
+    /// and announces none of them (<see cref="AnnounceShownAsync"/>).
     /// </returns>
-    private async Task<CopyMoves> DedupCommittedAsync(IReadOnlyList<TEntity> inserted, CancellationToken ct)
+    private async Task<CopyMoves> DedupCommittedAsync(
+        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct)
     {
         try
         {
@@ -1546,7 +1548,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 if (linked is null)
                     return CopyMoves.None;
                 return recordType == RecordType.SensorGlucose
-                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Select(e => e.Id))], [])
+                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Concat(updated).Select(e => e.Id))], linked.Promoted)
                     : new CopyMoves(linked.Hidden, linked.Promoted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1576,13 +1578,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Announces the stored records a live insert's linking made reads show, as updates of them. A row of
-    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it.
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it. Silent for glucose
+    /// (<see cref="DedupCommittedAsync"/>).
     /// </summary>
     private async Task AnnounceShownAsync(
         CopyMoves moves, IReadOnlyCollection<TEntity> broadcast, WriteOrigin origin, CancellationToken ct)
     {
         List<Guid> shown = [.. moves.Promoted.Except(broadcast.Select(e => e.Id))];
-        if (origin != WriteOrigin.Live || shown.Count == 0)
+        if (origin != WriteOrigin.Live || shown.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() == RecordType.SensorGlucose)
             return;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -1736,7 +1739,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
-                var moves = await DedupCommittedAsync(inserted, ct);
+                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
                     upserts.MateriallyChanged.Select(e => Answered(upserts, e)).ToList(),

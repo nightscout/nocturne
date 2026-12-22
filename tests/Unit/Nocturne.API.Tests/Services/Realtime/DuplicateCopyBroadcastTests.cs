@@ -1,10 +1,14 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Realtime;
@@ -172,6 +176,107 @@ public sealed class DuplicateCopyBroadcastTests : IDisposable
     }
 
     [Fact]
+    public async Task A_resend_of_a_hidden_copy_by_its_sync_key_is_sent_as_a_delete()
+    {
+        var first = await _boluses.CreateAsync(Bolus(Pump), WriteOrigin.Live);
+        var copy = Bolus(OtherPump);
+        copy.SyncIdentifier = "copy-1";
+        var second = await _boluses.CreateAsync(copy, WriteOrigin.Live);
+        _sent.Clear();
+
+        var resend = Bolus(OtherPump);
+        resend.SyncIdentifier = "copy-1";
+        resend.Insulin = 2.5;
+        var upsert = await _boluses.UpsertAsync(resend, WriteOrigin.Live);
+
+        upsert.Created.Should().BeFalse();
+        _sent.Should().Equal(("delete", second.Id));
+        await HoldsWhatReadsShowAsync(_boluses, first.Id);
+    }
+
+    /// <summary>The edited copy's flag is read before the insert's linking makes it the record shown.</summary>
+    [Fact]
+    public async Task One_write_that_edits_a_hidden_copy_and_promotes_it_sends_it_as_an_update()
+    {
+        var first = await _boluses.CreateAsync(Bolus(Pump), WriteOrigin.Live);
+        var earlier = await _boluses.CreateAsync(Bolus(OtherPump, At.AddSeconds(-20)), WriteOrigin.Live);
+        _sent.Clear();
+
+        var edit = Bolus(OtherPump, At.AddSeconds(-20));
+        edit.Insulin = 2.5;
+        var written = await _boluses.BulkUpsertAsync([edit, Bolus(ThirdPump, At.AddMinutes(5))], WriteOrigin.Live);
+
+        var third = written.Single(b => b.DataSource == ThirdPump);
+        _sent.Should().BeEquivalentTo([("update", earlier.Id), ("delete", first.Id), ("delete", third.Id)]);
+        await HoldsWhatReadsShowAsync(_boluses, earlier.Id);
+    }
+
+    /// <summary>
+    /// The batch is linked in two chunks. The first ends with a relay's copy and holds the earlier copy of a
+    /// stored bolus; the second holds the pump's own copy of the relayed one, and the third copy that makes
+    /// the earlier one the record shown.
+    /// </summary>
+    [Fact]
+    public async Task A_batch_whose_later_chunk_moves_an_earlier_chunks_primary_leaves_what_reads_show()
+    {
+        var stored = await _boluses.CreateAsync(Bolus(Pump), WriteOrigin.Live);
+        _sent.Clear();
+        var relayedAt = At.AddSeconds(60);
+        List<Bolus> batch =
+        [
+            Dose(OtherPump, At.AddSeconds(-20), 2.35),
+            .. Enumerable.Range(0, DuplicateMatching.DedupChunkSize - 2)
+                .Select(i => Dose(OtherPump, At.AddMilliseconds(100 * i), 1.0)),
+            Dose(Relay, relayedAt, 9.9),
+            Dose(Pump, relayedAt.AddSeconds(10), 9.9),
+            Dose(ThirdPump, At.AddMinutes(5), 2.35),
+        ];
+
+        var written = await _boluses.BulkCreateAsync(batch, WriteOrigin.Live);
+
+        var relayed = written.Single(b => b.DataSource == Relay);
+        var third = written.Single(b => b.DataSource == ThirdPump);
+        _sent.Where(s => s.Action == "delete").Select(s => s.Id)
+            .Should().BeEquivalentTo([stored.Id, relayed.Id, third.Id]);
+        _held.Should().BeEquivalentTo(await ShownAsync(_boluses));
+
+        static Bolus Dose(string source, DateTime at, double insulin) =>
+            new() { Timestamp = at, Insulin = insulin, DataSource = source };
+    }
+
+    /// <summary>A relay's reading still leads the group, as one stored before relays ranked last does.</summary>
+    [Fact]
+    public async Task One_write_that_edits_a_hidden_reading_and_promotes_it_sends_it_as_an_update()
+    {
+        var relayed = await _glucose.CreateAsync(Glucose(Relay, 120), WriteOrigin.Live);
+        var own = await _glucose.CreateAsync(Glucose(DataSources.DexcomConnector, 120), WriteOrigin.Live);
+        await LeadWithAsync(relayed.Id, instead: own.Id);
+        _sent.Clear();
+
+        var third = Glucose(DataSources.LibreConnector, 120);
+        third.Timestamp = At.AddSeconds(10);
+        var written = await _glucose.BulkUpsertAsync([Glucose(DataSources.DexcomConnector, 121), third], WriteOrigin.Live);
+
+        var copy = written.Single(g => g.DataSource == DataSources.LibreConnector);
+        _sent.Should().Contain([("update", own.Id), ("delete", copy.Id)])
+            .And.NotContain(("delete", own.Id));
+    }
+
+    [Fact]
+    public async Task One_write_that_edits_a_reading_and_hides_it_sends_it_as_a_delete()
+    {
+        var relayed = await _glucose.CreateAsync(Glucose(Relay, 120), WriteOrigin.Live);
+        _sent.Clear();
+
+        var written = await _glucose.BulkUpsertAsync(
+            [Glucose(Relay, 121), Glucose(DataSources.DexcomConnector, 121)], WriteOrigin.Live);
+
+        var own = written.Single(g => g.DataSource == DataSources.DexcomConnector);
+        _sent.Should().Contain([("create", own.Id), ("delete", relayed.Id)])
+            .And.NotContain(("update", relayed.Id));
+    }
+
+    [Fact]
     public async Task Two_glucose_streams_are_both_sent()
     {
         var one = await _glucose.CreateAsync(Glucose(DataSources.DexcomConnector, 120), WriteOrigin.Live);
@@ -222,18 +327,34 @@ public sealed class DuplicateCopyBroadcastTests : IDisposable
         new() { Timestamp = At, Carbs = 24, DataSource = source, LegacyId = LegacyIdOf(source) };
 
     private static SensorGlucose Glucose(string source, double mgdl) =>
-        new() { Timestamp = At, Mgdl = mgdl, DataSource = source };
+        new() { Timestamp = At, Mgdl = mgdl, DataSource = source, LegacyId = LegacyIdOf(source) };
 
     private async Task HoldsWhatReadsShowAsync<TModel>(IV4Repository<TModel> records, Guid? only = null)
         where TModel : class, IV4Record
     {
-        var shown = (await records.GetAsync(
-                At.AddHours(-1), At.AddHours(1), device: null, source: null, limit: 100, offset: 0, descending: true))
-            .Select(r => r.Id).ToList();
+        var shown = await ShownAsync(records);
         shown.Should().ContainSingle();
         if (only is { } id)
             shown.Should().Equal(id);
         _held.Should().BeEquivalentTo(shown);
+    }
+
+    private static async Task<List<Guid>> ShownAsync<TModel>(IV4Repository<TModel> records)
+        where TModel : class, IV4Record =>
+        [.. (await records.GetAsync(
+                At.AddHours(-1), At.AddHours(1), device: null, source: null, limit: 1000, offset: 0, descending: true))
+            .Select(r => r.Id)];
+
+    private async Task LeadWithAsync(Guid leader, Guid instead)
+    {
+        await using var db = _db.CreateContext(TenantId);
+        foreach (var (id, leads) in new[] { (instead, false), (leader, true) })
+        {
+            (await db.LinkedRecords.Where(l => l.RecordId == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.IsPrimary, leads))).Should().Be(1);
+            (await db.Set<SensorGlucoseEntity>().Where(e => e.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDuplicate, !leads))).Should().Be(1);
+        }
     }
 
     private void Receive(string action, Guid id)

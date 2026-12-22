@@ -70,6 +70,13 @@ export abstract class WindowList<T extends { mills?: number }> {
   /** The latest read asked for the whole period that has not answered; 0 when none is owed. */
   private wholeOwed = 0;
 
+  /**
+   * Whether the latest answer lacked a row the list held in a part of the period it covers. The row
+   * may be deleted, or moved to before the read's start, which only a whole read tells: a caller
+   * asks for one at once.
+   */
+  wholeDue = false;
+
   private inFlight = 0;
   /** The live changes while a read is in flight, each with the latest read asked before it. */
   private arrived: { after: number; change: (rows: T[]) => T[] }[] = [];
@@ -95,18 +102,27 @@ export abstract class WindowList<T extends { mills?: number }> {
    * Reads what the list may lack up to `nowMs`: the first read, a backfill or the retry of either.
    * The result lands the answer and returns how many missed rows it brought, which is none for a
    * list's first answer, so a caller picks when it lands. A failed read marks the list rather than
-   * rejecting. `whole` reads the whole period the list covers, for a caller that may have missed
-   * the edit or the delete of any row; until such a read answers, every later one is whole.
+   * rejecting, and so does an answer that cannot be merged. `whole` reads the whole period the list
+   * covers, for a caller that may have missed the edit or the delete of any row; until such a read
+   * answers, every later one is whole.
    */
   read(nowMs: number = Date.now(), whole = false): Promise<() => number> {
     const nth = ++this.reads;
     if (whole) this.wholeOwed = nth;
+    this.wholeDue = false;
     const { fromMs, rows } = this.request(nowMs);
+    const startsWhole = fromMs <= Math.max(this.coveredFrom, nowMs - DAY_MS);
     this.inFlight++;
     return rows.then((answer) => () => {
-      const added = this.land(answer, { nth, fromMs, toMs: nowMs });
-      if (--this.inFlight === 0) this.arrived = [];
-      return added;
+      try {
+        if (answer === null || answer === "refused") return this.miss(nth, answer === "refused");
+        return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole });
+      } catch (error) {
+        console.error(`Failed to merge ${this.options.name}:`, error);
+        return this.miss(nth, false);
+      } finally {
+        if (--this.inFlight === 0) this.arrived = [];
+      }
     });
   }
 
@@ -160,17 +176,19 @@ export abstract class WindowList<T extends { mills?: number }> {
     return { fromMs, rows: answerOf<T[] | "refused">(`${name} backfill`, read, "refused") };
   }
 
+  /** Marks the list for a read that brought no answer. It added no rows. */
+  private miss(nth: number, refused: boolean): number {
+    if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
+    this.lastMissed = nth;
+    this.refused = refused;
+    this.failed = !refused || this.coveredTo !== null;
+    return 0;
+  }
+
   private land(
-    answer: T[] | "refused" | null,
-    { nth, fromMs, toMs }: { nth: number; fromMs: number; toMs: number }
+    answer: T[],
+    { nth, fromMs, toMs, whole }: { nth: number; fromMs: number; toMs: number; whole: boolean }
   ): number {
-    if (answer === null || answer === "refused") {
-      if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
-      this.lastMissed = nth;
-      this.refused = answer === "refused";
-      this.failed = !this.refused || this.coveredTo !== null;
-      return 0;
-    }
     // A later read has answered since, for a period that ends later.
     if (nth < this.lastAnswered) return 0;
 
@@ -183,7 +201,6 @@ export abstract class WindowList<T extends { mills?: number }> {
     const before = this.rows;
     const apart = first || reachMs > joinMs;
     if (apart) this.dropBefore(reachMs);
-    this.coveredFrom = apart ? reachMs : Math.min(this.coveredFrom, reachMs);
 
     // Rows a full page's oldest one shares its time with may not have fitted on the page.
     const covers = (row: T) => {
@@ -194,11 +211,22 @@ export abstract class WindowList<T extends { mills?: number }> {
     for (const { after, change } of this.arrived) if (after >= nth) this.rows = change(this.rows);
     const wasHeld = this.finder(before);
     const added = this.rows.filter((row) => !wasHeld(row)).length;
+    const answered = this.finder(answer);
+    const holds = this.finder(this.rows);
+    const lost = before.some(
+      (row) => this.serves(row) && covers(row) && !answered(row) && !holds(row)
+    );
 
     this.newestRead = Math.max(this.newestRead, ...times);
     this.lastAnswered = nth;
+    this.coveredFrom = apart ? reachMs : Math.min(this.coveredFrom, reachMs);
     this.coveredTo = toMs;
-    if (nth >= this.wholeOwed) this.wholeOwed = 0;
+    if (whole) {
+      if (nth >= this.wholeOwed) this.wholeOwed = 0;
+    } else if (lost) {
+      this.wholeOwed = Math.max(this.wholeOwed, nth);
+      this.wholeDue = true;
+    }
     if (nth > this.lastMissed) {
       this.failed = false;
       this.refused = false;

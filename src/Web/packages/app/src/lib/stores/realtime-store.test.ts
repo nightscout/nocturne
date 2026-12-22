@@ -2315,11 +2315,12 @@ describe("RealtimeStore backfill", () => {
   });
 
   it("reads a failed list again from where its gap starts, and the others from their own reads", async () => {
-    const stored = () => [{ id: `row-${Date.now()}`, mills: Date.now() }];
-    api.emptyPage.mockImplementation(async () => ({ data: stored() }));
+    const stored = [{ id: "first", mills: NOW }];
+    api.emptyPage.mockImplementation(async () => ({ data: stored }));
     const store = await start();
     vi.setSystemTime(NOW + 120 * MINUTE);
-    failNextBolusRead(stored);
+    stored.push({ id: "second", mills: Date.now() }, { id: "live", mills: Date.now() });
+    failNextBolusRead(() => stored);
     await store.performBackfillIfNeeded(true);
     expect(store.readFailed("boluses")).toBe(true);
     store.handleCreate(event("bolus", "live"));
@@ -2349,7 +2350,7 @@ describe("RealtimeStore backfill", () => {
     /** A store on a page the test hides and shows, whose lists have read up to now. */
     async function startOnPage() {
       api.emptyPage.mockImplementation(async () => ({
-        data: [{ id: `row-${Date.now()}`, mgdl: 100, mills: Date.now() }],
+        data: [{ id: "row", mgdl: 100, mills: NOW }],
       }));
       const page = {
         visibilityState: "visible",
@@ -2403,6 +2404,40 @@ describe("RealtimeStore backfill", () => {
       expect(careReadsFrom().boluses).toBe(from);
       store.destroy();
     });
+  });
+
+  it("reads the whole day at once, for that list alone, when a held row is missing", async () => {
+    let mills = NOW;
+    api.emptyPage.mockImplementation(async (from: unknown, _to: unknown, limit: number) => ({
+      data: limit === 500 && mills >= Date.parse(String(from)) ? [{ id: "b1", mills }] : [],
+    }));
+    const store = await start();
+    for (const list of CARE_LISTS.slice(1)) store[list] = [];
+    mills = NOW - 60 * MINUTE;
+
+    await store.performBackfillIfNeeded(true);
+
+    const from = api.emptyPage.mock.calls
+      .filter(([, , limit]) => limit === 500)
+      .map(([start]) => (NOW - Date.parse(start)) / MINUTE);
+    expect(from).toEqual([2, 2, 2, 2, 2, 24 * 60]);
+    expect(store.boluses).toEqual([{ id: "b1", mills }]);
+    store.destroy();
+  });
+
+  it("lands the other lists when one answer cannot be merged", async () => {
+    const store = await start();
+    let careReads = 0;
+    api.emptyPage.mockImplementation(async (_from: unknown, _to: unknown, limit: number) => ({
+      data: limit !== 500 ? [] : careReads++ === 0 ? [null] : [{ id: "c1", mills: NOW }],
+    }));
+
+    await store.performBackfillIfNeeded(true);
+
+    expect(store.readFailed("boluses")).toBe(true);
+    expect(store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(store.deviceEvents).toEqual([{ id: "c1", mills: NOW }]);
+    store.destroy();
   });
 
   it("bumps the treatment revision only when it changes a record", async () => {
