@@ -1795,6 +1795,37 @@ public class StateSpanRepositoryTests : IDisposable
         rows["tt-a"].SupersededById.Should().Be(rows["tt-b"].Id, "the stored tt-a at 8 is the span itself, not its successor");
     }
 
+    /// <summary>Every span of a chain moves by one hour, in as many statements for forty spans as for four.</summary>
+    [Fact]
+    public async Task UpdateStateSpansAsync_ARedatedChain_SettlesInAsManyStatementsForFortyAsForFour()
+    {
+        var four = await RedateChainAsync(StateSpanCategory.TemporaryTarget, "short", 4);
+        var forty = await RedateChainAsync(StateSpanCategory.Motion, "long", 40);
+
+        forty.Should().Be(four);
+        var rows = await LiveRowsAsync();
+        for (var i = 0; i < 39; i++)
+            rows[$"long-{i}"].EndTimestamp.Should().Be(BatchDay.AddHours(2 + i));
+        rows["long-39"].EndTimestamp.Should().BeNull();
+    }
+
+    private async Task<(int Selects, int Updates)> RedateChainAsync(StateSpanCategory category, string key, int spans)
+    {
+        await _repository.BulkUpsertAsync(
+            [.. Enumerable.Range(0, spans).Select(i => Span(category, "Custom", i, $"{key}-{i}"))],
+            WriteOrigin.Live);
+        var redated = Enumerable.Range(0, spans).Select(i =>
+        {
+            var span = Span(category, "Custom", i + 1, $"{key}-{i}");
+            span.Id = span.OriginalId;
+            return span;
+        }).ToList();
+
+        _statements.Reset();
+        await _repository.UpdateStateSpansAsync(redated, WriteOrigin.Live);
+        return (_statements.Selects, _statements.Updates);
+    }
+
     [Fact]
     public async Task UpdateStateSpanAsync_AnEditedEndPastTheSpanThatEndedIt_IsTheEditors()
     {

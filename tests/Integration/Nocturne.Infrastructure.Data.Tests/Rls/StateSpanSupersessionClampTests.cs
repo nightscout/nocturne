@@ -3,11 +3,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -18,7 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// A soft delete undoes the supersession it gave spans the deleting member's 24 hour clamp hides, as the
 /// foreign key's <c>SetNull</c> reached them, and ends them at successors the clamp hides. A restore ends
 /// hidden spans at the restored span again. An upsert judges a span's end against superseders and
-/// successors the clamp hides.
+/// successors the clamp hides. Every writer settles the spans it writes alike (<see cref="StateSpanSettlement"/>).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
@@ -150,15 +153,83 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
                 StartTimestamp = now.AddDays(-3), DeletedAt = now.AddHours(-1),
             });
 
+        var announced = new List<StateSpan>();
         StateSpan answered;
         await using (var scope = _provider.CreateAsyncScope())
-            answered = await ClampedRepository(scope).RestoreAsync(restored, WriteOrigin.Live);
+            answered = await ClampedRepository(scope, Publisher(announced)).RestoreAsync(restored, WriteOrigin.Live);
 
         var ended = await ReadAsync(older);
         ended.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
         ended.SupersededById.Should().Be(restored);
-        answered.SupersededById.Should().Be(later.ToString());
+        answered.EndTimestamp.Should().BeNull();
+        answered.SupersededById.Should().BeNull();
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
         (await ReadAsync(restored)).SupersededById.Should().Be(later);
+    }
+
+    /// <summary>The span that ends the restored one still runs, so the member can read it.</summary>
+    [Fact]
+    public async Task ClampedMemberRestore_IsAnsweredTheEndASpanItCanReadGave()
+    {
+        var now = DateTime.UtcNow;
+        var later = Guid.NewGuid();
+        var restored = Legacy(Guid.NewGuid(), "tt-restored", now.AddDays(-3), null, null);
+        restored.DeletedAt = now.AddHours(-1);
+        await SeedAsync(Legacy(later, "tt-later", now.AddDays(-2), null, null), restored);
+
+        var announced = new List<StateSpan>();
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope, Publisher(announced)).RestoreAsync(restored.Id, WriteOrigin.Live);
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddDays(-2), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(later.ToString());
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
+    }
+
+    /// <summary>The restored span's end is its own: the deleted span it still names starts elsewhere.</summary>
+    [Fact]
+    public async Task ClampedMemberRestore_OfASpanThatNamesADeletedOne_IsAnsweredItsOwnEnd()
+    {
+        var now = DateTime.UtcNow;
+        var deleted = Legacy(Guid.NewGuid(), "tt-deleted", now.AddDays(-3), now.AddDays(-2.5), null);
+        var restored = Legacy(Guid.NewGuid(), "tt-restored", now.AddDays(-5), now.AddHours(-2), deleted.Id);
+        deleted.DeletedAt = restored.DeletedAt = now.AddHours(-1);
+        await SeedAsync(deleted, restored);
+
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope).RestoreAsync(restored.Id, WriteOrigin.Live);
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddHours(-2), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(deleted.Id.ToString());
+    }
+
+    /// <summary>The clamped member is answered the pointer of the span it can read, and not of the one it cannot.</summary>
+    [Fact]
+    public async Task ClampedMemberBulkRestore_IsAnsweredOnlyTheEndsItCanRead()
+    {
+        var now = DateTime.UtcNow;
+        var hidden = Guid.NewGuid();
+        var visible = Guid.NewGuid();
+        var behindHidden = Legacy(Guid.NewGuid(), "tt-behind-hidden", now.AddDays(-3), null, null);
+        var behindVisible = Legacy(Guid.NewGuid(), "tt-behind-visible", now.AddDays(-1.8), null, null);
+        behindHidden.DeletedAt = behindVisible.DeletedAt = now.AddHours(-1);
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddDays(-2), now.AddDays(-1.9), null),
+            Legacy(visible, "tt-visible", now.AddHours(-3), null, null),
+            behindHidden, behindVisible);
+
+        BulkRestoreResult<StateSpan> answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope).BulkRestoreAsync([behindHidden.Id, behindVisible.Id], WriteOrigin.Live);
+
+        var spans = answered.Restored.ToDictionary(s => s.OriginalId!);
+        spans["tt-behind-hidden"].EndTimestamp.Should().BeNull();
+        spans["tt-behind-hidden"].SupersededById.Should().BeNull();
+        spans["tt-behind-visible"].EndTimestamp.Should().BeCloseTo(now.AddHours(-3), TimeSpan.FromMilliseconds(1));
+        spans["tt-behind-visible"].SupersededById.Should().Be(visible.ToString());
+        (await ReadAsync(behindHidden.Id)).SupersededById.Should().Be(hidden);
     }
 
     /// <summary>A re-sync of history sends the span with no end; both spans ended over a day ago.</summary>
@@ -206,7 +277,10 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         row.SupersededById.Should().Be(supersessor);
     }
 
-    /// <summary>A backfill of an open span from five days ago; the span after it ended over two days ago.</summary>
+    /// <summary>
+    /// A backfill of an open span from five days ago; the span after it ended over two days ago. The writer is
+    /// answered its own span, without the start and id of the one it cannot read.
+    /// </summary>
     [Fact]
     public async Task ClampedWriterUpsert_OfAnOldOpenSpan_EndsItAtASuccessorTheClampHides()
     {
@@ -214,13 +288,72 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var successor = Guid.NewGuid();
         await SeedAsync(Legacy(successor, "tt-successor", now.AddDays(-3), now.AddDays(-2.5), null));
 
+        var announced = new List<StateSpan>();
+        StateSpan answered;
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Sent("tt-backfill", now.AddDays(-5), null)], WriteOrigin.Live);
+            answered = (await ClampedRepository(scope, Publisher(announced)).BulkUpsertAsync(
+                [Sent("tt-backfill", now.AddDays(-5), null)], WriteOrigin.Live)).Single().Span;
 
         await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
         var row = await read.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "tt-backfill");
         row.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
         row.SupersededById.Should().Be(successor);
+        answered.Id.Should().Be("tt-backfill");
+        answered.EndTimestamp.Should().BeNull();
+        answered.SupersededById.Should().BeNull();
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
+    }
+
+    /// <summary>
+    /// The span that ends the backfill still runs, so the writer can read it, though the clamp hides the backfill
+    /// once it has ended.
+    /// </summary>
+    [Fact]
+    public async Task ClampedWriterUpsert_OfAnOldOpenSpan_IsAnsweredTheEndASpanItCanReadGave()
+    {
+        var now = DateTime.UtcNow;
+        var successor = Guid.NewGuid();
+        await SeedAsync(Legacy(successor, "tt-successor", now.AddDays(-3), null, null));
+
+        var announced = new List<StateSpan>();
+        StateSpan answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = (await ClampedRepository(scope, Publisher(announced)).BulkUpsertAsync(
+                [Sent("tt-backfill", now.AddDays(-5), null)], WriteOrigin.Live)).Single().Span;
+
+        answered.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
+        answered.SupersededById.Should().Be(successor.ToString());
+        announced.Should().ContainSingle().Which.Should().BeEquivalentTo(answered);
+    }
+
+    /// <summary>The fold changes only the metadata of an open span that stood beside a later one the clamp hides.</summary>
+    [Fact]
+    public async Task ClampedWriterFold_OfAnOpenSpanBehindAHiddenOne_IsAnsweredTheEndItSent()
+    {
+        var now = DateTime.UtcNow;
+        var hidden = Guid.NewGuid();
+        var open = Guid.NewGuid();
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddDays(-3), now.AddDays(-2.5), null),
+            Legacy(open, "tt-open", now.AddDays(-5), null, null));
+        var sent = Sent("tt-open", now.AddDays(-5), null);
+        sent.Id = "tt-open";
+        sent.Metadata = new Dictionary<string, object> { ["reason"] = "changed" };
+
+        var announced = new List<StateSpan>();
+        StateSpan? answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = (await ClampedRepository(scope, Publisher(announced)).UpdateStateSpansAsync([sent], WriteOrigin.Live)).Single();
+
+        answered!.Id.Should().Be("tt-open");
+        answered.EndTimestamp.Should().BeNull();
+        answered.SupersededById.Should().BeNull();
+        var published = announced.Should().ContainSingle().Subject;
+        published.EndTimestamp.Should().BeNull();
+        published.SupersededById.Should().BeNull();
+        var row = await ReadAsync(open);
+        row.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
+        row.SupersededById.Should().Be(hidden);
     }
 
     /// <summary>
@@ -269,6 +402,315 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             await ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)], WriteOrigin.Live);
 
         (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
+    }
+
+    public enum Writer
+    {
+        Upsert,
+        Fold,
+        Rewrite,
+        Edit,
+    }
+
+    /// <summary>A stored span: its times in hours, and the span that ended it.</summary>
+    private sealed record Stored(
+        string Key, double Start, double? End = null, string? By = null,
+        string Category = "TemporaryTarget", string State = "Custom", bool Deleted = false);
+
+    /// <summary>What a writer sends: a span's new start, end, category and state.</summary>
+    private sealed record Written(
+        string Key, double Start, double? End = null,
+        StateSpanCategory Category = StateSpanCategory.TemporaryTarget, string State = "Custom");
+
+    private sealed record SettleCase(
+        Stored[] Seeded, Written[] Sent, Dictionary<string, (double? End, string? By)> Expected,
+        string? CopyOfA = null);
+
+    private const string PumpMode = nameof(StateSpanCategory.PumpMode);
+
+    private static readonly DateTime Origin = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private static readonly Dictionary<string, SettleCase> SettleCases = new()
+    {
+        ["a superseder moves later"] = new(
+            [new("a", 8, 10, "b"), new("b", 10)],
+            [new("b", 11)],
+            new() { ["a"] = (11, "b"), ["b"] = (null, null) }),
+        ["a superseder moves before the span it ended"] = new(
+            [new("a", 8, 10, "b"), new("b", 10)],
+            [new("b", 7)],
+            new() { ["a"] = (null, null), ["b"] = (8, "a") }),
+        ["a superseder moves past the span that ended it"] = new(
+            [new("a", 8, 10, "b"), new("b", 10, 12, "c"), new("c", 12)],
+            [new("b", 13)],
+            new() { ["a"] = (12, "c"), ["b"] = (null, null), ["c"] = (13, "b") }),
+        ["an end its writer gave stays"] = new(
+            [new("a", 8, 10), new("b", 10)],
+            [new("b", 11)],
+            new() { ["a"] = (10, null), ["b"] = (null, null) }),
+        ["a superseder moves to another category"] = new(
+            [new("a", 8, 10, "b"), new("b", 10)],
+            [new("b", 10, Category: StateSpanCategory.Override)],
+            new() { ["a"] = (null, null), ["b"] = (null, null) }),
+        ["a chain moves by one offset"] = new(
+            [new("a", 8, 10, "b"), new("b", 10, 12, "c"), new("c", 12)],
+            [new("a", 9), new("b", 11), new("c", 13)],
+            new() { ["a"] = (11, "b"), ["b"] = (13, "c"), ["c"] = (null, null) }),
+        ["a chain moves by one offset, latest first"] = new(
+            [new("a", 8, 10, "b"), new("b", 10, 12, "c"), new("c", 12)],
+            [new("c", 13), new("b", 11), new("a", 9)],
+            new() { ["a"] = (11, "b"), ["b"] = (13, "c"), ["c"] = (null, null) }),
+        ["a deleted span is no successor, and loses the end its superseder gave it"] = new(
+            [
+                new("a", 8, 10, "b"), new("b", 10),
+                new("deleted-ended", 7, 10, "b", Deleted: true), new("deleted-open", 9, Deleted: true),
+            ],
+            [new("b", 11)],
+            new()
+            {
+                ["a"] = (11, "b"),
+                ["b"] = (null, null),
+                ["deleted-ended"] = (null, null),
+                ["deleted-open"] = (null, null),
+            }),
+        ["both copies of one event follow the superseder"] = new(
+            [new("a", 8, 10, "b"), new("a-copy", 8, 10, "b"), new("b", 10)],
+            [new("b", 11)],
+            new() { ["a"] = (11, "b"), ["a-copy"] = (11, "b"), ["b"] = (null, null) },
+            CopyOfA: "a-copy"),
+        ["a loop mode moves on its own line"] = new(
+            [
+                new("a", 8, 10, "b", PumpMode, "Automatic"), new("b", 10, Category: PumpMode, State: "Manual"),
+                new("suspended", 9, Category: PumpMode, State: "Suspended"),
+            ],
+            [new("b", 11, Category: StateSpanCategory.PumpMode, State: "Manual")],
+            new() { ["a"] = (11, "b"), ["b"] = (null, null), ["suspended"] = (null, null) }),
+        ["a loop mode becomes a suspension"] = new(
+            [new("a", 8, 10, "b", PumpMode, "Automatic"), new("b", 10, Category: PumpMode, State: "Manual")],
+            [new("b", 10, Category: StateSpanCategory.PumpMode, State: "Suspended")],
+            new() { ["a"] = (null, null), ["b"] = (null, null) }),
+        ["a loop mode ends at its own start"] = new(
+            [new("a", 8, 10, "b", PumpMode, "Automatic"), new("b", 10, Category: PumpMode, State: "Manual")],
+            [new("b", 10, 10, StateSpanCategory.PumpMode, "Manual")],
+            new() { ["a"] = (null, null), ["b"] = (10, null) }),
+        ["a loop mode of zero length is given an end"] = new(
+            [new("a", 8, Category: PumpMode, State: "Automatic"), new("b", 10, 10, Category: PumpMode, State: "Manual")],
+            [new("b", 10, 12, StateSpanCategory.PumpMode, "Manual")],
+            new() { ["a"] = (10, "b"), ["b"] = (12, null) }),
+    };
+
+    /// <summary>Every case by every writer. The upstream rewrite writes no pump mode.</summary>
+    public static TheoryData<string, Writer> SettleCasesByWriter()
+    {
+        var data = new TheoryData<string, Writer>();
+        foreach (var (name, settle) in SettleCases)
+        {
+            foreach (var writer in Enum.GetValues<Writer>())
+            {
+                if (writer != Writer.Rewrite || settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode))
+                    data.Add(name, writer);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SettleCasesByWriter))]
+    public async Task EveryWriter_SettlesTheNeighboursOfTheSpansItWrites_Alike(string name, Writer writer)
+    {
+        var settle = SettleCases[name];
+        await SeedCaseAsync(settle);
+
+        await WriteAsync(writer, [.. settle.Sent.Select(s => Sent(s))]);
+
+        (await OutcomeAsync()).Should().BeEquivalentTo(
+            settle.Expected.ToDictionary(e => e.Key, e => (At(e.Value.End), e.Value.By)));
+    }
+
+    /// <summary>A redate sends each span's end moved by the offset too, which makes the ends the fold's own.</summary>
+    [Fact]
+    public async Task ARedateOfAChainWithItsEnds_MovesEveryEnd_AndALaterMoveLeavesThem()
+    {
+        await SeedCaseAsync(SettleCases["a chain moves by one offset"]);
+
+        await WriteAsync(Writer.Fold, Sent(new("a", 9, 11)), Sent(new("b", 11, 13)), Sent(new("c", 13)));
+        (await OutcomeAsync()).Should().BeEquivalentTo(new Dictionary<string, (DateTime?, string?)>
+        {
+            ["a"] = (At(11), null),
+            ["b"] = (At(13), null),
+            ["c"] = (null, null),
+        });
+
+        await WriteAsync(Writer.Edit, Sent(new("b", 12, 13)));
+        (await OutcomeAsync()).Should().BeEquivalentTo(new Dictionary<string, (DateTime?, string?)>
+        {
+            ["a"] = (At(11), null),
+            ["b"] = (At(13), null),
+            ["c"] = (null, null),
+        });
+    }
+
+    /// <summary>The v4 edit sends the stored end of a span whose end it does not change.</summary>
+    [Fact]
+    public async Task AnEditThatHandsBackASupersededEnd_OpensItPastItsSuperseder_AndKeepsItInAnotherCategory()
+    {
+        await SeedCaseAsync(SettleCases["a superseder moves past the span that ended it"]);
+
+        await WriteAsync(Writer.Edit, Sent(new("b", 13, 12)));
+        (await OutcomeAsync()).Should().BeEquivalentTo(new Dictionary<string, (DateTime?, string?)>
+        {
+            ["a"] = (At(12), "c"),
+            ["b"] = (null, null),
+            ["c"] = (At(13), "b"),
+        });
+
+        await WriteAsync(Writer.Edit, Sent(new("a", 8, 12, StateSpanCategory.Exercise)));
+        (await OutcomeAsync())["a"].Should().Be((At(12), (string?)null));
+    }
+
+    [Fact]
+    public async Task AnEditedEnd_DoesNotMoveWithTheSpanThatEndedIt()
+    {
+        await SeedCaseAsync(SettleCases["a superseder moves later"]);
+        await WriteAsync(Writer.Edit, Sent(new("a", 8, 9.5)));
+
+        await WriteAsync(Writer.Edit, Sent(new("b", 11)));
+
+        (await OutcomeAsync())["a"].Should().Be((At(9.5), (string?)null));
+    }
+
+    /// <summary>
+    /// The settle ends the edited span at one that ended over two days ago, whose start the clamped editor
+    /// cannot read.
+    /// </summary>
+    [Fact]
+    public async Task ClampedMemberEdit_SettledBehindAHiddenSpan_IsAnsweredTheEndItSent()
+    {
+        var now = DateTime.UtcNow;
+        var hidden = Guid.NewGuid();
+        var edited = Guid.NewGuid();
+        await SeedAsync(
+            Legacy(hidden, "tt-hidden", now.AddDays(-3), now.AddDays(-2.5), null),
+            Legacy(edited, "tt-edited", now.AddHours(-2), null, null));
+
+        StateSpan? answered;
+        await using (var scope = _provider.CreateAsyncScope())
+            answered = await ClampedRepository(scope).UpdateStateSpanAsync(
+                "tt-edited", Sent("tt-edited", now.AddDays(-5), null), WriteOrigin.Live);
+
+        answered!.EndTimestamp.Should().BeNull();
+        answered.SupersededById.Should().BeNull();
+        var row = await ReadAsync(edited);
+        row.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
+        row.SupersededById.Should().Be(hidden);
+    }
+
+    /// <summary>
+    /// The neighbour ends where the moved span now starts. A clamped writer is given it only when that end is
+    /// inside the clamp's window, and an unclamped one always.
+    /// </summary>
+    [Theory]
+    [InlineData(true, -48, false)]
+    [InlineData(true, -2, true)]
+    [InlineData(false, -48, true)]
+    public async Task TheSettle_ReturnsTheNeighboursItsWriterCanRead(bool clamped, int movedToHours, bool returned)
+    {
+        var now = DateTime.UtcNow;
+        var older = Guid.NewGuid();
+        var superseder = Guid.NewGuid();
+        await SeedAsync(
+            Legacy(older, "tt-older", now.AddDays(-5), now.AddDays(-3), superseder),
+            Legacy(superseder, "tt-superseder", now.AddDays(-3), null, null));
+
+        await using var scope = _provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        if (clamped)
+            scope.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+        await using var ctx = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        var row = await ctx.StateSpans.SingleAsync(s => s.Id == superseder);
+        var settlement = new StateSpanSettlement(ctx, [row], new Dictionary<Guid, StateSpanEntity>());
+        row.StartTimestamp = now.AddHours(movedToHours);
+        settlement.Take(row, Sent("tt-superseder", row.StartTimestamp, null), SpanEndBy.Person);
+
+        var neighbours = await settlement.SaveAsync(ctx.SaveChangesAsync, CancellationToken.None);
+
+        neighbours.Select(s => s.Id).Should().Equal(returned ? [older] : Array.Empty<Guid>());
+        (await ReadAsync(older)).EndTimestamp.Should().BeCloseTo(now.AddHours(movedToHours), TimeSpan.FromMilliseconds(1));
+    }
+
+    private static DateTime? At(double? hours) => hours is { } h ? Origin.AddHours(h) : null;
+
+    private static StateSpan Sent(Written span) => new()
+    {
+        Id = span.Key,
+        OriginalId = span.Key,
+        Source = "connector",
+        Category = span.Category,
+        State = span.State,
+        StartTimestamp = Origin.AddHours(span.Start),
+        EndTimestamp = At(span.End),
+    };
+
+    private async Task SeedCaseAsync(SettleCase settle)
+    {
+        var ids = settle.Seeded.ToDictionary(s => s.Key, _ => Guid.CreateVersion7());
+        var rows = settle.Seeded.ToDictionary(s => s.Key, s => new StateSpanEntity
+        {
+            Id = ids[s.Key],
+            LegacyId = s.Key,
+            Source = s.Key == settle.CopyOfA ? "other" : "connector",
+            Category = s.Category,
+            State = s.State,
+            StartTimestamp = Origin.AddHours(s.Start),
+            EndTimestamp = At(s.End),
+            SupersededById = s.By is { } by ? ids[by] : null,
+            DeletedAt = s.Deleted ? Origin : null,
+        });
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync([.. rows.Values]);
+        if (settle.CopyOfA is { } copy)
+            await LinkAsync(rows["a"], rows[copy]);
+    }
+
+    /// <summary>
+    /// Removes the spans <see cref="TenantReaderData.SeedTenantAsync"/> gives the tenant, which carry no legacy
+    /// id and would succeed a case's spans.
+    /// </summary>
+    private async Task DeleteUnkeyedSpansAsync()
+    {
+        await using var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+        await seed.StateSpans.Where(s => s.LegacyId == null).ExecuteDeleteAsync();
+    }
+
+    private async Task WriteAsync(Writer writer, params StateSpan[] spans)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var repository = Repository(scope);
+        switch (writer)
+        {
+            case Writer.Upsert:
+                await repository.BulkUpsertAsync(spans, WriteOrigin.Live);
+                break;
+            case Writer.Fold:
+                (await repository.UpdateStateSpansAsync(spans, WriteOrigin.Live)).Should().NotContainNulls();
+                break;
+            case Writer.Rewrite:
+                (await repository.RewriteFromUpstreamAsync("connector", spans, WriteOrigin.Live)).Should().HaveCount(spans.Length);
+                break;
+            case Writer.Edit:
+                foreach (var span in spans)
+                    (await repository.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
+                break;
+        }
+    }
+
+    private async Task<Dictionary<string, (DateTime? End, string? By)>> OutcomeAsync()
+    {
+        await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+        var rows = await read.StateSpans.IncludingDeleted().AsNoTracking().ToListAsync();
+        var keys = rows.ToDictionary(s => s.Id, s => s.LegacyId!);
+        return rows.ToDictionary(s => s.LegacyId!, s => (s.EndTimestamp, s.SupersededById is { } by ? keys[by] : null));
     }
 
     private async Task<(StateSpanEntity Shown, StateSpanEntity Hidden)> SeedSuspensionEndedADayAgoAsync(
@@ -356,15 +798,32 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         (await ClampedRepository(scope).DeleteStateSpanAsync(id.ToString(), WriteOrigin.Live)).Should().NotBeEmpty();
     }
 
-    private StateSpanRepository ClampedRepository(AsyncServiceScope scope)
+    private static IRecordChangePublisher Publisher(List<StateSpan> announced)
+    {
+        var publisher = new Mock<IRecordChangePublisher>();
+        publisher
+            .Setup(p => p.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => announced.AddRange(
+                batch.Changes.SelectMany(c => c.Created.Concat(c.Updated)).OfType<StateSpan>()))
+            .Returns(Task.CompletedTask);
+        return publisher.Object;
+    }
+
+    private StateSpanRepository ClampedRepository(AsyncServiceScope scope, IRecordChangePublisher? changes = null)
+    {
+        scope.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+        return Repository(scope, changes);
+    }
+
+    private StateSpanRepository Repository(AsyncServiceScope scope, IRecordChangePublisher? changes = null)
     {
         TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
-        scope.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<StateSpanRepository>.Instance);
+            NullLogger<StateSpanRepository>.Instance,
+            changes);
     }
 
     private async Task<StateSpanEntity> ReadAsync(Guid id)
