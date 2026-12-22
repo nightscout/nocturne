@@ -1605,7 +1605,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     public Task<BulkWrite<TModel>> BulkCreateAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: false, ct);
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: false, replaced: [], ct);
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertAsync" />
     /// <remarks>
@@ -1616,7 +1616,37 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </remarks>
     public Task<BulkWrite<TModel>> BulkUpsertAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, ct);
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced: [], ct);
+
+    /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync" />
+    public Task<BulkWrite<TModel>> BulkUpsertReplacingAsync(
+        IEnumerable<TModel> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default)
+        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced, ct);
+
+    /// <remarks>
+    /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do
+    /// not depend on which of them its caller could read, and none is answered.
+    /// </remarks>
+    private static Task DeleteReplacedAsync(
+        NocturneDbContext ctx, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct) =>
+        ctx.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var deleted = 0;
+                foreach (var rows in replaced)
+                {
+                    var forms = LegacyKeyCase.LookupForms<TEntity>(rows.LegacyIds);
+                    deleted += await ctx.AuditedSoftDeleteAsync(
+                        ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId)),
+                        auditContext: null,
+                        rows.Reason,
+                        rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
+                        token);
+                }
+
+                return deleted;
+            },
+            ct);
 
     /// <summary>
     /// The body of <see cref="BulkCreateAsync"/> and <see cref="BulkUpsertAsync"/>. Virtual so a type
@@ -1632,7 +1662,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// or overwrites a writer that landed in between, as any two concurrent upserts may.
     /// </remarks>
     protected virtual async Task<BulkWrite<TModel>> BulkWriteAsync(
-        List<TModel> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<TModel> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
@@ -1644,6 +1675,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
                 promoted.Clear();
                 await BeginBulkWriteAsync(ctx, token);
+                if (replaced.Count > 0)
+                    await DeleteReplacedAsync(ctx, replaced, token);
                 var legacy = updateByLegacyId
                     ? await SplitLegacyIdUpdatesAsync(ctx, records, token)
                     : UpsertSplit.Empty(records.Select(ToEntity).ToList());
@@ -1675,7 +1708,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
                 return (upserts, toInsert);
             },
-            standsWithoutCheck: attempt => attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
+            standsWithoutCheck: attempt =>
+                replaced.Count == 0 && attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
             ct: ct);
 
         var (upserts, inserted) = written;

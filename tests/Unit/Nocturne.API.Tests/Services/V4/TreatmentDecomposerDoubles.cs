@@ -103,7 +103,8 @@ internal static partial class TreatmentDecomposerDoubles
         TimeProvider? time = null,
         ILogger<TreatmentDecomposer>? logger = null,
         IDeviceEventRepository? deviceEvents = null,
-        IDecomposedTreatmentKeys? keys = null)
+        IDecomposedTreatmentKeys? keys = null,
+        ICarbIntakeRepository? carbIntakes = null)
     {
         if (foods is null)
         {
@@ -119,7 +120,7 @@ internal static partial class TreatmentDecomposerDoubles
             keys: keys,
             bolus: new BolusRepository(contexts, dedup, audit, NullLogger<BolusRepository>.Instance),
             tempBasal: tempBasal ?? new TempBasalRepository(contexts, dedup, audit, NullLogger<TempBasalRepository>.Instance),
-            carbIntake: new CarbIntakeRepository(contexts, dedup, audit, NullLogger<CarbIntakeRepository>.Instance),
+            carbIntake: carbIntakes ?? new CarbIntakeRepository(contexts, dedup, audit, NullLogger<CarbIntakeRepository>.Instance),
             bgCheck: new BGCheckRepository(contexts, dedup, audit, NullLogger<BGCheckRepository>.Instance),
             note: new NoteRepository(contexts, dedup, audit, NullLogger<NoteRepository>.Instance),
             deviceEvent: deviceEvents ?? new DeviceEventRepository(

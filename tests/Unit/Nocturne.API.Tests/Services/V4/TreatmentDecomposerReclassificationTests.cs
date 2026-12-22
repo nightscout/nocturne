@@ -1,5 +1,8 @@
 using Nocturne.API.Tests.TestDoubles;
+using Castle.DynamicProxy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
@@ -8,11 +11,13 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.V4;
@@ -92,7 +97,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static Treatment PlainNote() => new()
     {
-        Id = "aaps-1", EventType = "Note", Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
+        Id = "aaps-1",
+        EventType = "Note",
+        Mills = At,
+        Notes = "Rhys (110%,1h)",
+        EnteredBy = "openaps://AndroidAPS",
     };
 
     private static Treatment EffectiveSwitch() => new()
@@ -144,7 +153,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_drop_that_committed_is_reported_when_a_later_span_drop_fails()
+    public async Task A_drop_that_fails_in_one_table_drops_from_none_and_a_resend_drops_them_all()
     {
         await DecomposeAsync(PlainNote());
         StoreSpan(new StateSpan
@@ -157,13 +166,69 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _statements.FailOn(s => s.StartsWith("UPDATE \"state_spans\"", StringComparison.Ordinal));
         _legacyReads.Models.Clear();
 
-        var reupload = () => DecomposeAsync(
-            new Treatment { Id = "aaps-1", EventType = "Correction Bolus", Mills = At, Insulin = 1 });
+        var reupload = () => DecomposeAsync(Reclassified("aaps-1"));
 
         await reupload.Should().ThrowAsync<InvalidOperationException>();
-        (await _context.Notes.CountAsync()).Should().Be(0, "the note's drop committed before the span drop failed");
-        _legacyReads.Models.Should().Contain(typeof(Nocturne.Core.Models.V4.Note));
-        _legacyReads.Models.Should().NotContain(typeof(StateSpan), "the span drop did not commit");
+        (await _context.Notes.CountAsync()).Should().Be(1, "the note goes only with the span");
+        (await _context.StateSpans.CountAsync()).Should().Be(1);
+        (await _context.Boluses.CountAsync()).Should().Be(1, "the replacement was stored before the drop");
+        _legacyReads.Models.Should().NotContain([typeof(Nocturne.Core.Models.V4.Note), typeof(StateSpan)], "no drop committed");
+
+        await DecomposeAsync(Reclassified("aaps-1"));
+
+        (await _context.Notes.CountAsync()).Should().Be(0);
+        (await _context.StateSpans.CountAsync()).Should().Be(0);
+        (await _context.Boluses.CountAsync()).Should().Be(1);
+        _legacyReads.Models.Should().Contain([typeof(Nocturne.Core.Models.V4.Note), typeof(StateSpan)]);
+    }
+
+    [Fact]
+    public async Task A_retype_whose_write_fails_keeps_what_the_treatment_held()
+    {
+        await DecomposeAsync(PlainNote());
+        _statements.FailOn(s => s.Contains("INSERT INTO \"boluses\"", StringComparison.Ordinal));
+        _published.Batches.Clear();
+
+        var reupload = () => DecomposeAsync(Reclassified("aaps-1"));
+
+        await reupload.Should().ThrowAsync<Exception>();
+        (await DeletedRowsAsync()).Should().Be(0);
+        (await _context.Notes.CountAsync()).Should().Be(1);
+        _published.Batches.Should().BeEmpty();
+    }
+
+    /// <summary>The half that was to take the meal's carbs over is refused, so the meal keeps them.</summary>
+    [Fact]
+    public async Task A_split_whose_carbs_are_refused_leaves_the_meal_its_carbs()
+    {
+        await DecomposeAsync(new Treatment { Id = "meal-1", EventType = "Meal Bolus", Mills = At, Insulin = 2, Carbs = 30 });
+        var carbs = new ProxyGenerator().CreateInterfaceProxyWithTarget<ICarbIntakeRepository>(
+            new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance), new RefusesReplacements());
+        var decomposer = TreatmentDecomposerDoubles.Stored(
+            _factory, _dedup, _audit, stateSpans: _stateSpans.Object, carbIntakes: carbs);
+
+        var result = await decomposer.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "meal-1", EventType = "Meal Bolus", Mills = At, Insulin = 3 },
+            new Treatment { Id = "meal-1-carbs", PreBolusMealId = "meal-1", EventType = "Meal Bolus", Mills = At + 900_000, Carbs = 30 },
+        ], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(1);
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.SingleAsync()).Insulin.Should().Be(3);
+        (await _context.CarbIntakes.SingleAsync()).LegacyId.Should().Be("meal-1");
+    }
+
+    private sealed class RefusesReplacements : IInterceptor
+    {
+        public void Intercept(IInvocation invocation)
+        {
+            if (invocation.Method.Name == nameof(ICarbIntakeRepository.BulkUpsertReplacingAsync))
+                throw new DbUpdateException(
+                    "refused", new PostgresException("value too long for type character varying(255)", "ERROR", "ERROR", "22001"));
+
+            invocation.Proceed();
+        }
     }
 
     [Fact]
@@ -205,7 +270,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "aaps-1", EventType = eventType, Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
+            Id = "aaps-1",
+            EventType = eventType,
+            Mills = At,
+            Notes = "Rhys (110%,1h)",
+            EnteredBy = "openaps://AndroidAPS",
         });
         _published.Batches.Clear();
 
@@ -248,8 +317,12 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = originalId, Source = source,
-            Category = nameof(StateSpanCategory.Override), State = "Custom",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = originalId,
+            Source = source,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
             SupersededById = supersededBy,
         };
@@ -259,9 +332,15 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static LinkedRecordEntity Link(Guid canonical, Guid recordId, bool isPrimary) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, CanonicalId = canonical,
-        RecordType = RecordTypeKeys.Key(RecordType.StateSpan), RecordId = recordId,
-        SourceTimestamp = At, DataSource = "aaps", IsPrimary = isPrimary, SysCreatedAt = DateTime.UtcNow,
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantId,
+        CanonicalId = canonical,
+        RecordType = RecordTypeKeys.Key(RecordType.StateSpan),
+        RecordId = recordId,
+        SourceTimestamp = At,
+        DataSource = "aaps",
+        IsPrimary = isPrimary,
+        SysCreatedAt = DateTime.UtcNow,
     };
 
     private static Treatment Reclassified(string id) =>
@@ -282,7 +361,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "ps-1", EventType = "Profile Switch", Mills = At, Profile = "Weekend", Duration = 0,
+            Id = "ps-1",
+            EventType = "Profile Switch",
+            Mills = At,
+            Profile = "Weekend",
+            Duration = 0,
             ProfileJson = """{"units":"mmol","dia":5,"basal":[{"time":"00:00","timeAsSeconds":0,"value":0.9}]}""",
         });
 
@@ -337,14 +420,20 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         // A meal stored before meals were decomposed by content: a 0 U bolus beside the carbs
         _context.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 0,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Insulin = 0,
             CorrelationId = Guid.CreateVersion7(),
         });
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 60,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Carbs = 60,
             CorrelationId = Guid.CreateVersion7(),
         });
         await _context.SaveChangesAsync();
@@ -438,8 +527,12 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         _context.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "syn-temp-basal",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Rate = 1.25, Origin = "Algorithm",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "syn-temp-basal",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Rate = 1.25,
+            Origin = "Algorithm",
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();

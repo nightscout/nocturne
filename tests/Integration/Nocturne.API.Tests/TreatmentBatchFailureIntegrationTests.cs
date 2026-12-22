@@ -147,6 +147,65 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             .Which.GetProperty("reason").GetString().Should().StartWith("A text value is longer than Nocturne can store");
     }
 
+    [Fact]
+    public async Task A_refused_retype_keeps_the_stored_dose_and_an_accepted_one_beside_it_leaves_only_the_new_record()
+    {
+        const string refused = "6a1f00000000000000000e01";
+        const string accepted = "6a1f00000000000000000e02";
+        static string At(string id) => id == refused ? "2026-09-30T04:00:00.000Z" : "2026-09-30T06:00:00.000Z";
+        static object Bolus(string id) =>
+            new { _id = id, eventType = "Correction Bolus", insulin = 1.5, created_at = At(id) };
+        static object Note(string id, string? syncIdentifier) =>
+            new { _id = id, eventType = "Note", notes = "re-typed", syncIdentifier, created_at = At(id) };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { Bolus(refused), Bolus(accepted) }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/treatments", new[] { Note(refused, new string('s', 300)), Note(accepted, null) });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var echoed = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        echoed.Select(e => e.TryGetProperty(TreatmentEcho.RefusalMember, out _)).Should().Equal(true, false);
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.Set<BolusEntity>().Select(b => b.LegacyId).ToListAsync()).Should().Equal(refused);
+            (await db.Set<NoteEntity>().Select(n => n.LegacyId).ToListAsync()).Should().Equal(accepted);
+        }
+
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { Note(refused, null) }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        (await after.Set<BolusEntity>().CountAsync()).Should().Be(0);
+        (await after.Set<NoteEntity>().Select(n => n.LegacyId).ToListAsync()).Should().BeEquivalentTo([refused, accepted]);
+    }
+
+    /// <summary>
+    /// A dose the same batch stores for another source is linked to the row a re-type drops, and stays.
+    /// </summary>
+    [Fact]
+    public async Task A_retype_does_not_take_a_matching_dose_the_same_batch_stored()
+    {
+        const long at = 1_790_100_000_000;
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var store = scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>();
+        await store.DecomposeBatchAsync(
+            [new Treatment { Id = "retyped-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "aaps" }],
+            WriteOrigin.Live);
+
+        await store.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "retyped-dose", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "aaps" },
+            new Treatment { Id = "other-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "loop" },
+        ], WriteOrigin.Live);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var kept = await db.Set<BolusEntity>().SingleAsync();
+        kept.LegacyId.Should().Be("other-dose");
+        (await db.LinkedRecords.Where(l => l.RecordId == kept.Id).Select(l => l.IsPrimary).ToListAsync()).Should().Equal(true);
+    }
+
     private async Task<List<JsonElement>> RejectedUploadsAsync() =>
         (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v4/rejected-uploads"))
             .GetProperty("data").EnumerateArray().ToList();

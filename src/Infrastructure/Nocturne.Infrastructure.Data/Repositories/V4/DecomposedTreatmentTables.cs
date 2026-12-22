@@ -109,6 +109,13 @@ public abstract class DecomposedTreatmentTable(Type model)
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, CancellationToken ct);
 
+    /// <summary>
+    /// The ids of <paramref name="legacyIds"/>, as <see cref="LegacyIdCase.Stored"/> holds them, whose row is in a
+    /// duplicate group with one of the rows <paramref name="rowIds"/>.
+    /// </summary>
+    public abstract Task<IReadOnlySet<string>> GroupedWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct);
+
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
@@ -194,6 +201,23 @@ internal sealed class DecomposedTreatmentTable<T>(
     {
         var rows = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
         return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), ct: ct);
+    }
+
+    public override async Task<IReadOnlySet<string>> GroupedWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct)
+    {
+        if (rowIds.Length == 0 || DuplicateGroupPrimaries.RecordTypeOf<T>() is not { } recordType)
+            return new HashSet<string>();
+
+        await db.PlanForEachArrayAsync(Math.Max(legacyIds.Length, rowIds.Length), ct);
+        var key = RecordTypeKeys.Key(recordType);
+        var links = db.LinkedRecords.AsNoTracking().Where(l => l.RecordType == key);
+        var grouped = await (
+            from row in Under(db, legacyIds)
+            join own in links on row.Id equals own.RecordId
+            join other in links.Where(l => rowIds.Contains(l.RecordId)) on own.CanonicalId equals other.CanonicalId
+            select row.LegacyId).Distinct().ToListAsync(ct);
+        return grouped.Select(id => LegacyIdCase.Stored(id)!).ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task<DuplicateDelete> CopiesAsync(

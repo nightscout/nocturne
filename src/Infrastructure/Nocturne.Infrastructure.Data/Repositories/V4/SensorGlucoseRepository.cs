@@ -479,9 +479,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     protected override async Task<BulkWrite<SensorGlucose>> BulkWriteAsync(
-        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
-        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, ct);
+        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
