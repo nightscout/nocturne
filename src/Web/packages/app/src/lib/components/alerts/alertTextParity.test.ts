@@ -106,9 +106,7 @@ describe("the app's and the bot's alert text", () => {
         expect(
           forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
           setting
-        ).toBe(
-          `This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`
-        );
+        ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`);
       }
     }
   );
