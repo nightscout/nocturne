@@ -124,6 +124,21 @@ describe("CurrentBGDisplay", () => {
     }
   );
 
+  it("shows the reading a document came with, and speaks none until the page has read it", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.InRange };
+    store.currentReadingLoaded = false;
+    try {
+      render(CurrentBGDisplay, { showPills: false });
+
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      await expect.element(page.getByRole("status")).toHaveTextContent("");
+    } finally {
+      store.currentReadingLoaded = true;
+    }
+  });
+
   it("speaks nothing while the server has not classified the reading", async () => {
     await page.viewport(1280, 900);
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);

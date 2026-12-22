@@ -108,18 +108,28 @@ public class MemberInviteController : ControllerBase
                 return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
         }
 
-        var created = await _memberInviteService.CreateInviteAsync(
-            _tenantAccessor.TenantId,
-            subjectId.Value,
-            ceiling.Scopes,
-            request.RoleIds,
-            accessEndsAt,
-            HttpContext.PublicSiteOrigin(),
-            request.DirectPermissions,
-            request.Label,
-            request.ExpiresInDays,
-            request.MaxUses,
-            limitTo24Hours);
+        MemberInviteOutcome created;
+        try
+        {
+            created = await _memberInviteService.CreateInviteAsync(
+                _tenantAccessor.TenantId,
+                subjectId.Value,
+                ceiling.Scopes,
+                request.RoleIds,
+                accessEndsAt,
+                HttpContext.PublicSiteOrigin(),
+                HttpContext.MemberCaller(),
+                request.DirectPermissions,
+                request.Label,
+                request.ExpiresInDays,
+                request.MaxUses,
+                limitTo24Hours);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersInvite, () => CreateInvite(request, time));
+        }
+
         return created.Refusal switch
         {
             null => StatusCode(StatusCodes.Status201Created, created.Invite),
@@ -195,7 +205,17 @@ public class MemberInviteController : ControllerBase
         if (await _members.FindMemberAsync(_tenantAccessor.TenantId, subjectId, ct) is { } read && !judge.Allows(read))
             return judge.Refusal!;
 
-        var result = await _tenantService.RemoveMemberAsync(_tenantAccessor.TenantId, subjectId, judge.Allows, ct);
+        MemberRemovalResult result;
+        try
+        {
+            result = await _tenantService.RemoveMemberAsync(
+                _tenantAccessor.TenantId, subjectId, judge.Allows, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersManage, () => RemoveMember(subjectId, ct));
+        }
+
         if (result.Ok)
             return NoContent();
         if (result.AccessFromTeam)
@@ -662,7 +682,19 @@ public class MemberInviteController : ControllerBase
         if (!judge.Allows(new MemberChangeBasis(member, addedPermissions, at ?? DateTime.UtcNow)))
             return judge.Refusal!;
 
-        switch (await _tenantService.ChangeMemberAsync(tenantId, member.Id, change, at, judge.Allows, ct))
+        OwnerGuardedChange changed;
+        try
+        {
+            changed = await _tenantService.ChangeMemberAsync(
+                tenantId, member.Id, change, at, judge.Allows, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(
+                lowered, Scope.MembersManage, () => ApplyMemberUpdateAsync(id, request, publicAccessCache, at, ct));
+        }
+
+        switch (changed)
         {
             case OwnerGuardedChange.NotAllowed:
                 return judge.Refusal!;
@@ -758,8 +790,18 @@ public class MemberInviteController : ControllerBase
             RemovedRoleIds = held.Where(role => role != caretaker).ToList(),
             AddedRoleIds = held.Contains(caretaker) ? [] : [caretaker],
         };
-        return await _tenantService.ChangeMemberAsync(
-                tenantId, member.Id, change, at: null, basis => judge.Allows(basis.Member), ct) switch
+        OwnerGuardedChange changed;
+        try
+        {
+            changed = await _tenantService.ChangeMemberAsync(
+                tenantId, member.Id, change, at: null, basis => judge.Allows(basis.Member), HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, requiredScope: null, () => StepDown(ct));
+        }
+
+        return changed switch
         {
             OwnerGuardedChange.NotAllowed => judge.Refusal!,
             OwnerGuardedChange.NotFound => NotFound(),

@@ -191,9 +191,9 @@ public static class ActivityStateSpanMapper
                 ?? activity.Type ?? category.ToString().ToLowerInvariant(),
             StartTimestamp = activity.Mills.ToUtcDateTime(),
             EndTimestamp = CalculateEndTimestamp(activity),
-            // DataSource is the connector a resume watermark is scoped by; EnteredBy is the
-            // uploader name, and stays the fallback for activities posted through the v1 API.
-            Source = activity.DataSource ?? activity.EnteredBy,
+            // The source scopes a resume watermark and decides who may claim the span. EnteredBy is
+            // a name anyone may type, so it is kept in the metadata only.
+            Source = activity.DataSource,
             OriginalId = activity.Id,
             Metadata = BuildMetadata(activity)
         };

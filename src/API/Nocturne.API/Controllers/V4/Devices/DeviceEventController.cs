@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -91,7 +90,6 @@ public class DeviceEventController(
     /// <param name="eventType">Optional filter to restrict results to events of any of these types.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<DeviceEvent>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<DeviceEvent>>> GetAll(

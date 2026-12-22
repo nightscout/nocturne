@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
@@ -207,11 +208,11 @@ internal static class TeamReasonWrites
     /// <inheritdoc cref="TenantMembershipRepository.LockRoleEditAsync"/>
     public static Task<TenantRoleUpdate> EditRoleAsync(
         INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid roleId,
-        TenantRoleEdit edit, Guid? editorSubjectId, DateTime now, CancellationToken ct) =>
+        TenantRoleEdit edit, CallerStanding? editor, DateTime now, CancellationToken ct) =>
         RunAsync(
             "role edit",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            (unit, token) => TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editorSubjectId, now, token),
+            (unit, token) => TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editor, now, token),
             grantRevocation, now, ct);
 
     /// <summary>

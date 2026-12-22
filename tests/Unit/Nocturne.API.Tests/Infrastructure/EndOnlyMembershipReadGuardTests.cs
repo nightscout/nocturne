@@ -59,6 +59,8 @@ public class EndOnlyMembershipReadGuardTests
             "which reasons the member list's note on a lifted limit names, not whether the row is a member",
         [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.DirectInForce"] =
             "whether the direct reason itself is in force, so a person is not let in directly twice and an invite gives no more than its maker holds; access checks keep IsMemberAsync",
+        [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.MembershipRow.FactsUnderLocks"] =
+            "each reason's own end, which sums a due row as its recompute would, under locks a recompute would take its own out of order with",
         [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.ListSourcesOfSubjectAsync"] =
             "which reasons in force say where a live membership comes from, for a People query's source filter, not whether the row is a member",
         [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.StageSetTeamReasonAsync"] =

@@ -91,6 +91,7 @@ public class MemberInviteService : IMemberInviteService
         List<Guid> roleIds,
         DateTime? accessEndsAt,
         string baseUrl,
+        CallerStanding? maker,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
@@ -134,6 +135,7 @@ public class MemberInviteService : IMemberInviteService
                 maxUses,
                 now,
                 accessEndsAt),
+            maker,
             CancellationToken.None);
         if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
             throw new InputRefusedException(AccessEndRequest.OwnerDetail);
@@ -261,6 +263,7 @@ public class MemberInviteService : IMemberInviteService
                         throw new RefusedCommitException<AcceptMemberInviteResult>(
                             claim == MemberInviteClaim.Exhausted ? Exhausted : Revoked);
                 },
+                caller: null,
                 CancellationToken.None);
         }
         catch (RefusedCommitException<AcceptMemberInviteResult> refused)

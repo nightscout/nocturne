@@ -2,6 +2,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
@@ -14,7 +15,6 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -51,7 +51,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private readonly Mock<IPatientRecordRepository> _patient = new();
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
     private readonly Mock<ITrackerRepository> _trackers = new();
-    private readonly Mock<INotificationV1Service> _notifications = new();
+    private readonly Mock<IEngineAlarmRelay> _alarms = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private StateSpan[] _spans = [];
     private bool _newestCycleReadFails;
@@ -141,7 +141,8 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         };
 
     private async Task<V4SummaryResponse> SummaryAsync(
-        IBasalSegmentService? segments = null, bool isShare = false, bool includePredictions = false)
+        IBasalSegmentService? segments = null, bool isShare = false, bool includePredictions = false,
+        SummaryAlarmViewer? alarmViewer = null)
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
@@ -168,14 +169,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             delivery,
             CurrentBasalReaders.Over(delivery, _aps.Object, isShare),
             _trackers.Object,
-            _notifications.Object,
+            _alarms.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);
 
-        return await service.GetSummaryAsync(includePredictions: includePredictions);
+        return await service.GetSummaryAsync(includePredictions: includePredictions, alarmViewer: alarmViewer);
     }
 
     private InsulinDeliveryReader Delivery(TimeProvider time, IBasalSegmentService? segments) =>
@@ -444,16 +445,18 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         cycle.PredictedIobJson = "[120,118]";
         _cycles.Add(cycle);
 
-        var summary = await SummaryAsync(segments.Object, isShare: true, includePredictions: true);
+        var summary = await SummaryAsync(
+            segments.Object, isShare: true, includePredictions: true, alarmViewer: new SummaryAlarmViewer(null));
 
         summary.Basal!.Rate.Should().Be(1.4);
         summary.Loop.Should().NotBeNull();
         summary.Trackers.Should().BeEmpty();
         summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeFalse();
         summary.Predictions.Should().BeNull();
         segments.VerifyNoOtherCalls();
         _trackers.VerifyNoOtherCalls();
-        _notifications.VerifyNoOtherCalls();
+        _alarms.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -918,5 +921,51 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.IobDetail.Should().BeNull();
         summary.CobKnown.Should().BeFalse();
         summary.CobDetail.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheAlarm_IsReadForTheCaller()
+    {
+        var viewer = Guid.NewGuid();
+        var alarm = new V4AlarmState { Level = 1, Message = "High" };
+        _alarms.Setup(a => a.DisplayedAlarmAsync(viewer, It.IsAny<CancellationToken>())).ReturnsAsync(alarm);
+
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(viewer));
+
+        summary.Alarm.Should().BeSameAs(alarm);
+        summary.AlarmKnown.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task WithNoAlarm_TheAlarmIsKnownToBeNone()
+    {
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(null));
+
+        summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ACallerWhoMayNotReadAlerts_CausesNoReadOfThem()
+    {
+        var summary = await SummaryAsync();
+
+        summary.AlarmKnown.Should().BeFalse();
+        _alarms.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AFailedReadOfTheAlerts_LeavesTheAlarmUnknownAndTheRestServed()
+    {
+        _temps.Add(Temp(10, 20, 1.4));
+        _alarms
+            .Setup(a => a.DisplayedAlarmAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(null));
+
+        summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeFalse();
+        summary.Basal!.Rate.Should().Be(1.4);
     }
 }

@@ -407,7 +407,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet("settings")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<TherapySettings>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<TherapySettings>>> GetTherapySettings(
@@ -452,7 +451,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("settings/by-name/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<TherapySettings>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<TherapySettings>>> GetTherapySettingsByName(
         string profileName,
@@ -468,7 +466,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("settings/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TherapySettings>> GetTherapySettingsById(
@@ -591,7 +588,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("basal/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<BasalSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<BasalSchedule>>> GetBasalSchedulesByName(
         string profileName,
@@ -607,7 +603,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("basal/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BasalSchedule>> GetBasalScheduleById(
@@ -705,7 +700,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("carb-ratio/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<CarbRatioSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<CarbRatioSchedule>>> GetCarbRatioSchedulesByName(
         string profileName,
@@ -721,7 +715,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("carb-ratio/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CarbRatioSchedule>> GetCarbRatioScheduleById(
@@ -806,7 +799,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("sensitivity/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<SensitivitySchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<SensitivitySchedule>>> GetSensitivitySchedulesByName(
         string profileName,
@@ -914,7 +906,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("target-range/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<TargetRangeSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<TargetRangeSchedule>>> GetTargetRangeSchedulesByName(
         string profileName,

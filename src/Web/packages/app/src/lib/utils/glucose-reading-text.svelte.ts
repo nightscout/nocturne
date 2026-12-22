@@ -45,6 +45,9 @@ function announcementOf(reading: string, direction: string, range: string | unde
  *
  * @param glucose The reading: its value in mg/dL, its direction in either spelling, its status.
  * @param units The units the surface shows the value in.
+ * @param current Whether the reading is current and the page has read it itself. A live region that
+ *   arrives with its text already in it is not spoken, so the reading a document came with is left
+ *   out until then.
  */
 export function glucoseReadingText(
   glucose: {

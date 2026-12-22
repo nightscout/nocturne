@@ -15,6 +15,7 @@
   import type { ChartLabels } from "./labels.js";
   import type { GlucoseRangePalette } from "./colors.js";
   import type { PredictionOptions } from "./options.js";
+  import { plotHoverTime } from "./marker-hover.js";
   import { forecastFor } from "./predictions.js";
   import { hourTicks } from "./view/axis-ticks.js";
 
@@ -201,7 +202,7 @@
   {#if view.dataLoaded}
     <Chart
       data={view.hoverGlucoseData}
-      x={(d) => d.time}
+      x={(d) => plotHoverTime(view, d)}
       y="sgv"
       xScale={scaleTime()}
       xDomain={[chartXDomain.from, chartXDomain.to]}

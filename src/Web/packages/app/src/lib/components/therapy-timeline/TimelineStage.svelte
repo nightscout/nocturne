@@ -59,7 +59,8 @@
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
-    thresholds: GlucoseThresholds;
+    /** Null while they are not known: the glucose lane then draws no range and one neutral colour. */
+    thresholds: GlucoseThresholds | null;
     onSelectChange?: (mills: number) => void;
   }
 
@@ -468,17 +469,33 @@
           xDomain={stageWindow}
           yDomain={[0, glucoseMax]}
           bands={[
+            ...(thresholds
+              ? [
+                  {
+                    key: "range",
+                    points: [
+                      { t: from, low: thresholds.low, high: thresholds.high },
+                      { t: to, low: thresholds.low, high: thresholds.high },
+                    ],
+                    class: "fill-glucose-in-range/10",
+                  },
+                ]
+              : []),
             {
-              key: "range",
-              points: [
-                { t: from, low: thresholds.low, high: thresholds.high },
-                { t: to, low: thresholds.low, high: thresholds.high },
-              ],
-              class: "fill-glucose-in-range/10",
+              key: "spread",
+              points: trace,
+              class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
-            { key: "spread", points: trace, class: "fill-glucose-in-range/25" },
           ]}
-          lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
+          lines={[
+            {
+              key: "average",
+              points: trace,
+              class: thresholds
+                ? "stroke-glucose-in-range stroke-2"
+                : "stroke-muted-foreground stroke-2",
+            },
+          ]}
           axisFormat={(v) => bgText(v)}
         />
       {:else if trace.length <= 1}

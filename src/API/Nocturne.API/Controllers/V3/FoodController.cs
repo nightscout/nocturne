@@ -91,7 +91,7 @@ public class FoodController : BaseV3Controller<Food>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -303,6 +303,7 @@ public class FoodController : BaseV3Controller<Food>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(500)]
@@ -323,6 +324,9 @@ public class FoodController : BaseV3Controller<Food>
 
         if (food == null)
             return await FoodMissingAsync(id, cancellationToken);
+
+        if (DocumentNotModified(food.SrvModified) is { } notModified)
+            return notModified;
 
         var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)

@@ -215,6 +215,24 @@ describe("therapy timeline stage", () => {
     expect(onSelectChange).toHaveBeenCalledWith(changeAt);
   });
 
+  it("draws no glucose range and one neutral trace while the thresholds are not known", async () => {
+    // Without targets the glucose lane is the only one the range colours could come from.
+    const props = stageProps({ thresholds: null });
+    props.lanes.targets = [];
+    const screen = render(TimelineStage, props);
+
+    await expect.element(screen.getByText("Glucose", { exact: true })).toBeInTheDocument();
+    await expect
+      .poll(() => screen.container.querySelector("path.stroke-muted-foreground"))
+      .not.toBeNull();
+    expect(screen.container.querySelector('path[class*="glucose-in-range"]')).toBeNull();
+
+    await screen.rerender({ thresholds });
+    await expect
+      .poll(() => screen.container.querySelectorAll('path[class*="glucose-in-range"]').length)
+      .toBeGreaterThanOrEqual(3);
+  });
+
   it("reads the values of every lane at the pointer", async () => {
     const screen = render(TimelineStage, stageProps());
     const group = screen.getByRole("group", { name: "Therapy timeline lanes" });

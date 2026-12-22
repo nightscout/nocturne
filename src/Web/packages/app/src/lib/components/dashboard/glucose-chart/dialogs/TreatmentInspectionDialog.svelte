@@ -1,6 +1,6 @@
 <script lang="ts">
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio, bgText, typedPercent } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -48,8 +48,8 @@
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
     glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
     hasDeliveryContext: boolean;
     onClose: () => void;
@@ -76,8 +76,7 @@
     cobMissingSettings = [],
     glucoseValue,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     hasGlucoseContext,
     hasDeliveryContext,
     onClose,
@@ -309,8 +308,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={15 * 60 * 1000}
       afterMs={3 * 60 * 60 * 1000}
       label={chartLabel}

@@ -504,6 +504,72 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         return await GetOkAsync(viewer, $"/api/v4/clockfaces/{id}/data");
     }
 
+    [Fact]
+    public async Task A_firing_alert_reaches_a_reader_of_alerts_and_neither_a_share_nor_another_token()
+    {
+        await SeedFiringAsync(DateTime.UtcNow.AddMinutes(-5));
+        using var reader = await CreateTokenClientAsync(Scope.AlertsRead);
+        using var without = await CreateTokenClientAsync(Scope.GlucoseRead);
+        using var share = await CreateShareClientAsync(true, Scope.GlucoseRead, Scope.AlertsRead);
+
+        var served = await GetOkAsync(reader, Summary);
+
+        using var _ = new AssertionScope();
+        served.GetProperty("alarmKnown").GetBoolean().Should().BeTrue();
+        served.GetProperty("alarm").GetProperty("message").GetString().Should().Be(FiringRule);
+        served.GetProperty("alarm").GetProperty("level").GetInt32().Should().Be(1);
+        served.GetProperty("alarm").GetProperty("isSilenced").GetBoolean().Should().BeFalse();
+        foreach (var body in new[] { await GetOkAsync(without, Summary), await GetOkAsync(share, Summary) })
+        {
+            Absent(body, "alarm").Should().BeTrue();
+            body.GetProperty("alarmKnown").GetBoolean().Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task An_alert_open_for_longer_than_24_hours_reaches_a_clamped_guest()
+    {
+        await SeedFiringAsync(DateTime.UtcNow.AddHours(-30));
+        using var guest = await CreateGuestClientAsync(false, Scope.GlucoseRead, Scope.AlertsRead);
+
+        (await GetOkAsync(guest, Summary)).GetProperty("alarm").GetProperty("message").GetString().Should().Be(FiringRule);
+    }
+
+    [Fact]
+    public async Task A_members_mute_silences_the_alarm_for_that_member_alone()
+    {
+        var excursionId = await SeedFiringAsync(DateTime.UtcNow.AddMinutes(-5));
+        await SeedAsync(new AlertExcursionMuteEntity
+        {
+            Id = Guid.CreateVersion7(),
+            SubjectId = Fixture.OwnerSubjectId,
+            AlertExcursionId = excursionId,
+        });
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        using var other = await CreateTokenClientAsync(Scope.AlertsRead);
+
+        var muted = await GetOkAsync(owner, Summary);
+        var sounding = await GetOkAsync(other, Summary);
+
+        using var _ = new AssertionScope();
+        muted.GetProperty("alarm").GetProperty("isSilenced").GetBoolean().Should().BeTrue();
+        sounding.GetProperty("alarm").GetProperty("isSilenced").GetBoolean().Should().BeFalse();
+    }
+
+    private const string FiringRule = "Evening high";
+
+    private async Task<Guid> SeedFiringAsync(DateTime startedAt)
+    {
+        var rule = await AuthTestHelpers.SeedAlertRuleAsync(Fixture, Fixture.TenantId, FiringRule);
+        var (excursionId, _) = await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, Fixture.TenantId, rule);
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await conn.ExecuteAsync(
+            "UPDATE alert_excursions SET started_at = @at WHERE id = @id", ("at", startedAt), ("id", excursionId));
+        return excursionId;
+    }
+
     private const string UploaderDevice = "an-uploaders-phone";
 
     /// <summary>The basal the owner and a share of treatments and devices are served, each null when unknown.</summary>
