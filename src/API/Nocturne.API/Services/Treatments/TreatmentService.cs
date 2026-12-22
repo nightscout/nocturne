@@ -5,6 +5,7 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -357,11 +358,11 @@ internal class TreatmentService : ITreatmentService
     /// treatment the create deleted (<see cref="StoredTreatment.Deleted"/>) is announced as a delete.
     /// </summary>
     /// <param name="stored">What the create stored.</param>
-    /// <param name="hidden">
-    /// The records it left as copies reads hide. Write-back is told of a hidden copy as of any other treatment;
+    /// <param name="linked">
+    /// The records it linked as copies. Write-back is told of a hidden copy as of any other treatment;
     /// a client is told only of what they changed of the treatments reads serve (<see cref="ServedChangesAsync"/>).
     /// </param>
-    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, ILookup<Type, Guid>? hidden = null)
+    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, LinkedCopies? linked = null)
     {
         foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
             await _events.OnDeletedAsync(deleted.Created, CancellationToken.None);
@@ -376,10 +377,10 @@ internal class TreatmentService : ITreatmentService
         for (var i = 0; i < stored.Count; i++)
         {
             var created = stored[i].Created;
-            if (readBack is not null && readBack[i] is null)
+            if (readBack is not null && readBack.Served[i] is null)
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
-            var read = readBack?[i];
+            var read = readBack?.Served[i];
             var announced = read ?? created;
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
@@ -388,20 +389,22 @@ internal class TreatmentService : ITreatmentService
                 updated.Add(announced);
         }
 
-        var unshown = hidden is null
+        var unshown = linked is null
             ? []
-            : stored.Where((s, i) => s.NamedBy is { } row && !IsShownBy(row, readBack?[i])).Select(s => s.NamedBy!.Value).ToHashSet();
+            : stored.Where((s, i) => s.NamedBy is { } row
+                    && (!IsShownBy(row, readBack?.Served[i]) || readBack?.BesideCopies.Contains(row.Id) == true))
+                .Select(s => s.NamedBy!.Value).ToHashSet();
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
-        if (hidden is null || (hidden.Count == 0 && unshown.Count == 0))
+        if (linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0))
         {
             await _events.OnServedChangedAsync(inserted, reuploads, CancellationToken.None);
         }
         else
         {
             var changes = await ServedChangesAsync(
-                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], hidden, unshown);
+                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], linked, unshown);
             await _events.OnServedChangedAsync(
                 [.. changes.Where(c => c.Created).Select(c => c.Served)],
                 [.. changes.Where(c => !c.Created).Select(c => c.Served)],
@@ -422,28 +425,31 @@ internal class TreatmentService : ITreatmentService
         read is not null && (read.RecordId is not { } shown || shown == row.Id || read.Id != row.Id.ToString());
 
     /// <summary>
-    /// What a client is told of a create that left records as copies reads hide, each treatment once:
+    /// What a client is told of a write that linked records as copies or wrote over some, each treatment once:
     /// <paramref name="announced"/>, but for the treatments a record of a duplicate group names, whose changes the
     /// store reads.
     /// </summary>
     /// <remarks>
-    /// When no read shows the writer the group of a hidden copy, because the writer's history clamp hides it or the
-    /// read failed, the copy is not sent: clients hold the group already, and sent under its own id the copy would
-    /// count as a second dose. The records written beside it that are not hidden are sent as the write left them.
+    /// When no read shows the writer the group a record joined, because the writer's history clamp hides it or the
+    /// read failed, the record is not sent, whether it is a hidden copy or took the group over: clients hold the
+    /// group already, and sent under its own id the record would count as a second dose. The records written beside
+    /// it that joined none are sent as the write left them.
     /// </remarks>
     private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
-        IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, ILookup<Type, Guid> hidden,
+        IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, LinkedCopies linked,
         IReadOnlySet<StoredTreatmentRow> unshown)
     {
         var insertedRows = stored.SelectMany(s => s.InsertedRows).ToHashSet();
         var updatedRows = stored.SelectMany(s => s.UpdatedRows).ToHashSet();
-        var hiddenRows = hidden.SelectMany(ids => ids).ToHashSet();
+        var hiddenRows = linked.Hidden.SelectMany(ids => ids).ToHashSet();
         var readFailed = false;
         ServedCopies copies;
         try
         {
             copies = await _store.ReadServedCopiesAsync(
-                new CopyWrite(hidden, insertedRows, updatedRows, unshown.ToLookup(row => row.Model, row => row.Id)),
+                new CopyWrite(
+                    linked, insertedRows, updatedRows, unshown.ToLookup(row => row.Model, row => row.Id),
+                    [.. stored.SelectMany(s => s.RemovedCarbs)]),
                 CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -451,7 +457,7 @@ internal class TreatmentService : ITreatmentService
             _logger.LogWarning(
                 ex, "The duplicate groups of {Count} treatment records could not be read",
                 hiddenRows.Union(unshown.Select(row => row.Id)).Count());
-            copies = new ServedCopies(new HashSet<Guid>(), []);
+            copies = new ServedCopies(new HashSet<Guid>(), [], linked.Joined.SelectMany(ids => ids).ToHashSet());
             readFailed = true;
         }
 
@@ -473,25 +479,35 @@ internal class TreatmentService : ITreatmentService
                 return [change];
             if (copies.Records.Contains(row.Id))
                 return [];
-            if (hiddenRows.Contains(row.Id)
-                || (unshown.Contains(row) && treatment.Records.Any(record => hiddenRows.Contains(record.Id))))
-                return LegacyTreatmentTables
-                    .AssembleWritten([.. treatment.Records.Where(r => !hiddenRows.Contains(r.Id) && !copies.Records.Contains(r.Id))])
-                    .Select(served => new ServedChange(served, served.RecordId is { } id && insertedRows.Contains(id)));
-            return [readFailed && IsHeld(treatment, row, change) ? change with { Created = false } : change];
+            var partHidden = hiddenRows.Contains(row.Id)
+                || (unshown.Contains(row) && treatment.Records.Any(record => hiddenRows.Contains(record.Id)));
+            if (!partHidden && readFailed && IsHeld(treatment, row, change))
+                return [change with { Created = false }];
+            if (!partHidden && !copies.Unread.Contains(row.Id)
+                && !(IsMealHalf(row) && treatment.Records.Any(record => copies.Unread.Contains(record.Id))))
+                return [change];
+            return LegacyTreatmentTables
+                .AssembleWritten(
+                [
+                    .. treatment.Records.Where(r =>
+                        !hiddenRows.Contains(r.Id) && !copies.Unread.Contains(r.Id) && !copies.Records.Contains(r.Id)),
+                ])
+                .Select(served => new ServedChange(served, served.RecordId is { } id && insertedRows.Contains(id)));
         }
+
+        static bool IsMealHalf(StoredTreatmentRow row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
 
         // A row that took its group over is served under the id of the copy clients hold.
         bool IsHeld(StoredTreatment treatment, StoredTreatmentRow row, ServedChange change) =>
             treatment is StoredTreatment.Named
             && (row.Model == typeof(StateSpan)
-                ? hidden[row.Model].Any(span => !insertedRows.Contains(span) && !updatedRows.Contains(span))
+                ? linked.Hidden[row.Model].Any(span => !insertedRows.Contains(span) && !updatedRows.Contains(span))
                 : Guid.TryParse(change.Served.Id, out var held) && held != row.Id && !insertedRows.Contains(held));
     }
 
     /// <returns><c>null</c> when the read failed.</returns>
     /// <remarks>The write has committed, so a failed read-back announces the treatments as written.</remarks>
-    private async Task<IReadOnlyList<Treatment?>?> ReadBackAsync(IReadOnlyList<StoredTreatment> stored)
+    private async Task<TreatmentReadBack?> ReadBackAsync(IReadOnlyList<StoredTreatment> stored)
     {
         try
         {
@@ -655,8 +671,33 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        await _events.OnServedChangedAsync([], [written], ct);
+        await _events.OnServedChangedAsync([], await ServedAfterEditAsync(written), ct);
         await _events.OnUpdatedAsync(written, ct);
+    }
+
+    /// <summary>
+    /// What a client is told of the edited treatment <paramref name="written"/>. A temp basal is read back by its own
+    /// row (<see cref="TreatmentReadBack.BesideCopies"/>), so one in a duplicate group is told of as the group is served.
+    /// </summary>
+    private async Task<IReadOnlyList<Treatment>> ServedAfterEditAsync(Treatment written)
+    {
+        if (_hiddenCopies is null || written is not { EventType: TreatmentTypes.TempBasal, RecordId: { } id })
+            return [written];
+
+        var row = new StoredTreatmentRow(typeof(TempBasal), id);
+        var stored = new StoredTreatment.Served(written, id)
+        {
+            Updated = true,
+            Source = written.DataSource,
+            NamedBy = row,
+            UpdatedRows = [id],
+        };
+        if ((await ReadBackAsync([stored]))?.BesideCopies.Contains(id) != true)
+            return [written];
+
+        var changes = await ServedChangesAsync(
+            [stored], [new ServedChange(written, Created: false)], LinkedCopies.None, new HashSet<StoredTreatmentRow> { row });
+        return [.. changes.Select(change => change.Served)];
     }
 
     /// <summary>

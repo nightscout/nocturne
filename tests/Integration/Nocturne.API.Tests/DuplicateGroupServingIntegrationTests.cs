@@ -685,6 +685,57 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         created.Insulin.Should().BeNull();
     }
 
+    /// <summary>Clients hold the older dose, whichever of the two reads show; the clamped writer cannot see it.</summary>
+    [Theory]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Correction Bolus")]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps, "Correction Bolus")]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Temp Basal")]
+    public async Task A_clamped_writers_copy_of_a_dose_it_cannot_see_is_not_announced(
+        string firstSource, string secondSource, string eventType)
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e5", eventType, firstSource));
+
+        var told = await AnnouncedAsync(OldDose("5f00000000000000000000e6", eventType, secondSource), clamped: true);
+
+        told.Created.Should().BeEmpty();
+        told.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_meal_whose_bolus_takes_an_unseen_dose_over_is_announced_as_its_carbs()
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e7", "Correction Bolus", DataSources.TidepoolConnector));
+
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e8", "Meal Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_old_dose_with_no_copy_is_announced()
+    {
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e9", "Correction Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
+    }
+
+    private static Treatment OldDose(string id, string eventType, string source) => new()
+    {
+        Id = id,
+        EventType = eventType,
+        Mills = AtMills,
+        Insulin = eventType == "Temp Basal" ? null : 2.35,
+        Carbs = eventType == "Meal Bolus" ? 24 : null,
+        Absolute = eventType == "Temp Basal" ? 1.2 : null,
+        Duration = eventType == "Temp Basal" ? 30 : null,
+        DataSource = source,
+    };
+
     private static Treatment TemporaryTarget(string id, string source) => new()
     {
         Id = id,

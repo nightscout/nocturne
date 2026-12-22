@@ -24,9 +24,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         if (records.Count == 0)
             return new DeduplicationBatchResult(0, 0, 0, 0);
 
+        var minted = new HashSet<Guid>();
+
         // Small batches go straight through; only large backfill batches pay the sort.
         if (records.Count <= DedupChunkSize)
-            return await DeduplicateChunkAsync(recordType, records, ct);
+            return await DeduplicateChunkAsync(recordType, records, minted, ct);
 
         // Sort by event time and process in chunks so each chunk's matching-window query
         // spans only a narrow range. Chunks run in time order and each is persisted before
@@ -40,10 +42,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var duplicateGroups = 0;
         var hidden = new HashSet<Guid>();
         var promoted = new HashSet<Guid>();
+        var joined = new List<Guid>();
 
         foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
         {
-            var result = await DeduplicateChunkAsync(recordType, chunk, ct);
+            var result = await DeduplicateChunkAsync(recordType, chunk, minted, ct);
             processed += result.Processed;
             groupsCreated += result.GroupsCreated;
             recordsLinked += result.RecordsLinked;
@@ -53,12 +56,14 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             promoted.ExceptWith(result.Hidden);
             hidden.UnionWith(result.Hidden);
             promoted.UnionWith(result.Promoted);
+            joined.AddRange(result.Joined);
         }
 
         return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups)
         {
             Hidden = [.. hidden],
             Promoted = [.. promoted.Except(records.Select(r => r.RecordId))],
+            Joined = joined,
         };
     }
 
@@ -66,10 +71,12 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     /// Links a single bounded chunk of records to canonical groups in one matching-window query.
     /// Callers must keep <paramref name="records"/> within <see cref="DuplicateMatching.DedupChunkSize"/> and time
     /// contiguous; <see cref="DeduplicateBatchAsync"/> is the entry point that enforces both.
+    /// <paramref name="minted"/> holds the groups the batch's chunks started, and takes this one's.
     /// </summary>
     private async Task<DeduplicationBatchResult> DeduplicateChunkAsync(
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> minted,
         CancellationToken ct)
     {
         if (records.Count == 0)
@@ -82,7 +89,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
-            return await LinkChunkAsync(db, recordType, records, token);
+            return await LinkChunkAsync(db, recordType, records, minted, token);
         }, ct);
     }
 
@@ -91,8 +98,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> minted,
         CancellationToken ct)
     {
+        var joined = new List<Guid>();
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
         var deviceEvents = recordType == RecordType.DeviceEvent;
@@ -368,11 +377,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 canonicalId = Guid.CreateVersion7();
                 groupsCreated++;
                 isNewCanonical = true;
+                minted.Add(canonicalId.Value);
             }
             else if (recordType == RecordType.StateSpan || OutranksPrimary(canonicalId.Value, record))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }
+
+            if (!minted.Contains(canonicalId.Value))
+                joined.Add(record.RecordId);
 
             // IsPrimary iff this is the first link this batch creates for a not-already-existing canonical.
             var isPrimary = !existingCanonicals.Contains(canonicalId.Value)
@@ -450,6 +463,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         {
             Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
             Promoted = [.. repicked.Live.Except(inputIds)],
+            Joined = joined,
         };
     }
 }

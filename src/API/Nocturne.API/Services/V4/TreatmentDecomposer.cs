@@ -2062,6 +2062,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             };
             // The records that replace these rows are committed, so a cancelled request still drops them.
             ReportReclassifiedAsUpdated(result, await DropAbsentAsync(drop, stored.Clamped, origin, CancellationToken.None));
+            var dropped = drop.Deleting(typeof(V4Models.CarbIntake));
+            result.RemovedCarbs.AddRange(stored.Of<V4Models.CarbIntake>().Concat(drop.MealCarbs.Values)
+                .Where(c => LegacyIdCase.Stored(c.LegacyId) is { } id && dropped.Contains(id))
+                .DistinctBy(c => c.Id)
+                .ExceptBy(drop.KeptRows[typeof(V4Models.CarbIntake)], c => c.Id));
         }
 
         HashSet<string> appliedInPart;

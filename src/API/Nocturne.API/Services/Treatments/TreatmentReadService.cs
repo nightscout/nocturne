@@ -282,7 +282,11 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
+                    stored?.Add(Sourced(created[k], records) with
+                    {
+                        Updated = updated.Contains(index),
+                        RemovedCarbs = [.. decomposition.RemovedCarbs.Where(c => c.CorrelationId == records.CorrelationId)],
+                    });
             }
         }
 
@@ -394,7 +398,7 @@ internal class TreatmentReadService : ITreatmentStore
         StoreFailure.Is(ex) || (ex is OperationCanceledException && ct.IsCancellationRequested);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Treatment?>> ReadBackAsync(
+    public Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default) =>
         _store.ReadBackAsync(stored, ct);
 

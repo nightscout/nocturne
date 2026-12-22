@@ -468,6 +468,7 @@ public class DeduplicationTests : IDisposable
         // Assert
         result.Processed.Should().Be(501);
         result.RecordsLinked.Should().Be(501, "every record links even when the batch spans multiple chunks");
+        result.Joined.Should().BeEmpty("the batch started every group, also the one a later chunk added to");
 
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(501);
@@ -572,7 +573,7 @@ public class DeduplicationTests : IDisposable
         await context.SaveChangesAsync();
 
         var inputsA = new List<DeduplicationInput> { ToDeduplicationInput(tbA) };
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA);
+        (await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA)).Joined.Should().BeEmpty();
 
         // Second record — within 30s of A, same rate, should match A's canonical group
         var tbB = CreateTestTempBasalEntity(startTimestamp: baseTime.AddSeconds(10), rate: 1.5, origin: "Scheduled", dataSource: "mylife-connector");
@@ -582,9 +583,10 @@ public class DeduplicationTests : IDisposable
         var inputsB = new List<DeduplicationInput> { ToDeduplicationInput(tbB) };
 
         // Act
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
+        var result = await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
 
         // Assert
+        result.Joined.Should().Equal(tbB.Id);
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(2);
         linkedRecords.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1,

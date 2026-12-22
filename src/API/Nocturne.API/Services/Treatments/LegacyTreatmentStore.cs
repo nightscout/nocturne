@@ -365,13 +365,13 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <inheritdoc cref="ITreatmentStore.ReadBackAsync"/>
-    internal async Task<IReadOnlyList<Treatment?>> ReadBackAsync(
+    internal async Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct)
     {
         List<Guid> tempBasalIds = [.. stored.OfType<StoredTreatment.Served>().Select(s => s.RecordId).Distinct()];
-        Dictionary<Guid, TempBasal> tempBasals = tempBasalIds.Count == 0
-            ? new()
-            : (await _repositories.TempBasals.GetByIdsAsync(tempBasalIds, ct)).ToDictionary(t => t.Id);
+        var tempBasals = tempBasalIds.Count == 0
+            ? []
+            : (await _repositories.TempBasals.GetByIdsBesideCopiesAsync(tempBasalIds, ct)).ToDictionary(t => t.Record.Id);
 
         var named = stored.OfType<StoredTreatment.Named>().ToList();
         var atInstants = named.Count == 0
@@ -388,7 +388,7 @@ internal sealed class LegacyTreatmentStore(
             served.Add(treatment switch
             {
                 StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal)
-                    ? TempBasalToTreatmentMapper.ToTreatment(tempBasal)
+                    ? TempBasalToTreatmentMapper.ToTreatment(tempBasal.Record)
                     : null,
                 StoredTreatment.Named { Created.Id: { } id } when projected.TryGetValue(id, out var found) => found,
                 { Created.Id: { } id } => await ReadAsync(id, ct),
@@ -396,7 +396,7 @@ internal sealed class LegacyTreatmentStore(
             });
         }
 
-        return served;
+        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet());
     }
 
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ServingTables =

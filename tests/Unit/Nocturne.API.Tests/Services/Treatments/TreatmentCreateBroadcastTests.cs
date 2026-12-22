@@ -672,7 +672,7 @@ public class TreatmentCreateBroadcastTests
 
         _creates.Select(e => ((Treatment)e.Doc).Id).Should().Equal(tempBasals.Select(t => t.Id.ToString()));
         _tempBasals.Invocations.Should().ContainSingle()
-            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsAsync));
+            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsBesideCopiesAsync));
         _projection.Invocations.Should().BeEmpty();
     }
 
@@ -690,8 +690,9 @@ public class TreatmentCreateBroadcastTests
     /// <summary>Serves the temp basals <paramref name="rows"/> returns at the time of the read to a read by their ids.</summary>
     private void StoresTempBasals(Func<IReadOnlyList<TempBasal>> rows) =>
         _tempBasals
-            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. rows().Where(t => ids.Contains(t.Id))]);
+            .Setup(r => r.GetByIdsBesideCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                [.. rows().Where(t => ids.Contains(t.Id)).Select(t => (t, false))]);
 
     /// <summary>Serves each of <paramref name="treatments"/> to a read of the instant it starts at.</summary>
     private void ServesAtInstants(params Treatment[] treatments) =>

@@ -49,6 +49,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
 
     /// <summary>
+    /// The created records the write linked into a duplicate group that held another record already, whether
+    /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Joined { get; init; } = [];
+
+    /// <summary>
     /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
     /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
     /// </summary>
