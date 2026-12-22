@@ -201,6 +201,18 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Erases the span the system last deleted under <paramref name="originalId"/>, with its duplicate link and the
+    /// values its audit rows hold, unless a person deleted or edited it. The erasure leaves no block, so the
+    /// record can open another span under the id.
+    /// </summary>
+    /// <remarks>
+    /// An edit is known by the audit row it left. Audit rows past the tenant's retention are gone, so an edit older
+    /// than that is not seen.
+    /// </remarks>
+    /// <returns>Whether a span was erased.</returns>
+    Task<bool> EraseWithdrawnAsync(string originalId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
     /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>
@@ -222,7 +234,8 @@ public interface IStateSpanRepository
     /// <summary>
     /// The soft-deleted <see cref="StateSpanCategory.Override"/> spans the device status whose deleted snapshots are
     /// <paramref name="snapshots"/> opened: those keyed to it, from its device and starting at its time, and not
-    /// from a treatment.
+    /// from a treatment. One the system deleted after a person edited it is left out, by the rule of
+    /// <see cref="EraseWithdrawnAsync"/>.
     /// </summary>
     Task<IReadOnlyList<DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
         IReadOnlyCollection<StoredTombstone> snapshots,
