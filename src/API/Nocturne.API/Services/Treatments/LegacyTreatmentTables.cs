@@ -531,6 +531,10 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
             .Select(g => new ShownCopies(Fetch(g.Primary), [.. g.Members.Select(Fetch)], FilledBy(g, inserted))),
     ];
 
+    /// <summary>A stored double can be NaN or infinite, which the default options refuse to write.</summary>
+    private static readonly JsonSerializerOptions AnyNumber =
+        new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
     /// <summary>Whether the treatment <paramref name="group"/> is served as differs without its <paramref name="inserted"/> copies.</summary>
     private bool FilledBy(LiveDuplicateGroup<TEntity> group, IReadOnlySet<Guid> inserted)
     {
@@ -542,7 +546,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         {
             var primary = toRecord(group.Primary);
             DuplicateCopyFill.Fill(primary, [.. fillers.Select(toRecord)]);
-            return JsonSerializer.Serialize(project(primary, CarbFoodIndex.Empty));
+            return JsonSerializer.Serialize(project(primary, CarbFoodIndex.Empty), AnyNumber);
         }
     }
 }
@@ -1478,6 +1482,28 @@ internal static class LegacyTreatmentTables
         }
 
         return treatments;
+    }
+
+    /// <summary>
+    /// The treatments the boluses, carb intakes and Notes of <paramref name="written"/>, records of one treatment as
+    /// a write left them, are served as, without a read. A Note is a treatment of its own only when nothing else is left.
+    /// </summary>
+    internal static List<Treatment> AssembleWritten(IReadOnlyCollection<IV4Record> written)
+    {
+        var apart = written.All(record => record is Note);
+        var notes = written.OfType<Note>()
+            .Where(note => note.LegacyId is not null)
+            .GroupBy(note => note.LegacyId!, StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => same.First().Text, StringComparer.Ordinal);
+        return Assemble(
+            [
+                .. written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))
+                    .Select(record => new FetchedRecord(
+                        ByServedPrecedence.First(table => table.Model == record.GetType()),
+                        record, record.Id, record.CreatedAt, record.ModifiedAt)),
+            ],
+            CarbFoodIndex.Empty,
+            notes);
     }
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>

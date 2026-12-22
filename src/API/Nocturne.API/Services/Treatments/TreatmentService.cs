@@ -383,17 +383,20 @@ internal class TreatmentService : ITreatmentService
                 updated.Add(announced);
         }
 
+        var unshown = hidden is null
+            ? []
+            : stored.Where((s, i) => s.NamedBy is { } row && !IsShownBy(row, readBack?[i])).Select(s => s.NamedBy!.Value).ToHashSet();
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
-        if (hidden is not { Count: > 0 })
+        if (hidden is null || (hidden.Count == 0 && unshown.Count == 0))
         {
             await _events.OnServedChangedAsync(inserted, reuploads, CancellationToken.None);
         }
         else
         {
             var changes = await ServedChangesAsync(
-                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], hidden);
+                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], hidden, unshown);
             await _events.OnServedChangedAsync(
                 [.. changes.Where(c => c.Created).Select(c => c.Served)],
                 [.. changes.Where(c => !c.Created).Select(c => c.Served)],
@@ -407,45 +410,76 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <summary>
+    /// Whether <paramref name="read"/>, the read-back of a treatment <paramref name="row"/> names, shows that row or
+    /// the meal it is half of. A row whose id its duplicate group is served under is named by a read that shows another.
+    /// </summary>
+    private static bool IsShownBy(StoredRow row, Treatment? read) =>
+        read is not null && (read.RecordId is not { } shown || shown == row.Id || read.Id != row.Id.ToString());
+
+    /// <summary>
     /// What a client is told of a create that left records as copies reads hide, each treatment once:
-    /// <paramref name="announced"/>, but for the treatments a hidden or replaced record names, whose changes the
+    /// <paramref name="announced"/>, but for the treatments a record of a duplicate group names, whose changes the
     /// store reads.
     /// </summary>
     /// <remarks>
-    /// A hidden copy no read shows the writer the group of, because the writer's history clamp hides it or the
-    /// read failed, is not sent: clients hold the group already, and sent under its own id the copy would count
-    /// as a second dose.
+    /// When no read shows the writer the group of a hidden copy, because the writer's history clamp hides it or the
+    /// read failed, the copy is not sent: clients hold the group already, and sent under its own id the copy would
+    /// count as a second dose. The records written beside it that are not hidden are sent as the write left them.
     /// </remarks>
     private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
-        IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, ILookup<Type, Guid> hidden)
+        IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, ILookup<Type, Guid> hidden,
+        IReadOnlySet<StoredRow> unshown)
     {
+        var insertedRows = stored.SelectMany(s => s.InsertedRows).ToHashSet();
+        var updatedRows = stored.SelectMany(s => s.UpdatedRows).ToHashSet();
+        var hiddenRows = hidden.SelectMany(ids => ids).ToHashSet();
+        var readFailed = false;
         ServedCopies copies;
         try
         {
             copies = await _store.ReadServedCopiesAsync(
-                new CopyWrite(
-                    hidden,
-                    stored.SelectMany(s => s.InsertedRows).ToHashSet(),
-                    stored.SelectMany(s => s.UpdatedRows).ToHashSet()),
+                new CopyWrite(hidden, insertedRows, updatedRows, unshown.ToLookup(row => row.Model, row => row.Id)),
                 CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            _logger.LogWarning(ex, "The treatments {Count} hidden copies changed could not be read", hidden.Sum(ids => ids.Count()));
-            copies = new ServedCopies(hidden.SelectMany(ids => ids).ToHashSet(), []);
+            _logger.LogWarning(ex, "The treatments {Count} hidden copies changed could not be read", hiddenRows.Count);
+            copies = new ServedCopies(new HashSet<Guid>(), []);
+            readFailed = true;
         }
 
         foreach (var change in copies.Changes)
-            change.Served.DataSource ??= stored.FirstOrDefault(s => s.NamedBy == change.Served.RecordId)?.Source;
+            change.Served.DataSource ??= stored.FirstOrDefault(s => s.NamedBy is { } row && row.Id == change.Served.RecordId)?.Source;
 
         return
         [
             .. announced
-                .Where((_, i) => stored[i].NamedBy is not { } row || !copies.Records.Contains(row))
+                .SelectMany((change, i) => Told(stored[i], change))
                 .Concat(copies.Changes)
                 .GroupBy(change => change.Served.Id)
                 .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
         ];
+
+        IEnumerable<ServedChange> Told(StoredTreatment treatment, ServedChange change)
+        {
+            if (treatment.NamedBy is not { } row)
+                return [change];
+            if (copies.Records.Contains(row.Id))
+                return [];
+            if (hiddenRows.Contains(row.Id)
+                || (unshown.Contains(row) && treatment.Records.Any(record => hiddenRows.Contains(record.Id))))
+                return LegacyTreatmentTables
+                    .AssembleWritten([.. treatment.Records.Where(r => !hiddenRows.Contains(r.Id) && !copies.Records.Contains(r.Id))])
+                    .Select(served => new ServedChange(served, served.RecordId is { } id && insertedRows.Contains(id)));
+            return [readFailed && IsHeld(treatment, row, change) ? change with { Created = false } : change];
+        }
+
+        // A row that took its group over is served under the id of the copy clients hold.
+        bool IsHeld(StoredTreatment treatment, StoredRow row, ServedChange change) =>
+            treatment is StoredTreatment.Named
+            && (row.Model == typeof(StateSpan)
+                ? hidden[row.Model].Any(span => !insertedRows.Contains(span) && !updatedRows.Contains(span))
+                : Guid.TryParse(change.Served.Id, out var held) && held != row.Id && !insertedRows.Contains(held));
     }
 
     /// <returns><c>null</c> when the read failed.</returns>

@@ -259,7 +259,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <remarks>
     /// A record is served apart or as part of another depending on which copies reads show, so a hidden record
     /// can change what its correlation partners are served as: the carbs of a meal whose bolus is hidden get a
-    /// treatment of their own, as does a Note, and a bolus whose carbs are hidden loses them.
+    /// treatment of their own, as does a Note, and a bolus whose carbs are hidden loses them. Of a re-sent
+    /// treatment named by a copy the write left as it was, every record reads show is an update, as the re-send
+    /// of any other treatment is.
     /// </remarks>
     public async Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default)
     {
@@ -267,22 +269,25 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var groups = new List<ShownCopies>();
         foreach (var table in LegacyTreatmentTables.All)
         {
-            var ofTable = write.Hidden[table.Model].ToList();
+            var ofTable = write.Hidden[table.Model].Union(write.Unshown[table.Model]).ToList();
             if (ofTable.Count > 0)
                 groups.AddRange(await table.CopiesAsync(db, ofTable, write.Inserted, ct));
         }
 
         var hidden = write.Hidden.SelectMany(ids => ids).ToHashSet();
+        var unshown = write.Unshown.SelectMany(ids => ids).ToHashSet();
         var members = groups.SelectMany(g => g.Members).DistinctBy(RecordId).ToList();
         var grouped = members.Select(RecordId).ToHashSet();
-        var records = hidden.Concat(grouped).ToHashSet();
+        var records = new HashSet<Guid>(grouped);
         var replaced = members
             .Where(m => hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id) && !write.Updated.Contains(m.Id))
             .Select(m => m.Record)
             .OfType<IV4Record>()
             .Where(r => r.CorrelationId is not null)
             .ToLookup(r => r.CorrelationId!.Value);
-        var partners = await PartnersAsync(db, members.Where(m => hidden.Contains(m.Id)), ct);
+        var partners = await PartnersAsync(db, members.Where(m => hidden.Contains(m.Id) || unshown.Contains(m.Id)), ct);
+        var resent = members.Where(m => unshown.Contains(m.Id))
+            .Select(m => (m.Record as IV4Record)?.CorrelationId).OfType<Guid>().ToHashSet();
 
         bool HeldABolus(Guid correlationId) =>
             replaced[correlationId].Any(r => r is Bolus)
@@ -295,6 +300,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             var changes = stored.Count == 0
                 || group.Filled
                 || write.Inserted.Contains(group.Shown.Id)
+                || unshown.Contains(group.Shown.Id)
                 || stored.Any(m => hidden.Contains(m.Id) || write.Updated.Contains(m.Id));
             if (!changes)
                 continue;
@@ -317,11 +323,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 _ => false,
             };
             var losesCarbs = record is Bolus && lost.Any(r => r is CarbIntake);
-            var written = !grouped.Contains(row.Id) && (write.Inserted.Contains(row.Id) || write.Updated.Contains(row.Id));
+            var isNew = !grouped.Contains(row.Id) && write.Inserted.Contains(row.Id);
+            var written = isNew
+                || resent.Contains(record.CorrelationId!.Value)
+                || (!grouped.Contains(row.Id) && write.Updated.Contains(row.Id));
             if (written)
                 records.Add(row.Id);
             if (written || servedApartNow || losesCarbs)
-                changed.Add(new ChangedRow(row, servedApartNow || (written && write.Inserted.Contains(row.Id))));
+                changed.Add(new ChangedRow(row, servedApartNow || isNew));
         }
 
         return new ServedCopies(records, changed.Count == 0 ? [] : await ServedAsync(db, changed, write.Inserted, ct));
@@ -362,6 +371,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var boluses = rows.Select(r => r.Record).OfType<Bolus>().ToLookup(b => b.CorrelationId);
         var treatments = (await AssembleAsync(db, rows, ct))
             .Where(t => t.RecordId is not null)
+            .DistinctBy(t => t.RecordId)
             .ToDictionary(t => t.RecordId!.Value);
 
         var served = new List<ServedChange>();

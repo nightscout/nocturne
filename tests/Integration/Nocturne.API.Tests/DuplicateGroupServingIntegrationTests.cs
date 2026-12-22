@@ -659,6 +659,32 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         second.Updated.Should().HaveCount(takesOver ? 1 : 0);
     }
 
+    /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
+    [Fact]
+    public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
+    {
+        Treatment Dose(string id, string eventType, string source, double? carbs) => new()
+        {
+            Id = id,
+            EventType = eventType,
+            Mills = AtMills,
+            Insulin = 2.35,
+            Carbs = carbs,
+            DataSource = source,
+        };
+        await AnnouncedAsync(Dose("5f00000000000000000000e3", "Correction Bolus", DataSources.MyLifeConnector, null));
+
+        var told = await AnnouncedAsync(
+            Dose("5f00000000000000000000e4", "Meal Bolus", DataSources.AndroidAps, 24), clamped: true);
+
+        var carbs = (await ServedSpansAsync()).Should().ContainSingle(t => t.Carbs != null).Subject;
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Id.Should().Be(carbs.Id);
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
     private static Treatment TemporaryTarget(string id, string source) => new()
     {
         Id = id,
@@ -670,8 +696,10 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         DataSource = source,
     };
 
-    private Task<ServedChanges> AnnouncedAsync(Treatment upload) => InScopeAsync(async s =>
+    private Task<ServedChanges> AnnouncedAsync(Treatment upload, bool clamped = false) => InScopeAsync(async s =>
     {
+        if (clamped)
+            s.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
         var told = new ServedChanges();
         await ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told).CreateTreatmentsAsync([upload]);
         return told;

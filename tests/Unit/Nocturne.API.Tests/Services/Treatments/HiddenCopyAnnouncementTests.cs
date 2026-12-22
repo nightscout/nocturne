@@ -174,10 +174,88 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         var resend = Detailed(Dose("Correction Bolus", OtherPump));
         resend.Id = key;
-        await UploadAsync(resend);
+        var answered = await UploadAsync(resend);
 
         _sent.Should().Equal(("update", first));
+        _writeBack.Should().Equal(("update", answered));
         await HoldsWhatReadsServeAsync(first);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(OtherPump, Pump)]
+    public async Task A_resent_meal_whose_hidden_bolus_did_not_change_updates_its_carbs(string bolusSource, string mealSource)
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", bolusSource));
+        var meal = Meal(mealSource);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var carbs = _v1.Single(d => d.Id != bolus).Id;
+        Forget();
+
+        await UploadAsync(Resent(Meal(mealSource), key, carbs: 30));
+
+        _sent.Should().Equal(("update", carbs));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Reads serve the pump's bolus under the id of the relay's, so the re-sent meal reads back as that dose.</summary>
+    [Fact]
+    public async Task A_resent_meal_whose_bolus_was_taken_over_updates_its_carbs()
+    {
+        var meal = Meal(Relay);
+        var key = meal.Id;
+        var served = await UploadAsync(meal);
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = _v1.Single(d => d.Id != served).Id;
+        Forget();
+
+        await UploadAsync(Resent(Meal(Relay), key, carbs: 30));
+
+        _sent.Should().Equal(("update", carbs));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
+    public async Task A_resent_hidden_dose_with_other_notes_updates_the_note_served_apart()
+    {
+        var first = await UploadAsync(Dose("Correction Bolus", Pump));
+        var copy = Dose("Correction Bolus", OtherPump);
+        copy.Notes = "before lunch";
+        var key = copy.Id;
+        await UploadAsync(copy);
+        await HoldsWhatReadsServeAsync();
+        var note = _v1.Single(d => d.Id != first).Id;
+        Forget();
+
+        var resend = Resent(Dose("Correction Bolus", OtherPump), key);
+        resend.Notes = "after lunch";
+        await UploadAsync(resend);
+
+        _sent.Should().Equal(("update", note));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>
+    /// The insulin stays counted once. The carbs a client holds apart stay until its next read, since no write
+    /// that hides a copy sends a delete.
+    /// </summary>
+    [Fact]
+    public async Task A_resent_meal_without_its_carbs_sends_no_second_dose()
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var held = _v1.Select(d => d.Id).ToList();
+        Forget();
+
+        await UploadAsync(Resent(Dose("Correction Bolus", OtherPump), key));
+
+        _sent.Should().NotContain(s => s.Action != "update" || s.Id != bolus);
+        _v1.Select(d => d.Id).Should().Equal(held);
+        _v3.Keys.Should().BeEquivalentTo(held);
+        (await _service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Id.Should().Be(bolus);
     }
 
     [Fact]
@@ -254,6 +332,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     };
 
     private Treatment Meal(string source) => Dose("Meal Bolus", source);
+
+    private static Treatment Resent(Treatment upload, string? id, double? carbs = null)
+    {
+        upload.Id = id;
+        upload.Carbs = carbs ?? upload.Carbs;
+        return upload;
+    }
 
     private static Treatment Detailed(Treatment dose)
     {

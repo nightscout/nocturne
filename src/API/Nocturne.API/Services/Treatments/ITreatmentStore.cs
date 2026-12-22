@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.API.Services.Treatments;
@@ -166,7 +167,10 @@ internal abstract record StoredTreatment(Treatment Created)
     public string? Source { get; init; }
 
     /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
-    public Guid? NamedBy { get; init; }
+    public StoredRow? NamedBy { get; init; }
+
+    /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
+    public IReadOnlyList<IV4Record> Records { get; init; } = [];
 
     /// <summary>The rows the create inserted for the treatment.</summary>
     public IReadOnlyList<Guid> InsertedRows { get; init; } = [];
