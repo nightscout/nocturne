@@ -48,9 +48,10 @@ test.describe("public share host", () => {
     const sidebarChart = page.locator('[data-slot="sidebar-group-content"]').getByRole("link").first();
     await expect(sidebarChart.locator("path.lc-path.stroke-2.fill-none").first()).toBeVisible();
     await page.goto(`${base}/reports/agp?days=14`);
-    await expect(page.getByTestId("agp-day").locator("path.lc-area-line").first()).toBeVisible();
+    // Around midnight the 24 hours fall on two days, and a day with one reading draws a line with no size.
+    await expect(page.getByTestId("agp-day").locator("path.lc-area-line").filter({ visible: true }).first()).toBeVisible();
     await page.goto(`${base}/calendar`);
-    await expect(page.getByTestId("calendar-week").locator("path.lc-area-line").first()).toBeVisible();
+    await expect(page.getByTestId("calendar-week").locator("path.lc-area-line").filter({ visible: true }).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText("Something went wrong");
 
     expect(therapyStateRequests).toEqual([]);
