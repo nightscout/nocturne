@@ -17,6 +17,8 @@ import { firstReadingOf, type FirstReading } from "#lib/stores/first-reading.js"
 const TOTAL_HOURS = 48;
 // The live chart's window when the tenant sets none (focusHours in +page.svelte).
 const DEFAULT_LOOKBACK_HOURS = 12;
+// How long the current reading may hold the document back.
+const FIRST_READING_LIMIT_MS = 1500;
 
 export const load: PageServerLoad = async ({ locals, request, parent, cookies, isDataRequest }) => {
   const { apiClient } = locals;
@@ -113,15 +115,24 @@ async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
 
 /**
  * The reading the document shows before any script runs. Read through the page's own query, so the
- * browser starts with the same answer and does not ask again. Null when it cannot be read: the tile
- * then waits for the browser's read.
+ * browser starts with the same answer. Null when it cannot be read, or not within
+ * {@link FIRST_READING_LIMIT_MS}: the tile then waits for the browser's read.
  */
 async function readFirstReading(): Promise<FirstReading | null> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
-    return firstReadingOf(await getSummary(), Date.now());
+    const summary = await Promise.race([
+      getSummary(),
+      new Promise<null>((resolve) => {
+        limit = setTimeout(resolve, FIRST_READING_LIMIT_MS, null);
+      }),
+    ]);
+    return summary && firstReadingOf(summary, Date.now());
   } catch (err: unknown) {
     console.error("Error loading the first reading:", err);
     return null;
+  } finally {
+    clearTimeout(limit);
   }
 }
 

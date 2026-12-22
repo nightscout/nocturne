@@ -58,7 +58,9 @@ describe("WidgetGrid", () => {
       for (const width of [1440, 375]) {
         await page.viewport(width, 900);
         const { container, unmount } = render(WidgetGrid, { widgets });
-        expect(page.getByText("Loading").elements()).toHaveLength(widgets.length);
+        // The current glucose is part of the grid, so it never stands behind a placeholder.
+        const loaded = widgets.filter((id) => id !== WidgetId.BgDelta);
+        expect(page.getByText("Loading").elements()).toHaveLength(loaded.length);
         const placeholderHeights = cellHeights(container);
 
         // The first test in a cold run also waits on the widgets' first dynamic imports,

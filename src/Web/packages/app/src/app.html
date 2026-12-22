@@ -25,8 +25,17 @@
         if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
         // FirstReadingGuard.svelte
         var served = document.querySelector('meta[name="reading-served-at"]');
-        if (served && Math.abs(Date.now() - Number(served.content)) > 60000)
-          root.dataset.oldDocument = "";
+        if (!served) return;
+        var servedAt = Number(served.content);
+        var check = function () {
+          if (root.dataset.hydrated === undefined && Math.abs(Date.now() - servedAt) > 60000)
+            root.dataset.oldDocument = "";
+        };
+        check();
+        setTimeout(check, servedAt + 60001 - Date.now());
+        // A page put to sleep, or kept for the back button, runs no timer.
+        document.addEventListener("visibilitychange", check);
+        addEventListener("pageshow", check);
       })();
     </script>
   </head>

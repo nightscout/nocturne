@@ -3,11 +3,12 @@ import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.j
 
 const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
   renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
-  summary: { reads: 0, error: null as Error | null },
+  summary: { reads: 0, error: null as Error | null, pending: false },
 }));
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
     summary.reads++;
+    if (summary.pending) return new Promise(() => {});
     return summary.error
       ? remoteQueryError(summary.error)
       : remoteQuery(() => ({ current: { mills: 1_000, sgv: 104 } }));
@@ -109,6 +110,7 @@ describe("dashboard page load", () => {
     getStatus.mockClear();
     summary.reads = 0;
     summary.error = null;
+    summary.pending = false;
   });
 
   it("hands a document the current reading", async () => {
@@ -125,6 +127,19 @@ describe("dashboard page load", () => {
 
     expect(data.firstReading).toBeNull();
     expect(data.plotSnapshot).toBe("<svg></svg>");
+  });
+
+  it("does not hold the page back for a current reading that is slow to come", async () => {
+    vi.useFakeTimers();
+    summary.pending = true;
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect((await loading).firstReading).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

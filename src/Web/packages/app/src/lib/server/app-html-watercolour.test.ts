@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const appHtml = readFileSync(new URL("../../app.html", import.meta.url), "utf8");
 const inline = appHtml.match(/<script nonce="%sveltekit\.nonce%">([\s\S]*?)<\/script>/)?.[1] ?? "";
@@ -11,10 +11,19 @@ interface Device {
   stored?: string | null;
   storageBlocked?: boolean;
   saveData?: boolean;
+  /** How long ago the server rendered the reading in the page; no reading when absent. */
+  readingAgeMs?: number;
 }
+
+/** Calls the page's listeners for an event, as the browser does. */
+type Fire = (event: "visibilitychange" | "pageshow") => void;
 
 /** Runs app.html's inline script as a browser with this device's settings would. */
 function run(device: Device = {}): Record<string, string> {
+  return open(device).dataset;
+}
+
+function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
   const root = {
     dataset: (device.surface ? { nwcSurface: device.surface } : {}) as Record<string, string>,
     classList: { contains: (name: string) => name === "dark" && device.dark === true },
@@ -28,11 +37,24 @@ function run(device: Device = {}): Record<string, string> {
   const navigator = {
     connection: device.saveData === undefined ? undefined : { saveData: device.saveData },
   };
-  runInNewContext(inline, { document: { documentElement: root }, localStorage, navigator });
-  return root.dataset;
+  const querySelector = (selector: string) =>
+    selector === 'meta[name="reading-served-at"]' && device.readingAgeMs !== undefined
+      ? { content: String(Date.now() - device.readingAgeMs) }
+      : null;
+  const listeners = new Map<string, () => void>();
+  const addEventListener = (event: string, listener: () => void) => listeners.set(event, listener);
+  runInNewContext(inline, {
+    document: { documentElement: root, querySelector, addEventListener },
+    addEventListener,
+    setTimeout,
+    Date,
+    localStorage,
+    navigator,
+  });
+  return { dataset: root.dataset, fire: (event) => listeners.get(event)?.() };
 }
 
-describe("app.html's watercolour script", () => {
+describe("app.html's script", () => {
   it("runs after the head SvelteKit renders, which holds mode-watcher's script", () => {
     expect(inline).not.toBe("");
     expect(appHtml.indexOf("%sveltekit.head%")).toBeGreaterThan(-1);
@@ -83,5 +105,54 @@ describe("app.html's watercolour script", () => {
     expect(run({ saveData: true }).saveData).toBe("");
     expect(run({ saveData: false }).saveData).toBeUndefined();
     expect(run().saveData).toBeUndefined();
+  });
+
+  it.each([
+    ["just rendered", 1_000, undefined],
+    ["two minutes old", 120_000, ""],
+    ["two minutes ahead of this device's clock", -120_000, ""],
+  ])("treats a document %s as its reading's age says", (_, readingAgeMs, marked) => {
+    expect(run({ readingAgeMs }).oldDocument).toBe(marked);
+  });
+
+  it("marks no document that holds no reading", () => {
+    expect(run().oldDocument).toBeUndefined();
+  });
+
+  describe("in a page that stays open", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("marks one whose scripts never arrive once its reading is a minute old", () => {
+      const { dataset } = open({ readingAgeMs: 10_000 });
+
+      vi.advanceTimersByTime(50_000);
+      expect(dataset.oldDocument).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      expect(dataset.oldDocument).toBe("");
+    });
+
+    it.each(["visibilitychange", "pageshow"] as const)(
+      "marks one whose timer slept with the device on %s",
+      (event) => {
+        const { dataset, fire } = open({ readingAgeMs: 1_000 });
+        vi.setSystemTime(Date.now() + 3_600_000);
+        expect(dataset.oldDocument).toBeUndefined();
+
+        fire(event);
+
+        expect(dataset.oldDocument).toBe("");
+      }
+    );
+
+    it("leaves a hydrated one alone", () => {
+      const { dataset, fire } = open({ readingAgeMs: 1_000 });
+      dataset.hydrated = "";
+
+      vi.advanceTimersByTime(3_600_000);
+      fire("visibilitychange");
+
+      expect(dataset.oldDocument).toBeUndefined();
+    });
   });
 });

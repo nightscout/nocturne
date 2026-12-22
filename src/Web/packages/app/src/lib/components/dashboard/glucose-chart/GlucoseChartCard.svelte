@@ -373,7 +373,11 @@
     >
       {#snippet placeholder()}
         {#if plotSnapshot}
-          <div class="h-full w-full overflow-hidden" data-testid="plot-snapshot" aria-hidden="true">
+          <div
+            class="first-reading h-full w-full overflow-hidden"
+            data-testid="plot-snapshot"
+            aria-hidden="true"
+          >
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
             {@html plotSnapshot}
           </div>

@@ -100,7 +100,11 @@
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      realtimeStore.currentReadingLoaded && !isStale && !isDisconnected
+    )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   // Over the flat range fill, so the tile reads the same until it arrives.
@@ -240,7 +244,7 @@
         <div class="ns-clock tabular-nums">{formattedLocalTime}</div>
         <div class="ns-status-pills">
           {#if minutesAgo !== null}
-            <span data-pill-flip class="contents">
+            <span data-pill-flip class="first-reading contents">
               <StatusPill
                 value={String(minutesAgo)}
                 label="min ago"

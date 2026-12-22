@@ -40,7 +40,6 @@
   // same before it, but a click on it does nothing; a browser driver waits for this instead.
   onMount(() => {
     document.documentElement.dataset.hydrated = "";
-    delete document.documentElement.dataset.oldDocument;
   });
 
   // The wrapped host reaches no API but its public links, and its views are not counted.
