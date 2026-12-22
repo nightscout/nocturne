@@ -9,7 +9,8 @@ import { setupBridge } from "@nocturne/bridge";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { KIT_CSP } from "./src/lib/server/content-security-policy";
-import { CLIENT_CODE_SPLITTING } from "./client-chunks";
+import { CLIENT_CODE_SPLITTING, compileHints } from "./client-chunks";
+import { localeCatalogs } from "./locale-catalogs";
 import manifest from "./package.json" with { type: "json" };
 
 // @resend/chat-sdk-adapter (via @nocturne/bot) renders email cards with React
@@ -99,7 +100,11 @@ export default defineConfig(({ mode }) => {
     },
     environments: {
       client: {
-        build: { rolldownOptions: { output: { codeSplitting: CLIENT_CODE_SPLITTING } } },
+        build: {
+          rolldownOptions: {
+            output: { codeSplitting: CLIENT_CODE_SPLITTING },
+          },
+        },
       },
     },
     plugins: [
@@ -124,6 +129,8 @@ export default defineConfig(({ mode }) => {
       }),
       privateDevCatalogue("app"),
       wuchale({ configPath: WUCHALE_CONFIG_PATH }),
+      localeCatalogs(),
+      compileHints(),
       // Custom plugin to integrate WebSocket bridge into Vite dev server
       {
         name: "websocket-bridge",

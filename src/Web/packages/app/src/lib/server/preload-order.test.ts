@@ -16,6 +16,13 @@ describe("preloadsAfterContent", () => {
     );
   });
 
+  it("puts the extra preload after the page's own", () => {
+    const html = page(preload("a"), `<main>104</main>${BOOT}`);
+    expect(preloadsAfterContent(html, preload("strings"))).toBe(
+      page("", `<main>104</main>${preload("a")}${preload("strings")}${BOOT}`)
+    );
+  });
+
   it.each([
     ["a page that starts no script", page(preload("a"), "<main>104</main>")],
     ["a page with no preloads", page(CSS, BOOT)],

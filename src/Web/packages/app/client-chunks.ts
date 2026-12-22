@@ -1,4 +1,39 @@
-import type { Rolldown } from "vite";
+import type { Plugin, Rolldown } from "vite";
+
+/**
+ * Has Chromium compile a file's functions on a background thread as it downloads. Left out, each is
+ * compiled on the main thread when hydration first calls it, which on a slow phone is a large part
+ * of the time a page takes no input. Browsers that do not know it read a comment.
+ * https://v8.dev/blog/explicit-compile-hints
+ */
+const COMPILE_HINT = "//# allFunctionsCalledOnLoad\n";
+
+/**
+ * Puts {@link COMPILE_HINT} at the top of every script of the client build. V8 reads it only ahead
+ * of all code, and Vite adds a line of its own above the bundler's banners, so this runs after
+ * Vite's plugins, and the check after everything fails a build in which something still got above
+ * it.
+ */
+export function compileHints(): Plugin {
+  const scripts = (bundle: Rolldown.OutputBundle) =>
+    Object.values(bundle).filter((file) => file.type === "chunk");
+  return {
+    name: "nocturne-compile-hints",
+    apply: "build",
+    enforce: "post",
+    applyToEnvironment: (environment) => environment.name === "client",
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        for (const script of scripts(bundle)) script.code = COMPILE_HINT + script.code;
+      },
+    },
+    writeBundle(_options, bundle) {
+      const without = scripts(bundle).find(({ code }) => !code.startsWith(COMPILE_HINT));
+      if (without) this.error(`${without.fileName} does not start with the compile hint`);
+    },
+  };
+}
 
 // The lookahead takes the last node_modules in the path, the package the module itself belongs to.
 const FRAMEWORK =

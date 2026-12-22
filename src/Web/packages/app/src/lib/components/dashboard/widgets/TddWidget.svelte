@@ -1,7 +1,8 @@
 <script lang="ts">
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
-  import { PieChart } from "layerchart";
+  import LateHydration from "#lib/components/shared/LateHydration.svelte";
+  import TddRing from "./TddRing.svelte";
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
@@ -83,15 +84,7 @@
           </div>
           {#if total > 0}
             <div class="size-16 shrink-0" aria-hidden="true">
-              <PieChart
-                data={segmentData}
-                key="key"
-                value="value"
-                cRange={segmentData.map((s) => s.color)}
-                innerRadius={-10}
-                cornerRadius={2}
-                padAngle={0.02}
-              />
+              <LateHydration component={TddRing} props={{ segments: segmentData }} />
             </div>
           {/if}
         </div>

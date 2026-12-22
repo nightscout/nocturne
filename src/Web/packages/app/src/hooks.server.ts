@@ -52,6 +52,7 @@ import { locales } from "@nocturne/translations/data.js";
 import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { earlyHintsLink } from "#lib/server/link-header.js";
+import { catalogPreload } from "#lib/server/locale-catalog.js";
 import { preloadsAfterContent } from "#lib/server/preload-order.js";
 import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
@@ -704,12 +705,26 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
   const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
   let marked = !event.locals.isWrappedHost;
   let link = "";
+  // The language the root layout's load picks in the browser, which has no Accept-Language and does
+  // not read PUBLIC_DEFAULT_LANGUAGE, so it can differ from the one the page is rendered in.
+  const catalog = () =>
+    catalogPreload(
+      resolveLanguage(
+        event.url.searchParams.get("locale"),
+        event.locals.user?.preferredLanguage,
+        cookies.get(LANGUAGE_COOKIE_NAME)
+      )
+    );
   const response = await resolve(event, {
     // Every page's text is in this font, and the browser asks for a font only after the CSS.
     preload: ({ type, path }) => type === "js" || (type === "font" && path.includes("cabin-latin")),
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
-      const rendered = renderRootClasses(preloadsAfterContent(html), cookies, event.locals);
+      const rendered = renderRootClasses(
+        preloadsAfterContent(html, catalog()),
+        cookies,
+        event.locals
+      );
       if (marked || !rendered.includes("<html ")) return rendered;
       marked = true;
       return markWrappedHostDocument(rendered);
