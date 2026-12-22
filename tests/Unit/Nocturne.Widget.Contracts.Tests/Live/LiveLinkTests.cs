@@ -30,8 +30,8 @@ public class LiveLinkTests
         await using var h = Started();
         var link = h.Live.Link!;
 
-        (await link.ReadLoopPageAsync(Card, () => Page(1.5))).Should().BeTrue();
-        (await link.ReadLoopPageAsync("card-2", NoAnswer)).Should().BeFalse();
+        await link.ReadLoopPageAsync(Card, () => Page(1.5));
+        await link.ReadLoopPageAsync("card-2", NoAnswer);
 
         link.LoopPageOf(Card)!.Cycle!.Iob.Should().Be(1.5);
         link.LoopPageOf("card-2").Should().BeNull();
@@ -49,16 +49,32 @@ public class LiveLinkTests
         link.LoopPageOf(Card).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_request_that_ends_late_leaves_the_page_of_one_made_after_it(bool answers)
+    {
+        await using var h = Started();
+        var link = h.Live.Link!;
+        var late = new TaskCompletionSource<PaginatedResponse<ApsSnapshot>?>();
+        var older = link.ReadLoopPageAsync(Card, () => late.Task);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await link.ReadLoopPageAsync(Card, () => Page(2.5));
+
+        late.SetResult(await (answers ? Page(1.5) : NoAnswer()));
+        await older;
+
+        link.LoopPageOf(Card)!.Cycle!.Iob.Should().Be(2.5);
+    }
+
     [Fact]
     public async Task A_page_without_a_cycle_is_an_answer()
     {
         await using var h = Started();
         var link = h.Live.Link!;
 
-        var answered = await link.ReadLoopPageAsync(
-            Card, () => Task.FromResult<PaginatedResponse<ApsSnapshot>?>(new()));
+        await link.ReadLoopPageAsync(Card, () => Task.FromResult<PaginatedResponse<ApsSnapshot>?>(new()));
 
-        answered.Should().BeTrue();
         link.LoopPageOf(Card).Should().Be(new LoopPage(null, IsStale: false));
     }
 

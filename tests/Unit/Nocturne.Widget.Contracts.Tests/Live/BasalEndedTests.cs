@@ -71,6 +71,7 @@ public class BasalEndedTests
         await Eventually.UntilAsync("the end", () => !h.BasalEnds.IsEmpty);
         h.Source.Starts.Should().ContainSingle();
 
+        h.Source.Basal = null;
         h.Clock.Advance(LiveSummary.BasalEndMargin);
         await Eventually.UntilAsync("the read", () => h.Source.Starts.Count == 2);
         h.BasalEnds.Should().ContainSingle();
@@ -94,6 +95,46 @@ public class BasalEndedTests
 
         h.Source.Starts.Should().HaveCount(2);
         h.BasalEnds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_basal_that_ended_before_its_answer_came_is_raised_at_once()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Hubs.DataUp = h.Hubs.AlarmUp = false;
+        h.Source.Basal = EndsIn(h, TimeSpan.FromSeconds(1));
+        var early = h.Source.Body();
+        h.Source.Basal = null;
+        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Source.Answer = () => answer.Task;
+        h.Live.Start();
+        await Eventually.UntilAsync("the read to start", () => h.Source.Starts.Count == 1);
+        h.Clock.Advance(TimeSpan.FromSeconds(2));
+
+        h.Source.Answer = null;
+        answer.SetResult(early);
+        await Eventually.UntilAsync("the end", () => !h.BasalEnds.IsEmpty);
+        h.Source.Starts.Should().ContainSingle();
+
+        h.Clock.Advance(LiveSummary.BasalEndMargin);
+        await Eventually.UntilAsync("the read for the next basal", () => h.Reads.Count == 2);
+        h.BasalEnds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_end_further_ahead_than_a_timer_can_wait_is_waited_for_in_steps()
+    {
+        var poll = TimeSpan.FromSeconds(60);
+        await using var h = new LiveSummaryHarness(poll);
+        h.Hubs.DataUp = h.Hubs.AlarmUp = false;
+        h.Source.Basal = EndsIn(h, TimeSpan.FromDays(60));
+        h.Live.Start();
+        await h.Clock.WaitForChangedAsync(1, timer => timer.DueTime == poll, "the first step");
+
+        h.Clock.Advance(poll);
+
+        await Eventually.UntilAsync("the poll", () => h.Reads.Count == 2);
+        h.BasalEnds.Should().BeEmpty();
     }
 
     [Fact]
