@@ -110,7 +110,7 @@ public class DemoDataPurgeRepository(
         {
             var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, ct));
             var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(
-                db, (contested, token) => KeepHeldInTenantAsync(contested, tenant, token), ct));
+                db, (opened, leaving, token) => KeepHeldInTenantAsync(opened, leaving, tenant, token), ct));
             return treatments + deviceStatus;
         }
         finally
@@ -158,23 +158,19 @@ public class DemoDataPurgeRepository(
     /// spans <paramref name="keepHeld"/> keeps.
     /// </summary>
     /// <remarks>
-    /// A hard-deleted status no longer names its span, so the spans no other status can carry go first: a purge that
-    /// stops partway then finds the rest again by the statuses it left.
+    /// A hard-deleted status no longer names its span, so the spans are moved or deleted before any status is: a purge
+    /// that stops partway then finds the rest again by the statuses it left.
     /// </remarks>
     private static async Task<long> DeleteDeviceStatusAsync(
         NocturneDbContext db,
-        Func<IReadOnlyCollection<OpenedStatusOverride>, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
+        Func<IReadOnlyCollection<OpenedStatusOverride>, RecordSelector, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
         CancellationToken ct)
     {
-        var opened = await db.OverridesOpenedByAsync(
-            RecordSelector.ForSource(DataSources.DemoService), includingDeleted: true, ct);
-        long deleted = await PurgeSpansAsync(db, [.. opened.Where(o => !o.Contested).Select(o => o.Opened.Id)], ct);
-        deleted += await DeleteAsync(db, DeviceStatusTables, ct);
-
-        List<OpenedStatusOverride> contested = [.. opened.Where(o => o.Contested).Select(o => o.Opened)];
-        if (contested.Count > 0)
-            deleted += await PurgeSpansAsync(db, [.. await keepHeld(contested, ct)], ct);
-        return deleted;
+        var demo = RecordSelector.ForSource(DataSources.DemoService);
+        var opened = await db.OverridesOpenedByAsync(demo, includingDeleted: true, ct);
+        IReadOnlyList<Guid> unheld = opened.Live.Count == 0 ? [] : await keepHeld(opened.Live, demo, ct);
+        long deleted = await PurgeSpansAsync(db, [.. opened.Deleted, .. unheld], ct);
+        return deleted + await DeleteAsync(db, DeviceStatusTables, ct);
     }
 
     private static async Task<int> PurgeSpansAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
@@ -187,10 +183,10 @@ public class DemoDataPurgeRepository(
             }, ct: ct);
 
     private async Task<IReadOnlyList<Guid>> KeepHeldInTenantAsync(
-        IReadOnlyCollection<OpenedStatusOverride> contested, TenantContext tenant, CancellationToken ct)
+        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, TenantContext tenant, CancellationToken ct)
     {
         await using var job = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
-        return await job.ServiceProvider.GetRequiredService<IStatusOverrideKeeper>().KeepHeldAsync(contested, ct);
+        return await job.ServiceProvider.GetRequiredService<IStatusOverrideKeeper>().KeepHeldAsync(opened, leaving, ct);
     }
 
     private static bool HasDemoSeedMarker(string? metadata)

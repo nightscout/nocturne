@@ -1,28 +1,38 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Core.Contracts.V4;
 
 /// <summary>A live override span opened by a device status that a purge removes.</summary>
 /// <param name="Id">The row id of the span.</param>
 /// <param name="SentOverrideJson">The override the status sent, as its APS snapshot stores it, or null when it stores none.</param>
-public sealed record OpenedStatusOverride(Guid Id, StateSpan Span, string? SentOverrideJson);
+/// <param name="LeavingSnapshots">The row ids of the snapshots at the span's start that the purge removes.</param>
+/// <param name="Contested">
+/// Whether a live status the purge leaves is stored for the span's device where it could carry the span on. A span
+/// without one goes.
+/// </param>
+public sealed record OpenedStatusOverride(
+    Guid Id, StateSpan Span, string? SentOverrideJson, IReadOnlySet<Guid> LeavingSnapshots, bool Contested);
 
 /// <summary>
 /// Decides, by the rule the delete of one device status follows, which override spans of purged statuses a
 /// status that stays still carries.
 /// </summary>
+/// <remarks>
+/// Both members are asked while the purged statuses are still stored, and make the same decision.
+/// </remarks>
 public interface IStatusOverrideKeeper
 {
     /// <summary>
-    /// Keys each of <paramref name="opened"/> that a stored status still carries to that status, silently, and
-    /// returns the row ids of the others, which the caller removes. Call it once the purged statuses are gone.
+    /// Moves each of <paramref name="opened"/> that a status <paramref name="leaving"/> does not name carries to that
+    /// status, silently, and returns the row ids of the others, which the caller removes before the statuses. A purge
+    /// that stops partway can then be run again: a moved span is no longer one of its own, and any other still has
+    /// the status that names it.
     /// </summary>
-    Task<IReadOnlyList<Guid>> KeepHeldAsync(IReadOnlyCollection<OpenedStatusOverride> opened, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> KeepHeldAsync(
+        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, CancellationToken ct = default);
 
-    /// <summary>
-    /// How many of <paramref name="opened"/> <see cref="KeepHeldAsync"/> would return after a purge of
-    /// <paramref name="source"/>, whose statuses are still stored.
-    /// </summary>
+    /// <summary>How many of <paramref name="opened"/> <see cref="KeepHeldAsync"/> would return, writing nothing.</summary>
     Task<int> CountUnheldAsync(
-        IReadOnlyCollection<OpenedStatusOverride> opened, string source, CancellationToken ct = default);
+        IReadOnlyCollection<OpenedStatusOverride> opened, RecordSelector leaving, CancellationToken ct = default);
 }

@@ -703,6 +703,55 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         spans.Single(s => s.Source == "loop://Old iPhone").EndTimestamp.Should().Be(At(9));
     }
 
+    /// <summary>
+    /// A person extended the first override over a status that opened a span of its own, whose key the extended span
+    /// cannot take. It goes on from the end of that span, and goes with its status when that span covers the rest.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteStoredAsync_NextStatusHasItsOwnSpan_StartsTheSpanWhereThatOneEnds(bool ownSpanEnds)
+    {
+        await DecomposeEachAsync(ownSpanEnds
+            ? [Snapshot(0, "Exercise"), Snapshot(1, "Sleep"), Snapshot(2, null), Snapshot(3, null)]
+            : [Snapshot(0, "Exercise"), Snapshot(1, "Sleep")]);
+        await EndAtAsync("ds-0", At(6));
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        var spans = await OverrideSpansAsync();
+        var own = spans.Should().ContainSingle(s => s.OriginalId == "ds-1").Subject;
+        own.StartTimestamp.Should().Be(At(1));
+        own.EndTimestamp.Should().Be(ownSpanEnds ? At(2) : null);
+        spans.Should().HaveCount(ownSpanEnds ? 2 : 1);
+        if (ownSpanEnds)
+        {
+            var extended = spans.Should().ContainSingle(s => s.OriginalId == "ds-2").Subject;
+            extended.StartTimestamp.Should().Be(At(2));
+            extended.EndTimestamp.Should().Be(At(6));
+        }
+    }
+
+    [Fact]
+    public async Task DeleteStoredAsync_StatusWithNoDevice_DoesNotGiveItsSpanToAnotherDevicesStatus()
+    {
+        var unnamed = Snapshot(0, "Exercise");
+        unnamed.Device = null;
+        await DecomposeEachAsync([unnamed, Snapshot(1, null)]);
+        await EndAtAsync("ds-0", null);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    private async Task EndAtAsync(string originalId, DateTime? end)
+    {
+        (await _context.StateSpans.Where(s => s.LegacyId == originalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndTimestamp, end))).Should().Be(1);
+        _context.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task DeleteStoredAsync_StatusInsideSpan_LeavesSpan()
     {

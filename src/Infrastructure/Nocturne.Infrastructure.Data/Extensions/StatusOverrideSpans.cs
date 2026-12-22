@@ -22,12 +22,16 @@ internal static class StatusOverrideSpans
         public string Key => LegacyId ?? MongoObjectId.FromGuid(Id);
     }
 
-    /// <summary>A span that a purged status opened.</summary>
-    /// <param name="Contested">
-    /// Whether a live status the purge leaves is stored for the span's device within the span. Only such a status
-    /// can carry the span on, and <see cref="IStatusOverrideKeeper"/> decides whether it does.
-    /// </param>
-    internal sealed record PurgedOverride(OpenedStatusOverride Opened, bool IsDeleted, bool Contested);
+    /// <summary>The override spans that purged statuses opened.</summary>
+    /// <param name="Live">The live ones, which <see cref="IStatusOverrideKeeper"/> decides on.</param>
+    /// <param name="Deleted">The row ids of the deleted ones.</param>
+    internal sealed record PurgedOverrides(IReadOnlyList<OpenedStatusOverride> Live, Guid[] Deleted)
+    {
+        internal static readonly PurgedOverrides None = new([], []);
+    }
+
+    /// <summary>A stored override span with the snapshots of the status that opened it.</summary>
+    private sealed record OpenedSpan(StateSpanEntity Row, StateSpan Span, string? SentOverrideJson, IReadOnlySet<Guid> SnapshotsAtStart);
 
     internal static async Task<List<StatusSnapshotRow>> ReadSnapshotRowsAsync(
         IQueryable<ApsSnapshotEntity> aps,
@@ -53,60 +57,126 @@ internal static class StatusOverrideSpans
     internal static bool IsOpenedByOneOf(
         this StateSpan span, IEnumerable<StatusSnapshotRow> snapshots, out string? sentOverrideJson)
     {
-        var openers = snapshots
-            .Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(span.OriginalId)
-                && r.Device == span.Source && r.Timestamp == span.StartTimestamp)
-            .ToList();
+        var openers = OpenersOf(span.OriginalId, span.Source, span.StartTimestamp, snapshots).ToList();
         sentOverrideJson = openers.OrderByDescending(r => r.Id).Select(r => r.OverrideJson).FirstOrDefault(json => json is not null);
         return openers.Count > 0 && !span.Metadata.IsFromTreatment();
     }
 
+    private static IEnumerable<StatusSnapshotRow> OpenersOf(
+        string? key, string? source, DateTime start, IEnumerable<StatusSnapshotRow> snapshots) =>
+        snapshots.Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(key)
+            && r.Device == source && r.Timestamp == start);
+
     /// <summary>
-    /// The override spans opened by the statuses <paramref name="selector"/> names, deleted statuses included, but
-    /// not the spans it names itself.
+    /// The override spans opened by the statuses <paramref name="selector"/> names, deleted statuses included. A
+    /// source's do not include the spans it names itself: it is then their device, so every status that could
+    /// carry them goes with it.
     /// </summary>
-    /// <remarks>
-    /// A source can hold hundreds of thousands of statuses and a tenant holds few override spans, so the statuses
-    /// are read at the spans' start times only.
-    /// </remarks>
-    internal static async Task<IReadOnlyList<PurgedOverride>> OverridesOpenedByAsync(
+    internal static async Task<PurgedOverrides> OverridesOpenedByAsync(
         this NocturneDbContext db, RecordSelector selector, bool includingDeleted, CancellationToken ct)
     {
-        const string category = nameof(StateSpanCategory.Override);
-        IQueryable<StateSpanEntity> stored = db.StateSpans;
+        IQueryable<StateSpanEntity> spans = db.StateSpans;
         if (includingDeleted)
-            stored = stored.IncludingDeleted();
-        var spans = await stored.AsNoTracking()
-            .Where(s => s.Category == category && s.LegacyId != null)
-            .Where(Not(SourceFilter.For<StateSpanEntity>(selector, source => s => s.Source == source)))
-            .ToListAsync(ct);
-        if (spans.Count == 0)
+            spans = spans.IncludingDeleted();
+        if (selector is RecordSelector.BySource)
+            spans = spans.Where(SourceFilter.Not(SpansNamedBy(selector)));
+
+        var opened = await OpenedAsync(
+            db, spans,
+            db.ApsSnapshots.IncludingDeleted().Where(SourceFilter.Named<ApsSnapshotEntity>(selector)),
+            db.PumpSnapshots.IncludingDeleted().Where(SourceFilter.Named<PumpSnapshotEntity>(selector)),
+            db.UploaderSnapshots.IncludingDeleted().Where(SourceFilter.Named<UploaderSnapshotEntity>(selector)),
+            ct);
+        if (opened.Count == 0)
+            return PurgedOverrides.None;
+
+        var live = opened.Where(o => o.Row.DeletedAt is null).ToList();
+        var contested = await ContestedAsync(db, selector, [.. live.Select(o => o.Row.Id)], ct);
+        return new PurgedOverrides(
+            [.. live.Select(o => new OpenedStatusOverride(
+                o.Row.Id, o.Span, o.SentOverrideJson, o.SnapshotsAtStart, contested.Contains(o.Row.Id)))],
+            [.. opened.Where(o => o.Row.DeletedAt is not null).Select(o => o.Row.Id)]);
+    }
+
+    /// <summary>
+    /// The live override spans <paramref name="selector"/> names that a live status it does not name holds. A span
+    /// keeps the writer of the status that first opened it, so a purge of that writer names a span that another
+    /// writer's status now carries.
+    /// </summary>
+    internal static async Task<Guid[]> OverridesHeldByOthersAsync(
+        this NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    {
+        if (selector is RecordSelector.BySource)
             return [];
 
-        DateTime[] starts = [.. spans.Select(s => s.StartTimestamp).Distinct()];
-        return await db.ReadPlannedForAsync<IReadOnlyList<PurgedOverride>>(Math.Max(starts.Length, spans.Count), async token =>
+        var held = await OpenedAsync(
+            db, db.StateSpans.Where(SpansNamedBy(selector)),
+            db.ApsSnapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(selector)),
+            db.PumpSnapshots.Where(SourceFilter.NotNamed<PumpSnapshotEntity>(selector)),
+            db.UploaderSnapshots.Where(SourceFilter.NotNamed<UploaderSnapshotEntity>(selector)),
+            ct);
+        return [.. held.Select(o => o.Row.Id)];
+    }
+
+    internal static Expression<Func<StateSpanEntity, bool>> SpansNamedBy(RecordSelector selector) =>
+        SourceFilter.For<StateSpanEntity>(selector, source => s => s.Source == source);
+
+    /// <summary>The override spans of <paramref name="spans"/> that a status of the snapshots given opened.</summary>
+    /// <remarks>
+    /// A source can hold hundreds of thousands of statuses and a tenant holds few override spans, so the statuses
+    /// are read at the spans' start times only, and a span is read whole only once its status is found.
+    /// </remarks>
+    private static async Task<List<OpenedSpan>> OpenedAsync(
+        NocturneDbContext db,
+        IQueryable<StateSpanEntity> spans,
+        IQueryable<ApsSnapshotEntity> aps,
+        IQueryable<PumpSnapshotEntity> pumps,
+        IQueryable<UploaderSnapshotEntity> uploaders,
+        CancellationToken ct)
+    {
+        const string category = nameof(StateSpanCategory.Override);
+        var keyed = await spans.AsNoTracking()
+            .Where(s => s.Category == category && s.LegacyId != null)
+            .Select(s => new { s.Id, s.LegacyId, s.Source, s.StartTimestamp })
+            .ToListAsync(ct);
+        if (keyed.Count == 0)
+            return [];
+
+        DateTime[] starts = [.. keyed.Select(s => s.StartTimestamp).Distinct()];
+        return await db.ReadPlannedForAsync<List<OpenedSpan>>(keyed.Count, async token =>
         {
             var snapshots = (await ReadSnapshotRowsAsync(
-                    db.ApsSnapshots.IncludingDeleted().Where(Named<ApsSnapshotEntity>(selector)).Where(e => starts.Contains(e.Timestamp)),
-                    db.PumpSnapshots.IncludingDeleted().Where(Named<PumpSnapshotEntity>(selector)).Where(e => starts.Contains(e.Timestamp)),
-                    db.UploaderSnapshots.IncludingDeleted().Where(Named<UploaderSnapshotEntity>(selector)).Where(e => starts.Contains(e.Timestamp)),
+                    aps.Where(e => starts.Contains(e.Timestamp)),
+                    pumps.Where(e => starts.Contains(e.Timestamp)),
+                    uploaders.Where(e => starts.Contains(e.Timestamp)),
                     token))
                 .ToLookup(r => r.Timestamp);
+            Guid[] ids =
+            [
+                .. keyed.Where(s => OpenersOf(s.LegacyId, s.Source, s.StartTimestamp, snapshots[s.StartTimestamp]).Any())
+                    .Select(s => s.Id),
+            ];
+            if (ids.Length == 0)
+                return [];
 
-            var opened = new List<(OpenedStatusOverride Span, bool IsDeleted)>();
-            foreach (var row in spans)
+            var opened = new List<OpenedSpan>();
+            foreach (var row in await spans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token))
             {
                 var span = StateSpanMapper.ToDomainModel(row);
-                if (span.IsOpenedByOneOf(snapshots[row.StartTimestamp], out var sent))
-                    opened.Add((new OpenedStatusOverride(row.Id, span, sent), row.DeletedAt is not null));
+                var atStart = snapshots[row.StartTimestamp];
+                if (span.IsOpenedByOneOf(atStart, out var sent))
+                    opened.Add(new OpenedSpan(
+                        row, span, sent, atStart.Where(r => r.Device == row.Source).Select(r => r.Id).ToHashSet()));
             }
 
-            var contested = await ContestedAsync(db, selector, [.. opened.Where(o => !o.IsDeleted).Select(o => o.Span.Id)], token);
-            return [.. opened.Select(o => new PurgedOverride(o.Span, o.IsDeleted, contested.Contains(o.Span.Id)))];
+            return opened;
         }, ct);
     }
 
-    /// <summary>The live spans of <paramref name="ids"/> that are <see cref="PurgedOverride.Contested"/>.</summary>
+    /// <summary>
+    /// The live spans of <paramref name="ids"/> that are <see cref="OpenedStatusOverride.Contested"/>: a status can
+    /// carry a span from its start, or from a later time before its end.
+    /// </summary>
     private static async Task<HashSet<Guid>> ContestedAsync(
         NocturneDbContext db, RecordSelector selector, Guid[] ids, CancellationToken ct)
     {
@@ -115,23 +185,17 @@ internal static class StatusOverrideSpans
 
         // An open span needs an upper bound too, or the scan for each one has no end condition.
         var never = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
-        var aps = db.ApsSnapshots.Where(Not(Named<ApsSnapshotEntity>(selector)));
-        var pumps = db.PumpSnapshots.Where(Not(Named<PumpSnapshotEntity>(selector)));
-        var uploaders = db.UploaderSnapshots.Where(Not(Named<UploaderSnapshotEntity>(selector)));
-        return await db.StateSpans
+        var aps = db.ApsSnapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(selector));
+        var pumps = db.PumpSnapshots.Where(SourceFilter.NotNamed<PumpSnapshotEntity>(selector));
+        var uploaders = db.UploaderSnapshots.Where(SourceFilter.NotNamed<UploaderSnapshotEntity>(selector));
+        return await db.ReadPlannedForAsync(ids.Length, token => db.StateSpans
             .Where(s => ids.Contains(s.Id))
-            .Where(s => aps.Any(a => a.Device == s.Source
-                    && a.Timestamp >= s.StartTimestamp && a.Timestamp <= (s.EndTimestamp ?? never))
+            .Where(s => aps.Any(a => a.Device == s.Source && a.Timestamp == s.StartTimestamp)
+                || aps.Any(a => a.Device == s.Source
+                    && a.Timestamp > s.StartTimestamp && a.Timestamp < (s.EndTimestamp ?? never))
                 || pumps.Any(p => p.Device == s.Source && p.Timestamp == s.StartTimestamp)
                 || uploaders.Any(u => u.Device == s.Source && u.Timestamp == s.StartTimestamp))
             .Select(s => s.Id)
-            .ToHashSetAsync(ct);
+            .ToHashSetAsync(token), ct);
     }
-
-    private static Expression<Func<T, bool>> Named<T>(RecordSelector selector)
-        where T : ISourcedEntity, IWriterStamped =>
-        SourceFilter.For<T>(selector, SourceFilter.For<T>);
-
-    private static Expression<Func<T, bool>> Not<T>(Expression<Func<T, bool>> predicate) =>
-        Expression.Lambda<Func<T, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 }

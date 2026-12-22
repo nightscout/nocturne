@@ -36,7 +36,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// unannounced, since no alert or cache reads its writes; a release revives no row.
 /// An override span a device status opened has the status's device as its source, so it follows its status too
 /// (<see cref="StatusOverrideSpans"/>), counted with the state spans, unless a status that stays still
-/// carries it (<see cref="IStatusOverrideKeeper"/>). A release frees its tombstone with the status's.
+/// carries it (<see cref="IStatusOverrideKeeper"/>). The spans are settled before any table is purged, so a purge
+/// that stops partway leaves the statuses that name the rest of them. A release frees its tombstone with the status's.
 /// Each purge and each release announces once, after its tables have committed, which model types it
 /// changed (<see cref="IRecordChangePublisher"/>), so the legacy read caches stop serving them and the
 /// alert rules over them are evaluated.
@@ -182,10 +183,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
         var selector = RecordSelector.ForSource(source);
         var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
-        var contested = Contested(opened);
-        long openedOverrides = opened.Count - contested.Count;
-        if (contested.Count > 0)
-            openedOverrides += await _overrides.CountUnheldAsync(contested, source, ct);
+        long openedOverrides = opened.Live.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
@@ -246,9 +244,22 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         {
             var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
             var records = await V4RecordTables.CountRecordsAsync(db, PurgedTables, selector, ct);
+            var overrides = 0;
+            if (opened.Live.Count > 0)
+            {
+                written.Add(typeof(StateSpan));
+                Guid[] unheld = [.. await _overrides.KeepHeldAsync(opened.Live, selector, ct)];
+                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, ct);
+            }
+
+            var held = await db.OverridesHeldByOthersAsync(selector, ct);
             foreach (var table in PurgedTables)
             {
-                var count = await table.SoftDeleteAsync(db, selector, _audit, ct);
+                var count = held.Length > 0 && table.Entity == typeof(StateSpanEntity)
+                    ? await DeleteSpansAsync(
+                        db, db.StateSpans.Where(StatusOverrideSpans.SpansNamedBy(selector)).Where(s => !held.Contains(s.Id)),
+                        held.Length, selector.Scope, ct)
+                    : await table.SoftDeleteAsync(db, selector, _audit, ct);
                 if (count <= 0) continue;
 
                 if (V4RecordTables.IsTallied(table))
@@ -263,13 +274,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
             await db.AuditedSoftDeleteAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct: ct);
 
-            if (opened.Count > 0)
-            {
-                written.Add(typeof(StateSpan));
-                var overrides = await DeleteOpenedOverridesAsync(db, opened, selector.Scope, ct);
-                if (overrides > 0)
-                    deleted[SourceDataTypes.StateSpans] = deleted.GetValueOrDefault(SourceDataTypes.StateSpans) + overrides;
-            }
+            if (overrides > 0)
+                deleted[SourceDataTypes.StateSpans] = deleted.GetValueOrDefault(SourceDataTypes.StateSpans) + overrides;
         }
         finally
         {
@@ -279,35 +285,22 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         return new SourcePurgeResult(deleted);
     }
 
-    private static List<OpenedStatusOverride> Contested(IEnumerable<StatusOverrideSpans.PurgedOverride> opened) =>
-        [.. opened.Where(o => o.Contested).Select(o => o.Opened)];
-
     /// <summary>
-    /// Soft-deletes the override spans of the statuses just deleted, but those a status that stays carries. Another
-    /// source's copy of such a span is not deleted with it.
+    /// Soft-deletes <paramref name="spans"/>, which filter by <paramref name="ids"/> row ids. Another source's copy
+    /// of such a span is not deleted with it.
     /// </summary>
-    private async Task<int> DeleteOpenedOverridesAsync(
-        NocturneDbContext db, IReadOnlyList<StatusOverrideSpans.PurgedOverride> opened, string scope, CancellationToken ct)
-    {
-        var deleted = await DeleteAsync([.. opened.Where(o => !o.Contested).Select(o => o.Opened.Id)]);
-        var contested = Contested(opened);
-        if (contested.Count > 0)
-            deleted += await DeleteAsync([.. await _overrides.KeepHeldAsync(contested, ct)]);
-        return deleted;
-
-        async Task<int> DeleteAsync(Guid[] ids) =>
-            ids.Length == 0
-                ? 0
-                : await db.ExecuteInTransactionJudgedByCommitAsync(
-                    async token =>
-                    {
-                        await db.PlanForEachArrayAsync(ids.Length, token);
-                        return await db.AuditedSoftDeleteAsync(
-                            db.StateSpans.Where(s => ids.Contains(s.Id)), _audit, scope, ct: token);
-                    },
-                    standsWithoutCheck: _ => false,
-                    ct: ct);
-    }
+    private async Task<int> DeleteSpansAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, CancellationToken ct) =>
+        ids == 0
+            ? 0
+            : await db.ExecuteInTransactionJudgedByCommitAsync(
+                async token =>
+                {
+                    await db.PlanForEachArrayAsync(ids, token);
+                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, ct: token);
+                },
+                standsWithoutCheck: _ => false,
+                ct: ct);
 
     /// <inheritdoc/>
     public virtual async Task AllowReimportAsync(RecordSelector selector, CancellationToken ct)
@@ -324,11 +317,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
 
-            Guid[] overrides =
-            [
-                .. (await db.OverridesOpenedByAsync(selector, includingDeleted: true, ct))
-                    .Where(o => o.IsDeleted).Select(o => o.Opened.Id),
-            ];
+            var overrides = (await db.OverridesOpenedByAsync(selector, includingDeleted: true, ct)).Deleted;
             if (overrides.Length > 0 && await ReleaseOverridesAsync(overrides) > 0)
                 written.Add(typeof(StateSpan));
         }

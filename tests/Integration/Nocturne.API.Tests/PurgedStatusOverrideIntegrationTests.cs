@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,12 +7,17 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -37,7 +43,7 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
     private static readonly DateTime Start = DateTimeOffset
         .FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-10).ToUnixTimeMilliseconds()).UtcDateTime;
 
-    private static ApsSnapshotEntity Status(string source, DateTime at, string? key, string? overrideJson = Exercise) => new()
+    private static ApsSnapshotEntity Status(string source, DateTime at, string? key, string? overrideJson = Exercise, Guid? writer = null) => new()
     {
         Id = Guid.CreateVersion7(),
         CorrelationId = Guid.CreateVersion7(),
@@ -47,9 +53,10 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         AidAlgorithm = "Loop",
         Timestamp = at,
         OverrideJson = overrideJson,
+        WriterGrantId = writer,
     };
 
-    private static StateSpanEntity Span(string key, DateTime from, DateTime? to, string? metadata = FromStatus) => new()
+    private static StateSpanEntity Span(string key, DateTime from, DateTime? to, string? metadata = FromStatus, Guid? writer = null) => new()
     {
         Id = Guid.CreateVersion7(),
         Category = nameof(StateSpanCategory.Override),
@@ -59,6 +66,7 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         StartTimestamp = from,
         EndTimestamp = to,
         MetadataJson = metadata,
+        WriterGrantId = writer,
     };
 
     private async Task StoreAsync(params object[] rows)
@@ -274,5 +282,323 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         stored[carried.Id].DeletedAt.Should().BeNull();
         stored[carried.Id].LegacyId.Should().Be(staying.LegacyId);
         stored[treatments.Id].LegacyId.Should().Be(treatments.LegacyId);
+    }
+
+    /// <summary>
+    /// A connection's purge names the spans its credential wrote. One that a status of another connection carries is
+    /// kept, and one that nothing carries goes.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task A_purge_of_a_connection_keeps_an_override_another_connections_status_carries(int minutesLater)
+    {
+        var (writer, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId(), writer: writer);
+        var staying = Status(Purged, Start.AddMinutes(minutesLater), MongoObjectId.NewObjectId(), writer: other);
+        var alone = Status(Purged, Start.AddHours(2), MongoObjectId.NewObjectId(), writer: writer);
+        var carried = Span(purged.LegacyId!, Start, Start.AddHours(1), writer: writer);
+        var uncarried = Span(alone.LegacyId!, Start.AddHours(2), Start.AddHours(3), writer: writer);
+        var treatments = Span(MongoObjectId.NewObjectId(), Start.AddHours(4), Start.AddHours(5), FromTreatment, writer);
+        await StoreAsync(purged, staying, alone, carried, uncarried, treatments);
+
+        (await PurgeWriterAsync(writer)).Should().Be(2);
+
+        var stored = await SpansAsync();
+        stored[carried.Id].DeletedAt.Should().BeNull();
+        stored[carried.Id].LegacyId.Should().Be(staying.LegacyId);
+        stored[carried.Id].StartTimestamp.Should().Be(staying.Timestamp);
+        stored[uncarried.Id].DeletedAt.Should().NotBeNull();
+        stored[treatments.Id].DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>The span keeps the credential that first wrote it when the purge of a source moves it to another status.</summary>
+    [Fact]
+    public async Task A_purge_of_a_connection_keeps_an_override_an_earlier_purge_moved_to_another_connections_status()
+    {
+        var (writer, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId(), writer: writer);
+        var staying = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId(), writer: other);
+        var span = Span(purged.LegacyId!, Start, Start.AddHours(1), writer: writer);
+        await StoreAsync(purged, staying, span);
+
+        await PurgeAsync();
+        (await PurgeWriterAsync(writer)).Should().Be(0);
+
+        var kept = (await SpansAsync())[span.Id];
+        kept.WriterGrantId.Should().Be(writer);
+        kept.DeletedAt.Should().BeNull();
+        kept.LegacyId.Should().Be(staying.LegacyId);
+
+        (await PurgeWriterAsync(other)).Should().Be(1);
+        (await SpansAsync())[span.Id].DeletedAt.Should().NotBeNull();
+    }
+
+    private async Task<long> PurgeWriterAsync(Guid writer)
+    {
+        var result = await WithScopeAsync(sp => sp.GetRequiredService<IDataSourceService>().DeleteWrittenDataAsync([writer]));
+        result.Success.Should().BeTrue(result.Error);
+        return result.DeletedCounts.GetValueOrDefault(SourceDataTypes.StateSpans);
+    }
+
+    [Fact]
+    public async Task A_purge_keeps_an_open_override_a_later_status_carries_open()
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var staying = Status(Staying, Start.AddHours(3), MongoObjectId.NewObjectId());
+        var span = Span(purged.LegacyId!, Start, null);
+        await StoreAsync(purged, staying, span);
+
+        (await PurgeAsync()).Should().Be(0);
+
+        var kept = (await SpansAsync())[span.Id];
+        kept.DeletedAt.Should().BeNull();
+        kept.StartTimestamp.Should().Be(staying.Timestamp);
+        kept.EndTimestamp.Should().BeNull();
+    }
+
+    /// <summary>A pump snapshot states no override, so its status does not hold one it did not open.</summary>
+    [Fact]
+    public async Task A_purge_takes_an_override_when_the_staying_status_of_its_time_has_only_a_pump_snapshot()
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var span = Span(purged.LegacyId!, Start, Start.AddHours(1));
+        await StoreAsync(purged, span, new PumpSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            CorrelationId = Guid.CreateVersion7(),
+            DataSource = Staying,
+            Device = Device,
+            LegacyId = MongoObjectId.NewObjectId(),
+            Timestamp = Start,
+        });
+
+        (await PurgeAsync()).Should().Be(1);
+
+        (await SpansAsync())[span.Id].DeletedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_purge_takes_the_override_of_a_status_that_was_already_deleted()
+    {
+        var deleted = Status(Purged, Start, MongoObjectId.NewObjectId());
+        deleted.DeletedAt = Start.AddHours(1);
+        var live = Status(Purged, Start.AddHours(2), MongoObjectId.NewObjectId(), overrideJson: null);
+        var span = Span(deleted.LegacyId!, Start, Start.AddHours(1));
+        await StoreAsync(deleted, live, span);
+
+        (await PurgeAsync()).Should().Be(1);
+
+        (await SpansAsync())[span.Id].DeletedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_purge_keeps_the_name_a_person_gave_an_override_another_status_carries()
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var staying = Status(Staying, Start, MongoObjectId.NewObjectId());
+        var span = Span(purged.LegacyId!, Start, Start.AddHours(1), """{"collection":"devicestatus","name":"Run","multiplier":0.6}""");
+        await StoreAsync(purged, staying, span);
+
+        (await PurgeAsync()).Should().Be(0);
+
+        var kept = (await SpansAsync())[span.Id];
+        kept.DeletedAt.Should().BeNull();
+        kept.LegacyId.Should().Be(staying.LegacyId);
+        kept.MetadataJson.Should().Contain("Run");
+    }
+
+    /// <summary>
+    /// Started later than the span that hides it, a copy would end that one, so it goes, although a later status
+    /// carries it on.
+    /// </summary>
+    [Fact]
+    public async Task A_purge_takes_a_hidden_override_and_leaves_the_one_shown()
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var staying = Status(Staying, Start.AddMinutes(5), MongoObjectId.NewObjectId());
+        var hidden = Span(purged.LegacyId!, Start, null);
+        var shown = Span(MongoObjectId.NewObjectId(), Start, null, """{"name":"Exercise","multiplier":0.6}""");
+        shown.Source = "relay-of-another-source";
+        await StoreAsync(purged, staying, hidden);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.StateSpans.Add(shown);
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, shown.Id, hidden.Id);
+        }
+
+        (await PurgeAsync()).Should().Be(1);
+
+        var stored = await SpansAsync();
+        stored[hidden.Id].DeletedAt.Should().NotBeNull();
+        stored[shown.Id].DeletedAt.Should().BeNull();
+        stored[shown.Id].EndTimestamp.Should().BeNull();
+        stored[shown.Id].IsDuplicate.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A person extended the purged source's override over a staying status that has a span of its own. The extended
+    /// span cannot take that status's key. It goes on from the first staying status that the other span does not
+    /// cover, or goes when there is none, and the spans after it are judged as well.
+    /// </summary>
+    [Theory]
+    [InlineData(40, 45, 45)]
+    [InlineData(40, 40, 40)]
+    [InlineData(40, null, null)]
+    [InlineData(null, 45, null)]
+    public async Task A_purge_does_not_give_an_override_the_key_of_a_status_with_a_span_of_its_own(
+        int? ownEndsAt, int? laterStatusAt, int? expectedStart)
+    {
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        var staying = Status(Staying, Start.AddMinutes(20), MongoObjectId.NewObjectId(), Sleep);
+        var extended = Span(purged.LegacyId!, Start, Start.AddHours(1));
+        var own = Span(
+            staying.LegacyId!, staying.Timestamp, ownEndsAt is { } end ? Start.AddMinutes(end) : null,
+            """{"collection":"devicestatus","name":"Sleep","multiplier":0.8}""");
+        // A span that starts later would end an open one, so it is stored before that.
+        var secondAt = Start.AddHours(ownEndsAt is null ? -3 : 3);
+        var purgedSecond = Status(Purged, secondAt, MongoObjectId.NewObjectId());
+        var stayingSecond = Status(Staying, secondAt.AddMinutes(5), MongoObjectId.NewObjectId());
+        var second = Span(purgedSecond.LegacyId!, purgedSecond.Timestamp, purgedSecond.Timestamp.AddHours(1));
+        await StoreAsync(purged, staying, extended, own, purgedSecond, stayingSecond, second);
+        ApsSnapshotEntity? later = null;
+        if (laterStatusAt is { } at)
+        {
+            later = Status(Staying, Start.AddMinutes(at), MongoObjectId.NewObjectId());
+            await StoreAsync(later);
+        }
+
+        (await PurgeAsync()).Should().Be(expectedStart is null ? 1 : 0);
+
+        var stored = await SpansAsync();
+        stored[own.Id].DeletedAt.Should().BeNull();
+        stored[own.Id].LegacyId.Should().Be(staying.LegacyId);
+        stored[own.Id].EndTimestamp.Should().Be(own.EndTimestamp);
+        stored[second.Id].DeletedAt.Should().BeNull();
+        stored[second.Id].LegacyId.Should().Be(stayingSecond.LegacyId);
+        (stored[extended.Id].DeletedAt is null).Should().Be(expectedStart is not null);
+        if (expectedStart is { } start)
+        {
+            stored[extended.Id].LegacyId.Should().Be(later!.LegacyId);
+            stored[extended.Id].StartTimestamp.Should().Be(Start.AddMinutes(start));
+            stored[extended.Id].EndTimestamp.Should().Be(extended.EndTimestamp);
+        }
+    }
+
+    /// <summary>
+    /// A purge that fails while it moves the spans leaves the statuses, so the same purge run again ends as one that
+    /// did not fail.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_purge_that_fails_partway_can_be_run_again(bool demo)
+    {
+        var source = demo ? DataSources.DemoService : Purged;
+        var rows = new List<object>();
+        var carried = new List<(StateSpanEntity Span, string? Key)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var at = Start.AddHours(i);
+            var status = Status(source, at, MongoObjectId.NewObjectId());
+            var staying = Status(Staying, at.AddMinutes(5), MongoObjectId.NewObjectId());
+            var span = Span(status.LegacyId!, at, at.AddMinutes(30));
+            rows.AddRange([status, staying, span]);
+            carried.Add((span, staying.LegacyId));
+        }
+
+        // The staying status reports another override at the span's start, so the span is judged and goes.
+        var contested = Status(source, Start.AddHours(4), MongoObjectId.NewObjectId());
+        var uncarried = Span(contested.LegacyId!, contested.Timestamp, contested.Timestamp.AddMinutes(30));
+        rows.AddRange([contested, Status(Staying, contested.Timestamp, MongoObjectId.NewObjectId(), Sleep), uncarried]);
+        await StoreAsync([.. rows]);
+
+        var failed = () => WithScopeAsync(async sp =>
+        {
+            var moves = 0;
+            var keeper = KeeperOver(sp, sp.GetRequiredService<IStateSpanService>(), method =>
+            {
+                if (method == nameof(IStateSpanService.UpdateStateSpanAsync) && ++moves == 2)
+                    throw new InvalidOperationException("injected failure");
+            });
+            if (demo)
+                await ActivatorUtilities.CreateInstance<DemoDataPurgeRepository>(sp, keeper).PurgeAsync(CancellationToken.None);
+            else
+                await ActivatorUtilities.CreateInstance<SourceOwnedDataRepository>(sp, keeper)
+                    .SoftDeleteAsync(RecordSelector.ForSource(source), CancellationToken.None);
+            return true;
+        });
+        await failed.Should().ThrowAsync<InvalidOperationException>().WithMessage("injected failure");
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.ApsSnapshots.CountAsync(a => a.DataSource == source)).Should().Be(4, "the statuses still name the spans");
+
+        if (demo)
+            await WithScopeAsync(sp => sp.GetRequiredService<IDemoDataPurge>().PurgeAsync(CancellationToken.None));
+        else
+            (await PurgeAsync()).Should().Be(1);
+
+        var stored = await SpansAsync();
+        foreach (var (span, key) in carried)
+        {
+            stored[span.Id].DeletedAt.Should().BeNull();
+            stored[span.Id].LegacyId.Should().Be(key);
+        }
+
+        (stored.TryGetValue(uncarried.Id, out var left) && left.DeletedAt is null).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The number of reads does not grow with the purged statuses inside an override, whether the staying status
+    /// carries it or stands at its end.
+    /// </summary>
+    [Theory]
+    [InlineData(299, 0)]
+    [InlineData(300, 1)]
+    public async Task The_count_before_a_purge_reads_past_the_purged_statuses_of_a_long_override_at_once(
+        int stayingAtMinute, int expected)
+    {
+        var rows = new List<object>();
+        for (var i = 0; i < 300; i++)
+            rows.Add(Status(Purged, Start.AddMinutes(i), MongoObjectId.NewObjectId()));
+        var span = Span(((ApsSnapshotEntity)rows[0]).LegacyId!, Start, Start.AddMinutes(300));
+        rows.AddRange([Status(Staying, Start.AddMinutes(stayingAtMinute), MongoObjectId.NewObjectId()), span]);
+        await StoreAsync([.. rows]);
+
+        var reads = 0;
+        var counts = await WithScopeAsync(sp =>
+            ActivatorUtilities.CreateInstance<SourceOwnedDataRepository>(
+                    sp, KeeperOver(sp, sp.GetRequiredService<IApsSnapshotRepository>(), _ => reads++))
+                .CountsBySourceAsync(Purged, CancellationToken.None));
+
+        counts.GetValueOrDefault(SourceDataTypes.StateSpans).Should().Be(expected);
+        reads.Should().BeLessThanOrEqualTo(2);
+    }
+
+    /// <summary>The registered keeper, with <paramref name="before"/> told the name of each call it makes to <paramref name="dependency"/>.</summary>
+    private static IStatusOverrideKeeper KeeperOver<T>(IServiceProvider sp, T dependency, Action<string> before)
+        where T : class =>
+        (IStatusOverrideKeeper)ActivatorUtilities.CreateInstance(
+            sp, sp.GetRequiredService<IStatusOverrideKeeper>().GetType(), ObservedCalls<T>.Wrap(dependency, before));
+
+    public class ObservedCalls<T> : DispatchProxy
+        where T : class
+    {
+        private T _inner = null!;
+        private Action<string> _before = null!;
+
+        public static T Wrap(T inner, Action<string> before)
+        {
+            var proxy = Create<T, ObservedCalls<T>>();
+            ((ObservedCalls<T>)(object)proxy)._inner = inner;
+            ((ObservedCalls<T>)(object)proxy)._before = before;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            _before(method!.Name);
+            return method.Invoke(_inner, args);
+        }
     }
 }
