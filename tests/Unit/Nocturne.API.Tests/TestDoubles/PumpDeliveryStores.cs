@@ -47,12 +47,12 @@ internal static class PumpDeliveryStores
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
                 (IEnumerable<TempBasal>)
                 [
                     .. tempBasals
                         .Where(t => (from is null || t.StartTimestamp >= from) && (to is null || t.StartTimestamp <= to))
-                        .OrderBy(t => t.StartTimestamp)
+                        .OrderBy(t => t.StartTimestamp.Ticks * (descending ? -1 : 1))
                         .Take(limit),
                 ]);
     }

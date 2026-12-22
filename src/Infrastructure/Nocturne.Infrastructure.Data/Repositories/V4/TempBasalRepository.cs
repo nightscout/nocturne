@@ -251,19 +251,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
-    public async Task<TempBasal?> GetActiveAtAsync(DateTime at, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await ctx.TempBasals
-            .AsNoTracking()
-            .ActiveAt(t => t.Timestamp, t => t.EndTimestamp, at)
-            .ExcludeDuplicates()
-            .OrderByDescending(t => t.Timestamp)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : TempBasalMapper.ToDomainModel(entity);
-    }
-
-    /// <inheritdoc />
     /// <remarks>Windows on the span start, the timestamp temp basals are attributed by.</remarks>
     public async Task<IReadOnlyList<TempBasal>> GetUnattributedAsync(DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
     {

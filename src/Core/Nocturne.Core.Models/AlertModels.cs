@@ -150,6 +150,12 @@ public record SensorContext
     public TempBasalSnapshot? ActiveTempBasal { get; init; }
 
     /// <summary>
+    /// With no <see cref="ActiveTempBasal"/>, whether that is because what runs is not known, rather than because
+    /// no temp basal runs. The engine reads the first as unknown and the second as an answer.
+    /// </summary>
+    public bool ActiveTempBasalUnknown { get; init; }
+
+    /// <summary>
     /// Currently-active temp basal rate in U/hr, projected from <see cref="ActiveTempBasal"/>.
     /// Lives as a separate property purely so it can carry a <see cref="ReplayFactAttribute"/>;
     /// evaluators read <see cref="ActiveTempBasal"/> directly.
@@ -216,7 +222,7 @@ public record SensorContext
     // These exist for facts where "no data yet" must be distinguished from "data is just
     // very old" — i.e. where a missing/old timestamp would otherwise satisfy a `>=`
     // operator (LoopStale > 15min on a brand-new tenant). Facts whose projection is
-    // naturally null when absent (ActiveOverride, ActiveTempBasal) need no flag.
+    // naturally null when absent (ActiveOverride, ActiveTempBasal) need no such flag.
     // False ⇒ the underlying fact has never been observed for this tenant; the engine
     // returns false rather than treat null as "infinity stale" or similar.
 

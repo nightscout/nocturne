@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
@@ -46,7 +47,8 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [ClearsTenantCache(TenantCacheFamily.Statistics)]
 public class TempBasalController(
     ITempBasalRepository repo,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    CurrentBasalReader currentBasal)
     : V4CrudControllerBase<TempBasal, CreateTempBasalRequest, UpdateTempBasalRequest, ITempBasalRepository>(repo)
 {
     /// <inheritdoc/>
@@ -87,7 +89,8 @@ public class TempBasalController(
     ///   This holds for a one-item array too, which answers `201 Created` with an empty array
     ///   rather than `409 Conflict`. Restore the span instead to bring it back.
     /// - A cancel (`isCancel: true`) truncates the temp basal active at its timestamp by setting
-    ///   the span end to that instant; with no active temp basal it is a no-op.
+    ///   the span end to that instant; with no active temp basal it is a no-op. A temp basal with
+    ///   no end is active until the next one starts, and for 24 hours at most.
     ///
     /// Validation failures reject the whole request with `400 Bad Request` before anything is
     /// persisted. The response contains every record written or truncated, in processing order.
@@ -208,7 +211,7 @@ public class TempBasalController(
     /// </summary>
     private async Task<TempBasal?> CancelActiveAtAsync(DateTime at, CancellationToken ct)
     {
-        var active = await Repository.GetActiveAtAsync(at, ct);
+        var active = await currentBasal.ReadRunningRecordAsync(at, ct);
         if (active is null)
             return null;
 
