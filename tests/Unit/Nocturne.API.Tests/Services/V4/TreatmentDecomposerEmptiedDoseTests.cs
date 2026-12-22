@@ -247,6 +247,22 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         (await _context.CarbIntakes.SingleAsync()).Carbs.Should().Be(30);
     }
 
+    /// <summary>Only an import counts the insulin it did not take. A pull says what it always did of the same dose.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", 1, 0)]
+    [InlineData("Unlisted Kind", 0, 1)]
+    public async Task A_pulled_dose_whose_insulin_was_not_taken_is_counted_as_any_other(string eventType, int emptyDoses, int unsupported)
+    {
+        var dose = Dose(eventType, insulin: null);
+        dose.InsulinNotTaken = true;
+
+        TreatmentDecomposition result;
+        using (NightscoutPull.Begin())
+            result = await Decomposer().DecomposeBatchAsync([dose], WriteOrigin.Live);
+
+        (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((0, emptyDoses, unsupported));
+    }
+
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>
     [Fact]
     public async Task A_bolus_an_emptied_edit_deleted_is_stored_again_by_a_later_copy_with_a_dose()

@@ -382,6 +382,44 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
     }
 
     /// <summary>
+    /// The record is dated an hour before the import's start and the copy that names it an hour after, so the copy is
+    /// all the import has of it. The record is read before the copy, or looked up from a later batch.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MigrateDeviceStatus_FromMongo_StoresACopyWhoseRecordIsDatedBeforeTheStart(bool recordInFirstBatch)
+    {
+        var record = ObjectId.Parse("65f0000000000000000000e1");
+        var copy = ObjectId.Parse("65f0000000000000000000e2");
+        var start = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+        BsonDocument Status(ObjectId id, DateTime at) => new()
+        {
+            ["_id"] = id,
+            ["device"] = "openaps://phone",
+            ["created_at"] = new BsonDateTime(at),
+            ["uploaderBattery"] = 42,
+        };
+        var recordStatus = Status(record, start.AddHours(-1));
+        var copyStatus = Status(copy, start.AddHours(1));
+        copyStatus["identifier"] = record.ToString();
+        var between = Enumerable.Range(0, MigrationJob.DeviceStatusPageSize)
+            .Select(_ => Status(ObjectId.GenerateNewId(), start.AddYears(-1)));
+        BsonDocument[] held = recordInFirstBatch ? [recordStatus, copyStatus] : [copyStatus, .. between, recordStatus];
+        var databaseName = $"nightscout_devicestatus_{Guid.NewGuid():N}";
+        await new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName)
+            .GetCollection<BsonDocument>("devicestatus").InsertManyAsync(held);
+
+        var status = await RunMigrationToCompletionAsync(
+            MigrationMode.MongoDb, collections: ["devicestatus"], startDate: start, databaseName: databaseName);
+
+        status.CollectionProgress["devicestatus"].DocumentsFailed.Should().Be(0);
+        status.CollectionProgress["devicestatus"].DocumentsMigrated.Should().Be(1);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.UploaderSnapshots.Select(s => s.LegacyId).ToListAsync()).Should().Equal(copy.ToString());
+    }
+
+    /// <summary>
     /// The import asks for device statuses a page of their own size at a time, and its progress counts the
     /// records stored and the deleted ones left out, as the API import's does. A document can become
     /// several records, so one whose record was deleted still counts as migrated.

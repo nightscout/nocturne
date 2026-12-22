@@ -107,7 +107,7 @@ public class MigrationIdentifierCopiesTests
         Enumerable.Range(1, MigrationJob.DeviceStatusPageSize - 1).Select(i => (Now.AddMinutes(-i), $"s{i}", (string?)null));
 
     private static async Task<(List<string> Log, CollectionProgress Progress)> ImportStatusesAsync(
-        IReadOnlyList<(DateTimeOffset At, string Id, string? Identifier)> held)
+        IReadOnlyList<(DateTimeOffset At, string Id, string? Identifier)> held, DateTimeOffset? start = null)
     {
         var log = new List<string>();
         await using var provider = MigrationJobHarness.BuildProvider(
@@ -119,7 +119,7 @@ public class MigrationIdentifierCopiesTests
             });
 
         var status = await MigrationJobHarness.RunAsync(
-            provider, onCreated: null, ["devicestatus"], time: new FakeTimeProvider(Now));
+            provider, onCreated: null, ["devicestatus"], time: new FakeTimeProvider(Now), startDate: start?.UtcDateTime);
 
         return (log, status.CollectionProgress["devicestatus"]);
     }
@@ -139,6 +139,23 @@ public class MigrationIdentifierCopiesTests
         progress.DocumentsMigrated.Should().Be(MigrationJob.DeviceStatusPageSize + 1);
         progress.DocumentsFailed.Should().Be(0);
         progress.ProgressPercentage.Should().Be(100);
+    }
+
+    /// <summary>
+    /// The read reaches hours past each end of the range, so it is served a record the import turns away. The copy
+    /// inside the range is then all the import has of it.
+    /// </summary>
+    [Fact]
+    public async Task An_identifier_copy_is_stored_when_its_record_is_dated_before_the_start()
+    {
+        var start = Now.AddDays(-2);
+
+        var (log, progress) = await ImportStatusesAsync(
+            [(start.AddHours(1), Minted, Key), (start.AddHours(-1), Key, null)], start);
+
+        log.Where(l => l != "page").Should().Equal(Minted);
+        progress.DocumentsMigrated.Should().Be(1);
+        progress.DocumentsFailed.Should().Be(0);
     }
 
     [Fact]

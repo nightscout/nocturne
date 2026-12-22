@@ -2105,13 +2105,14 @@ internal class MigrationJob
     /// than that comes round again on the next page. <paramref name="failedIds"/> holds the
     /// <c>_id</c> of each failure so far, and one already in it is not counted again. A document
     /// with no <c>_id</c> cannot be recognised, so it is counted each time it is seen.
+    /// <paramref name="takes"/> is <see cref="NightscoutDocumentReader{T}.Read"/>'s.
     /// </remarks>
     private (T[] Parsed, int NewlyFailed) ParseDocuments<T>(
         System.Text.Json.JsonElement[] documents, NightscoutDocumentReader<T> reader, string label, int pageNumber,
-        HashSet<string> failedIds)
+        HashSet<string> failedIds, Func<T, bool>? takes = null)
         where T : class
     {
-        var page = reader.Read(documents);
+        var page = reader.Read(documents, takes);
         foreach (var document in page.Documents)
             StampImportSource(document);
 
@@ -2285,7 +2286,10 @@ internal class MigrationJob
                 var documents = await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(
                     httpClient, url, collection.Label, ct);
 
-                var (parsed, newlyFailed) = ParseDocuments(documents, reader, collection.Label, pull.PageNumber, pull.FailedIds);
+                // The whole range, not the pass's: a record the other pass takes is a record of this import.
+                var (parsed, newlyFailed) = ParseDocuments(
+                    documents, reader, collection.Label, pull.PageNumber, pull.FailedIds,
+                    d => collection.Cursor.Within(d, _window));
                 pull.Failed += newlyFailed;
                 return new TimePage<T>(parsed, documents.Length);
             },
@@ -2701,9 +2705,10 @@ internal class MigrationJob
             }
             if (documents.Count == 0) continue;
 
-            var (parsed, newlyFailed) = ParseDocuments([.. documents], reader, collection.Label, batchNumber, failedIds);
+            var (parsed, newlyFailed) = ParseDocuments(
+                [.. documents], reader, collection.Label, batchNumber, failedIds, d => collection.Cursor.Within(d, window));
             totalFailed += newlyFailed;
-            await ServeStoredRecordsAsync(source, parsed, reader, ct);
+            await ServeStoredRecordsAsync(source, parsed, reader, d => collection.Cursor.Within(d, window), ct);
 
             // The collection is streamed whole, so the count holds what the window turns away.
             var page = parsed.Where(d => collection.Cursor.Within(d, window)).ToArray();
@@ -2742,11 +2747,13 @@ internal class MigrationJob
 
     /// <summary>
     /// Counts as served, in <paramref name="reader"/>, each record that a document of <paramref name="batch"/> awaits
-    /// (<see cref="NightscoutDocumentReader{T}.AwaitedRecord"/>) and <paramref name="source"/> holds, wherever in the
-    /// collection it is. One query for the batch, which reads ids alone.
+    /// (<see cref="NightscoutDocumentReader{T}.AwaitedRecord"/>), <paramref name="source"/> holds, wherever in the
+    /// collection it is, and the import <paramref name="takes"/>. One query for the batch, which reads ids and times
+    /// alone. A record whose times cannot be read counts as served, as one that cannot be read at all does.
     /// </summary>
     private static async Task ServeStoredRecordsAsync<T>(
-        IMongoCollection<BsonDocument> source, T[] batch, NightscoutDocumentReader<T> reader, CancellationToken ct)
+        IMongoCollection<BsonDocument> source, T[] batch, NightscoutDocumentReader<T> reader, Func<T, bool> takes,
+        CancellationToken ct)
         where T : class
     {
         var forms = batch
@@ -2761,14 +2768,34 @@ internal class MigrationJob
 
         using var stored = await source.FindAsync(
             Builders<BsonDocument>.Filter.In("_id", forms),
-            new FindOptions<BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id") },
+            new FindOptions<BsonDocument> { Projection = s_idAndTimes },
             ct);
         while (await stored.MoveNextAsync(ct))
         {
             foreach (var record in stored.Current)
-                reader.Serve(record["_id"].ToString()!);
+            {
+                if (Taken(record))
+                    reader.Serve(record["_id"].ToString()!);
+            }
+        }
+
+        bool Taken(BsonDocument record)
+        {
+            try
+            {
+                return takes(ReadDocument<T>(record));
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or OverflowException or ArgumentOutOfRangeException)
+            {
+                return true;
+            }
         }
     }
+
+    /// <summary>A record's <c>_id</c> and every field a model of a paged collection takes its time from.</summary>
+    private static readonly ProjectionDefinition<BsonDocument> s_idAndTimes = Builders<BsonDocument>.Projection
+        .Include("_id").Include("created_at").Include("eventTime").Include("timestamp").Include("date")
+        .Include("dateString").Include("mills");
 
     /// <summary>
     /// Renders a stored document the way Nightscout's API serves it: an ObjectId as its hex string

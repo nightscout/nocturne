@@ -23,7 +23,12 @@ public sealed class NightscoutDocumentReader<T>
     ///     Reads a page's documents, each on its own, so one that cannot be read costs no other. What an
     ///     unreadable document means is the caller's to decide.
     /// </summary>
-    public NightscoutDocumentPage<T> Read(IReadOnlyList<JsonElement> documents)
+    /// <param name="documents">The page as Nightscout served it.</param>
+    /// <param name="takes">
+    ///     Whether the caller takes a document it can read. One it turns away does not count as served, since a copy
+    ///     left out for it (<see cref="Applies"/>) would leave the record out altogether. Null takes every document.
+    /// </param>
+    public NightscoutDocumentPage<T> Read(IReadOnlyList<JsonElement> documents, Func<T, bool>? takes = null)
     {
         var read = new List<T>(documents.Count);
         var unreadable = new List<UnreadableDocument>();
@@ -51,7 +56,7 @@ public sealed class NightscoutDocumentReader<T>
             _copies.Serve(UpstreamText.Of(documents[i], "_id"));
         }
 
-        _copies.Read(read.OfType<ProcessableDocumentBase>());
+        _copies.Read(read.Where(d => takes is null || takes(d)).OfType<ProcessableDocumentBase>());
         return new NightscoutDocumentPage<T>([.. read], unreadable);
     }
 
@@ -75,11 +80,19 @@ public sealed class NightscoutDocumentReader<T>
     /// <summary>Counts <paramref name="id"/> as served: the source is known to hold it, though this read has not come to it.</summary>
     public void Serve(string id) => _copies.Serve(id);
 
-    /// <summary>See <see cref="Treatment.InsulinNotTaken"/>.</summary>
-    private static bool HoldsUntakenInsulin(JsonElement document, Treatment treatment) =>
-        treatment.Insulin is null
-        && (Given(document, "insulin") is not null
-            || (!TreatmentTypes.IsTempBasal(treatment.EventType) && Given(document, "amount") is { } amount && !IsZero(amount)));
+    /// <summary>
+    ///     See <see cref="Treatment.InsulinNotTaken"/>. A temp basal is stored by its rate, or its percent of the
+    ///     scheduled one, so it loses insulin only when it has neither.
+    /// </summary>
+    private static bool HoldsUntakenInsulin(JsonElement document, Treatment treatment)
+    {
+        if (treatment.Insulin is not null)
+            return false;
+        if (TreatmentTypes.IsTempBasal(treatment.EventType))
+            return treatment.Rate is null && treatment.Percent is null && Given(document, "insulin") is not null;
+
+        return Given(document, "insulin") is not null || (Given(document, "amount") is { } amount && !IsZero(amount));
+    }
 
     /// <summary>The field <paramref name="name"/>, or null when the document has none, or holds a null or blank text there.</summary>
     private static JsonElement? Given(JsonElement document, string name) =>

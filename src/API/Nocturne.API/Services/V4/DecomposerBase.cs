@@ -338,6 +338,12 @@ public abstract class DecomposerBase
     protected static bool RemovesNothing => NightscoutImport.IsUnderWay;
 
     /// <summary>
+    /// Whether the write under way counts the insulin it could not take from a treatment
+    /// (<see cref="Treatment.InsulinNotTaken"/>) and stores no zero dose in its place, as an import does.
+    /// </summary>
+    protected static bool CountsInsulinNotTaken => NightscoutImport.IsUnderWay;
+
+    /// <summary>
     /// Points each incoming document at the stored record it came from, before the legacy-id
     /// upserts run: <see cref="PlanStoredIdentitiesAsync"/>, then
     /// <see cref="ApplyStoredIdentitiesAsync"/>.

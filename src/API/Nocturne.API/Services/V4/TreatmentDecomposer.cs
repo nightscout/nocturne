@@ -336,7 +336,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // (Writing). Explicit zero insulin or carbs count as supplied, but an import does not store a zero dose in
         // place of insulin it could not take.
         var keepsEmptyDose = !ReadFromNightscout || treatment.Insulin is not null || hasFatOrProtein
-            || (treatment.Carbs is not null && !(NightscoutImport.IsUnderWay && treatment.InsulinNotTaken));
+            || (treatment.Carbs is not null && !(CountsInsulinNotTaken && treatment.InsulinNotTaken));
 
         HashSet<Type> writes = [];
         void Write<TRecord>(bool when = true) where TRecord : V4Models.IV4Record
@@ -2133,7 +2133,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (c.ProducesNothing && (RemovesNothing || UpstreamEditOf(treatment.Treatment) is null))
             {
                 result.WritesNothing(treatment.Index);
-                if (treatment.Treatment.InsulinNotTaken)
+                if (CountsInsulinNotTaken && treatment.Treatment.InsulinNotTaken)
                 {
                     result.SkippedInsulinNotTaken++;
                 }

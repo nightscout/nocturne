@@ -82,6 +82,10 @@ public class NightscoutDocumentReaderTests
     [InlineData("Correction Bolus", "\"insulin\":\"\"", false)]
     [InlineData("Correction Bolus", "\"carbs\":20", false)]
     [InlineData("Temp Basal", "\"amount\":0.8", false)]
+    [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"rate\":0.8,\"duration\":30", false)]
+    [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"absolute\":0,\"duration\":30", false)]
+    [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"percent\":-50,\"duration\":30", false)]
+    [InlineData("Temp Basal", "\"insulin\":\"0,4\",\"duration\":30", true)]
     public void Insulin_the_document_holds_and_the_treatment_does_not_is_marked(string eventType, string fields, bool notTaken) =>
         ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""").InsulinNotTaken.Should().Be(notTaken);
 
@@ -161,12 +165,27 @@ public class NightscoutDocumentReaderTests
     }
 
     [Fact]
+    public void A_record_the_caller_turns_away_is_read_and_does_not_count_as_served()
+    {
+        var reader = new NightscoutDocumentReader<Treatment>();
+
+        var page = reader.Read(
+            Page($$"""{"_id":"{{Key}}","eventType":"Note"}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""),
+            takes: d => d.Id != Key);
+
+        page.Documents.Select(d => d.Id).Should().Equal(Key, Minted);
+        reader.Applies(page.Documents[1]).Should().BeTrue();
+        reader.AwaitedRecord(page.Documents[1]).Should().Be(Key);
+    }
+
+    [Fact]
     public void The_id_of_an_unreadable_document_counts_as_served()
     {
         var reader = new NightscoutDocumentReader<Treatment>();
 
         var page = reader.Read(Page(
-            $$"""{"_id":"{{Key}}","eventType":[]}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""));
+            $$"""{"_id":"{{Key}}","eventType":[]}""", $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}"""),
+            takes: d => d.Id != Key);
 
         reader.Applies(page.Documents.Single()).Should().BeFalse();
     }

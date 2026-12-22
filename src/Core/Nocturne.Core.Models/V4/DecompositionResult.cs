@@ -54,7 +54,7 @@ public class DecompositionResult
     public int SkippedEmptyDoses { get; set; }
 
     /// <summary>
-    /// Treatments with nothing else to store than the insulin that was not taken from them
+    /// Treatments of an import with nothing else to store than the insulin that was not taken from them
     /// (<see cref="Treatment.InsulinNotTaken"/>). Counted here and under no other reason.
     /// </summary>
     public int SkippedInsulinNotTaken { get; set; }
