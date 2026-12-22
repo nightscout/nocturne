@@ -976,7 +976,7 @@ internal static class DuplicateGroupPrimaries
     /// a survivor the repick may promote. An inferred start hidden while detection is off is live too:
     /// it is a copy the group keeps, and shows again when detection comes back on.
     /// </summary>
-    private static Task<HashSet<Guid>> LiveIdsAsync(
+    internal static Task<HashSet<Guid>> LiveIdsAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
         ids.Length == 0
             ? Task.FromResult(new HashSet<Guid>())
