@@ -26,6 +26,7 @@
   import {
     distinctRangeStops,
     getGlucoseColor,
+    glucoseColoring,
     isDrawn,
     loneRunPoints,
     withRunBreaks,
@@ -34,7 +35,13 @@
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
   import { afterHydration, isHydrated } from "#lib/utils/after-hydration.js";
-  import { lineStopsFor, fillStopsFor, AreaMode, type LineColorMode } from "@nocturne/charts/core";
+  import {
+    AreaMode,
+    drawnAreaMode,
+    fillStopsFor,
+    lineStopsFor,
+    type LineColorMode,
+  } from "@nocturne/charts/core";
 
   interface GlucosePoint {
     time: Date;
@@ -68,8 +75,9 @@
      * `top` must hold the range label: 18px plus a gap.
      */
     padding?: { left: number; right: number; top: number; bottom: number };
+    /** Null while they are not known: the readings then draw in one neutral colour. */
+    thresholds: GlucoseThresholds | null;
     /** Mirrors the main chart's glucose line style. */
-    thresholds: GlucoseThresholds;
     lineColorMode?: LineColorMode;
     lineColor?: string;
     areaMode?: AreaMode;
@@ -104,6 +112,7 @@
   let drawn = $state(isHydrated());
   onMount(() => (drawn ? undefined : afterHydration(() => (drawn = true))));
 
+  const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const lineData = $derived(withRunBreaks(data));
   const loneRuns = $derived(loneRunPoints(data));
 
@@ -220,16 +229,21 @@
         >
           {#snippet children({ context })}
             {@const lineStops = lineStopsFor(
-              lineColorMode,
+              line.mode,
               thresholds,
               context.yScale,
               context.height,
               distinctRangeStops(glucoseRangePalette.current, thresholds)
             )}
-            {@const fillStops = fillStopsFor(areaMode, lineStops, lineColor, areaOpacity)}
+            {@const fillStops = fillStopsFor(
+              drawnAreaMode(areaMode, thresholds),
+              lineStops,
+              line.color,
+              areaOpacity
+            )}
             <Svg>
               {#if nightscout}
-                {#each [thresholds.high, thresholds.low] as level (level)}
+                {#each thresholds ? [thresholds.high, thresholds.low] : [] as level (level)}
                   <line
                     x1={0}
                     x2={context.width}
@@ -302,7 +316,7 @@
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
                       curve={curveMonotoneX}
-                      stroke={lineColor}
+                      stroke={line.color}
                       class="stroke-1 fill-none"
                     />
                   {/if}
@@ -319,10 +333,10 @@
                   {/if}
 
                   <!-- Prediction line -->
-                  {#each forecast as line, i (i)}
-                    {#if line.length > 0}
+                  {#each forecast as curve, i (i)}
+                    {#if curve.length > 0}
                       <Spline
-                        data={line}
+                        data={curve}
                         x={(d: ForecastLinePoint) => d.time}
                         y={(d: ForecastLinePoint) => d.sgv}
                         curve={curveMonotoneX}
