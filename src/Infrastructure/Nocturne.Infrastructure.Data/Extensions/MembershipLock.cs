@@ -92,6 +92,13 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the deletion writes those rows.
 /// </para>
 /// <para>
+/// A change of the public share (its link, scopes or history) takes the site's owners lock, its team access lock and
+/// the Public subject's membership lock, as an edit of that membership through the member list does, then writes the
+/// site's <c>tenants</c> row. That row comes after all of these locks. The share token is a unique key, so its update
+/// conflicts with the <c>KEY SHARE</c> every insert of a row naming the site takes on it: a write that takes any of
+/// those three locks takes them before it writes the row or inserts one that names it.
+/// </para>
+/// <para>
 /// A write made for a member reads that caller's own membership again, takes no lock for it
 /// (<see cref="Repositories.TenantMembershipRepository.RequireCallerAsync"/>), and so adds nothing to this order: two
 /// people who change each other at once, or one who changes themselves, wait for the site's owners lock and nothing

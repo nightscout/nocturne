@@ -442,7 +442,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         if (needs.NeedsTempBasal)
         {
             var temp = await _deps.TempBasals.GetActiveAtAsync(now, ct);
-            if (temp is { Rate: { } rate })
+            if (temp?.DeliveredRate() is { } rate)
             {
                 enriched = enriched with { ActiveTempBasal = ProjectTempBasal(temp, rate) };
             }

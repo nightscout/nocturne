@@ -246,21 +246,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_refused_retype_of_meal_carbs_keyed_apart_keeps_them_when_the_meal_is_sent_without_carbs()
     {
         const long at = 1_790_300_000_000;
-        await using (var seed = Fixture.CreateDbContext(Fixture.TenantId))
-        {
-            var (group, time) = (Guid.CreateVersion7(), DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime);
-            seed.Add(new BolusEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-meal",
-                Timestamp = time, Insulin = 3, CorrelationId = group,
-            });
-            seed.Add(new CarbIntakeEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, LegacyId = "apart-carbs",
-                Timestamp = time, Carbs = 40, CorrelationId = group,
-            });
-            await seed.SaveChangesAsync();
-        }
+        await SeedMealAsync("apart-meal", "apart-carbs", at, carbs: 40);
 
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
@@ -278,6 +264,185 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<CarbIntakeEntity>().SingleAsync()).LegacyId.Should().Be("apart-carbs");
         (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>
+    /// The carbs stored without a legacy id take their bolus's before the batch writes them. A refusal there rejects
+    /// the one meal.
+    /// </summary>
+    [Fact]
+    public async Task Unkeyed_meal_carbs_the_store_refuses_to_key_reject_only_their_own_treatment()
+    {
+        const long at = 1_790_400_000_000;
+        await SeedMealAsync("unkeyed-refused", carbsId: null, at, carbs: 20);
+        await SeedMealAsync("unkeyed-accepted", carbsId: null, at + 7_200_000, carbs: 25);
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        BulkWrite<Treatment> result;
+        await using (await RefusedCarbUpdates.WhereAsync(
+            "OLD.legacy_id IS NULL AND NEW.legacy_id = 'unkeyed-refused'", OpenPostgresAsync))
+        {
+            result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+            [
+                new Treatment { Id = "unkeyed-refused", EventType = "Meal Bolus", Insulin = 5, Carbs = 60, Mills = at },
+                new Treatment { Id = "unkeyed-accepted", EventType = "Meal Bolus", Insulin = 5, Carbs = 30, Mills = at + 7_200_000 },
+            ], WriteOrigin.Live);
+        }
+
+        var rejection = result.Rejected.Should().ContainSingle().Subject;
+        rejection.Index.Should().Be(0);
+        rejection.Reason.Should().StartWith("A text value is longer than Nocturne can store");
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().OrderBy(b => b.Timestamp).Select(b => b.Insulin).ToListAsync()).Should().Equal(3, 5);
+        (await db.Set<CarbIntakeEntity>().OrderBy(c => c.Timestamp).ToListAsync()).Select(c => (c.LegacyId, c.Carbs))
+            .Should().Equal((null, 20.0), ("unkeyed-accepted", 30.0));
+    }
+
+    /// <summary>
+    /// A meal's stored carbs, kept under a legacy id of their own or none, have a copy from another source that the
+    /// batch re-types. The refused meal keeps its carbs, whichever of the two led their group.
+    /// </summary>
+    [Theory]
+    [InlineData("meal-carbs", false)]
+    [InlineData("meal-carbs", true)]
+    [InlineData(null, false)]
+    public async Task A_refused_meal_keeps_its_carbs_when_the_batch_retypes_their_copy(string? carbsId, bool copyLed)
+    {
+        const long at = 1_790_500_000_000;
+        var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed);
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        BulkWrite<Treatment> result;
+        await using (await RefusedCarbUpdates.WhereAsync("NEW.carbs = 77.5", OpenPostgresAsync))
+        {
+            result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+            [
+                new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Carbs = 77.5, Mills = at },
+                new Treatment { Id = "copied-carbs", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "loop" },
+            ], WriteOrigin.Live);
+        }
+
+        result.Rejected.Select(r => r.Index).Should().Equal(0);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var kept = await db.Set<CarbIntakeEntity>().SingleAsync();
+        (kept.Id, kept.Carbs, kept.IsDuplicate).Should().Be((carbs, 40.0, false));
+        (await db.LinkedRecords.Where(l => l.RecordId == carbs).Select(l => l.IsPrimary).ToListAsync()).Should().Equal(true);
+        (await db.Set<NoteEntity>().Select(n => n.LegacyId).ToListAsync()).Should().Equal("copied-carbs");
+    }
+
+    [Theory]
+    [InlineData("meal-carbs")]
+    [InlineData(null)]
+    public async Task A_meal_sent_without_carbs_loses_them_when_the_batch_retypes_their_copy(string? carbsId)
+    {
+        const long at = 1_790_600_000_000;
+        await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed: false);
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+        [
+            new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
+            new Treatment { Id = "copied-carbs", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "loop" },
+        ], WriteOrigin.Live);
+
+        result.Rejected.Should().BeEmpty();
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<CarbIntakeEntity>().CountAsync()).Should().Be(0);
+        (await db.Set<BolusEntity>().CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>The half that was to hold the meal's carbs is refused, so the meal keeps those stored without a legacy id.</summary>
+    [Fact]
+    public async Task A_split_whose_carbs_are_refused_keeps_the_meals_unkeyed_carbs_when_the_batch_retypes_their_copy()
+    {
+        const long at = 1_790_700_000_000;
+        var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId: null, copyLed: false);
+
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+        [
+            new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
+            new Treatment
+            {
+                Id = "copied-meal-half", PreBolusMealId = "copied-meal", EventType = "Meal Bolus", Carbs = 40,
+                Mills = at + 900_000, SyncIdentifier = new string('s', 300),
+            },
+            new Treatment { Id = "copied-carbs", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "loop" },
+        ], WriteOrigin.Live);
+
+        result.Rejected.Select(r => r.Index).Should().Equal(1);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<CarbIntakeEntity>().SingleAsync()).Id.Should().Be(carbs);
+    }
+
+    /// <summary>A stored bolus of 3 U and its carbs in one group, the carbs under <paramref name="carbsId"/>.</summary>
+    /// <returns>The row id of the carbs.</returns>
+    private async Task<Guid> SeedMealAsync(string mealId, string? carbsId, long at, double carbs, bool carbsHidden = false)
+    {
+        var (row, group, time) = (Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime);
+        await using var seed = Fixture.CreateDbContext(Fixture.TenantId);
+        seed.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Fixture.TenantId,
+            LegacyId = mealId,
+            Timestamp = time,
+            Insulin = 3,
+            CorrelationId = group,
+        });
+        seed.Add(new CarbIntakeEntity
+        {
+            Id = row,
+            TenantId = Fixture.TenantId,
+            LegacyId = carbsId,
+            Timestamp = time,
+            Carbs = carbs,
+            CorrelationId = group,
+            IsDuplicate = carbsHidden,
+        });
+        await seed.SaveChangesAsync();
+        return row;
+    }
+
+    /// <summary>
+    /// The meal <c>copied-meal</c> with its carbs under <paramref name="carbsId"/>, and their copy <c>copied-carbs</c> from
+    /// another source in one duplicate group, led by the copy when <paramref name="copyLed"/>.
+    /// </summary>
+    /// <returns>The row id of the meal's carbs.</returns>
+    private async Task<Guid> SeedMealWithCopiedCarbsAsync(long at, string? carbsId, bool copyLed)
+    {
+        var carbs = await SeedMealAsync("copied-meal", carbsId, at, carbs: 40, carbsHidden: copyLed);
+        var (copy, canonical) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using var seed = Fixture.CreateDbContext(Fixture.TenantId);
+        seed.Add(new CarbIntakeEntity
+        {
+            Id = copy,
+            TenantId = Fixture.TenantId,
+            LegacyId = "copied-carbs",
+            DataSource = "loop",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime,
+            Carbs = 40,
+            CorrelationId = Guid.CreateVersion7(),
+            IsDuplicate = !copyLed,
+        });
+        LinkedRecordEntity Link(Guid record, string source, bool leads) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Fixture.TenantId,
+            CanonicalId = canonical,
+            RecordType = "carbintake",
+            RecordId = record,
+            SourceTimestamp = at,
+            DataSource = source,
+            IsPrimary = leads,
+        };
+        seed.LinkedRecords.AddRange(Link(carbs, "unknown", !copyLed), Link(copy, "loop", copyLed));
+        await seed.SaveChangesAsync();
+        return carbs;
     }
 
     private async Task<List<JsonElement>> RejectedUploadsAsync() =>

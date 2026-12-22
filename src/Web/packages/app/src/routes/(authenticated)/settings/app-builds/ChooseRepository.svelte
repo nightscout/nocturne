@@ -19,6 +19,7 @@
   const repositoriesQuery = $derived(getAppBuildRepositories(targetId));
   const repositories = $derived(repositoriesQuery.current ?? []);
   const loaded = $derived(repositoriesQuery.current !== undefined);
+  const template = $derived(templateName(targetId));
   let connecting = $state(false);
 
   let chosen = $state("");
@@ -49,8 +50,12 @@
     </p>
   {:else if loaded && repositories.length === 0}
     <p class="text-sm">
-      The Nocturne GitHub app cannot get access to a repository that you are an admin of. Give the
-      app access to your {templateName(targetId)} repository on GitHub, then connect again.
+      The Nocturne GitHub app cannot get access to a repository that you are an admin of.
+      {#if template}
+        Give the app access to your {template} repository on GitHub, then connect again.
+      {:else}
+        Give the app access to your repository on GitHub, then connect again.
+      {/if}
     </p>
     {#if connecting}
       <ConnectRepository {targetId} />
@@ -59,9 +64,12 @@
     {/if}
   {:else}
     <p class="text-sm">
-      The Nocturne GitHub app can get access to more than one repository. Select your {templateName(
-        targetId
-      )} repository.
+      The Nocturne GitHub app can get access to more than one repository.
+      {#if template}
+        Select your {template} repository.
+      {:else}
+        Select your repository.
+      {/if}
     </p>
     <div class="space-y-2">
       <Label for="app-build-repository">Repository</Label>

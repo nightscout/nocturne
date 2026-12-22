@@ -18,6 +18,7 @@
   import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
   import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "./NotificationDialogs.svelte";
   import { createNotificationActions, sortNotifications } from "./notification-actions.svelte.js";
   import DndPanel from "#lib/components/alerts/DndPanel.svelte";
@@ -168,6 +169,7 @@
           {#each sortedNotifications as notification (notification.id)}
             <NotificationItem
               {notification}
+              profileManager={activeProfileManager}
               onAction={(actionId) => actions.handleAction(notification, actionId)}
             />
           {/each}

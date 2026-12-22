@@ -62,7 +62,7 @@ internal sealed class BasalSeriesBuilder(
                 series.AddRange(FillFromSchedule(segments, ref cursor, currentTime, tbStart));
 
             // A relative temp of unknown rate still cancels the temp before it; the schedule shows
-            if (tb.Origin != TempBasalOrigin.Suspended && tb.Rate is null)
+            if (tb.DeliveredRate() is not { } delivered)
             {
                 series.AddRange(FillFromSchedule(segments, ref cursor, tbStart, tbEnd));
                 currentTime = tbEnd;
@@ -75,7 +75,7 @@ internal sealed class BasalSeriesBuilder(
                 new BasalPoint
                 {
                     Timestamp = tbStart,
-                    Rate = origin == BasalDeliveryOrigin.Suspended ? 0 : tb.Rate!.Value,
+                    Rate = delivered,
                     ScheduledRate = scheduled.Under(tb, tbStart),
                     Origin = origin,
                     FillColor = ChartColorMapper.FillFromBasalOrigin(origin),

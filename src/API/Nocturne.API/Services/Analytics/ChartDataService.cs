@@ -288,7 +288,7 @@ public class ChartDataService : IChartDataService
         List<TempBasal> tempBasals
     )
     {
-        return WithPieceIds(tempBasals.Where(tb => tb.Origin == TempBasalOrigin.Suspended || tb.Rate is not null))
+        return WithPieceIds(tempBasals.Where(tb => tb.DeliveredRate() is not null))
             .Select(piece =>
             {
                 var (tb, id) = piece;
@@ -298,7 +298,7 @@ public class ChartDataService : IChartDataService
                     Id = id,
                     StartMills = tb.StartMills,
                     EndMills = tb.EndMills,
-                    Rate = origin == BasalDeliveryOrigin.Suspended ? 0 : tb.Rate!.Value,
+                    Rate = tb.DeliveredRate()!.Value,
                     Origin = origin,
                     Source = tb.DataSource,
                     FillColor = ChartColorMapper.FillFromBasalOrigin(origin),

@@ -11,10 +11,13 @@ public interface ISourceOwnedDataPurge
 {
     /// <summary>
     /// Soft-deletes every non-glucose row <paramref name="selector"/> names, stamping each as a user
-    /// delete so no sync re-imports it, and records one bulk summary per table under the selector's
-    /// <see cref="RecordSelector.Scope"/>. The result counts records as
+    /// delete so no sync re-imports it, and records its bulk summaries under the selector's
+    /// <see cref="RecordSelector.Scope"/>: one per table, and one more for the state spans when override spans go
+    /// with the statuses that opened them. The result counts records as
     /// <see cref="ISourceOwnedDataReader.CountsBySourceAsync"/> does, so a profile store that several
-    /// tables hold parts of counts once and every other table counts by its rows.
+    /// tables hold parts of counts once and every other table counts by its rows. An override span that a
+    /// deleted device status opened goes with it. One that a status that stays carries is kept, even when
+    /// <paramref name="selector"/> names the span itself.
     /// </summary>
     Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct);
 

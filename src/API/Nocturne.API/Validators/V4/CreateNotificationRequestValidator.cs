@@ -18,5 +18,6 @@ public class CreateNotificationRequestValidator : AbstractValidator<CreateNotifi
         RuleFor(x => x.SourceId).MaximumLength(ColumnLengths.InAppNotification.SourceId);
         RuleFor(x => x.Icon).MaximumLength(ColumnLengths.InAppNotification.Icon);
         RuleFor(x => x.Source).MaximumLength(ColumnLengths.InAppNotification.Source);
+        RuleForEach(x => x.Actions).NotNull();
     }
 }

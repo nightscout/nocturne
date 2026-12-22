@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -79,7 +80,9 @@ public class GlookoBasal
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("rate")] public double Rate { get; set; }
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Rate { get; set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
@@ -139,7 +142,9 @@ public class GlookoTempBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("rate")] public double Rate { get; set; }
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Rate { get; set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 

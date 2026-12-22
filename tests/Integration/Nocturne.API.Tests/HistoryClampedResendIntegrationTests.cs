@@ -6,7 +6,9 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Helpers;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -423,6 +425,39 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         NeitherHolds(answer, broadcasts, Amount("67.25"));
         (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([30.0], "the meal's carbs are counted once");
         (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().ContainSingle("unkeyed carbs take the meal's key, as an unclamped re-send gives them");
+    }
+
+    [Fact]
+    public async Task Hidden_meal_carbs_the_store_refuses_reject_only_their_own_treatment()
+    {
+        var at = ThreeDaysAgo();
+        var (refused, refusedCarbs, refusedGroup) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
+        var (accepted, acceptedCarbs, acceptedGroup) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, refused, refusedCarbs, refusedGroup, carbs: 20);
+        await SeedKeyedApartMealAsync(at.AddHours(-2), accepted, acceptedCarbs, acceptedGroup, carbs: 25);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+        object Meal(string id, DateTime time, double insulin, double carbs) =>
+            new { _id = id, eventType = "Meal Bolus", insulin, carbs, created_at = Iso(time), enteredBy = "loop" };
+
+        string answer;
+        await using (await RefusedCarbUpdates.WhereAsync("NEW.carbs = 77.5", OpenPostgresAsync))
+        {
+            answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+            {
+                Meal(refused, at, insulin: 3.25, carbs: 77.5),
+                Meal(accepted, at.AddHours(-2), insulin: 4.25, carbs: 30),
+            });
+        }
+
+        JsonNode.Parse(answer)!.AsArray().Select(t => t!.AsObject().ContainsKey(TreatmentEcho.RefusalMember))
+            .Should().Equal(true, false);
+        (await ColumnAsync<double>(LiveGroupCarbs, refusedGroup)).Should().Equal([20.0]);
+        (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 3.25)).Should().BeEmpty("nothing more of a rejected treatment is written");
+        (await ColumnAsync<double>(LiveGroupCarbs, acceptedGroup)).Should().Equal([30.0]);
+        var stored = (await ColumnAsync<Guid>(LiveBolusesOfInsulin, 4.25)).Should().ContainSingle().Subject;
+        TreatmentAnnouncements(broadcasts).Should().Contain(s => s.Contains(MongoObjectId.FromGuid(stored)));
+        NeitherHolds("[]", broadcasts, Amount("3.25"), Amount("77.5"));
     }
 
     [Fact]
@@ -1003,6 +1038,10 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>The treatment events of <paramref name="broadcasts"/>, without the record changes the repositories publish.</summary>
+    private static List<string> TreatmentAnnouncements(BroadcastLog broadcasts) =>
+        [.. broadcasts.Sent.Where(body => !body.StartsWith("{" + AnnouncedType, StringComparison.Ordinal))];
+
     /// <summary>
     /// Asserts that none of <paramref name="hidden"/> is in the answer or a treatment announcement (what write-back
     /// and the socket are sent), and that the write announced a treatment. The record changes a repository
@@ -1010,7 +1049,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     /// </summary>
     private static void NeitherAnswersNorAnnounces(string answer, BroadcastLog broadcasts, params Hidden[] hidden)
     {
-        var announced = broadcasts.Sent.Where(body => !body.StartsWith("{" + AnnouncedType, StringComparison.Ordinal)).ToList();
+        var announced = TreatmentAnnouncements(broadcasts);
         announced.Should().NotBeEmpty("the write announces the treatment it stored");
         foreach (var value in hidden)
         {

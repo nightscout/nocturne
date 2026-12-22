@@ -11,6 +11,8 @@ export interface PillInfoItem {
   /** Bold text shown before the value */
   lead?: string;
   tone?: "destructive";
+  /** Makes the value a link. Already resolved. */
+  href?: string;
 }
 
 export interface IOBPillData {

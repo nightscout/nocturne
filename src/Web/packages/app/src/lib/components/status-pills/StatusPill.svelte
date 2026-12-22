@@ -105,7 +105,10 @@
                 )}
               >
                 <!-- eslint-disable-next-line svelte/no-useless-mustaches -- Svelte trims a bare space at the end of a block. -->
-                {#if item.lead}<b>{item.lead}</b>{" "}{/if}{item.value}
+                {#if item.lead}<b>{item.lead}</b>{" "}{/if}{#if item.href}
+                  <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- PillInfoItem.href is already resolved -->
+                  <a href={item.href} class="underline underline-offset-4">{item.value}</a>
+                {:else}{item.value}{/if}
               </span>
             </div>
           {/if}

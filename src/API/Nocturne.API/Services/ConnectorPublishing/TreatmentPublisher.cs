@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -68,9 +69,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
+        var list = Disowned(treatments);
         try
         {
-            var list = Disowned(treatments);
             IReadOnlySet<Treatment> echoes;
             using (PushSystemAudit())
                 echoes = await _treatmentService.ResolveStoredIdentitiesAsync(list, cancellationToken);
@@ -98,6 +99,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to publish treatments for {Source}", source);
+            return false;
+        }
+        catch (MealCarbsUnansweredException ex)
+        {
+            Logger.LogWarning(
+                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds the carbs of a meal among them",
+                list.Count, source);
             return false;
         }
     }
@@ -344,6 +352,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
         => _treatmentService.GetStoredIdsFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default)
+        => _treatmentService.GetKeptDosesAsync(source, treatments, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(

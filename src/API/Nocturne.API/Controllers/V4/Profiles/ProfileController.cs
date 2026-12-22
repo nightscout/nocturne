@@ -221,7 +221,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("set-default/{profileName}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -302,7 +302,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpDelete("by-name/{profileName}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

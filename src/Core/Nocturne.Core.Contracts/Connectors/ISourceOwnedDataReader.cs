@@ -46,6 +46,8 @@ public interface ISourceOwnedDataReader
     /// <summary>
     /// The records <paramref name="source"/> owns, counted by data type, non-zero only. A record that
     /// several tables hold parts of (a profile store) counts once; every other table counts by its rows.
+    /// The state spans include the override spans its device statuses opened, which a purge of the source
+    /// removes, so the counts are what <see cref="ISourceOwnedDataPurge.SoftDeleteAsync"/> deletes, plus the glucose.
     /// </summary>
     Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(string source, CancellationToken ct);
 

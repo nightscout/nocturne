@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -260,6 +261,24 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
         var rows = await query!.ToListAsync(ct);
         return [.. rows.DistinctBy(r => r.Id).Select(r => new ApsSnapshotMark(r.Id, r.LegacyId, r.Device, r.Timestamp))];
+    }
+
+    /// <inheritdoc />
+    public async Task<ApsSnapshotMark?> GetNextMarkAsync(
+        string? device, DateTime after, DateTime? before, RecordSelector? leaving,
+        IReadOnlyCollection<Guid> excluded, CancellationToken ct = default)
+    {
+        var skipped = excluded.ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = ctx.ApsSnapshots.AsNoTracking()
+            .Where(e => e.Device == device && e.Timestamp > after && !skipped.Contains(e.Id));
+        if (before is { } end)
+            snapshots = snapshots.Where(e => e.Timestamp < end);
+        if (leaving is not null)
+            snapshots = snapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(leaving));
+
+        var row = await snapshots.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Select(Mark).FirstOrDefaultAsync(ct);
+        return row is null ? null : new ApsSnapshotMark(row.Id, row.LegacyId, row.Device, row.Timestamp);
     }
 
     private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, MarkColumns>> Mark =

@@ -442,7 +442,7 @@
 <TrackerCompletionDialog
   bind:open={isCompletionDialogOpen}
   instanceId={completingInstance?.id ?? null}
-  instanceName={completingInstance?.definitionName ?? "tracker"}
+  instanceName={completingInstance?.definitionName}
   category={completingDefinition?.category}
   definitionId={completingInstance?.definitionId}
   defaultCompletedAt={completingDefaultDate ?? undefined}

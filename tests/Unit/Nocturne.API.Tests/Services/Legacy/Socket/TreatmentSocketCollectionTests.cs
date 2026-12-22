@@ -7,6 +7,8 @@ using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Mappers;
+using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -489,6 +491,47 @@ public class TreatmentSocketCollectionTests
 
         _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
         _saved!.Notes.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"rate":"0,8","duration":30}""", null, true, 30d, false)]
+    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", 0.8, false, 0d, true)]
+    [InlineData("""{"rate":0,"duration":30}""", 0d, false, 30d, false)]
+    public async Task A_dbAdd_of_a_temp_basal_hands_over_what_cannot_be_read_as_unread(
+        string fields, double? rate, bool rateIsUnread, double minutes, bool durationIsUnread)
+    {
+        var document = JsonNode.Parse(fields)!.AsObject();
+        document["created_at"] = At;
+        document["eventType"] = "Temp Basal";
+
+        await _collection.AddAsync(document, CancellationToken.None);
+
+        var created = _created.Single();
+        (created.Rate, created.RateIsUnread, created.Duration, created.DurationIsUnread).Should()
+            .Be((rate, rateIsUnread, (double?)minutes, durationIsUnread));
+    }
+
+    [Theory]
+    [InlineData("""{"rate":"1,2"}""", 0.8, 30d)]
+    [InlineData("""{"rate":"1,2","duration":45}""", 0.8, 45d)]
+    [InlineData("""{"duration":"45 min"}""", 0.8, 30d)]
+    [InlineData("""{"absolute":1.2,"duration":"45 min"}""", 1.2, 30d)]
+    public async Task A_dbUpdate_of_a_temp_basal_keeps_what_is_stored_of_a_value_that_cannot_be_read(
+        string set, double absolute, double minutes)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(T0).UtcDateTime;
+        var stored = TempBasalToTreatmentMapper.ToTreatment(new V4Models.TempBasal
+        {
+            LegacyId = StoredId,
+            StartTimestamp = start,
+            EndTimestamp = start.AddMinutes(30),
+            Rate = 0.8,
+            Origin = V4Models.TempBasalOrigin.Manual,
+        });
+
+        (await Change(stored, set)).Should().BeTrue();
+
+        (_saved!.Absolute, _saved.Duration).Should().Be((absolute, minutes));
     }
 
     [Fact]

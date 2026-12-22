@@ -59,6 +59,14 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
         CancellationToken ct = default);
 
     /// <summary>
+    /// The first <paramref name="count"/> snapshots after <paramref name="after"/>, a date and a row id, dated through
+    /// <paramref name="through"/>, by date then id. Given <paramref name="storedBy"/>, only the snapshots the server
+    /// stored by then are read.
+    /// </summary>
+    Task<IReadOnlyList<PumpSnapshot>> GetPageAfterAsync(
+        (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
     /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
     /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
     /// other stored at the instant the last of them was, which one save stored with it.
