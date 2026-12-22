@@ -874,10 +874,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (stored is { EndTimestamp: null, Origin: not V4Models.TempBasalOrigin.Suspended }
             && model is { EndTimestamp: null, Origin: V4Models.TempBasalOrigin.Suspended })
             (model.EndTimestamp, model.Rate, model.Percent) = (model.StartTimestamp, 0, null);
+        if (stored is { Origin: V4Models.TempBasalOrigin.Suspended })
+            KeepSuspendApartFromTemp(model, treatment);
         if (stored is not null
             && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
             && model.Origin != stored.Origin)
             model.AdditionalProperties = TempBasalUploadedFields.Restate(model.AdditionalProperties, model.Origin);
+    }
+
+    /// <summary>
+    /// The open end and the zero of a stored suspend are the suspend's. An edit that makes it a temp basal gives
+    /// neither a length nor a rate by echoing them, so an open temp is known only at 0 U/h, and a zero beside a
+    /// rate that cannot be read is unknown. A suspend that stays one delivers nothing, whatever rate the edit sends.
+    /// </summary>
+    private static void KeepSuspendApartFromTemp(V4Models.TempBasal model, Treatment treatment)
+    {
+        var isOpen = model.EndTimestamp is null;
+        if (model.Origin == V4Models.TempBasalOrigin.Suspended)
+        {
+            if (isOpen)
+                (model.Rate, model.Percent) = (0, null);
+        }
+        else if (model.Rate is 0d ? treatment.RateIsUnread : isOpen)
+            (model.Rate, model.Percent) = (null, null);
     }
 
     /// <summary>

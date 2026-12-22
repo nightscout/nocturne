@@ -44,6 +44,15 @@ public class TreatmentDecomposerUnreadableTempBasalTests
             OriginEvidence = V4Models.TempBasalOriginEvidence.Uploader,
         };
 
+    /// <summary>A suspend that keeps no <c>suspend</c> reason, as a connector or a v4 client writes one.</summary>
+    private static V4Models.TempBasal Suspend(double? minutes)
+    {
+        var suspend = Row(0, minutes);
+        suspend.Origin = V4Models.TempBasalOrigin.Suspended;
+        suspend.OriginEvidence = V4Models.TempBasalOriginEvidence.Reported;
+        return suspend;
+    }
+
     private static double? Minutes(V4Models.TempBasal temp) => (temp.EndTimestamp - temp.StartTimestamp)?.TotalMinutes;
 
     [Theory]
@@ -107,9 +116,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [Fact]
     public void A_notes_edit_of_an_open_suspend_leaves_it_open()
     {
-        var stored = Row(0, null);
-        stored.Origin = V4Models.TempBasalOrigin.Suspended;
-        stored.OriginEvidence = V4Models.TempBasalOriginEvidence.Reported;
+        var stored = Suspend(null);
         var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
         edit.Notes = "edited";
 
@@ -117,6 +124,54 @@ public class TreatmentDecomposerUnreadableTempBasalTests
 
         (written.Origin, written.Rate, written.EndTimestamp).Should()
             .Be((V4Models.TempBasalOrigin.Suspended, 0d, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData(1.2, false, null)]
+    [InlineData(1.2, true, null)]
+    [InlineData(0d, false, 0d)]
+    public void An_edit_that_makes_an_open_suspend_a_temp_knows_its_rate_only_at_zero(
+        double absolute, bool durationIsUnread, double? rate)
+    {
+        var stored = Suspend(null);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Absolute = absolute;
+        if (durationIsUnread)
+            edit.DurationOnWire = double.NaN;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.EndTimestamp).Should()
+            .Be((V4Models.TempBasalOrigin.Manual, rate, (DateTime?)null));
+    }
+
+    [Fact]
+    public void A_rate_sent_over_an_open_suspend_leaves_it_an_open_suspend_of_zero()
+    {
+        var stored = Suspend(null);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Absolute = 1.2;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.EndTimestamp).Should()
+            .Be((V4Models.TempBasalOrigin.Suspended, 0d, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData(30d)]
+    [InlineData(null)]
+    public void An_unreadable_rate_set_on_a_served_suspend_that_becomes_a_temp_is_unknown(double? minutes)
+    {
+        var stored = Suspend(minutes);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Rate = double.NaN;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, Minutes(written)).Should().Be((V4Models.TempBasalOrigin.Manual, null, minutes));
     }
 
     [Fact]

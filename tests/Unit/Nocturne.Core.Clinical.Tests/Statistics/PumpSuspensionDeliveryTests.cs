@@ -53,6 +53,14 @@ public class PumpSuspensionDeliveryTests
     }
 
     [Fact]
+    public void AnOpenTempOfUnknownRate_RunsOnPastASuspensionThatEndsAtItsOwnStart()
+    {
+        Shape(Clip([Open(1, rate: null)], Span(3, 3))).Should().Equal((1, 24, null, TempBasalOrigin.Manual));
+        Shape(Clip([Open(1, rate: null)], Span(3, 3), Span(5, 6))).Should().Equal(
+            (1, 5, null, TempBasalOrigin.Manual), (5, 6, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
     public void AnOpenTempOfUnknownRateSetDuringASuspension_LeavesItSuspendedAndEndsAtTheResume()
     {
         Shape(Clip([Open(3, rate: null)], Span(2, 5))).Should().Equal((2, 5, 0, TempBasalOrigin.Suspended));

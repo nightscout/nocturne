@@ -494,11 +494,11 @@ public class TreatmentSocketCollectionTests
     }
 
     [Theory]
-    [InlineData("""{"rate":"0,8","duration":30}""", null, false)]
-    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", 0.8, true)]
-    [InlineData("""{"rate":0,"duration":30}""", 0d, false)]
+    [InlineData("""{"rate":"0,8","duration":30}""", null, true, 30d, false)]
+    [InlineData("""{"absolute":0.8,"duration":"30 min"}""", 0.8, false, 0d, true)]
+    [InlineData("""{"rate":0,"duration":30}""", 0d, false, 30d, false)]
     public async Task A_dbAdd_of_a_temp_basal_hands_over_what_cannot_be_read_as_unread(
-        string fields, double? rate, bool durationIsUnread)
+        string fields, double? rate, bool rateIsUnread, double minutes, bool durationIsUnread)
     {
         var document = JsonNode.Parse(fields)!.AsObject();
         document["created_at"] = At;
@@ -507,7 +507,8 @@ public class TreatmentSocketCollectionTests
         await _collection.AddAsync(document, CancellationToken.None);
 
         var created = _created.Single();
-        (created.Rate, created.DurationIsUnread).Should().Be((rate, durationIsUnread));
+        (created.Rate, created.RateIsUnread, created.Duration, created.DurationIsUnread).Should()
+            .Be((rate, rateIsUnread, (double?)minutes, durationIsUnread));
     }
 
     [Theory]
