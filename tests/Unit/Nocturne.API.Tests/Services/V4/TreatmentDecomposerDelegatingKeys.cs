@@ -45,6 +45,10 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
         => keys.RekeyClientIdsAsync(source, equivalents, ct);
 
+    public virtual Task<IReadOnlySet<Guid>> HandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
+        => keys.HandOverAsync(handovers, ct);
+
     public virtual Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetFingerprintsFromSourceAsync(source, legacyIds, ct);

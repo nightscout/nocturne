@@ -21,7 +21,9 @@ namespace Nocturne.API.Services.Identity;
 /// <para>
 /// A change holds what <see cref="TenantMembershipRepository.LockOwnerChangeAsync"/> takes and then the
 /// membership's lock, the order <c>MembershipLock</c> states, before it reads anything it decides on. A
-/// member read before that may have been removed, let in again or given more since.
+/// member read before that may have been removed, let in again or given more since. So may the caller: their own
+/// membership is read there too, and a change they no longer have the access for stops
+/// (<see cref="TenantMembershipRepository.RequireCallerAsync"/>).
 /// </para>
 /// <para>
 /// A refusal is thrown out of the commit (<see cref="RefusedCommitException{TRefusal}"/>), so it leaves
@@ -49,6 +51,8 @@ public sealed class DirectMembership(
     /// What the caller stores with the join once it is staged, such as the use of an invite, or null. It refuses as
     /// <paramref name="admit"/> does.
     /// </param>
+    /// <param name="caller">The member who lets them in; null when no member does, or when what they give was judged before, as an invite's is.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the join was judged on.</exception>
     /// <exception cref="DbUpdateException">
     /// The join could not be stored, a member username taken since it was chosen included
     /// (<see cref="AccessRequestUsername.RetryAsync"/>).
@@ -58,11 +62,12 @@ public sealed class DirectMembership(
         Guid subjectId,
         Func<DirectMembershipWriters, SubjectRecord, CancellationToken, Task<NewTenantMember>> admit,
         Func<DirectMembershipWriters, CancellationToken, Task>? record,
+        CallerStanding? caller,
         CancellationToken ct)
     {
         try
         {
-            await CommitAsync(tenantId, subjectId, at: null, async (writers, now, token) =>
+            await CommitAsync(tenantId, subjectId, caller, at: null, async (writers, now, token) =>
             {
                 var subject = await writers.Accounts.GetAsync(subjectId, token)
                     ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.SubjectGone);
@@ -99,13 +104,14 @@ public sealed class DirectMembership(
     /// were given after the caller read them included, with what it leaves behind (<see cref="MembershipRemoval"/>).
     /// </summary>
     /// <param name="allows">Whether the caller may remove the member as read under the locks; null when nothing about the member bounds the caller.</param>
+    /// <param name="caller">The member who removes them; null for a caller held to no membership.</param>
     /// <inheritdoc cref="ITenantService.RemoveMemberAsync" path="/returns"/>
     public async Task<MemberRemovalResult> RemoveAsync(
-        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CancellationToken ct)
+        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller, CancellationToken ct)
     {
         try
         {
-            await CommitAsync(tenantId, subjectId, at: null, async (writers, now, token) =>
+            await CommitAsync(tenantId, subjectId, caller, at: null, async (writers, now, token) =>
             {
                 // Already absent is the caller's desired end state, not a refusal.
                 if (await writers.Members.FindMemberAsync(tenantId, subjectId, token) is not { } member)
@@ -146,7 +152,8 @@ public sealed class DirectMembership(
     /// id, so the change may act on that one. <paramref name="allows"/> judges the reason the locks hold still.
     /// </remarks>
     public async Task<OwnerGuardedChange> ChangeAsync(
-        Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows, CancellationToken ct)
+        Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
+        CallerStanding? caller, CancellationToken ct)
     {
         // Only for the subject, which a membership never changes and which the locks are taken by.
         if (await new TenantMembershipRepository(contexts, linkRoute).GetMemberAsync(tenantId, memberId, ct) is not { SubjectId: var subjectId })
@@ -154,14 +161,13 @@ public sealed class DirectMembership(
 
         try
         {
-            await CommitAsync(tenantId, subjectId, at, async (writers, now, token) =>
+            await CommitAsync(tenantId, subjectId, caller, at, async (writers, now, token) =>
             {
                 var member = await writers.Members.GetMemberAsync(tenantId, memberId, token)
                     ?? throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.NotFound);
                 if (member.DirectReason is not { } direct)
                     throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.FromTeam);
 
-                // What the caller holds is still what their request was authenticated with, not read here.
                 if (allows is not null
                     && !allows(new MemberChangeBasis(
                         member, await writers.Members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, token), now)))
@@ -229,11 +235,13 @@ public sealed class DirectMembership(
     }
 
     /// <summary>The protocol the class remarks state, around <paramref name="change"/>.</summary>
+    /// <param name="caller">The member the change is made for; null when it reads none.</param>
     /// <param name="at">The instant the change is made at; the clock's, read under the locks, when null.</param>
     /// <param name="change">Stages the change and returns the grants it revoked or capped, or throws its refusal.</param>
     private async Task CommitAsync(
         Guid tenantId,
         Guid subjectId,
+        CallerStanding? caller,
         DateTime? at,
         Func<DirectMembershipWriters, DateTime, CancellationToken, Task<IReadOnlyList<OAuthGrantRecord>>> change,
         CancellationToken ct)
@@ -245,6 +253,7 @@ public sealed class DirectMembership(
         {
             await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, subjectId, token);
             await unit.LockMembershipAsync(tenantId, subjectId, token);
+            await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
             var now = at ?? time.GetUtcNow().UtcDateTime;
 
             var changed = await change(writers, now, token);

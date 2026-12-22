@@ -37,6 +37,7 @@ public interface IMemberInviteService
     /// <param name="baseUrl">
     /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
+    /// <param name="maker"><paramref name="createdBySubjectId"/> as the member the request read; null for a caller held to no membership.</param>
     /// <returns>
     /// The invite, or with nothing stored, <see cref="MemberInviteCreationRefusal.MakerNotInForce"/> or
     /// <see cref="MemberInviteCreationRefusal.MakerAccessFromTeam"/>.
@@ -46,6 +47,7 @@ public interface IMemberInviteService
     /// the grant exceeds <paramref name="granterPermissions"/>, or an invite that gives the owner role
     /// would end.
     /// </exception>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="maker"/> holds less than the invite was judged on.</exception>
     Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
@@ -53,6 +55,7 @@ public interface IMemberInviteService
         List<Guid> roleIds,
         DateTime? accessEndsAt,
         string baseUrl,
+        CallerStanding? maker,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,

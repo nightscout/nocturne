@@ -1180,19 +1180,28 @@ public class SubjectRepository : ISubjectRepository
     /// <inheritdoc/>
     public virtual async Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, string appleEvent, CancellationToken ct)
     {
-        await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-        var entity = await db.SubjectOidcIdentities.FirstOrDefaultAsync(x => x.Id == identityId, ct);
-        if (entity is null)
+        await using var db = await Transactional.CreateAsync(ct);
+        var identities = db.SubjectOidcIdentities.Where(i => i.Id == identityId);
+        if (await identities.Select(i => (Guid?)i.SubjectId).FirstOrDefaultAsync(ct) is not { } subjectId)
             return false;
 
-        await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, entity.SubjectId, $"Apple {appleEvent}", ct);
-        db.SubjectOidcIdentities.Remove(entity);
-        CredentialAudit.StageIdentityUnlinked(
-            db, entity.SubjectId, entity.Id, entity.ProviderId,
-            method: OidcIdentityAuditMethod.AppleNotification, appleEvent: appleEvent);
-        await SaveAsync(db, ct);
-        return true;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Before the identity is read again: a second notification that waited here finds it gone.
+                await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, subjectId, $"Apple {appleEvent}", token);
+                if (await identities.FirstOrDefaultAsync(token) is not { } identity)
+                    return false;
+
+                db.SubjectOidcIdentities.Remove(identity);
+                CredentialAudit.StageIdentityUnlinked(
+                    db, subjectId, identityId, identity.ProviderId,
+                    method: OidcIdentityAuditMethod.AppleNotification, appleEvent: appleEvent);
+                await db.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: removed => !removed,
+            ct: ct);
     }
 
     /// <inheritdoc/>

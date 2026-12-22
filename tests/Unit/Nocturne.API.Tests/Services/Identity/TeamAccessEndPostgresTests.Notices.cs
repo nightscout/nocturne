@@ -266,7 +266,7 @@ public partial class TeamAccessEndPostgresTests
     {
         var (site, removed) = await PendingStaffOwnerAsync("notice-remove-owner");
 
-        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, allows: null, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         CountOf(Waiting(site.Owner)).Should().Be(1);
     }
