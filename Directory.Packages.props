@@ -126,6 +126,7 @@
     <PackageVersion Include="NSwag.MSBuild" Version="14.6.3" />
     <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.20.1" />
     <PackageVersion Include="Scalar.AspNetCore" Version="2.20.0" />
+    <!-- Also pins Aspire.Hosting's transitive YamlDotNet (GHSA-r5w3-c3gf-w53h) -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery.Yarp" Version="11.0.0" />
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
