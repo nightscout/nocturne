@@ -1002,7 +1002,7 @@ public class MemberInviteController : ControllerBase
     /// bound: an owner holding "*" would otherwise be able to give an unauthenticated reader everything.
     /// <c>ShareLinkService.SetScopesAsync</c> bounds the same rows to <see cref="Scope.PublicShareScopes"/>; both
     /// writers have to agree or the narrower one is decorative. What the edit adds is also within what the caller may
-    /// share. A category it takes away is not judged, since anyone who manages sharing may turn the link off.
+    /// share. What it takes away is judged as for every other member.
     /// </remarks>
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
@@ -1010,13 +1010,16 @@ public class MemberInviteController : ControllerBase
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
-            return outsideShareVocabulary.Count > 0
-                ? this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.")
-                : this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false);
-        }
+            if (outsideShareVocabulary.Count > 0)
+                return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-        if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+                return sharingRefusal;
+        }
+        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        {
             return GrantProblem(violation);
+        }
 
         return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)

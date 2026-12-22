@@ -71,15 +71,28 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
     }
 
     [Fact]
-    public async Task ThePublicMember_losesACategoryTheCallerLacks()
+    public async Task ThePublicMember_keepsACategoryTheCallerCouldNotGrant()
     {
         await SeedPublicMemberAsync(limited: false, Scope.GlucoseRead, Scope.TreatmentsRead);
+        var before = await TargetStateAsync();
 
         var result = await UpdateTargetAsync(
             BuildController(GlucoseManagerScopes), new UpdateMemberRequest { DirectPermissions = [Scope.GlucoseRead] });
 
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.UngrantablePermissionRemovalDetail);
+        (await TargetStateAsync()).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task ThePublicMember_losesACategoryTheCallerHolds()
+    {
+        await SeedPublicMemberAsync(limited: false, Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var result = await UpdateTargetAsync(
+            BuildController(GlucoseManagerScopes), new UpdateMemberRequest { DirectPermissions = [Scope.TreatmentsRead] });
+
         result.Should().BeOfType<NoContentResult>();
-        (await TargetPermissionsAsync()).Should().Equal(Scope.GlucoseRead);
+        (await TargetPermissionsAsync()).Should().Equal(Scope.TreatmentsRead);
     }
 
     [Fact]
@@ -134,17 +147,17 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
     }
 
     [Fact]
-    public async Task LiftingThePublicMembersLimit_isJudgedOnTheCategoriesTheSameRequestLeaves()
+    public async Task LiftingThePublicMembersLimit_whileTakingACategoryTheCallerLacks_isRefused()
     {
         await SeedPublicMemberAsync(limited: true, Scope.GlucoseRead, Scope.TreatmentsRead);
+        var before = await TargetStateAsync();
 
         var result = await UpdateTargetAsync(
             BuildController(GlucoseManagerScopes),
             new UpdateMemberRequest { DirectPermissions = [Scope.GlucoseRead], LimitTo24Hours = false });
 
-        result.Should().BeOfType<NoContentResult>();
-        (await TargetPermissionsAsync()).Should().Equal(Scope.GlucoseRead);
-        (await TargetClampAsync()).Should().BeFalse();
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.UngrantablePermissionRemovalDetail);
+        (await TargetStateAsync()).Should().Be(before);
     }
 
     [Fact]
