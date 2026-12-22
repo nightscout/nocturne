@@ -1242,11 +1242,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         if (candidates.Count == 0 && missingKept.Count == 0)
             return none;
 
-        if (candidates.Count > MaxLookupsPerSync || (candidates.Count > FewMissing && candidates.Count * 5 > stored.Count))
+        var judged = stored.Count - missingKept.Keys.Count(stored.ContainsKey);
+        if (candidates.Count > MaxLookupsPerSync || (candidates.Count > FewMissing && candidates.Count * 5 > judged))
         {
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} of {Stored} stored {Collection} since {Since:u} are missing from the source; deleting none",
-                ConnectorSource, candidates.Count, stored.Count, gone.Collection, windowStart);
+                ConnectorSource, candidates.Count, judged, gone.Collection, windowStart);
             return none;
         }
 

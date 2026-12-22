@@ -210,6 +210,41 @@ public class NightscoutTreatmentReconcileTests
         harness.State.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.ToJsonString().Should().Contain(KeptId(1));
     }
 
+    [Fact]
+    public async Task The_turn_starts_again_from_the_first_kept_dose_after_the_last()
+    {
+        var harness = WithKeptDoses(5);
+        harness.LookupFailsFor = [.. harness.KnownKept];
+
+        await harness.SyncAsync();
+        AskedFor().Should().BeEquivalentTo([KeptId(1), KeptId(2), KeptId(3)]);
+
+        harness.LookupUrls.Clear();
+        await harness.SyncAsync();
+        AskedFor().Should().BeEquivalentTo([KeptId(4), KeptId(5), KeptId(1)]);
+        harness.Deleted.Should().BeEmpty();
+
+        IEnumerable<string> AskedFor() => harness.KnownKept.Where(id => harness.LookupUrls.Any(u => u.Contains(id)));
+    }
+
+    /// <summary>
+    /// The missing rows that keep a dose are on neither side of the share, so four missing of the five others stop
+    /// every delete, however many kept doses are stored beside them.
+    /// </summary>
+    [Fact]
+    public async Task Missing_rows_with_a_kept_dose_do_not_hide_that_most_other_rows_are_missing()
+    {
+        var harness = WithKeptDoses(0);
+        harness.KnownKept = [.. Enumerable.Range(10, 15).Select(n => $"cccccccccccccccccccccc{n}")];
+        harness.Stored.UnionWith(harness.KnownKept);
+        harness.Stored.UnionWith(Enumerable.Range(1, 4).Select(n => $"ddddddddddddddddddddddd{n}"));
+
+        await harness.SyncAsync();
+
+        harness.Deleted.Should().BeEmpty();
+        harness.Lookups.Should().BeEmpty();
+    }
+
     /// <summary>Four of the five rows in the window are missing, which would delete none if they kept no dose.</summary>
     [Fact]
     public async Task Missing_rows_in_the_window_that_keep_a_dose_are_looked_up_however_large_their_share()
