@@ -315,7 +315,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_delete_keeps_the_override_live_under_the_other_status_of_the_same_time(bool openerFirst)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-order-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-order-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(47);
         var opener = await PostOverrideStatusAsync(client, device, createdAt);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
@@ -351,7 +351,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_status_of_the_same_time_holds_the_override_only_when_it_reports_it(string? overrideJson, bool holds)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-reports-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-reports-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(49);
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         var otherId = await PostV4StatusAsync(client, device, createdAt, overrideJson);
@@ -371,7 +371,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_delete_keeps_an_override_a_person_renamed_under_the_other_status_of_the_same_time()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-renamed-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-renamed-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(51);
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
@@ -389,7 +389,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_put_that_omits_the_override_keeps_it_live_under_the_other_status_of_the_same_time()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-put-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-put-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(53);
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
@@ -446,7 +446,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     {
         var client = CreateAuthenticatedClient();
         var unlinkedDevice = $"loop://unlinked-{Guid.NewGuid():N}";
-        var hiddenDevice = $"loop://hidden-audit-{Guid.NewGuid():N}";
+        var hiddenDevice = $"loop://hidden-audit-{Guid.NewGuid().ToString("N")[..12]}";
 
         await DeleteAsync(client, await PostOverrideStatusAsync(client, unlinkedDevice, Now(57)));
         var hiddenId = await PostOverrideStatusAsync(client, hiddenDevice, Now(59));
@@ -481,7 +481,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_delete_takes_a_hidden_override_a_later_status_carries_on_and_leaves_the_one_shown_running()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://hidden-carried-{Guid.NewGuid():N}";
+        var device = $"loop://hidden-carried-{Guid.NewGuid().ToString("N")[..12]}";
         var id = await PostOverrideStatusAsync(client, device, Now(65));
         await PostOverrideStatusAsync(client, device, Now(63));
         var (own, relayed) = await LinkToRelayedAsync(device, relayedShown: true, bare: true);
@@ -510,7 +510,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         double? deleted, double? kept, double? expected, bool openerDeleted)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-content-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-content-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(71);
         string id;
         if (openerDeleted)
@@ -544,7 +544,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         double? first, double? second, double? third, int deleted, double? expected)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://three-at-once-{Guid.NewGuid():N}";
+        var device = $"loop://three-at-once-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(81);
         var ids = new List<string>();
         foreach (var duration in new[] { first, second, third })
@@ -561,7 +561,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_delete_keeps_the_end_a_person_gave_an_override_another_status_of_the_same_time_holds()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-ended-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-ended-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(73);
         var id = await PostOverrideStatusAsync(client, device, createdAt, duration: 3600);
         var other = await PostOverrideStatusAsync(client, device, createdAt, duration: 1800);
@@ -586,7 +586,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         double? other, double expected)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-shortened-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-shortened-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(75);
         var id = await PostOverrideStatusAsync(client, device, createdAt, duration: 3600);
         if (other is not null)
@@ -607,7 +607,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved_or_deleted(bool deletedByPerson)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://same-time-taken-{Guid.NewGuid():N}";
+        var device = $"loop://same-time-taken-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(77);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
         if (deletedByPerson)
@@ -638,7 +638,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_put_does_not_keep_the_override_for_a_snapshot_of_its_own_stored_under_another_key()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://own-snapshot-{Guid.NewGuid():N}";
+        var device = $"loop://own-snapshot-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(79);
         var id = await PostOverrideStatusAsync(
             client, device, createdAt, pump: new { clock = createdAt, reservoir = 100 });

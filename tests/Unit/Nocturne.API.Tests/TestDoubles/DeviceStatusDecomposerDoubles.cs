@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -35,12 +36,21 @@ internal static class DeviceStatusDecomposerDoubles
             uploader ?? Mock.Of<IUploaderSnapshotRepository>(),
             extras ?? Mock.Of<IDeviceStatusExtrasRepository>(),
             sensorState ?? Mock.Of<ISensorStateReportRepository>(),
-            stateSpans ?? Mock.Of<IStateSpanService>(),
+            stateSpans ?? NoStateSpans(),
             devices ?? new UnresolvedDevices(),
             audit ?? new TestAuditActor(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);
+
+    private static IStateSpanService NoStateSpans()
+    {
+        var spans = new Mock<IStateSpanService>();
+        spans.Setup(s => s.GetAllCopiesAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return spans.Object;
+    }
 
     /// <summary>
     /// A decomposer over the real snapshot and extras repositories of <paramref name="contexts"/>, and
