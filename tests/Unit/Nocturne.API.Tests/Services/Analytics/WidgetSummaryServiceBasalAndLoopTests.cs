@@ -54,6 +54,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private readonly Mock<INotificationV1Service> _notifications = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private StateSpan[] _spans = [];
+    private bool _newestCycleReadFails;
     private IobResult _iob = new() { Iob = 0 };
     private CobResult _cob = new();
 
@@ -64,7 +65,9 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
-                _cycles
+                _newestCycleReadFails && from is null
+                    ? throw new InvalidOperationException("boom")
+                    : _cycles
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
                     .OrderByDescending(c => c.Timestamp)
                     .Take(limit)
@@ -306,13 +309,70 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         (summary.BasalInjection is not null).Should().Be(_doses.Count > 0);
     }
 
-    [Fact]
-    public async Task ARate_IsRoundedOnce_ToTheDigitsEachOneShows()
+    [Theory]
+    [InlineData(0.025, 0.025)]
+    [InlineData(1.125, 1.125)]
+    [InlineData(0.1349, 0.135)]
+    public async Task ARate_KeepsTheStepsOfThePump_OnBoth(double recorded, double shown)
     {
-        _temps.Add(Temp(10, 20, 0.1349));
+        _temps.Add(Temp(10, 20, recorded, scheduledRate: recorded));
 
-        (await SummaryAsync()).Basal!.Rate.Should().Be(0.135);
-        (await ClockAsync())!.Rate.Should().Be(0.13);
+        var summary = (await SummaryAsync()).Basal!;
+        var clock = (await ClockAsync())!;
+
+        summary.Rate.Should().Be(shown);
+        summary.ScheduledRate.Should().Be(shown);
+        clock.Rate.Should().Be(shown);
+        clock.ScheduledRate.Should().Be(shown);
+    }
+
+    [Fact]
+    public async Task AFailedReadOfTheNewestCycle_IsNotTheSchedule_ForATenantWithNoPumpRecords()
+    {
+        Schedule("Default", (0, 0.8));
+        _newestCycleReadFails = true;
+
+        var summary = await SummaryAsync();
+        var clock = () => ClockAsync();
+
+        summary.Basal.Should().BeNull();
+        summary.Loop.Should().BeNull();
+        summary.IobKnown.Should().BeTrue();
+        await clock.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData(BasalCase.Record, 1.4)]
+    [InlineData(BasalCase.RecordThatEnded, 0.8)]
+    [InlineData(BasalCase.SuspensionAlone, 0.0)]
+    public async Task AFailedReadOfTheNewestCycle_LeavesTheBasalOfAPumpsRecords(BasalCase basal, double rate)
+    {
+        Arrange(basal);
+        _newestCycleReadFails = true;
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(rate);
+        (await ClockAsync())!.Rate.Should().Be(rate);
+    }
+
+    /// <summary>
+    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// </summary>
+    [Fact]
+    public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
+    {
+        foreach (var (device, start, end, rate) in new[]
+                 {
+                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
+                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                 })
+        {
+            var temp = Temp(start, end, rate);
+            temp.Device = device;
+            _temps.Add(temp);
+        }
+
+        (await ClockAsync())!.Rate.Should().Be(0.7);
     }
 
     [Theory]
@@ -598,9 +658,10 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         _cycles.Add(Cycle(2));
 
         var summary = await SummaryAsync(failing.Object);
+        var clock = () => ClockAsync(failing.Object);
 
         summary.Basal.Should().BeNull();
-        (await ClockAsync(failing.Object)).Should().BeNull();
+        await clock.Should().ThrowAsync<InvalidOperationException>("the web clock keeps its last values when the read fails");
         summary.IobKnown.Should().BeTrue();
         summary.Loop.Should().NotBeNull();
     }

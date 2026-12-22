@@ -458,6 +458,18 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         BasalOf(await GetOkAsync(AuthenticatedClient, Summary))!.Value.GetProperty("rate").GetDouble().Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false, 2.5)]
+    [InlineData(true, 1.0)]
+    public async Task A_clock_reads_no_more_history_than_its_owner(bool clampedOwner, double rate)
+    {
+        var now = DateTime.UtcNow;
+        await SeedProfileAsync("UTC");
+        await SeedAsync(Temp(now.AddHours(-25), now.AddHours(1), 2.5));
+
+        (await ClockAsync(clampedOwner)).GetProperty("basal").GetProperty("rate").GetDouble().Should().Be(rate);
+    }
+
     [Fact]
     public async Task A_temp_basal_that_ended_with_no_schedule_after_it_is_unknown_on_a_clock()
     {

@@ -14,8 +14,7 @@ namespace Nocturne.API.Services.Analytics;
 /// Reads the basal that runs now: the delivered piece that covers now
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), else a temp basal the loop enacted when it
 /// uploads no temp basal records, else the schedule. Null when none of them gives a rate, and when the piece
-/// that covers now has none: its delivery is unknown (<see cref="TempBasal.Rate"/>). Null also when a read fails.
-/// The rates are not rounded.
+/// that covers now has none: its delivery is unknown (<see cref="TempBasal.Rate"/>).
 /// </summary>
 /// <remarks>
 /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
@@ -34,6 +33,9 @@ public sealed class CurrentBasalReader(
     /// <summary>How far back a temp basal still marks the tenant as a pump user.</summary>
     public static readonly TimeSpan PumpLookback = TimeSpan.FromHours(24);
 
+    /// <summary>Some pumps step their basal by 0.025 units per hour.</summary>
+    private const int RateDigits = 3;
+
     private const long MinuteMills = 60_000;
 
     /// <summary>The longest temp basal a loop enacts.</summary>
@@ -44,6 +46,7 @@ public sealed class CurrentBasalReader(
 
     /// <summary>
     /// The basal at <paramref name="now"/>, for a caller that has read neither the records nor the newest loop cycle.
+    /// A read that fails throws, so that a caller can tell it from an unknown basal.
     /// </summary>
     /// <remarks>
     /// The records are read over the window of <see cref="IIobCobReader.ReadInputsAsync"/>, because the window
@@ -51,66 +54,45 @@ public sealed class CurrentBasalReader(
     /// </remarks>
     public async Task<V4BasalStatus?> ReadAsync(long now, CancellationToken cancellationToken)
     {
-        try
-        {
-            var to = now.ToUtcDateTime();
-            var from = to.AddMilliseconds(-DailyProfileCalculator.ActingMs);
-            var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
-            var suspensions = categoryReadContext.IsShare
-                ? PumpSuspensions.None
-                : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
-            return await ReadAsync(
-                tempBasals, suspensions, () => ReadNewestCycleAsync(now, cancellationToken), now, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Unknown(ex);
-        }
+        var to = now.ToUtcDateTime();
+        var from = to.AddMilliseconds(-DailyProfileCalculator.ActingMs);
+        var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
+        var suspensions = categoryReadContext.IsShare
+            ? PumpSuspensions.None
+            : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
+        return await ReadAsync(
+            tempBasals, suspensions, () => ReadNewestCycleAsync(now, cancellationToken), now, cancellationToken);
     }
 
     /// <summary>
     /// The basal at <paramref name="now"/> from <paramref name="inputs"/> and <paramref name="newestCycle"/>
-    /// (<see cref="ReadNewestCycleAsync"/>), both read at that instant.
+    /// (<see cref="ReadNewestCycleAsync"/>), both read at that instant. Null also when a read fails; a failed
+    /// <paramref name="newestCycle"/> counts only where the basal depends on it.
     /// </summary>
     public async Task<V4BasalStatus?> ReadAsync(
-        IobCobInputs inputs, ApsSnapshot? newestCycle, long now, CancellationToken cancellationToken)
+        IobCobInputs inputs, Task<ApsSnapshot?> newestCycle, long now, CancellationToken cancellationToken)
     {
         try
         {
             return await ReadAsync(
-                inputs.TempBasals, inputs.Suspensions, () => Task.FromResult(newestCycle), now, cancellationToken);
+                inputs.TempBasals, inputs.Suspensions, () => newestCycle, now, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return Unknown(ex);
-        }
-    }
-
-    /// <summary>The newest cycle of the automated insulin delivery system; null when there is none or the read fails.</summary>
-    public async Task<ApsSnapshot?> ReadNewestCycleAsync(long now, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return (await apsSnapshots.GetAsync(
-                from: null, to: DeviceClockSkew.LatestCredible(now.ToUtcDateTime()), device: null, source: null,
-                limit: 1, offset: 0, descending: true, ct: cancellationToken)).FirstOrDefault();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Error reading the newest loop cycle");
+            logger.LogWarning(ex, "Error reading the current basal");
             return null;
         }
     }
 
+    /// <summary>The newest cycle of the automated insulin delivery system; null when there is none.</summary>
+    public async Task<ApsSnapshot?> ReadNewestCycleAsync(long now, CancellationToken cancellationToken) =>
+        (await apsSnapshots.GetAsync(
+            from: null, to: DeviceClockSkew.LatestCredible(now.ToUtcDateTime()), device: null, source: null,
+            limit: 1, offset: 0, descending: true, ct: cancellationToken)).FirstOrDefault();
+
     /// <summary>Whether <paramref name="temps"/> hold one that ran in <see cref="PumpLookback"/>.</summary>
     public static bool HasRecentTempBasals(IEnumerable<TempBasal> temps, long now) =>
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
-
-    private V4BasalStatus? Unknown(Exception ex)
-    {
-        logger.LogWarning(ex, "Error reading the current basal");
-        return null;
-    }
 
     private async Task<V4BasalStatus?> ReadAsync(
         List<TempBasal> tempBasals,
@@ -169,6 +151,8 @@ public sealed class CurrentBasalReader(
             basal.ScheduledRate = scheduled.Under(piece, now);
         }
 
+        basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, RateDigits) : null;
+        basal.Rate = ScaledRounding.Round(basal.Rate, RateDigits);
         basal.ProfileName = ProfileAt(schedule, now);
         basal.HoldsUntilMills = Math.Min(
             basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
@@ -178,7 +162,7 @@ public sealed class CurrentBasalReader(
     private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
         new()
         {
-            Rate = rate,
+            Rate = ScaledRounding.Round(rate, RateDigits),
             Origin = piece.Origin.ToDeliveryOrigin(),
             StartMills = piece.RecordStartMills,
             EndMills = records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills)?.EndMills,

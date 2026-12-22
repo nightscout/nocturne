@@ -110,11 +110,12 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Calculate IOB and COB using v4 types
         var onBoard = await CalculateIobCobAsync(response, cancellationToken);
 
-        var newestCycle = await _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
+        var cycleRead = _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
+        var newestCycle = await NoneWhenFailedAsync(cycleRead);
         response.Loop = LoopStatusOf(newestCycle, currentTime);
         if (onBoard is not null)
         {
-            response.Basal = Rounded(await _currentBasal.ReadAsync(onBoard.Inputs, newestCycle, currentTime, cancellationToken));
+            response.Basal = await _currentBasal.ReadAsync(onBoard.Inputs, cycleRead, currentTime, cancellationToken);
         }
 
         await ReadBasalInjectionAsync(response, currentTime, cancellationToken);
@@ -327,6 +328,19 @@ public class WidgetSummaryService : IWidgetSummaryService
             HoldsUntilMills = holdsUntil,
         };
 
+    private async Task<ApsSnapshot?> NoneWhenFailedAsync(Task<ApsSnapshot?> cycleRead)
+    {
+        try
+        {
+            return await cycleRead;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the newest loop cycle for widget summary");
+            return null;
+        }
+    }
+
     private static V4LoopStatus? LoopStatusOf(ApsSnapshot? cycle, long now)
     {
         if (cycle is null || cycle.Mills < now - LoopRecentMills)
@@ -359,18 +373,6 @@ public class WidgetSummaryService : IWidgetSummaryService
                 }
                 : null,
         };
-    }
-
-    private static V4BasalStatus? Rounded(V4BasalStatus? basal)
-    {
-        if (basal is null)
-        {
-            return null;
-        }
-
-        basal.Rate = ScaledRounding.Round(basal.Rate, 3);
-        basal.ScheduledRate = basal.ScheduledRate is { } scheduled ? ScaledRounding.Round(scheduled, 3) : null;
-        return basal;
     }
 
     /// <summary>

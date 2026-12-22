@@ -50,9 +50,6 @@ public sealed class ClockFaceDataService(
 
     private const long HourMs = 60 * MinuteMs;
 
-    /// <summary>Pumps step basal in hundredths of a unit per hour.</summary>
-    private const int BasalRateDigits = 2;
-
     /// <summary>Readings in a day at one every five minutes, with room for a faster sensor.</summary>
     private const int MaxSummaryReadings = 24 * 60;
 
@@ -80,10 +77,8 @@ public sealed class ClockFaceDataService(
         {
             data.Basal = new ClockBasalDto
             {
-                Rate = ScaledRounding.Round(basal.Rate, BasalRateDigits),
-                ScheduledRate = basal.ScheduledRate is { } scheduled
-                    ? ScaledRounding.Round(scheduled, BasalRateDigits)
-                    : null,
+                Rate = basal.Rate,
+                ScheduledRate = basal.ScheduledRate,
                 Origin = basal.Origin,
             };
         }
