@@ -55,8 +55,12 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     private const string UpstreamUrl = "https://nightscout.example.com";
     private const string Uploader = "aaps-uploader";
 
+    /// <summary>
+    /// A slot no other test writes into, since the fixture's tenant is shared, and years old: an import's range ends
+    /// when it starts, so a slot still to come would be turned away.
+    /// </summary>
     private static DateTimeOffset UniqueSlot() =>
-        new DateTimeOffset(2022, 1, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(Random.Shared.Next(0, 150_000) * 20);
+        new DateTimeOffset(2019, 1, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(Random.Shared.Next(0, 150_000) * 20);
 
     private static string At(DateTimeOffset slot) => slot.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
 
@@ -154,8 +158,13 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>Imports <paramref name="served"/> from a Nightscout that serves them, and answers how the run went.</summary>
-    private Task<CollectionProgress> ImportAsync(IEnumerable<JsonObject> served) =>
-        ImportAsync(FakeNightscout.Body(BodyOf(served)), until: null);
+    private async Task<CollectionProgress> ImportAsync(IReadOnlyCollection<JsonObject> served)
+    {
+        var progress = await ImportAsync(FakeNightscout.Body(BodyOf(served)), until: null);
+        (progress.DocumentsProcessed + progress.DocumentsFailed).Should().BeGreaterThanOrEqualTo(
+            served.Count, "a document outside the import's range is not counted, and the import was served {0}", BodyOf(served));
+        return progress;
+    }
 
     /// <summary>
     /// Imports up to <paramref name="until"/> from a Nightscout that serves <paramref name="held"/> newest first, under
