@@ -1298,10 +1298,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         /// <remarks>
         /// During a suspension a status arrives every few minutes, so the timeline does not reach the resume. It also
-        /// reads when the timeline holds it: one read a batch costs less than telling that case apart.
+        /// reads when the timeline holds it: one read a batch costs less than telling that case apart. It reads nothing
+        /// for a moved start, since no status's span is told as moved (<see cref="MovedAsync"/>).
         /// </remarks>
         public async Task<IReadOnlyCollection<PumpModeSpanClock.Transition>> ResumesAfterAsync(
-            IReadOnlyCollection<PumpTransition> inside, CancellationToken ct)
+            IReadOnlyCollection<PumpTransition> inside, IReadOnlyCollection<DateTime> movedStarts, CancellationToken ct)
         {
             var read = await snapshots.GetFirstDeliveringAfterAsync(
                 [.. inside.Select(t => reported[t].Timestamp)], [.. batch.Select(p => p.Id)], storedBy, ct);
@@ -1312,9 +1313,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         /// The snapshot after a resume is folded again as its successor, and those after that one repeat its state.
         /// </remarks>
         public Task<SuspendsInsideCuts> SuspendsInsideAsync(
-            IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+            IReadOnlyCollection<PumpSuspensionCut> cuts, IReadOnlyCollection<StateSpan> startingAtACutEnd,
             IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct) =>
             Task.FromResult(SuspendsInsideCuts.None);
+
+        /// <remarks>None: a status's span also starts later than its pump time when the pump clock is behind.</remarks>
+        public Task<IReadOnlyCollection<StateSpan>> MovedAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyCollection<StateSpan>>([]);
+
+        /// <remarks>None: the stored status next after a late one is folded again with it.</remarks>
+        public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) => null;
 
         /// <remarks>
         /// None is named. The suspension a deleted span reported covers the suspended status after it: without it, that
