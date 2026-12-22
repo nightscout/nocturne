@@ -63,13 +63,22 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
     }
 }
 
+/// <summary>A suspension <paramref name="By"/>, dated inside it, cuts.</summary>
+internal sealed record PumpSuspensionCut(PumpTransition.Resume By, StateSpan Suspension)
+{
+    /// <summary>The end a record gave the suspension.</summary>
+    public DateTime Until { get; } = Suspension.EndTimestamp!.Value;
+}
+
 /// <summary>What <see cref="IPumpTransitionRecords.SuspendsInsideAsync"/> reads.</summary>
 /// <param name="Reopened">The stored suspends that open again.</param>
 /// <param name="SpanDeleted">The suspends of the batch it was asked about whose span a person deleted.</param>
+/// <param name="Moved">The spans it was asked about that start later than their own suspend.</param>
 internal sealed record SuspendsInsideCuts(
-    IReadOnlyCollection<PumpTransition.Suspend> Reopened, IReadOnlySet<PumpTransition.Suspend> SpanDeleted)
+    IReadOnlyCollection<PumpTransition.Suspend> Reopened, IReadOnlySet<PumpTransition.Suspend> SpanDeleted,
+    IReadOnlyCollection<StateSpan> Moved)
 {
-    public static SuspendsInsideCuts None { get; } = new([], new HashSet<PumpTransition.Suspend>());
+    public static SuspendsInsideCuts None { get; } = new([], new HashSet<PumpTransition.Suspend>(), []);
 }
 
 /// <summary>
@@ -85,21 +94,38 @@ internal interface IPumpTransitionRecords
 
     /// <summary>
     /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:
-    /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it.
+    /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it. Also the
+    /// first after each of <paramref name="movedStarts"/>, in the same read: where a suspension starts that may have been
+    /// moved past the one a transition is inside, or just before that, to find a resume dated there.
     /// </summary>
     Task<IReadOnlyCollection<PumpModeSpanClock.Transition>> ResumesAfterAsync(
-        IReadOnlyCollection<PumpTransition> inside, CancellationToken ct);
+        IReadOnlyCollection<PumpTransition> inside, IReadOnlyCollection<DateTime> movedStarts, CancellationToken ct);
 
     /// <summary>
     /// The stored suspends outside the batch dated from each resume of <paramref name="cuts"/> to before the end of the
     /// suspension it cuts, each <see cref="PumpTransition.Suspend.OnlyInsideACut"/>, less those whose span is stored or
     /// a person deleted. None when the decomposer folds the stored record after a resume again anyway. The same lookup
     /// says which of <paramref name="unheld"/>, suspends of the batch, have a deleted span, so it costs no read of its
-    /// own; it names none when no stored suspend is inside, since none is then hidden.
+    /// own; it names none when no stored suspend is inside, since none is then hidden. Of
+    /// <paramref name="startingAtACutEnd"/>, the suspensions that start where a cut one ended, those whose own suspend
+    /// is dated earlier are <see cref="SuspendsInsideCuts.Moved"/>: the stored suspends dated inside them are read too,
+    /// and their own suspend opens again when it is dated inside the cut.
     /// </summary>
     Task<SuspendsInsideCuts> SuspendsInsideAsync(
-        IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts,
+        IReadOnlyCollection<PumpSuspensionCut> cuts, IReadOnlyCollection<StateSpan> startingAtACutEnd,
         IReadOnlyCollection<PumpTransition.Suspend> unheld, CancellationToken ct);
+
+    /// <summary>
+    /// Those of <paramref name="spans"/>, ended suspensions that start at a resume and a suspend of the batch is dated
+    /// inside, that start later than their own suspend (<see cref="PumpSuspensionEnds.StartPastEnded"/>).
+    /// </summary>
+    Task<IReadOnlyCollection<StateSpan>> MovedAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct);
+
+    /// <summary>
+    /// The stored resume that ends the suspension <paramref name="suspend"/> opens when no other record would: the
+    /// first after it, when the stored record next after it is a suspend with no span to end it.
+    /// </summary>
+    PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend);
 
     /// <summary>Those of <paramref name="suspends"/>, of the batch, whose span a person deleted, so the store refuses it.</summary>
     Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(

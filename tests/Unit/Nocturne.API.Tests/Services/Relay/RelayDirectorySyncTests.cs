@@ -140,9 +140,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
     public async Task AProcessWithNoSocketSendsNothingAndKeepsTheRecordedHello()
     {
         await _rig.DirectorySync.SyncAsync(CancellationToken.None);
-        foreach (var peer in _rig.Relay.OpenSockets)
-            await peer.CloseAsync(1000);
-        await _rig.Worker.SessionTask!.WaitAsync(Wait);
+        await DropAsync();
         while (_frames.TryDequeue(out _))
         {
         }
@@ -154,6 +152,53 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         _frames.Should().BeEmpty();
         _rig.DiscordStore.Record.ApplicationId.Should().NotBeNull(
             "a reconnect brings a new hello; until then the relay still offers Discord");
+    }
+
+    [Fact]
+    public async Task AHelloWhoseSocketDroppedBeforeItWasRecordedSavesNothingAndIsSavedAfterTheNext()
+    {
+        await DropAsync();
+
+        await _rig.DirectorySync.SyncAsync(CancellationToken.None);
+        _rig.DiscordStore.HellosSaved.Should().Be(0);
+
+        await ReconnectAsync();
+        await _rig.DirectorySync.SyncAsync(CancellationToken.None);
+        _rig.DiscordStore.HellosSaved.Should().Be(1);
+        _rig.DiscordStore.Record.Withdrawn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AHelloWithNoDiscordWithdrawsTheRecordedOne()
+    {
+        await _rig.DirectorySync.SyncAsync(CancellationToken.None);
+        _rig.Relay.DiscordHello = null;
+        await DropAsync();
+        await ReconnectAsync();
+
+        await _rig.DirectorySync.SyncAsync(CancellationToken.None);
+
+        _rig.DiscordStore.HellosSaved.Should().Be(2);
+        _rig.DiscordStore.Record.Withdrawn.Should().BeTrue();
+    }
+
+    private async Task DropAsync()
+    {
+        foreach (var peer in _rig.Relay.OpenSockets)
+            await peer.CloseAsync(1000);
+        await _rig.Worker.SessionTask!.WaitAsync(Wait);
+    }
+
+    private async Task ReconnectAsync()
+    {
+        for (var waited = TimeSpan.Zero; !_rig.Chat.Greeted && waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
+        {
+            _rig.Time.Advance(TimeSpan.FromMilliseconds(250));
+            await _rig.Worker.TickAsync(CancellationToken.None);
+            await Task.Delay(20);
+        }
+
+        _rig.Chat.Greeted.Should().BeTrue();
     }
 
     [Fact]

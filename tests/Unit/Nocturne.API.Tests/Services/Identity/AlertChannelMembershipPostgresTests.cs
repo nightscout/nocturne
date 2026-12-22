@@ -288,26 +288,30 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     }
 
     [Theory]
-    [InlineData(RoleSeeds.Owner, true, true)]
-    [InlineData(RoleSeeds.Admin, true, false)]
-    [InlineData(RoleSeeds.Caretaker, false, false)]
+    [InlineData(RoleSeeds.Owner, true, true, true)]
+    [InlineData(RoleSeeds.Admin, true, true, false)]
+    [InlineData(RoleSeeds.Caretaker, false, true, false)]
+    [InlineData(RoleSeeds.Clinician, false, false, false)]
     public async Task A_direct_message_tells_the_bot_what_its_recipient_may_change_and_a_channel_tells_it_nothing(
-        string role, bool canSetTherapy, bool hasFullAccess)
+        string role, bool canSetTherapy, bool canChangeRule, bool hasFullAccess)
     {
         var site = await SeedAsync($"recipient-{role}", accessEndsAt: null, role);
         await FireAsync(site, await SaveRuleAsync(site, ChannelType.DiscordDm, await LinkDiscordAsync(site)));
         await FireAsync(site, await SaveRuleAsync(site, ChannelType.DiscordChannel, Snowflake(), site.Guest));
 
         site.Bot.Bodies.Select(RecipientIn).Should().Equal(
-            (canSetTherapy, hasFullAccess),
-            (false, false));
+            (canSetTherapy, canChangeRule, hasFullAccess),
+            (false, false, false));
     }
 
-    private static (bool CanSetTherapy, bool HasFullAccess) RecipientIn(string body)
+    private static (bool CanSetTherapy, bool CanChangeRule, bool HasFullAccess) RecipientIn(string body)
     {
         using var document = JsonDocument.Parse(body);
         var recipient = document.RootElement.GetProperty("recipient");
-        return (recipient.GetProperty("canSetTherapy").GetBoolean(), recipient.GetProperty("hasFullAccess").GetBoolean());
+        return (
+            recipient.GetProperty("canSetTherapy").GetBoolean(),
+            recipient.GetProperty("canChangeRule").GetBoolean(),
+            recipient.GetProperty("hasFullAccess").GetBoolean());
     }
 
     [Fact]
@@ -506,7 +510,6 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
-            Mock.Of<IAuthAuditService>(),
             site.Clock,
             InertTeamStaff.Announcer(),
             InertTeamStaff.Sites(),
@@ -575,7 +578,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     private async Task RejoinAsync(Site site)
     {
         var caretaker = (await site.Members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        (await TestTenantService.Build(site.Contexts, time: site.Clock).AddMemberAsync(site.Tenant, site.Guest, [caretaker])).Should().BeTrue();
+        (await TestTenantService.Build(site.Contexts, time: site.Clock).AddMemberAsync(site.Tenant, site.Guest, [caretaker], caller: null)).Should().BeTrue();
     }
 
     [Fact]

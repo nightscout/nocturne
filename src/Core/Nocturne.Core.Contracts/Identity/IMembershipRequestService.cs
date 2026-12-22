@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Multitenancy;
+
 namespace Nocturne.Core.Contracts.Identity;
 
 public record MembershipRequestDto(
@@ -60,10 +62,13 @@ public interface IMembershipRequestService
     /// When the new membership ends, in UTC; null when it does not. Refused with the owner role. A
     /// requester whose membership has ended gets a new one in place of it.
     /// </param>
+    /// <param name="caller">The member who approves; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the approval was judged on.</exception>
     Task<DecideMembershipRequestResult> ApproveRequestAsync(
         Guid requestId, Guid tenantId, List<Guid> roleIds,
         Guid decidedBySubjectId, IReadOnlyCollection<string> granterScopes,
         DateTime? accessEndsAt,
+        CallerStanding? caller,
         bool limitTo24Hours = false,
         CancellationToken ct = default);
 

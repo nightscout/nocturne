@@ -10,7 +10,7 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { pillsOf } from "./status-pills.svelte";
+import { pillsOf, statusPills } from "./status-pills.svelte";
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
 
@@ -34,6 +34,15 @@ const onBoard = (over: V4OnBoardDetail = {}): V4SummaryResponse => ({
   cob: 15,
   cobKnown: true,
   cobDetail: detail(over),
+});
+
+it("shows the summary the document came with until the page has its own", () => {
+  const source = { ...NO_RECORDS, firstSummary: onBoard() };
+
+  expect(statusPills(source, NOW).iob?.display).toBe(pills(onBoard()).iob?.display);
+  expect(statusPills(source, NOW).iob).not.toBeNull();
+  expect(statusPills({ ...source, firstSummary: null }, NOW).iob).toBeNull();
+  expect(statusPills(source, NOW + 11 * MINUTE).iob).toBeNull();
 });
 
 describe("pillsOf with nothing served", () => {

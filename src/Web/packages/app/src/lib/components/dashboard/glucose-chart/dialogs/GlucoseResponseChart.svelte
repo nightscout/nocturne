@@ -9,6 +9,7 @@
     highestGlucose,
     isDrawn,
     withRunBreaks,
+    type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
@@ -24,8 +25,8 @@
     glucoseData: GlucoseDataPoint[];
     centerTime: Date;
     predictionData?: PredictionData | null;
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known: the chart then draws no limits and a neutral line. */
+    thresholds: GlucoseThresholds | null;
     label?: string;
   }
 
@@ -33,8 +34,7 @@
     glucoseData,
     centerTime,
     predictionData = null,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     label,
     glucoseUnits,
   }: Props = $props();
@@ -99,11 +99,13 @@
   >
     {#snippet children({ context })}
       <Svg>
-        <!-- High threshold line -->
-        <Rule y={highThreshold} class="stroke-glucose-high/40" dashArray="4,4" />
+        {#if thresholds}
+          <!-- High threshold line -->
+          <Rule y={thresholds.high} class="stroke-glucose-high/40" dashArray="4,4" />
 
-        <!-- Low threshold line -->
-        <Rule y={lowThreshold} class="stroke-glucose-very-low/40" dashArray="4,4" />
+          <!-- Low threshold line -->
+          <Rule y={thresholds.low} class="stroke-glucose-very-low/40" dashArray="4,4" />
+        {/if}
 
         <!-- Center time vertical rule -->
         <Rule x={centerTime} class="stroke-muted-foreground/60" dashArray="6,3" />
@@ -128,7 +130,9 @@
             x={(d: GlucoseDataPoint) => d.time}
             defined={isDrawn}
             y="sgv"
-            class="stroke-glucose-in-range stroke-2 fill-none"
+            class="stroke-2 fill-none {thresholds
+              ? 'stroke-glucose-in-range'
+              : 'stroke-muted-foreground'}"
             curve={curveMonotoneX}
           />
 

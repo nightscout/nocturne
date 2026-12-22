@@ -123,7 +123,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     {
         _tenantService.Verify(t => t.ChangeMemberAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<MemberChange>(), It.IsAny<DateTime?>(),
-            It.IsAny<Func<MemberChangeBasis, bool>?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Func<MemberChangeBasis, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
         _members.Verify(m => m.ReplaceRolesAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -167,7 +167,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     public async Task Removing_a_member_with_no_direct_reason_is_refused_as_access_from_a_team()
     {
         var member = Given(TeamOnly(Guid.CreateVersion7()));
-        _tenantService.Setup(t => t.RemoveMemberAsync(TenantId, member.SubjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+        _tenantService.Setup(t => t.RemoveMemberAsync(TenantId, member.SubjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true });
 
         ShouldBeAccessFromTeam(await Controller().RemoveMember(member.SubjectId, CancellationToken.None));

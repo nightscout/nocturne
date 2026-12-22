@@ -93,7 +93,7 @@ dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Da
 
 Aspire orchestrates everything: PostgreSQL, the API, the SvelteKit frontend, and background services. A YARP gateway is the single external HTTPS endpoint; API and Web run as plain HTTP behind it. The AppHost itself does not run under `dotnet watch` (`features.defaultWatchEnabled` is false); in run mode the `nocturne-api` resource is a `dotnet watch` process (`DotnetWatchExtensions`). Method-body edits hot-reload in place; a rude edit restarts only the API process, and Postgres, Web, the gateway and their ports stay up. Changes under `src/Aspire/` need an Aspire restart. Watch builds skip analyzers, the build server, MSBuild node reuse and the OpenAPI XML comment generator (`dev/msbuild/dev-fast.targets`); CI, the IDE and plain `dotnet build` keep them. The API runs with Workstation GC in dev. Publish mode uses the plain project resource.
 
-The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
+The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. A change to `src/Web/remote-codegen.config.ts` triggers it too, and reruns only the remote functions. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
 
 ### Generated Files
 
@@ -314,10 +314,14 @@ ten rows. On tables without statistics, as after a first large import or a resto
 tens to hundreds of times longer from that tenth run, and a lock that joins its array can pass the
 statement timeout. A transaction that filters by an id list as long as the data (a source's rows, a
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
-the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
-and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
-The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`) open such a transaction themselves,
-from 100 ids (`ArrayFilterPlans.PlannedLookupLength`), and leave one that is already open as it is.
+the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore,
+the flag repair, the dedup merges and the prune of single links do. A filter by a handful of values needs
+nothing: no plan hashes fewer than nine. A long read with no transaction goes through
+`ReadPlannedForAsync`, which opens one for it, as the flag audit does for each page.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`). `LookUpPlannedForAsync`, which they use, leaves a transaction
+that is already open as it is.
 
 ### Unique indexes over existing data
 

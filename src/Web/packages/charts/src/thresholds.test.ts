@@ -76,9 +76,13 @@ describe("resolveChartThresholds", () => {
     });
   });
 
-  it("falls back entirely for null or undefined", () => {
-    expect(resolveChartThresholds(null)).toEqual(FALLBACK_CHART_THRESHOLDS);
-    expect(resolveChartThresholds(undefined)).toEqual(FALLBACK_CHART_THRESHOLDS);
+  it("falls back entirely when there is no set to read", () => {
+    expect(resolveChartThresholds()).toEqual(FALLBACK_CHART_THRESHOLDS);
+    expect(resolveChartThresholds({})).toEqual(FALLBACK_CHART_THRESHOLDS);
+  });
+
+  it("keeps thresholds that are not known apart from served ones with a cut missing", () => {
+    expect(resolveChartThresholds(null)).toBeNull();
   });
 
   it("is what the dashboard chart carries", () => {

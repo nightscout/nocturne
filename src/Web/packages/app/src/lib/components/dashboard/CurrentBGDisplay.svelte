@@ -100,7 +100,11 @@
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      realtimeStore.currentReadingLoaded && !isStale && !isDisconnected
+    )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   // Over the flat range fill, so the tile reads the same until it arrives.
@@ -190,7 +194,7 @@
 
 {#if layout === "nightscout"}
   <h1 class="sr-only">Nocturne</h1>
-  <div class="ns-header @container" data-testid="nightscout-status">
+  <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
@@ -290,7 +294,7 @@
     <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget}
-        <div class="flex shrink-0 items-center gap-3">
+        <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
             <GlucoseUnavailable
               class="sr-only"

@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
@@ -44,6 +44,13 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
 }
 
 describe("NotificationItem alert channel notice", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("titles, words and links a stopped channel", async () => {
     render(NotificationItem, {
       notification: notice("stopped", { stopsAt: STOP, destinationLabel: "Family hook" }),
@@ -82,6 +89,51 @@ describe("NotificationItem alert channel notice", () => {
 
     await expect.element(page.getByText("An alert channel has no recipient")).toBeVisible();
     expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem alert channel notice for a reader who cannot open the rule", () => {
+  it("states the channel and offers no link", async () => {
+    render(NotificationItem, { notification: notice("no_recipient") });
+
+    await expect.element(page.getByText("Low: Webhook has no recipient.")).toBeVisible();
+    expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem rule notice", () => {
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it.each([
+    {
+      granted: ["alerts.readwrite"],
+      instruction: " Open the rule, check its settings, and save it.",
+    },
+    { granted: ["alerts.read"], instruction: "" },
+  ])("words the notice for a reader with $granted", async ({ granted, instruction }) => {
+    pageState.data = { effectivePermissions: granted };
+    render(NotificationItem, {
+      notification: {
+        id: "r1",
+        type: InAppNotificationType.AlertUnevaluable,
+        urgency: NotificationUrgency.Urgent,
+        title: "Urgent low",
+        subtitle: NotificationLabel.AlertUnevaluableSubtitle,
+        createdAt: new Date().toISOString(),
+        shownInBell: true,
+        raisedOnDevice: true,
+      } as InAppNotificationDto,
+    });
+
+    await expect
+      .element(
+        page.getByText(`This rule cannot run as set, so it sends no alerts.${instruction}`, {
+          exact: true,
+        })
+      )
+      .toBeVisible();
   });
 });
 

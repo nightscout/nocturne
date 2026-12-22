@@ -79,6 +79,7 @@ public static class StateSpanMapper
         return new StateSpan
         {
             Id = entity.LegacyId ?? entity.Id.ToString(),
+            RecordId = entity.Id,
             Category = ParseCategory(entity.Category),
             State = entity.State,
             StartTimestamp = entity.StartTimestamp,

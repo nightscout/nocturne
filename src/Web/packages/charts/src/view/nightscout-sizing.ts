@@ -4,6 +4,7 @@
  */
 
 import type { GlucoseUnits } from "@nocturne/ui/glucose";
+import type { GlucoseThresholds } from "../colors.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const WIDTH_SMALL_DOTS = 420;
@@ -77,13 +78,11 @@ export function formatDose(insulin: number): string {
 
 /**
  * The y-axis ticks of the log scale (lib/client/ticks.js), in mg/dL: the urgent and target limits
- * between fixed ends and middle.
+ * between fixed ends and middle, or those three alone while the limits are not known.
  */
-export function nightscoutTicks(
-  units: GlucoseUnits,
-  limits: { veryLow: number; low: number; high: number; veryHigh: number }
-): number[] {
+export function nightscoutTicks(units: GlucoseUnits, limits: GlucoseThresholds | null): number[] {
   const [bottom, middle, top] = units === "mmol" ? [36, 108, 396] : [40, 120, 400];
+  if (!limits) return [bottom, middle, top];
   return [bottom, limits.veryLow, limits.low, middle, limits.high, limits.veryHigh, top]
     .filter((v) => Number.isFinite(v))
     .sort((a, b) => a - b);

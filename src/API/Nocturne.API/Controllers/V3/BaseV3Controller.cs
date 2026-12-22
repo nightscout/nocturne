@@ -54,7 +54,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and conditional headers.
+    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and the conditional parameters.
     /// </summary>
     /// <returns>Parsed <see cref="V3QueryParameters"/> populated from the current request's query string.</returns>
     /// <exception cref="V3ParameterOutOfToleranceException">Thrown when limit is negative, matching Nightscout V3 behavior.</exception>
@@ -381,11 +381,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // authentication runs, so a stored entry would outlive the credential check.
         Response.Headers["Cache-Control"] = "private, max-age=60";
         Response.Headers["Last-Modified"] = effectiveLastModified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture);
-        Response.Headers["Vary"] = "Accept, If-Modified-Since, If-None-Match";
+        Response.Headers["Vary"] = "Accept";
     }
 
     /// <summary>
-    /// Check if the request can return a 304 Not Modified response.
+    /// Whether a search is answered 304: its <c>if-none-match</c> or <c>if-modified-since</c> query parameter
+    /// names what would be served. The headers of those names are not read, as Nightscout reads neither on a search.
     /// The current ETag is derived from <paramref name="lastModified"/> with
     /// <see cref="FormatCursorETag"/>, matching what the response headers carry.
     /// </summary>
@@ -394,7 +395,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <returns>True if 304 should be returned</returns>
     protected bool ShouldReturn304(DateTimeOffset lastModified, V3QueryParameters parameters)
     {
-        // Check If-None-Match header (tolerate weak markers and quoting variations)
+        // Tolerates weak markers and quoting variations.
         if (!string.IsNullOrEmpty(parameters.IfNoneMatch))
         {
             var clientETag = NormalizeETag(parameters.IfNoneMatch);
@@ -407,7 +408,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
             }
         }
 
-        // Check If-Modified-Since header
         if (parameters.IfModifiedSince.HasValue)
         {
             if (lastModified <= parameters.IfModifiedSince.Value)
@@ -418,6 +418,22 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return false;
     }
+
+    /// <summary>
+    /// The 304 a read of one document is answered when its <c>If-Modified-Since</c> names the second of
+    /// <paramref name="srvModified"/> or a later one, else null, with the caching headers set
+    /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). A missing or deleted document is answered first.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 does this for every collection. Only food and settings do here: each
+    /// document is one row, whose <c>srvModified</c> every write moves. An entry, treatment, device status or profile
+    /// is put together from several rows, and can change while its <c>srvModified</c> stays or goes back (one half of a
+    /// meal deleted, a duplicate copy added), so a 304 could keep a deleted dose with the client. Those reads send no
+    /// <c>Last-Modified</c> and always send the document.
+    /// </remarks>
+    protected ActionResult? DocumentNotModified(long? srvModified) =>
+        this.NotModifiedSinceWrite(
+            srvModified is { } mills ? DateTimeOffset.FromUnixTimeMilliseconds(mills) : null, HttpContext.Clock());
 
     /// <summary>
     /// Parse a legacy <c>created_at</c> string into Unix milliseconds.

@@ -43,7 +43,7 @@ public class ValidatorColumnCapTests
         ["GoalNextStep"] = ["Goal"],
         ["PageView"] = ["PageViewCount"],
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
-        ["Activity"] = ["StateSpan"],
+        ["Activity"] = ["StateSpan", "HeartRate", "StepCount"],
         ["CarbIntakeFood"] = ["TreatmentFood"],
         ["Notification"] = ["InAppNotification"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
@@ -72,7 +72,6 @@ public class ValidatorColumnCapTests
     {
         ["CreateStateSpanRequest.OriginalId"] = "LegacyId",
         ["UpsertActivityRequest.Type"] = "State",
-        ["UpsertActivityRequest.EnteredBy"] = "Source",
         ["UpsertHeartRateRequest.App"] = "EnteredBy",
         ["UpsertStepCountRequest.App"] = "EnteredBy",
         ["UpsertFluidIntakeRequest.App"] = "EnteredBy",

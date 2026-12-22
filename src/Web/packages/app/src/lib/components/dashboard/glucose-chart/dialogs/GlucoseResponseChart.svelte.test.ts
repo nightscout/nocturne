@@ -19,8 +19,7 @@ const draw = (glucoseData: ReturnType<typeof reading>[]) =>
   render(GlucoseResponseChart, {
     glucoseData,
     centerTime: new Date(base + 30 * 60_000),
-    highThreshold: 180,
-    lowThreshold: 70,
+    thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
     glucoseUnits: "mg/dl",
   });
 
@@ -64,8 +63,7 @@ describe("GlucoseResponseChart axis", () => {
       glucoseData: [reading(0), reading(15), reading(30)],
       centerTime: new Date(base + 15 * 60_000),
       predictionData: predictionData as never,
-      highThreshold: 180,
-      lowThreshold: 70,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
       glucoseUnits: "mg/dl",
     });
 
@@ -79,5 +77,25 @@ describe("GlucoseResponseChart axis", () => {
     const { container } = drawWith(forecastTo(150));
 
     await expect.poll(() => Math.max(...ticks(container))).toBe(250);
+  });
+});
+
+describe("GlucoseResponseChart limits", () => {
+  const props = {
+    glucoseData: [reading(0), reading(15)],
+    centerTime: new Date(base),
+    glucoseUnits: "mg/dl" as const,
+  };
+
+  it("draws the limits and a coloured line only once the thresholds are known", async () => {
+    const { container, rerender } = render(GlucoseResponseChart, { ...props, thresholds: null });
+
+    await expect.poll(() => container.querySelector("path.stroke-muted-foreground")).not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose"]')).toBeNull();
+
+    await rerender({ thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 } });
+    await expect.poll(() => container.querySelector("path.stroke-glucose-in-range")).not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-high"]')).not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).not.toBeNull();
   });
 });

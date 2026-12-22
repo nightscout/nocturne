@@ -2583,6 +2583,28 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             .Which.Should().BeEquivalentTo(new[] { T.AddMinutes(10) });
     }
 
+    /// <summary>
+    /// A status whose pump clock jumped opens a suspension past a resume sent after it, and the next stored status
+    /// repeats the suspension, so nothing ends it. This is the result today, not the one the records give.
+    /// </summary>
+    [Fact]
+    public async Task AStatusWhosePumpClockJumped_PastAResumeSentAfterIt_LeavesASuspensionOpen()
+    {
+        DeviceStatus At(string id, int sent, bool suspended, int? clock = null) =>
+            Suspension(id, T.AddMinutes(sent), suspended, T.AddMinutes(clock ?? sent));
+
+        await FoldAsync(T.AddMinutes(120), At("a", 80, true), At("b", 100, false), At("c", 30, true));
+        await FoldAsync(T.AddMinutes(121), At("d", 101, false), At("e", 20, true, clock: 40));
+        await FoldAsync(T.AddMinutes(122), At("f", 51, false), At("g", 81, false));
+        await FoldAsync(T.AddMinutes(123), At("h", 61, true, clock: 71));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+        [
+            (T.AddMinutes(30), (DateTime?)T.AddMinutes(51)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(81)),
+            (T.AddMinutes(100), (DateTime?)T.AddMinutes(101)), (T.AddMinutes(101), (DateTime?)null),
+        ]);
+    }
+
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
     /// <summary>A status sent at <paramref name="sentAt"/>, whose pump reads <paramref name="clock"/> when one is given.</summary>

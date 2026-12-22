@@ -357,5 +357,8 @@ public interface ITreatmentService
 /// </param>
 public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IReadOnlyList<Treatment> Spans)
 {
+    /// <summary>The write-back echoes among the treatments delivered, which are not written.</summary>
+    public IReadOnlyList<Treatment> Echoes { get; init; } = [];
+
     public int Count => Decompose.Count + Spans.Count;
 }

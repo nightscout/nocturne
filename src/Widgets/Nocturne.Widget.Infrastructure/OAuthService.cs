@@ -20,7 +20,7 @@ public class OAuthService : IOAuthService
     private const string RedirectUri = "com.nocturne.widget.windows://oauth/callback";
 
     private const string DefaultScopes =
-        "glucose.read treatments.read devices.read therapy.read";
+        "glucose.read treatments.read devices.read therapy.read alerts.read";
 
     private readonly OAuthHttpClient _httpClient;
     private readonly ICredentialStore _credentialStore;

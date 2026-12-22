@@ -80,7 +80,6 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(BodyWeight), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
