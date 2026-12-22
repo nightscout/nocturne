@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -87,6 +89,34 @@ public class TakeUnclaimedIdentityCommitPostgresTests(TakeUnclaimedIdentityCommi
         (await LinkedRowsAsync(scene.Taker)).Should().Be(1);
         await using var db = Context();
         (await db.Subjects.AnyAsync(s => s.Id == scene.Holder, Ct)).Should().BeFalse();
+    }
+
+    /// <summary>Under a weaker level, a session stored for the holder after the check would go with the holder's account.</summary>
+    [Fact]
+    public async Task Each_attempt_of_a_take_is_serializable()
+    {
+        var scene = await SceneAsync();
+        var levels = new RecordedIsolationLevels();
+
+        await Retrying(new FirstTransactionFault(TransactionFault.BeforeCommit), levels)
+            .TakeUnclaimedOidcIdentityAsync(scene.Identity, scene.Taker, null, Ct);
+
+        levels.Started.Should().HaveCount(2).And.OnlyContain(level => level == IsolationLevel.Serializable);
+    }
+
+    private sealed class RecordedIsolationLevels : DbTransactionInterceptor
+    {
+        public List<IsolationLevel> Started { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection,
+            TransactionStartingEventData eventData,
+            InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            Started.Add(eventData.IsolationLevel);
+            return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]
