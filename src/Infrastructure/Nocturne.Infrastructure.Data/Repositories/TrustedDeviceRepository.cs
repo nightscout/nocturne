@@ -8,8 +8,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
 /// <see cref="ITrustedDeviceRepository"/> over <see cref="NocturneDbContext"/>, one context per
-/// call. Writes are tracked saves: the InMemory provider its consumers' tests run on has no
-/// <c>ExecuteUpdate</c> or <c>ExecuteDelete</c>, and a subject holds a handful of rows at most.
+/// call. A change to a stored device is one statement: a tracked save fails when another request
+/// deletes the row between its read and its write.
 /// </summary>
 public class TrustedDeviceRepository : ITrustedDeviceRepository
 {
@@ -51,12 +51,9 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     public virtual async Task MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.TrustedDevices.FirstOrDefaultAsync(d => d.Id == deviceId, ct);
-        if (entity is null)
-            return;
-
-        entity.LastUsedAt = now;
-        await db.SaveChangesAsync(ct);
+        await db.TrustedDevices
+            .Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastUsedAt, now), ct);
     }
 
     /// <inheritdoc/>
@@ -74,29 +71,18 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     public virtual async Task<bool> RemoveAsync(Guid deviceId, Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.TrustedDevices
-            .FirstOrDefaultAsync(d => d.Id == deviceId && d.SubjectId == subjectId, ct);
-        if (entity is null)
-            return false;
-
-        db.TrustedDevices.Remove(entity);
-        await db.SaveChangesAsync(ct);
-        return true;
+        return await db.TrustedDevices
+            .Where(d => d.Id == deviceId && d.SubjectId == subjectId)
+            .ExecuteDeleteAsync(ct) == 1;
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> RemoveAllAsync(Guid subjectId, string? keepTokenHash, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entities = await db.TrustedDevices
+        return await db.TrustedDevices
             .Where(d => d.SubjectId == subjectId && (keepTokenHash == null || d.TokenHash != keepTokenHash))
-            .ToListAsync(ct);
-        if (entities.Count == 0)
-            return 0;
-
-        db.TrustedDevices.RemoveRange(entities);
-        await db.SaveChangesAsync(ct);
-        return entities.Count;
+            .ExecuteDeleteAsync(ct);
     }
 
     private static TrustedDeviceRecord ToRecord(TrustedDeviceEntity entity) => new(
