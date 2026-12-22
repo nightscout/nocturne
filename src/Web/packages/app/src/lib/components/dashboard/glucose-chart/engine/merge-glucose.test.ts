@@ -128,7 +128,21 @@ describe("mergeRealtimeGlucose", () => {
     });
 
     it("keeps the line through live readings that fill it", () => {
-      expect(runStarts([0, 5, 10, 22, 35], { from: 0, to: 30 })).toEqual([35]);
+      expect(runStarts([0, 5, 10, 15, 20, 25], { from: 0, to: 20 })).toEqual([]);
+    });
+
+    it("keeps the line of a sensor that sends every 15 minutes, and breaks it at a hole", () => {
+      expect(runStarts([0, 15, 30, 45], { from: 0, to: 50 })).toEqual([]);
+      expect(runStarts([0, 15, 30, 45, 106, 121], { from: 0, to: 110 })).toEqual([106]);
+    });
+
+    it("keeps the line over two readings a 5-minute sensor missed, and breaks it over three", () => {
+      expect(runStarts([0, 5, 10, 25, 30], { from: 0, to: 30 })).toEqual([]);
+      expect(runStarts([0, 5, 10, 30, 35], { from: 0, to: 30 })).toEqual([30]);
+    });
+
+    it("breaks at a hole while the gap has no known end", () => {
+      expect(runStarts([0, 5, 60, 65], { from: 5, to: Infinity })).toEqual([60]);
     });
   });
 });

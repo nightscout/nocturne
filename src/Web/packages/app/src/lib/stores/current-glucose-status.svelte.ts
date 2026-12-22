@@ -313,13 +313,17 @@ export const summaryReads = {
 
 interface ReadingAgeSource {
   readonly currentEntry: { readonly mills?: number } | null | undefined;
-  readonly lastUpdated: number;
+  readonly lastUpdated: number | null;
   readonly now: number;
 }
 
-/** Whether the store's newest reading is too old to show as current. True for an absent store. */
+/**
+ * Whether the store's newest reading is too old to show as current. True for an absent store, and
+ * false with no reading, since there is none to be old.
+ */
 export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
   if (!store) return true;
+  if (store.lastUpdated === null) return false;
   // With no reading there is nothing the summary could describe, so it is not asked for.
   const served = store.currentEntry?.mills ? getSummary().current?.staleAfterMills : undefined;
   return isReadingStale(store.lastUpdated, store.now, served);

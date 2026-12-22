@@ -14,7 +14,6 @@ const { store } = vi.hoisted(() => {
       connectionPresentation: "pending",
       connectionError: null,
       connectionStats: { messageCount: 0 },
-      timeSinceUpdate: "",
       entries: [],
       carbIntakes: [],
       trackerInstances: [],

@@ -438,8 +438,10 @@ describe("RecordList", () => {
       expect(list.gap).toBeNull();
 
       await readAt(NOW + 30 * MINUTE, offline());
+      list.feedArrived();
       expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + 30 * MINUTE });
       await readAt(NOW + HOUR, offline());
+      list.feedArrived();
       expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + HOUR });
 
       await readAt(NOW + 2 * HOUR);
@@ -452,6 +454,7 @@ describe("RecordList", () => {
       await readAt(NOW + 30 * MINUTE, offline());
 
       list.apply("create", { doc: row("live", NOW + 40 * MINUTE) });
+      list.feedArrived();
 
       expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
     });
@@ -461,7 +464,69 @@ describe("RecordList", () => {
 
       await readAt(NOW, offline());
 
-      expect(list.gap).toEqual({ fromMs: 0, toMs: NOW });
+      expect(list.gap).toEqual({ fromMs: 0, toMs: Infinity });
+    });
+
+    it("has no end until a live event arrives, and again once the feed is silent", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      await readAt(NOW + HOUR, offline());
+      expect(list.gap?.toMs).toBe(Infinity);
+      list.feedArrived();
+      expect(list.gap?.toMs).toBe(NOW + HOUR);
+      list.feedSilent();
+      expect(list.gap?.toMs).toBe(Infinity);
+      list.feedArrived();
+
+      expect(list.gap?.toMs).toBe(NOW + HOUR);
+    });
+
+    it("has no end for a refused list, whatever arrives", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      await readAt(NOW + HOUR, refusal(403));
+
+      list.feedArrived();
+
+      expect(list.gap).toEqual({ fromMs: NOW, toMs: Infinity });
+    });
+
+    it.each(["before", "after"])(
+      "has no end when the feed was lost %s the missed read, until a read answers",
+      async (lost) => {
+        const { list, readAt } = makeList();
+        await readAt(NOW, [row("a", NOW)]);
+
+        if (lost === "before") list.loseFeed();
+        await readAt(NOW + HOUR, offline());
+        list.feedArrived();
+        if (lost === "after") list.loseFeed();
+        list.feedArrived();
+        expect(list.gap?.toMs).toBe(Infinity);
+        await readAt(NOW + 2 * HOUR, offline());
+        list.feedArrived();
+        expect(list.gap?.toMs).toBe(Infinity);
+        await readAt(NOW + 3 * HOUR);
+        expect(list.gap).toBeNull();
+        await readAt(NOW + 4 * HOUR, offline());
+        list.feedArrived();
+
+        expect(list.gap?.toMs).toBe(NOW + 4 * HOUR);
+      }
+    );
+
+    it("keeps no end when the read that answers was asked for before the feed was lost", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      const early = ask();
+      list.loseFeed();
+      await readAt(NOW + HOUR, offline());
+
+      await early([row("a", NOW)]);
+      list.feedArrived();
+
+      expect(list.gap?.toMs).toBe(Infinity);
     });
 
     it("shrinks to what an earlier read that answers after it leaves", async () => {
@@ -472,6 +537,7 @@ describe("RecordList", () => {
       await readAt(NOW + 2 * HOUR, offline());
 
       await early([row("b", NOW + HOUR), row("a", NOW)]);
+      list.feedArrived();
 
       expect(list.gap).toEqual({ fromMs: NOW + HOUR, toMs: NOW + 2 * HOUR });
     });

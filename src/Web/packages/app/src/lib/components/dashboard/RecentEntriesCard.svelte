@@ -79,11 +79,8 @@
           </li>
         {/each}
       </ul>
-    {:else if lacksReadings}
-      <ReadFailed
-        compact
-        message="Could not load the glucose readings. Reload the page to try again."
-      />
+    {:else if !entries && realtimeStore.readFailed("glucose")}
+      <ReadFailed compact message="Could not load the glucose readings." />
     {:else}
       <EmptyState art="clock" size="compact" title="No recent entries" />
     {/if}

@@ -30,6 +30,7 @@ export interface WindowListOptions<T> {
 /** The period a missed read leaves unproven: rows with a time in it may be missing. */
 export interface ReadGap {
   readonly fromMs: number;
+  /** Infinity while nothing proves that rows arrive again. */
   readonly toMs: number;
 }
 
@@ -79,9 +80,12 @@ export abstract class WindowList<T extends { mills?: number }> {
 
   /**
    * What the list lacks after a read it missed: one that failed, or one refused after an earlier
-   * read answered. It runs from the point reads have brought every row up to, to when the latest
-   * missed read was asked for. Only a later read that answers clears it. A list refused from the
-   * start has none, since its reader may never see it.
+   * read answered. Only a later read that answers clears it. A list refused from the start has
+   * none, since its reader may never see it.
+   *
+   * It starts at the point reads have brought every row up to. It ends when the latest missed read
+   * was asked for, but only while {@link feedArrived} says that live events bring what came after. A
+   * refused list has no such end, and after {@link loseFeed} there is none until a read answers.
    */
   gap = $state.raw<ReadGap | null>(null);
 
@@ -114,6 +118,11 @@ export abstract class WindowList<T extends { mills?: number }> {
    * asks for one at once.
    */
   wholeDue = false;
+
+  /** When the latest missed read was asked for. */
+  private missedMs = 0;
+  /** The latest read asked for before the live feed was lost; null once a later one answered. */
+  private feedLostAfter: number | null = null;
 
   private inFlight = 0;
   /** The live changes while a read is in flight, each with the latest read asked before it. */
@@ -187,8 +196,28 @@ export abstract class WindowList<T extends { mills?: number }> {
     if (this.coveredTo === null) this.openGap(Date.now());
   }
 
-  private openGap(toMs: number): void {
-    this.gap = { fromMs: this.readUpTo, toMs: Math.max(toMs, this.gap?.toMs ?? 0) };
+  private openGap(missedMs: number): void {
+    this.missedMs = Math.max(missedMs, this.gap ? this.missedMs : 0);
+    this.gap = { fromMs: this.readUpTo, toMs: Infinity };
+  }
+
+  /** Ends the gap at the missed read, for a live event that came after it. */
+  feedArrived(): void {
+    const { gap } = this;
+    if (!gap || Number.isFinite(gap.toMs) || this.refused) return;
+    if (this.inFlight > 0 || this.feedLostAfter !== null) return;
+    this.gap = { ...gap, toMs: this.missedMs };
+  }
+
+  /** Takes back the end of the gap while no live event says that the feed still runs. */
+  feedSilent(): void {
+    if (this.gap && Number.isFinite(this.gap.toMs)) this.gap = { ...this.gap, toMs: Infinity };
+  }
+
+  /** The live feed may have missed rows, which only a read asked for from now on can bring. */
+  loseFeed(): void {
+    this.feedLostAfter = this.reads;
+    this.feedSilent();
   }
 
   /** The point up to which reads have brought every row: an uploader can store rows late. */
@@ -280,11 +309,12 @@ export abstract class WindowList<T extends { mills?: number }> {
       this.wholeOwed = Math.max(this.wholeOwed, nth);
       this.wholeDue = true;
     }
+    if (this.feedLostAfter !== null && nth > this.feedLostAfter) this.feedLostAfter = null;
     if (nth > this.lastMissed) {
       this.gap = null;
       this.refused = false;
     } else if (this.gap) {
-      this.openGap(this.gap.toMs);
+      this.gap = { ...this.gap, fromMs: this.readUpTo };
     }
     return first ? 0 : added;
   }

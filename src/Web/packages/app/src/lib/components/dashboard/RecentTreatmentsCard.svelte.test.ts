@@ -6,7 +6,7 @@ import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentTreatmentsCardHarness.test.svelte";
 
-const FAILED = "Could not load the recent entries. Reload the page to try again.";
+const FAILED = "Could not load the recent entries.";
 
 describe("RecentTreatmentsCard", () => {
   it("loads the entry dialog when a treatment row is first clicked", async () => {
@@ -80,6 +80,13 @@ describe("RecentTreatmentsCard", () => {
 
       await expect.element(rows().first()).toBeVisible();
       expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+    });
+
+    it("shows an error, not the empty state, with no row, whenever the gap ended", async () => {
+      render(Harness, { failed: "carbIntakes", gapEndedMinutesAgo: 25 * 60 });
+
+      await expect.element(page.getByText(FAILED)).toBeVisible();
+      expect(page.getByText("No recent entries").elements()).toHaveLength(0);
     });
 
     it("says so when the gap can hide a row of the day a short list covers", async () => {

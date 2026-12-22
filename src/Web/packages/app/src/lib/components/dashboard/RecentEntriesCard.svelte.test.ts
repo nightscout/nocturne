@@ -6,7 +6,7 @@ import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentEntriesCardHarness.test.svelte";
 
-const FAILED = "Could not load the glucose readings. Reload the page to try again.";
+const FAILED = "Could not load the glucose readings.";
 
 describe("RecentEntriesCard", () => {
   it("shows an error, not the empty state, when the first read of the readings failed", async () => {
@@ -64,6 +64,13 @@ describe("RecentEntriesCard", () => {
       render(Harness, { failed: true, held: held(4), gapEndedMinutesAgo: 30 });
 
       await expect.element(page.getByText(NOTICE)).toBeVisible();
+    });
+
+    it("shows an error, not the empty state, with no reading, whenever the gap ended", async () => {
+      render(Harness, { failed: true, gapEndedMinutesAgo: 25 * 60 });
+
+      await expect.element(page.getByText(FAILED)).toBeVisible();
+      expect(page.getByText("No recent entries").elements()).toHaveLength(0);
     });
 
     it("says nothing about the readings it was given", async () => {

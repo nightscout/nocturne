@@ -32,6 +32,8 @@
     subtitle = "Last 24 hours",
   }: ComponentProps = $props();
 
+  const LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+
   const realtimeStore = getRealtimeStore();
 
   const displayEntries = $derived((entries ?? realtimeStore.recentEntries).slice(0, maxEntries));
@@ -42,17 +44,7 @@
       ? realtimeStore.nowMinute - DAY_MS
       : (displayEntries.at(-1)?.data.mills ?? 0)
   );
-  const lacksEntries = $derived(
-    !entries &&
-      realtimeStore.lacksRowsSince(
-        listedSince,
-        "boluses",
-        "carbIntakes",
-        "bgChecks",
-        "notes",
-        "deviceEvents"
-      )
-  );
+  const lacksEntries = $derived(!entries && realtimeStore.lacksRowsSince(listedSince, ...LISTS));
 
   let selectedEntry = $state<EntryRecord | null>(null);
   let correlatedRecords = $state<EntryRecord[]>([]);
@@ -125,11 +117,8 @@
             </li>
           {/each}
         </ul>
-      {:else if lacksEntries}
-        <ReadFailed
-          compact
-          message="Could not load the recent entries. Reload the page to try again."
-        />
+      {:else if !entries && realtimeStore.readFailed(...LISTS)}
+        <ReadFailed compact message="Could not load the recent entries." />
       {:else}
         <EmptyState art="clock" size="compact" title="No recent entries" />
       {/if}

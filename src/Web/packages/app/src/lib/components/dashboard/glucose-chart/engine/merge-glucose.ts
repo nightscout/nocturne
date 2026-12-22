@@ -2,8 +2,8 @@ import type { Entry } from "#lib/websocket/types.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { getGlucoseColor, markGlucoseRuns, type GlucoseThresholds } from "@nocturne/charts/core";
 import type { GlucosePoint } from "@nocturne/charts";
-import { staleAfterMs } from "@nocturne/ui/glucose";
 import type { ReadGap } from "#lib/stores/window-list.svelte.js";
+import { followsHole } from "./glucose-cadence";
 
 /**
  * The server's glucose series with the realtime readings in [fromMs, toMs] it lacks, by time. Added
@@ -13,8 +13,7 @@ import type { ReadGap } from "#lib/stores/window-list.svelte.js";
  * run, as the server's own marks do.
  *
  * `gap` is the period the entries may lack readings of. Live readings fill it when only a read
- * failed, so a run starts in it only where two readings are further apart than a reading stays
- * current.
+ * failed, so a run starts in it only where {@link followsHole} finds readings missing.
  */
 export function mergeRealtimeGlucose(
   chartData: TransformedChartData | null,
@@ -57,11 +56,11 @@ export function mergeRealtimeGlucose(
 }
 
 function breakAcross(points: GlucosePoint[], { fromMs, toMs }: ReadGap): GlucosePoint[] {
-  return points.map((point, i) => {
-    if (i === 0 || point.startsRun) return point;
-    const previous = points[i - 1].time.getTime();
-    const time = point.time.getTime();
-    const crosses = previous < toMs && time > fromMs && time - previous > staleAfterMs();
-    return crosses ? { ...point, startsRun: true } : point;
-  });
+  const times = points.map((point) => point.time.getTime());
+  const holes = followsHole(times);
+  return points.map((point, i) =>
+    holes[i] && !point.startsRun && times[i - 1] < toMs && times[i] > fromMs
+      ? { ...point, startsRun: true }
+      : point
+  );
 }

@@ -6,18 +6,18 @@
   interface Props {
     failed?: boolean;
     grams?: number[];
-    /** How many minutes ago the gap of a failed read ended. */
+    /** How many minutes ago the gap of a failed read ended; without it, the gap has no end. */
     gapEndedMinutesAgo?: number;
     onstore?: (store: RealtimeStore) => void;
   }
 
-  let { failed = false, grams = [], gapEndedMinutesAgo = 0, onstore }: Props = $props();
+  let { failed = false, grams = [], gapEndedMinutesAgo, onstore }: Props = $props();
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
   setListRead(store, "carbIntakes", failed ? "failed" : "loaded", {
     fromMs: 0,
-    toMs: Date.now() - gapEndedMinutesAgo * 60_000,
+    toMs: gapEndedMinutesAgo === undefined ? Infinity : Date.now() - gapEndedMinutesAgo * 60_000,
   });
   // svelte-ignore state_referenced_locally
   onstore?.(store);

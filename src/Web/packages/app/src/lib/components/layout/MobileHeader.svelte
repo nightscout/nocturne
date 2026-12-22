@@ -29,7 +29,7 @@
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
   const value = $derived(glucose.value);
-  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
+  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
   const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));

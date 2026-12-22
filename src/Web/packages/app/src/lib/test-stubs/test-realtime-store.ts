@@ -23,13 +23,13 @@ export function createTestRealtimeStore(): RealtimeStore {
 
 /**
  * Sets how a list's latest read ended, as `initialize()` would, on a store that is never
- * initialized. A failed read leaves `gap` open, which is everything up to now unless given.
+ * initialized. A failed read leaves `gap`, which is every row ever unless given.
  */
 export function setListRead(
   store: RealtimeStore,
   list: ReadList,
   read: ListRead,
-  gap: ReadGap = { fromMs: 0, toMs: Date.now() }
+  gap: ReadGap = { fromMs: 0, toMs: Infinity }
 ): void {
   const { lists, failed } = store as unknown as {
     lists: Partial<Record<ReadList, { gap: ReadGap | null }>>;

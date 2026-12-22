@@ -30,10 +30,10 @@
 <WidgetCard title="Recent meals">
   {#if windowMeals.length > 0}
     <div class="space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-2xl font-bold">{lacksMeals ? "---" : totalCarbs}g</span>
+      <div class="flex items-center justify-between gap-2">
+        <span class="shrink-0 text-2xl font-bold">{lacksMeals ? "---" : totalCarbs}g</span>
         {#if lacksMeals}
-          <ReadGapNote />
+          <ReadGapNote class="text-right" />
         {:else}
           <Badge variant="secondary">
             {plural(windowMeals.length, ["# meal", "# meals"])}
@@ -55,8 +55,8 @@
         {/each}
       </div>
     </div>
-  {:else if lacksMeals}
-    <ReadFailed compact message="Could not load the recent meals. Reload the page to try again." />
+  {:else if realtimeStore.readFailed("carbIntakes")}
+    <ReadFailed compact message="Could not load the recent meals." />
   {:else}
     <EmptyState art="apple" size="compact" title="No recent meals" />
   {/if}

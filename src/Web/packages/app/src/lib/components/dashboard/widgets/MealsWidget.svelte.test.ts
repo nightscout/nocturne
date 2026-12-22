@@ -10,9 +10,7 @@ describe("MealsWidget", () => {
   it("shows an error, not the empty state, when the first read of the carbs failed", async () => {
     render(Harness, { failed: true });
 
-    await expect
-      .element(page.getByText("Could not load the recent meals. Reload the page to try again."))
-      .toBeVisible();
+    await expect.element(page.getByText("Could not load the recent meals.")).toBeVisible();
     expect(page.getByText("No recent meals").elements()).toHaveLength(0);
   });
 
@@ -52,6 +50,16 @@ describe("MealsWidget", () => {
       expect(page.getByText("Last: ---").elements()).toHaveLength(0);
     });
 
+    it.each([
+      ["has no known end", undefined],
+      ["ended before the hours it covers", 7 * 60],
+    ])("shows an error, not the empty state, with no meal and a gap that %s", async (_n, ended) => {
+      render(Harness, { failed: true, gapEndedMinutesAgo: ended });
+
+      await expect.element(page.getByText("Could not load the recent meals.")).toBeVisible();
+      expect(page.getByText("No recent meals").elements()).toHaveLength(0);
+    });
+
     it("shows the last meal when the gap ended before it", async () => {
       render(Harness, { failed: true, grams: [10], gapEndedMinutesAgo: 60 });
 
@@ -71,8 +79,6 @@ describe("MealsWidget", () => {
     render(Harness, {});
 
     await expect.element(page.getByText("No recent meals")).toBeVisible();
-    expect(
-      page.getByText("Could not load the recent meals. Reload the page to try again.").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("Could not load the recent meals.").elements()).toHaveLength(0);
   });
 });
