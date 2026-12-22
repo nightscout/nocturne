@@ -491,6 +491,9 @@ public sealed class RelaySocketSession(
         await _sendLock.WaitAsync(ct);
         try
         {
+            // A release can hand the lock to a waiter whose token was cancelled just before.
+            ct.ThrowIfCancellationRequested();
+
             var wait = _budget.Take();
             if (control && _controlBudget.Take() is var controlWait && controlWait > wait)
                 wait = controlWait;
