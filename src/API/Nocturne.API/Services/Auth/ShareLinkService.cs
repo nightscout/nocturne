@@ -163,9 +163,9 @@ public sealed class ShareLinkService : IShareLinkService
         ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
             var publicMemberId = share.PublicMemberId;
-            var minted = await GenerateUniqueTokenAsync(share.Tenants, token);
+            var minted = await GenerateUniqueTokenAsync(share.TenantRows, token);
             var now = DateTime.UtcNow;
-            await share.Tenants.SetShareTokenAsync(
+            await share.TenantRows.SetShareTokenAsync(
                 tenantId, new ShareTokenState(CredentialHash.ShareToken(minted), EncryptToken(minted), now), token);
 
             // On first enable, seed the default public scopes (glucose reads alone) as direct
@@ -185,7 +185,7 @@ public sealed class ShareLinkService : IShareLinkService
     public async Task<ShareLinkDto> DisableAsync(Guid tenantId, CallerStanding? caller, CancellationToken ct = default) =>
         (await ChangeAsync(tenantId, allows: null, caller, async (share, token) =>
         {
-            await share.Tenants.SetShareTokenAsync(tenantId, ShareTokenState.Off, token);
+            await share.TenantRows.SetShareTokenAsync(tenantId, ShareTokenState.Off, token);
             // Remove the Public subject's roles and scopes so anonymous read no longer resolves.
             if (share.Member is not null)
                 await ReplaceAccessAsync(share, null, token);
@@ -293,7 +293,7 @@ public sealed class ShareLinkService : IShareLinkService
 
     /// <summary>The share as a change read it under its locks, and the writers on the change's unit.</summary>
     private sealed record ShareUnderLocks(
-        TenantRepository Tenants, TenantMembershipRepository Members, TenantRecord Tenant, TenantMemberRecord? Member)
+        TenantRepository TenantRows, TenantMembershipRepository Members, TenantRecord Tenant, TenantMemberRecord? Member)
     {
         public Guid PublicMemberId =>
             Member?.Id ?? throw new InvalidOperationException("Public subject membership not found");
