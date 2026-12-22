@@ -24,6 +24,7 @@ public class PredictionService : IPredictionService
 
     private readonly IEntryService _entries;
     private readonly ITreatmentService _treatments;
+    private readonly IIobCobReader _iobCob;
     private readonly IBasalRateResolver _basalRate;
     private readonly ISensitivityResolver _sensitivity;
     private readonly ICarbRatioResolver _carbRatio;
@@ -36,6 +37,7 @@ public class PredictionService : IPredictionService
     public PredictionService(
         IEntryService entries,
         ITreatmentService treatments,
+        IIobCobReader iobCob,
         IBasalRateResolver basalRate,
         ISensitivityResolver sensitivity,
         ICarbRatioResolver carbRatio,
@@ -47,6 +49,7 @@ public class PredictionService : IPredictionService
     {
         _entries = entries;
         _treatments = treatments;
+        _iobCob = iobCob;
         _basalRate = basalRate;
         _sensitivity = sensitivity;
         _carbRatio = carbRatio;
@@ -124,13 +127,8 @@ public class PredictionService : IPredictionService
         var (profile, hasScheduledBasal) = await GetProfileAsync(profileId, nowMills, cancellationToken);
         var hasCarbRatio = profile.CarbRatio is not null;
 
-        // A temp basal of unknown rate gives oref no delivery to work from, and with no scheduled
-        // basal no temp basal has a rate to be measured against, so either is left out.
-        var unknownTemps = new UnknownTempBasals(
-            treatments.Where(t => t.EventType == TreatmentTypes.TempBasal && (t.DeliveredRate ?? t.Rate) is null));
         var orefTreatments = treatments
-            .Where(t => t.EventType != TreatmentTypes.TempBasal
-                || (hasScheduledBasal && (t.DeliveredRate ?? t.Rate) is not null))
+            .Where(t => t.EventType != TreatmentTypes.TempBasal)
             .Select(t => new OrefModels.OrefTreatment
             {
                 EventType = t.EventType ?? "",
@@ -138,9 +136,12 @@ public class PredictionService : IPredictionService
                 Insulin = t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
                 Rate = t.DeliveredRate ?? t.Rate,
-                Duration = (int)(t.EventType == TreatmentTypes.TempBasal ? unknownTemps.MinutesOf(t) : t.Duration ?? 0),
+                Duration = t.Duration ?? 0,
             })
             .ToList();
+        // With no scheduled basal no delivered rate has one to be measured against, so none is handed over.
+        if (hasScheduledBasal)
+            orefTreatments.AddRange(await DeliveredBasalAsync(nowMills, cancellationToken));
 
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
@@ -184,6 +185,24 @@ public class PredictionService : IPredictionService
                 ZeroTemp = predictions?.PredBgsZt
             }
         };
+    }
+
+    /// <summary>
+    /// The basal delivered up to <paramref name="nowMills"/>, from the records basal IOB is worked out from. The window
+    /// decides which of two overlapping sources ranks first, so it is the one <see cref="IIobCobReader.ReadInputsAsync"/>
+    /// reads. A failed read throws, so no forecast is made without the basal.
+    /// </summary>
+    private async Task<IEnumerable<OrefModels.OrefTreatment>> DeliveredBasalAsync(long nowMills, CancellationToken ct)
+    {
+        var inputs = await _iobCob.ReadInputsAsync(nowMills, ct);
+        return NetBasalPieces.StepsUntil(nowMills, inputs.TempBasals, inputs.Suspensions)
+            .Select(step => new OrefModels.OrefTreatment
+            {
+                EventType = TreatmentTypes.TempBasal,
+                Mills = step.Start,
+                Rate = step.Rate,
+                Duration = step.Minutes,
+            });
     }
 
     /// <inheritdoc />

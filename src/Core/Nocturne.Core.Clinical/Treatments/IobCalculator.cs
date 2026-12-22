@@ -29,7 +29,6 @@ public class IobCalculator(
     private const double SCALE_FACTOR_BASE = 3.0;
     private const double MAX_IOB_MINUTES = 180.0;
     private const double IOB_JS_PEAK_MINUTES = 75.0;
-    private const long NET_BASAL_CHUNK_MS = 5 * 60 * 1000;
 
     // oref0's custom peak limits, 50-120 minutes rapid-acting and 35-100 ultra-rapid, joined because a
     // record's Curve is not reliable: AAPS records are all stamped rapid-acting.
@@ -375,7 +374,7 @@ public class IobCalculator(
     /// <summary>
     /// Net basal insulin on board from one delivered temp basal piece, on the model oref0, Loop,
     /// AAPS and Trio share. The piece's rate less the scheduled rate under it
-    /// (<see cref="ScheduledBasal.Under"/>) is delivered in <see cref="NET_BASAL_CHUNK_MS"/> chunks
+    /// (<see cref="ScheduledBasal.Under"/>) is delivered in <see cref="NetBasalPieces.StepMs"/> chunks
     /// from its start, the last one partial, and each chunk decays from its own start on the same
     /// insulin curve as a bolus (<see cref="CalcInsulin"/>).
     /// A temp below the schedule, or a suspend, withholds insulin, so its chunks are negative and so
@@ -404,14 +403,14 @@ public class IobCalculator(
         var firstChunkStart = piece.StartMills;
         var expiredFor = time - CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0 - piece.StartMills;
         if (expiredFor >= 0)
-            firstChunkStart += ((long)Math.Floor(expiredFor.Value / NET_BASAL_CHUNK_MS) + 1) * NET_BASAL_CHUNK_MS;
+            firstChunkStart += ((long)Math.Floor(expiredFor.Value / NetBasalPieces.StepMs) + 1) * NetBasalPieces.StepMs;
 
-        for (var chunkStart = firstChunkStart; chunkStart < deliveryEnd; chunkStart += NET_BASAL_CHUNK_MS)
+        for (var chunkStart = firstChunkStart; chunkStart < deliveryEnd; chunkStart += NetBasalPieces.StepMs)
         {
             if (scheduledUnder(piece, chunkStart) is not { } scheduled)
                 continue;
 
-            var chunkEnd = Math.Min(chunkStart + NET_BASAL_CHUNK_MS, deliveryEnd);
+            var chunkEnd = Math.Min(chunkStart + NetBasalPieces.StepMs, deliveryEnd);
             var units = (rate - scheduled) * (chunkEnd - chunkStart) / 3_600_000.0;
 
             if (units == 0)

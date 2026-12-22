@@ -305,10 +305,9 @@ public class TotalIobAgreementTests
             .ReturnsAsync(
             [
                 new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
-                new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
             ]);
         var service = new PredictionServiceTests.TestablePredictionService(
-            entries.Object, treatments.Object, basalRate, _sensitivity.Object,
+            entries.Object, treatments.Object, Reader(ReadingMills), basalRate, _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(10)),
             Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
@@ -321,8 +320,11 @@ public class TotalIobAgreementTests
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
 
         service.Profile!.CurrentBasal.Should().Be(1.0);
-        service.Treatments!.Select(t => (t.EventType, t.Rate)).Should().Equal(
-            (TreatmentTypes.CorrectionBolus, (double?)null), (TreatmentTypes.TempBasal, 0));
+        service.Treatments!.Where(t => t.EventType != TreatmentTypes.TempBasal).Select(t => t.EventType)
+            .Should().Equal(TreatmentTypes.CorrectionBolus);
+        var suspend = service.Treatments!.Where(t => t.EventType == TreatmentTypes.TempBasal).ToList();
+        suspend.Should().OnlyContain(t => t.Rate == 0);
+        suspend.Sum(t => t.Duration).Should().Be(30);
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
