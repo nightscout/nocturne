@@ -5,7 +5,9 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Health;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Base;
@@ -29,15 +31,47 @@ public class RootArrayBodyValidationTests
         var items = Array.CreateInstance(elementType, 1);
         items.SetValue(InvalidItem(elementType), 0);
 
+        var result = await PostAsync(controllerType, action, body, items);
+
+        result.Should().BeAssignableTo<IStatusCodeActionResult>()
+            .Which.StatusCode.Should().Be(400, $"{controllerType.Name}.{actionName} validates each item of its body");
+    }
+
+    /// <summary>An invalid item stands before the null one, so the answer also shows that nulls are looked for first.</summary>
+    [Theory]
+    [MemberData(nameof(RootArrayActions))]
+    [MemberData(nameof(UnvalidatedRootArrayActions))]
+    public async Task A_null_item_is_refused_by_its_place_before_anything_else_reads_the_items(Type controllerType, string actionName)
+    {
+        var action = controllerType.GetMethods(BindingFlags.Public | BindingFlags.Instance).Single(m => m.Name == actionName && BodyOf(m) is not null);
+        var body = BodyOf(action)!;
+        var elementType = ElementTypeOf(body.ParameterType)!;
+
+        var items = Array.CreateInstance(elementType, 2);
+        items.SetValue(IsValidated(elementType) ? InvalidItem(elementType) : null, 0);
+
+        var result = await PostAsync(controllerType, action, body, items);
+
+        var refused = result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(400);
+        refused.Value.Should().BeAssignableTo<ProblemDetails>()
+            .Which.Detail.Should().EndWith($" at index {(IsValidated(elementType) ? 1 : 0)} is invalid: it must not be null");
+    }
+
+    public static TheoryData<Type, string> UnvalidatedRootArrayActions() => new()
+    {
+        { typeof(PatientRecordController), nameof(PatientRecordController.ReorderDevices) },
+        { typeof(StateSpansController), nameof(StateSpansController.BulkRestoreStateSpans) },
+    };
+
+    private static Task<IActionResult> PostAsync(Type controllerType, MethodInfo action, ParameterInfo body, Array items)
+    {
         var arguments = action.GetParameters()
             .Select(p => p == body ? BodyValue(p.ParameterType, items) : Default(p))
             .ToArray();
 
         var controller = RegisteredValidators.On((ControllerBase)RuntimeHelpers.GetUninitializedObject(controllerType));
-        var result = await ResultOf(action.Invoke(controller, arguments));
-
-        result.Should().BeAssignableTo<IStatusCodeActionResult>()
-            .Which.StatusCode.Should().Be(400, $"{controllerType.Name}.{actionName} validates each item of its body");
+        return ResultOf(action.Invoke(controller, arguments));
     }
 
     public static TheoryData<Type, string> RootArrayActions()

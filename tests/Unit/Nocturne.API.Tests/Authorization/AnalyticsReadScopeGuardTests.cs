@@ -714,6 +714,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CobKnown.Should().BeFalse();
         data.BasalInjection.Should().BeNull();
         data.Alarm.Should().BeNull();
+        data.AlarmKnown.Should().BeFalse();
     }
 
     [Fact]
@@ -722,6 +723,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.AlertsRead));
 
         data.Alarm.Should().NotBeNull();
+        data.AlarmKnown.Should().BeTrue();
         data.Current.Should().BeNull();
         data.History.Should().BeEmpty();
         data.Predictions.Should().BeNull();
@@ -898,7 +900,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.TreatmentsRead));
@@ -936,7 +938,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.GlucoseRead));

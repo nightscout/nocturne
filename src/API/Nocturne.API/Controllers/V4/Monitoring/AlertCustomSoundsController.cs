@@ -105,7 +105,6 @@ public class AlertCustomSoundsController : ControllerBase
     /// </summary>
     [HttpGet]
     [RequireScope(Scope.AlertsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<AlertCustomSoundResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<AlertCustomSoundResponse>>> GetSounds(CancellationToken ct)
     {

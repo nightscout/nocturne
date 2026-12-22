@@ -164,7 +164,6 @@ public class StatisticsController : ControllerBase
     [HttpPost("time-in-range")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    [RemoteQuery]
     public async Task<ActionResult<TimeInRangeMetrics>> CalculateTimeInRange(
         [FromBody] TimeInRangeRequest request,
         CancellationToken cancellationToken = default
@@ -207,7 +206,6 @@ public class StatisticsController : ControllerBase
     [HttpPost("averaged-stats")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    [RemoteQuery]
     public async Task<ActionResult<IEnumerable<AveragedStats>>> CalculateAveragedStats(
         [FromBody] SensorGlucose[] entries,
         CancellationToken cancellationToken = default
@@ -368,7 +366,6 @@ public class StatisticsController : ControllerBase
     /// <returns>Each period's data flag and time in range, and every metric's values, change and percent change.</returns>
     [HttpGet("period-comparison")]
     [RequireScope(Scope.ReportsRead)]
-    [RemoteQuery]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     public async Task<ActionResult<PeriodComparison>> GetPeriodComparison(
         [FromQuery] DateTime startDateA,

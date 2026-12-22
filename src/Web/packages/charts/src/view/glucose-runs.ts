@@ -1,3 +1,5 @@
+import { bisector } from "d3";
+
 /** A glucose reading as far as the line's runs go: the server marks the readings that start one. */
 export interface RunPoint {
   time: Date;
@@ -8,6 +10,18 @@ export interface RunPoint {
 export type BreakablePoint<T extends RunPoint> = T & { isBreak?: true };
 
 const MS_PER_MINUTE = 60_000;
+
+const byTime = bisector((point: RunPoint) => point.time.getTime());
+
+/**
+ * The index of the point that ends the stretch of line drawn over `mills` through `points`, oldest
+ * first, or null where none is drawn: before the first point, after the last, and between two
+ * runs.
+ */
+export function drawnSegmentEnd(points: readonly RunPoint[], mills: number): number | null {
+  const next = byTime.left(points, mills);
+  return next === 0 || next === points.length || points[next].startsRun ? null : next;
+}
 
 /**
  * `points`, oldest first, with `startsRun` also set on every reading whose previous one is more

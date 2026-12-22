@@ -318,6 +318,12 @@ public class EntriesController : ControllerBase
     /// <c>format_entries</c>.
     /// </summary>
     /// <returns>The 304 result, or <see langword="null"/> when the body should be sent.</returns>
+    /// <remarks>
+    /// Compared to the millisecond, as Nightscout 15.0.9 compares it, and not to the second as
+    /// <see cref="NotModifiedExtensions.NotModifiedSinceWrite"/> does: the stamp is the reading's own time, not a
+    /// write's. A newest reading at a fraction of a second is therefore sent again to a client that echoes the
+    /// <c>Last-Modified</c> it was sent, which names the start of that second.
+    /// </remarks>
     private ActionResult? NotModifiedSince(Entry[] entries)
     {
         var lastModified =
@@ -328,8 +334,7 @@ public class EntriesController : ControllerBase
 
         if (
             entries.Length > 0
-            && Request.Headers.IfModifiedSince.Count > 0
-            && DateTimeOffset.TryParse(Request.Headers.IfModifiedSince.First(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var ifModifiedSince)
+            && Request.IfModifiedSince() is { } ifModifiedSince
             && lastModified <= ifModifiedSince
         )
         {

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Models.Services;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -23,7 +22,6 @@ public class DataSourceLabelsController : ControllerBase
     /// </summary>
     /// <returns>One entry per known data source id</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DataSourceLabel>), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]

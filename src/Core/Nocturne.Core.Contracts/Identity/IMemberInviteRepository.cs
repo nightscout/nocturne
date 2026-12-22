@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.Core.Contracts.Identity;
@@ -18,7 +19,8 @@ public interface IMemberInviteRepository
     /// access in force on the tenant at <see cref="NewMemberInvite.CreatedAt"/>, or when it gives the owner
     /// role and would end.
     /// </summary>
-    Task<MemberInviteCreation> CreateAsync(NewMemberInvite invite, CancellationToken ct);
+    /// <exception cref="CallerAccessLoweredException"><paramref name="maker"/> holds less than the invite was judged on.</exception>
+    Task<MemberInviteCreation> CreateAsync(NewMemberInvite invite, CallerStanding? maker, CancellationToken ct);
 
     /// <summary>
     /// The invite of <paramref name="tenantId"/> whose token hashes to <paramref name="tokenHash"/>,
