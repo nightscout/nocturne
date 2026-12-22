@@ -494,8 +494,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <summary>
-    /// Advances the tenant's LastReadingAt to the newest written reading timestamp (never
-    /// backwards). Maintained here — the one chokepoint every sensor glucose write passes
+    /// Advances the tenant's LastReadingAt to the newest <see cref="Credible"/> written reading
+    /// timestamp, held at now (never backwards). Maintained here — the one chokepoint every sensor glucose write passes
     /// through — so uploader POSTs, connector publishes, and imports all keep it current;
     /// the alert sweep and tenant overview read the column as the cheap "when did CGM data
     /// last arrive" signal without querying the readings table. Reading time, not ingestion
