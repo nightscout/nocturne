@@ -414,15 +414,74 @@ public class ActivityDecomposerBatchTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeBatchAsync_HeartRateWithoutAnyTime_IsStoredAtReceipt()
+    public async Task DecomposeBatchAsync_AnUploadedHeartRateWithoutAnyTime_IsStoredAtReceipt()
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(
             """{"_id":"hr-no-time","type":"hr-bpm","bpm":64}""")!;
 
-        await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Live);
 
         _context.HeartRates.Should().ContainSingle().Which.Timestamp
             .Should().Be(ReceivedAt.UtcDateTime);
+        result.SkippedUndated.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AnImportedActivityWithoutAnyTime_IsSkippedAndCounted()
+    {
+        IEnumerable<StateSpan>? written = null;
+        _stateSpanRepoMock
+            .Setup(x => x.CreateActivitiesAsStateSpansAsync(
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => written = [.. spans])
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
+        Activity Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        var result = await _decomposer.DecomposeBatchAsync(
+        [
+            Read("""{"_id":"exercise-no-time","type":"Exercise"}"""),
+            Read("""{"_id":"hr-no-time","type":"hr-bpm","bpm":64}"""),
+            Read("""{"type":"steps-total","steps":1200}"""),
+            Read("""{"_id":"sleep-no-time","type":"sleep","duration":420}"""),
+            Read("""{"_id":"exercise-dated","type":"Exercise","created_at":"2026-10-01T10:00:00Z"}"""),
+        ], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(4);
+        written.Should().ContainSingle().Which.OriginalId.Should().Be("exercise-dated");
+        result.CreatedRecords.Should().ContainSingle();
+        _context.HeartRates.Should().BeEmpty();
+        _context.StepCounts.Should().BeEmpty();
+        _sleepServiceMock.Verify(
+            x => x.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"a","type":"Exercise","mills":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","timestamp":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","timeStamp":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"2026-05-28T20:26:40Z"}""")]
+    public async Task DecomposeBatchAsync_AnImportedActivityWithATimeOfItsOwn_IsStoredAtIt(string json)
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(0);
+        result.CreatedRecords.Should().ContainSingle().Which.Should().BeOfType<Activity>()
+            .Which.Mills.Should().Be(1_780_000_000_000);
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"soon"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"1970-01-01T00:00:00Z"}""")]
+    public async Task DecomposeBatchAsync_AnImportedActivityWhoseOnlyTimeIsUnusable_IsSkipped(string json)
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(1);
+        result.CreatedRecords.Should().BeEmpty();
     }
 
     #endregion

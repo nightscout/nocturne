@@ -208,6 +208,12 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         for (var i = 0; i < activities.Count; i++)
         {
             var activity = activities[i];
+            if (origin == WriteOrigin.Backfill && ActivityTime.MillsOf(activity) <= 0)
+            {
+                result.SkippedUndated++;
+                continue;
+            }
+
             NormalizeMills(activity, receivedAt);
             switch (Classify(activity))
             {

@@ -1,5 +1,6 @@
 using System.Net;
 using FluentAssertions;
+using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Migration;
 using Nocturne.Core.Models.V4;
 using static Nocturne.API.Tests.Migration.MigrationJobHarness;
@@ -115,6 +116,29 @@ public class MigrationSkippedRecordsTests
         treatments.DosesNotTaken.Should().Be(6);
         treatments.DocumentsSkippedInsulinNotTaken.Should().Be(3);
         treatments.ProgressPercentage.Should().Be(100, "every document was dealt with");
+    }
+
+    [Fact]
+    public async Task Activities_with_no_time_are_counted_apart_and_not_as_migrated()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            ThreeDocuments("activity"),
+            activityOutcome: _ =>
+            {
+                var result = new ActivityDecomposition { SkippedUndated = 1 };
+                result.CreatedRecords.Add(new Activity());
+                result.CreatedRecords.Add(new Activity());
+                return result;
+            });
+
+        var status = await MigrationJobHarness.RunAsync(provider, "activity");
+
+        var activity = status.CollectionProgress["activity"];
+        activity.DocumentsSkippedUndated.Should().Be(1);
+        activity.DocumentsMigrated.Should().Be(2);
+        activity.DocumentsSkippedUnsupported.Should().Be(0);
+        activity.RecordsStored.Should().Be(2);
+        activity.ProgressPercentage.Should().Be(100, "a skipped document needs no further work");
     }
 
     [Fact]
