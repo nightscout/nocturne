@@ -12,7 +12,7 @@ public class V4LoopStatus
     [JsonPropertyName("algorithm")]
     public AidAlgorithm Algorithm { get; set; }
 
-    /// <summary>The source that uploaded the cycle.</summary>
+    /// <summary>The source that uploaded the cycle. On a public share, null for a source the web app has no name for.</summary>
     [JsonPropertyName("dataSource")]
     public string? DataSource { get; set; }
 
@@ -24,7 +24,7 @@ public class V4LoopStatus
     [JsonPropertyName("failure")]
     public LoopFailureKind? Failure { get; set; }
 
-    /// <summary>Why the cycle failed, in the loop's own words. Null when it did not fail or gave no reason.</summary>
+    /// <summary>Why the cycle failed, in the loop's own words. Null when it did not fail, gave no reason, or the caller is a public share.</summary>
     [JsonPropertyName("failureReason")]
     public string? FailureReason { get; set; }
 
@@ -72,7 +72,7 @@ public class V4LoopEnacted
     [JsonPropertyName("duration")]
     public int? Duration { get; set; }
 
-    /// <summary>The automatic bolus, in units.</summary>
+    /// <summary>The automatic bolus, in units. Null when there was none, or the caller may not read treatments.</summary>
     [JsonPropertyName("bolusVolume")]
     public double? BolusVolume { get; set; }
 }

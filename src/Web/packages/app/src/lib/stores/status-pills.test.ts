@@ -62,6 +62,36 @@ describe("pillsOf with nothing served", () => {
   });
 });
 
+describe("pillsOf with what a public share is served", () => {
+  it("shows the insulin and carbs on board as unknown, with no setting to add", () => {
+    const shown = pills({
+      iob: 0,
+      iobKnown: false,
+      noInsulinActionTime: false,
+      cob: 0,
+      cobKnown: false,
+      basal: {
+        rate: 1.4,
+        origin: BasalDeliveryOrigin.Algorithm,
+        startMills: NOW - 10 * MINUTE,
+        endMills: NOW + 20 * MINUTE,
+        holdsUntilMills: NOW + 20 * MINUTE,
+      },
+    });
+
+    expect(shown).toMatchObject({
+      iob: null,
+      cob: null,
+      loop: null,
+      noInsulinActionTime: false,
+      cobMissingSettings: [],
+    });
+    expect(shown.basal).toMatchObject({ display: "1.400U/h" });
+    expect(shown.basal?.scheduledBasal).toBeUndefined();
+    expect(shown.basal?.activeProfile).toBeUndefined();
+  });
+});
+
 describe("IOB and COB pills", () => {
   it("show the served figures", () => {
     const { iob, cob } = pills(onBoard({ basalIob: 1.5, device: "phone" }));

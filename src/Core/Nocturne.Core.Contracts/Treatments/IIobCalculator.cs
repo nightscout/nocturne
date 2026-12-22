@@ -37,6 +37,12 @@ public interface IIobCalculator
     Task<IobResult> CalculateFromTreatmentsAsync(
         List<Bolus> boluses, List<TempBasal>? tempBasals, PumpSuspensions suspensions, long time, CancellationToken ct = default);
 
+    /// <summary>
+    /// The device's own IOB that <see cref="CalculateTotalAsync"/> prefers at <paramref name="time"/>; null where
+    /// the calculation holds.
+    /// </summary>
+    Task<IobResult?> GetDeviceIobAsync(long time, bool live, CancellationToken ct = default);
+
     IobResult FromBoluses(List<Bolus> boluses, long currentTime);
 
     /// <summary>

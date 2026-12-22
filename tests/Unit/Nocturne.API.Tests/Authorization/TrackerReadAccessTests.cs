@@ -123,6 +123,8 @@ public class TrackerReadAccessTests
     [Theory]
     [InlineData(Caller.MemberWithAlertsRead, 1)]
     [InlineData(Caller.MemberWithGlucoseOnly, 0)]
+    [InlineData(Caller.Guest, 0)]
+    [InlineData(Caller.Share, 0)]
     public async Task WidgetSummary_KeepsTrackerStatusesOnlyForATrackerReader(Caller caller, int statuses)
     {
         var service = new Mock<IWidgetSummaryService>();
