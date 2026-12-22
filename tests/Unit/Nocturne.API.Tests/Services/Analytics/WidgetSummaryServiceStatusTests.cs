@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
@@ -18,6 +19,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Widget;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -39,6 +41,10 @@ public class WidgetSummaryServiceStatusTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
+    private static readonly DateTimeOffset FixedNow = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly List<EntryQuery> _glucoseReads = [];
+    private TimeProvider _time = TimeProvider.System;
     private TrackerInstance[] _running = [];
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
 
@@ -172,6 +178,57 @@ public class WidgetSummaryServiceStatusTests
             .GetSummaryAsync(hours: 1);
 
         summary.History.Should().ContainSingle().Which.Status.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task History_ofAOneMinuteSensor_coversEveryHourAskedFor()
+    {
+        var summary = await NewService(StreamAtFixedNow(TimeSpan.FromMinutes(1), count: 300)).GetSummaryAsync(hours: 3);
+
+        summary.Current!.Mills.Should().Be(FixedNow.ToUnixTimeMilliseconds());
+        MinutesAgo(summary.History).Should().Equal(Enumerable.Range(1, 180).Reverse().Select(m => (double)m));
+        _glucoseReads.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task History_ofAFiveMinuteSensor_isEachReadingOfTheHoursOldestFirstWithoutTheCurrentOne()
+    {
+        var summary = await NewService(StreamAtFixedNow(TimeSpan.FromMinutes(5), count: 100)).GetSummaryAsync(hours: 3);
+
+        summary.Current!.Mills.Should().Be(FixedNow.ToUnixTimeMilliseconds());
+        MinutesAgo(summary.History).Should().Equal(Enumerable.Range(1, 36).Reverse().Select(i => i * 5.0));
+        _glucoseReads.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task History_denserThanTheLimit_keepsTheNewestReadings()
+    {
+        var summary = await NewService(StreamAtFixedNow(TimeSpan.FromSeconds(20), count: 1_000)).GetSummaryAsync(hours: 3);
+
+        summary.Current!.Mills.Should().Be(FixedNow.ToUnixTimeMilliseconds());
+        summary.History.Should().HaveCount(359, "3 hours read at most 360 readings, the current one among them");
+        MinutesAgo(summary.History)[^1].Should().BeApproximately(1 / 3.0, 1e-6);
+    }
+
+    [Fact]
+    public async Task History_ofNoHours_isEmptyAndOnlyTheCurrentReadingIsRead()
+    {
+        var summary = await NewService(StreamAtFixedNow(TimeSpan.FromMinutes(1), count: 10)).GetSummaryAsync(hours: 0);
+
+        summary.Current!.Mills.Should().Be(FixedNow.ToUnixTimeMilliseconds());
+        summary.History.Should().BeEmpty();
+        _glucoseReads.Should().ContainSingle().Which.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Current_olderThanTheHoursAskedFor_isServedWithNoHistory()
+    {
+        var readings = StreamAtFixedNow(TimeSpan.FromMinutes(5), count: 100).Skip(60).ToArray();
+
+        var summary = await NewService(readings).GetSummaryAsync(hours: 3);
+
+        summary.Current!.Mills.Should().Be(FixedNow.AddHours(-5).ToUnixTimeMilliseconds());
+        summary.History.Should().BeEmpty();
     }
 
     [Fact]
@@ -366,6 +423,25 @@ public class WidgetSummaryServiceStatusTests
         return latest;
     }
 
+    /// <summary>Stops the clock at <see cref="FixedNow"/> and gives readings back from it, newest first.</summary>
+    private Entry[] StreamAtFixedNow(TimeSpan every, int count)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        return
+        [
+            .. Enumerable.Range(0, count).Select(i => new Entry
+            {
+                Id = Guid.NewGuid().ToString(),
+                Type = "sgv",
+                Sgv = 120,
+                Mills = (FixedNow - (every * i)).ToUnixTimeMilliseconds(),
+            }),
+        ];
+    }
+
+    private static double[] MinutesAgo(IEnumerable<V4GlucoseReading> readings) =>
+        [.. readings.Select(r => (FixedNow.ToUnixTimeMilliseconds() - r.Mills) / 60_000.0)];
+
     private static Entry Reading(double sgv, int minutesAgo) => new()
     {
         Id = Guid.NewGuid().ToString(),
@@ -396,8 +472,10 @@ public class WidgetSummaryServiceStatusTests
     {
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .Callback((EntryQuery q, CancellationToken _) => _glucoseReads.Add(q))
             .ReturnsAsync((EntryQuery q, CancellationToken _) => newestFirst
-                .Where(e => (q.Type is null || e.Type == q.Type) && e.Mills <= (q.ToMills ?? long.MaxValue))
+                .Where(e => (q.Type is null || e.Type == q.Type)
+                    && e.Mills >= (q.FromMills ?? long.MinValue) && e.Mills <= (q.ToMills ?? long.MaxValue))
                 .Take(q.Count));
 
         var trackers = new Mock<ITrackerRepository>();
@@ -424,6 +502,6 @@ public class WidgetSummaryServiceStatusTests
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),
             categoryReadContext.Object,
-            TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
+            _time, NullLogger<WidgetSummaryService>.Instance);
     }
 }

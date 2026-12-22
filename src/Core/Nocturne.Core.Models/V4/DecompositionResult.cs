@@ -58,4 +58,10 @@ public class DecompositionResult
     /// (<see cref="Treatment.InsulinNotTaken"/>). Counted here and under no other reason.
     /// </summary>
     public int SkippedInsulinNotTaken { get; set; }
+
+    /// <summary>
+    /// Legacy records an import did not write because they carry no time of their own. An upload
+    /// is dated by its receipt instead.
+    /// </summary>
+    public int SkippedUndated { get; set; }
 }
