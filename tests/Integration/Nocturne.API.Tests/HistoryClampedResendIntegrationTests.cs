@@ -369,6 +369,30 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         NeitherHolds(answer, broadcasts, Key(carbsKey), Amount("63.17"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_keyed_apart_that_a_clamped_writer_takes_out_of_a_meal_are_deleted_as_the_writers_own(bool hidden)
+    {
+        var at = hidden ? ThreeDaysAgo() : ThreeDaysAgo().AddDays(3).AddHours(-2);
+        var (bolusKey, carbsKey, retyped) = (NewLegacyId(), NewLegacyId(), NewLegacyId());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey, Guid.CreateVersion7(), carbs: 41.29);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = retyped, eventType = "Carb Correction", carbs = 17.0, created_at = Iso(at.AddMinutes(-20)) },
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new object[]
+        {
+            MealBolus(bolusKey, at, carbs: 0),
+            new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(at.AddMinutes(-20)) },
+        });
+
+        (await ColumnAsync<bool>(DeletedCarbsByUser, carbsKey)).Should().Equal([true], "the connector must not store them again");
+        (await ColumnAsync<bool>(DeletedCarbsByUser, retyped)).Should().Equal([false], "an upload that writes carbs again re-creates them");
+    }
+
     [Fact]
     public async Task A_resent_meal_bolus_updates_its_hidden_carbs_keyed_apart_rather_than_adding_a_second()
     {
@@ -1094,6 +1118,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     private const string LiveCarbs =
         "SELECT id FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string DeletedCarbsByUser =
+        "SELECT deleted_by_user FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NOT NULL";
 
     private const string ExtrasAt =
         "SELECT correlation_id FROM device_status_extras WHERE \"timestamp\" = @key AND deleted_at IS NULL";

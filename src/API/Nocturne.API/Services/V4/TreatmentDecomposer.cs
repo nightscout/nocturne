@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
@@ -1184,6 +1185,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// held and drops them.
     /// The removal is system-attributed: a user tombstone would stop a later upload that writes the
     /// table again from re-creating the row (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
+    /// Meal carbs keyed apart are the exception, removed as the batch's own writer: their connector re-syncs them
+    /// by their own id, and must not bring back carbs a person took out of the meal.
     /// A treatment Nocturne does not store gets here only as an upstream edit (<see cref="Writing"/>), and
     /// removes every row of its record. A bolus or carbs under a temp basal's id is refused before it gets
     /// here (<see cref="Writing"/>), so one that does replaced the temp basal. An upstream edit's removal
@@ -1201,12 +1204,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         if (drop.Tables.Count == 0 && drop.Spans.Count == 0 && drop.MealCarbs.Count == 0)
             return [];
+        var writer = new AuditContext();
+        writer.CopyFrom(_auditContext);
         if (!clamped)
-            return await DropAsync(drop, origin, ct);
+            return await DropAsync(drop, writer, origin, ct);
 
         await using var job = TenantJobScope.Open(
             _services, _services.GetRequiredService<ITenantAccessor>().Context, ReclassifiedActor);
-        return await ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider).DropAsync(drop, origin, ct);
+        return await ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider).DropAsync(drop, writer, origin, ct);
     }
 
     /// <summary>
@@ -1308,9 +1313,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => !string.IsNullOrEmpty(r.Key.DataSource) && !string.IsNullOrEmpty(r.Key.SyncIdentifier))
                 .ToLookup(r => r.Key, r => r.LegacyId);
             var taken = new HashSet<string>(StringComparer.Ordinal);
+            var takenByKey = new HashSet<string>(StringComparer.Ordinal);
             foreach (var record in records)
             {
-                taken.UnionWith(byKey[KeyHeldBy(record)].Where(id => id != record.LegacyId));
+                takenByKey.UnionWith(byKey[KeyHeldBy(record)].Where(id => id != record.LegacyId));
                 if (!isCarbs || treatmentOf(record) is not { } index
                     || LegacyIdCase.Stored(treatments[index].PreBolusMealId) is not { Length: > 0 } meal)
                     continue;
@@ -1321,12 +1327,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     taken.Add(carbs.LegacyId!);
             }
 
+            // A user tombstone holds its sync key too, and would refuse the record that takes the key over.
+            HashSet<string> asWriter = isCarbs
+                ? [.. drop.MealCarbs.Values.Select(c => c.LegacyId!).Except(takenByKey)]
+                : [];
+            taken.UnionWith(takenByKey);
             if (taken.Count == 0)
                 return [];
 
             var kept = KeptRows(typeof(TRecord), taken, stored, models, result);
-            return [.. taken.GroupBy(drop.CauseOf).Select(byCause => new ReplacedRecords(
-                [.. byCause], AuditReason(byCause.Key), WithCopies: DuplicatesOf(byCause.Key) == DuplicateDelete.EveryCopy, kept))];
+            return [.. taken.GroupBy(id => (Cause: drop.CauseOf(id), AsWriter: asWriter.Contains(id))).Select(rows => new ReplacedRecords(
+                [.. rows], AuditReason(rows.Key.Cause), WithCopies: DuplicatesOf(rows.Key.Cause) == DuplicateDelete.EveryCopy,
+                rows.Key.AsWriter, kept))];
         }
     }
 
@@ -1397,9 +1409,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Removes <paramref name="drop"/> in one transaction and settles after its commit, as the context this
-    /// decomposer opens reads.
+    /// decomposer opens reads. The meal carbs are removed as <paramref name="writer"/>.
     /// </summary>
-    private async Task<HashSet<string>> DropAsync(Drop drop, WriteOrigin origin, CancellationToken ct)
+    private async Task<HashSet<string>> DropAsync(Drop drop, IAuditContext writer, WriteOrigin origin, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         string[] spanDrops = drop.SpansRead || drop.Spans.Count == 0
@@ -1409,13 +1421,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Removals removed;
         using (SystemAttributedBatchWrites(_auditContext))
             removed = await db.ExecuteInTransactionJudgedByCommitAsync(
-                token => DropRowsAsync(db, drop, spanDrops, token), standsWithoutCheck: _ => false, ct: ct);
+                token => DropRowsAsync(db, drop, spanDrops, writer, token), standsWithoutCheck: _ => false, ct: ct);
 
         await SettleAfterDeleteAsync(removed, announce: true, react: origin == WriteOrigin.Live, ct);
         return [.. drop.Tables.Values.SelectMany(ids => ids).Concat(spanDrops)];
     }
 
-    private async Task<Removals> DropRowsAsync(NocturneDbContext db, Drop drop, string[] spanDrops, CancellationToken ct)
+    private async Task<Removals> DropRowsAsync(
+        NocturneDbContext db, Drop drop, string[] spanDrops, IAuditContext writer, CancellationToken ct)
     {
         List<Type> tables = [];
         List<Guid> deviceEventIds = [];
@@ -1429,13 +1442,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 tables.Add(table.Model);
                 foreach (var byCause in dropIds.GroupBy(drop.CauseOf))
                 {
-                    var count = await SoftDeleteAsync(table, [.. byCause], AuditReason(byCause.Key), DuplicatesOf(byCause.Key));
+                    var count = await SoftDeleteAsync(
+                        table, [.. byCause], _auditContext, AuditReason(byCause.Key), DuplicatesOf(byCause.Key));
                     LogDropped(byCause.Key, count, table.Model.Name);
                 }
             }
 
             if (table.Model == typeof(V4Models.CarbIntake) && mealCarbs.Length > 0
-                && await SoftDeleteAsync(table, mealCarbs, AuditReason(DropCause.Reclassified), DuplicateDelete.EveryCopy) > 0
+                && await SoftDeleteAsync(table, mealCarbs, writer, AuditReason(DropCause.Reclassified), DuplicateDelete.EveryCopy) > 0
                 && !tables.Contains(table.Model))
                 tables.Add(table.Model);
         }
@@ -1456,10 +1470,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             tables.Add(typeof(StateSpan));
         return new Removals(tables, deviceEventIds, promotedDeviceEventIds, [.. activationIds.Union(drop.Activations)]);
 
-        async Task<int> SoftDeleteAsync(DecomposedTreatmentTable table, string[] ids, string reason, DuplicateDelete copies)
+        async Task<int> SoftDeleteAsync(
+            DecomposedTreatmentTable table, string[] ids, IAuditContext audit, string reason, DuplicateDelete copies)
         {
             var dropped = await table.SoftDeleteAsync(
-                db, ids, source: null, _auditContext, reason, copies, drop.KeptRows.GetValueOrDefault(table.Model) ?? [], ct);
+                db, ids, source: null, audit, reason, copies, drop.KeptRows.GetValueOrDefault(table.Model) ?? [], ct);
             if (table.Model == typeof(V4Models.DeviceEvent))
             {
                 deviceEventIds.AddRange(dropped.Entities);

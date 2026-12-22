@@ -51,7 +51,8 @@ public interface IBulkUpsertRepository<TRecord>
     /// <summary>
     /// As <see cref="BulkUpsertAsync"/>, once the live rows of <paramref name="replaced"/> are soft-deleted in
     /// the same transaction, so a record may take a sync key one of them holds, and a refused write leaves
-    /// them live. The delete is the system's: a later upload may write the rows again.
+    /// them live. The delete is the system's, so a later upload may write the rows again, but for those
+    /// <see cref="ReplacedRecords.AsWriter"/> names.
     /// </summary>
     /// <inheritdoc cref="BulkUpsertAsync" path="/returns"/>
     Task<BulkWrite<TRecord>> BulkUpsertReplacingAsync(
@@ -63,8 +64,9 @@ public interface IBulkUpsertRepository<TRecord>
 /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>), deleted for <paramref name="Reason"/>.
 /// </summary>
 /// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
+/// <param name="AsWriter">Whether the delete is attributed to the scope's writer, so a user's stops a re-sync of the rows.</param>
 /// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
-public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, IReadOnlyCollection<Guid> Kept);
+public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, bool AsWriter, IReadOnlyCollection<Guid> Kept);
 
 /// <summary>
 /// One record's outcome from <see cref="ILegacyKeyedRepository{TRecord}.BulkUpsertByLegacyIdAsync"/>:

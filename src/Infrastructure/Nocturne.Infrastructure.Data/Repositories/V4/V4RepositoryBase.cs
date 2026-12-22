@@ -1642,7 +1642,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                         rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
                         token);
                     foreach (var (query, copies) in deletes)
-                        deleted += await ctx.AuditedSoftDeleteAsync(query, auditContext: null, rows.Reason, copies, token);
+                        deleted += await ctx.AuditedSoftDeleteAsync(
+                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
                 }
 
                 return deleted;
