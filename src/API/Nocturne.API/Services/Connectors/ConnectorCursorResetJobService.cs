@@ -1,26 +1,18 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// Runs a tenant-wide connector cursor reset as a background job so the HTTP request that kicks it
-/// off can return immediately (202) instead of blocking for the minutes a full-history re-pull can
-/// take. Callers poll <see cref="GetStatusAsync"/> for per-connector progress.
+/// Starts, reports and cancels tenant-wide connector cursor resets. A reset outlives the HTTP request
+/// that starts it: the caller gets a job id at once and polls <see cref="GetStatusAsync"/>.
 /// </summary>
 /// <remarks>
-/// Modelled on the migration job service: jobs run on detached <see cref="Task"/> instances tracked
-/// in a <see cref="ConcurrentDictionary{TKey,TValue}"/> keyed by job id. The fan-out itself lives in
-/// the scoped <see cref="IConnectorCursorResetService"/>; this wrapper just owns the lifecycle and
-/// translates the engine's <see cref="IConnectorResetProgress"/> callbacks into a pollable snapshot.
 /// All endpoints that reach this service are platform-admin only, so jobs are looked up by id alone
 /// without per-tenant scoping.
 /// </remarks>
@@ -28,13 +20,13 @@ namespace Nocturne.API.Services.Connectors;
 public interface IConnectorCursorResetJobService
 {
     /// <summary>
-    /// Validates the target tenant and enqueues a background reset of every connector it has
-    /// configured.
+    /// Stores a reset of every connector the target tenant has configured and requests its run. It
+    /// waits behind any reset of the tenant that is still live.
     /// </summary>
     /// <param name="tenantId">The target tenant whose connectors should be re-pulled.</param>
     /// <param name="from">Optional lower bound; null re-pulls from the beginning (<see cref="SyncRequest.From"/>).</param>
     /// <param name="dataTypes">Optional data-type filter. When null/empty, every supported type is reset.</param>
-    /// <param name="ct">Cancellation token for the validation work (not the background job).</param>
+    /// <param name="ct">Cancels the start, not the reset.</param>
     /// <returns>The created job, or null when the target tenant does not exist.</returns>
     Task<ConnectorResetJobInfo?> StartResetAsync(
         Guid tenantId,
@@ -43,25 +35,48 @@ public interface IConnectorCursorResetJobService
         CancellationToken ct);
 
     /// <summary>
-    /// Returns a snapshot of a job's progress — live from memory while the job runs, from the
-    /// persisted record when the job is no longer in memory (e.g. after an API restart).
+    /// A job's progress as its record holds it. A live job that nothing can run any more is ended first.
     /// </summary>
     /// <exception cref="KeyNotFoundException">Thrown when no job with that id exists.</exception>
     Task<ConnectorResetJobStatus> GetStatusAsync(Guid jobId, CancellationToken ct = default);
 
-    /// <summary>Requests cancellation of a running job.</summary>
+    /// <summary>Ends a live job as cancelled, whether this process, another one or none is running it.</summary>
     /// <exception cref="KeyNotFoundException">Thrown when no job with that id exists.</exception>
     Task CancelAsync(Guid jobId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Runs the tenant's oldest live reset from where it stopped, until it ends or only connectors that
+    /// another sync holds are left. For <see cref="ConnectorCursorResetJob"/>.
+    /// </summary>
+    /// <param name="services">A scope opened on <paramref name="tenant"/>.</param>
+    /// <param name="tenant">The tenant whose reset runs.</param>
+    /// <param name="ct">Stops the run and leaves the reset live for the next one.</param>
+    /// <returns>When the tenant's next run is due, or null when it has no live reset left.</returns>
+    Task<DateTimeOffset?> RunAsync(IServiceProvider services, TenantContext tenant, CancellationToken ct);
 }
 
 /// <inheritdoc cref="IConnectorCursorResetJobService"/>
 public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
 {
+    /// <summary>The job-ledger job that runs a tenant's live resets.</summary>
+    internal const string RunJobName = "connector-cursor-reset";
+
+    /// <summary>
+    /// How old a live record without a request must be before it counts as an orphan while an older
+    /// version may still serve beside this one: that version ran its resets in memory, and nothing in
+    /// the record says whether it still does. If it does, its last write puts the true end back.
+    /// </summary>
+    internal static readonly TimeSpan OlderVersionRunLimit = TimeSpan.FromHours(6);
+
+    private const string TenantMissingCode = "connector_reset_tenant_missing";
+
     private readonly TimeProvider _time;
     private readonly ILogger<ConnectorCursorResetJobService> _logger;
     private readonly IServiceProvider _serviceProvider;
     private readonly IConnectorResetJobRepository _records;
-    private readonly ConcurrentDictionary<Guid, ConnectorResetJob> _jobs = new();
+
+    /// <summary>The resets this process is running, so a cancel made here stops one at once.</summary>
+    private readonly ConcurrentDictionary<Guid, ConnectorResetRun> _running = new();
 
     /// <summary>Initializes a new instance of <see cref="ConnectorCursorResetJobService"/>.</summary>
     public ConnectorCursorResetJobService(
@@ -76,6 +91,8 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
         _records = records ?? throw new ArgumentNullException(nameof(records));
     }
 
+    private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
+
     /// <inheritdoc />
     public async Task<ConnectorResetJobInfo?> StartResetAsync(
         Guid tenantId,
@@ -83,10 +100,6 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
         List<SyncDataType>? dataTypes,
         CancellationToken ct)
     {
-        // Validate the tenant and grab its connector list synchronously so we can (a) return 404 for
-        // an unknown tenant before enqueuing anything and (b) seed the job's per-connector progress
-        // with every connector in "pending" up front, giving the polling UI an immediate, complete
-        // list. This short-lived scope is independent of the background task's own scope below.
         TenantConnectorsDto? connectors;
         using (var scope = _serviceProvider.CreateScope())
         {
@@ -100,387 +113,138 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
             return null;
         }
 
-        var jobId = Guid.CreateVersion7();
-        var job = new ConnectorResetJob(
-            jobId,
+        // Every connector is listed from the start, so the first poll shows the complete list.
+        var pending = connectors.Connectors
+            .Select(c => new ConnectorResetConnectorProgress { ConnectorName = c.ConnectorName })
+            .ToList();
+        var job = new ConnectorResetJobRecord(
+            Guid.CreateVersion7(),
             connectors.TenantId,
             connectors.TenantSlug,
-            from,
-            dataTypes,
-            connectors.Connectors.Select(c => c.ConnectorName),
-            _time,
-            _logger,
-            _serviceProvider,
-            _records);
-        // Record the job before the work starts. The in-process task cannot survive an API
-        // restart, but its record must — otherwise a restart mid-run leaves the operator
-        // polling a 404 with no way to tell "never existed" from "killed partway". Registered
-        // in the job map only after the record exists, so a failed persist doesn't leave a
-        // phantom Pending job answering status probes.
-        await job.PersistSnapshotAsync(CancellationToken.None);
-        _jobs[jobId] = job;
-
-        // Detached background task: deliberately uses CancellationToken.None, not the request token,
-        // so the reset outlives the HTTP request that started it. User-initiated cancellation flows
-        // through the job's own CancellationTokenSource via Cancel().
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await job.ExecuteAsync();
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Connector cursor reset job {JobId} failed", jobId);
-                }
-            },
-            CancellationToken.None);
+            nameof(ConnectorResetJobState.Pending),
+            UtcNow,
+            StartedAt: null,
+            CompletedAt: null,
+            ErrorMessage: null,
+            TotalConnectors: pending.Count,
+            CompletedConnectors: 0,
+            ConnectorsJson: JsonSerializer.Serialize(pending),
+            RequestJson: JsonSerializer.Serialize(new ConnectorResetRequest(from, dataTypes), ConnectorResetRequest.Json));
+        await _records.StartAsync(job, RunJobName, ct);
 
         _logger.LogInformation(
             "Started connector cursor reset job {JobId} for tenant {TenantSlug} ({ConnectorCount} connectors)",
-            jobId, connectors.TenantSlug, connectors.Connectors.Count);
+            job.Id, job.TenantSlug, job.TotalConnectors);
 
-        return job.GetInfo();
+        return new ConnectorResetJobInfo
+        {
+            JobId = job.Id,
+            TenantId = job.TenantId,
+            TenantSlug = job.TenantSlug,
+            CreatedAt = job.CreatedAt,
+            State = ConnectorResetJobState.Pending,
+            TotalConnectors = job.TotalConnectors,
+        };
     }
 
     /// <inheritdoc />
     public async Task<ConnectorResetJobStatus> GetStatusAsync(Guid jobId, CancellationToken ct = default)
     {
-        if (_jobs.TryGetValue(jobId, out var job))
-            return job.GetStatus();
+        var record = await FindAsync(jobId, ct);
+        if (await EndIfNothingCanRunAsync(record, ct))
+            record = await FindAsync(jobId, ct);
 
-        var record = await _records.FindAsync(jobId, ct)
+        return StatusOf(record);
+    }
+
+    private async Task<ConnectorResetJobRecord> FindAsync(Guid jobId, CancellationToken ct) =>
+        await _records.FindAsync(jobId, ct)
             ?? throw new KeyNotFoundException($"Connector cursor reset job {jobId} not found");
 
-        return ConnectorResetJob.StatusFromRecord(record);
+    /// <summary>
+    /// Ends a live record that no run will reach: an older version's orphan
+    /// (<see cref="OlderVersionRunLimit"/>), or one whose tenant was deleted, which takes the ledger
+    /// row with it.
+    /// </summary>
+    private async Task<bool> EndIfNothingCanRunAsync(ConnectorResetJobRecord record, CancellationToken ct)
+    {
+        if (!ConnectorResetRun.IsLive(record))
+            return false;
+
+        if (record.RequestJson is null)
+        {
+            return UtcNow - (record.StartedAt ?? record.CreatedAt) >= OlderVersionRunLimit
+                && await _records.EndAsync(
+                    record.Id, ConnectorResetJobState.Interrupted, ConnectorResetJobStates.InterruptedMessage, UtcNow, ct);
+        }
+
+        return await _serviceProvider.GetRequiredService<ITenantRepository>().GetAsync(record.TenantId, ct) is null
+            && await _records.EndAsync(record.Id, ConnectorResetJobState.Failed, TenantMissingCode, UtcNow, ct);
     }
 
     /// <inheritdoc />
     public async Task CancelAsync(Guid jobId, CancellationToken ct = default)
     {
-        if (_jobs.TryGetValue(jobId, out var job))
-        {
-            job.Cancel();
-            await job.PersistSnapshotAsync(ct);
+        await FindAsync(jobId, ct);
+
+        // The record ends first: a run that starts in between finds it ended.
+        var wasLive = await _records.EndAsync(jobId, ConnectorResetJobState.Cancelled, null, UtcNow, ct);
+        if (_running.TryGetValue(jobId, out var run))
+            await run.CancelAsync();
+
+        if (wasLive)
             _logger.LogInformation("Cancelled connector cursor reset job {JobId}", jobId);
-            return;
-        }
-
-        var record = await _records.FindAsync(jobId, ct)
-            ?? throw new KeyNotFoundException($"Connector cursor reset job {jobId} not found");
-
-        // The record exists but the job is not in memory — terminal, or orphaned by a restart
-        // that the startup sweep hasn't reached. Either way there is nothing left to stop.
-        _logger.LogInformation(
-            "Cancel requested for connector cursor reset job {JobId} which is no longer running (state {State})",
-            jobId, record.State);
-    }
-}
-
-/// <summary>
-/// A single tenant-wide cursor reset running in the background. Tracks lifecycle state and
-/// per-connector progress, updated via the <see cref="IConnectorResetProgress"/> callbacks the
-/// engine invokes as it fans out.
-/// </summary>
-internal sealed class ConnectorResetJob : IConnectorResetProgress
-{
-    private const string AuditEndpoint = "service:connector-cursor-reset";
-
-    private const string FailedCode = "connector_reset_failed";
-
-    private const string JobFailedCode = "connector_reset_job_failed";
-
-    private const string TenantMissingCode = "connector_reset_tenant_missing";
-
-    private readonly Guid _id;
-    private readonly Guid _tenantId;
-    private readonly string _tenantSlug;
-    private readonly DateTime? _from;
-    private readonly List<SyncDataType>? _dataTypes;
-    private readonly ILogger _logger;
-    private readonly IServiceProvider _serviceProvider;
-    private readonly IConnectorResetJobRepository _records;
-    private readonly CancellationTokenSource _cts = new();
-    private readonly TimeProvider _time;
-    private readonly DateTime _createdAt;
-
-    // Preserves the configured order from enumeration; updated in place as connectors progress.
-    private readonly ConcurrentDictionary<string, ConnectorResetConnectorProgress> _connectors = new();
-    private readonly IReadOnlyList<string> _connectorOrder;
-
-    private ConnectorResetJobState _state = ConnectorResetJobState.Pending;
-    private string? _errorMessage;
-    private DateTime? _startedAt;
-    private DateTime? _completedAt;
-
-    public ConnectorResetJob(
-        Guid id,
-        Guid tenantId,
-        string tenantSlug,
-        DateTime? from,
-        List<SyncDataType>? dataTypes,
-        IEnumerable<string> connectorNames,
-        TimeProvider time,
-        ILogger logger,
-        IServiceProvider serviceProvider,
-        IConnectorResetJobRepository records)
-    {
-        _id = id;
-        _tenantId = tenantId;
-        _tenantSlug = tenantSlug;
-        _from = from;
-        _dataTypes = dataTypes;
-        _time = time;
-        _createdAt = time.GetUtcNow().UtcDateTime;
-        _logger = logger;
-        _serviceProvider = serviceProvider;
-        _records = records;
-
-        var order = new List<string>();
-        foreach (var name in connectorNames)
-        {
-            order.Add(name);
-            _connectors[name] = new ConnectorResetConnectorProgress
-            {
-                ConnectorName = name,
-                State = ConnectorResetConnectorState.Pending,
-            };
-        }
-        _connectorOrder = order;
+        else
+            _logger.LogInformation("Cancel requested for connector cursor reset job {JobId} which is no longer running", jobId);
     }
 
-    public void Cancel()
+    /// <inheritdoc />
+    public async Task<DateTimeOffset?> RunAsync(IServiceProvider services, TenantContext tenant, CancellationToken ct)
     {
-        _cts.Cancel();
-        // Leave terminal states untouched; otherwise mark cancelled so the snapshot reflects intent
-        // even before the background loop observes the token.
-        if (_state.IsLive())
-            _state = ConnectorResetJobState.Cancelled;
-    }
+        if (await _records.OldestLiveAsync(tenant.TenantId, ct) is not { } record)
+            return null;
 
-    public async Task ExecuteAsync()
-    {
-        _startedAt = _time.GetUtcNow().UtcDateTime;
-        _state = ConnectorResetJobState.Running;
-        var ct = _cts.Token;
-        await PersistSnapshotAsync(CancellationToken.None);
-
+        var run = new ConnectorResetRun(record, _records, _time, _logger);
+        _running[record.Id] = run;
         try
         {
-            var tenant = await LoadTenantAsync(ct);
-            TenantCursorResetResult? result = null;
-
-            if (tenant is not null)
-            {
-                // System-attributed because a reset is an operator-triggered re-ingest that outlives
-                // the request that started it.
-                await using var scope = TenantJobScope.Open(_serviceProvider, tenant, AuditEndpoint);
-
-                var engine = scope.ServiceProvider.GetRequiredService<IConnectorCursorResetService>();
-                result = await engine.ResetTenantCursorsAsync(_tenantId, _from, _dataTypes, this, ct);
-            }
-
-            if (result is null)
-            {
-                // Tenant vanished between validation and execution (e.g. concurrently deleted).
-                _state = ConnectorResetJobState.Failed;
-                _errorMessage = TenantMissingCode;
-            }
-            else
-            {
-                var failed = result.Connectors.Any(connector => !connector.Result.Success) ||
-                             _connectors.Values.Any(connector => connector.State == ConnectorResetConnectorState.Failed);
-                _state = failed ? ConnectorResetJobState.Failed : ConnectorResetJobState.Completed;
-                if (failed)
-                    _errorMessage = FailedCode;
-            }
-        }
-        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, ct))
-        {
-            _state = ConnectorResetJobState.Cancelled;
-        }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-        {
-            _state = ConnectorResetJobState.Failed;
-            _errorMessage = JobFailedCode;
-            _logger.LogError(ex, "Connector cursor reset job {JobId} failed", _id);
+            var engine = services.GetRequiredService<IConnectorCursorResetService>();
+            if (await run.ExecuteAsync(engine, ct) is { } retryAt)
+                return retryAt;
         }
         finally
         {
-            _completedAt = _time.GetUtcNow().UtcDateTime;
-            await PersistSnapshotAsync(CancellationToken.None);
+            _running.TryRemove(KeyValuePair.Create(record.Id, run));
         }
+
+        return await _records.OldestLiveAsync(tenant.TenantId, ct) is null ? null : _time.GetUtcNow();
     }
 
-    /// <summary>The target tenant, or null when it no longer exists.</summary>
-    private async Task<TenantContext?> LoadTenantAsync(CancellationToken ct)
+    private static ConnectorResetJobStatus StatusOf(ConnectorResetJobRecord record) => new()
     {
-        var tenant = await _serviceProvider.GetRequiredService<ITenantRepository>().GetAsync(_tenantId, ct);
-        return tenant?.ToContext();
-    }
-
-    /// <summary>
-    /// Upserts the job's persisted record from the current in-memory snapshot. Persistence
-    /// failures after start are logged, not thrown — the running work matters more than its
-    /// record, and the terminal snapshot in <see cref="ExecuteAsync"/>'s finally retries.
-    /// </summary>
-    public async Task PersistSnapshotAsync(CancellationToken ct)
-    {
-        try
-        {
-            var status = GetStatus();
-            await _records.SaveAsync(new ConnectorResetJobRecord(
-                _id,
-                status.TenantId,
-                status.TenantSlug,
-                status.State.ToString(),
-                status.CreatedAt,
-                status.StartedAt,
-                status.CompletedAt,
-                status.ErrorMessage,
-                status.TotalConnectors,
-                status.CompletedConnectors,
-                JsonSerializer.Serialize(status.Connectors)), ct);
-        }
-        catch (Exception ex) when (_state is not ConnectorResetJobState.Pending)
-        {
-            _logger.LogError(ex, "Failed to persist connector cursor reset job {JobId}", _id);
-        }
-    }
-
-    /// <summary>Reconstructs a pollable status from a persisted record (post-restart lookups).</summary>
-    public static ConnectorResetJobStatus StatusFromRecord(ConnectorResetJobRecord record)
-    {
-        var connectors = record.ConnectorsJson is null
-            ? []
-            : JsonSerializer.Deserialize<List<ConnectorResetConnectorProgress>>(record.ConnectorsJson) ?? [];
-
-        return new ConnectorResetJobStatus
-        {
-            JobId = record.Id,
-            TenantId = record.TenantId,
-            TenantSlug = record.TenantSlug,
-            State = Enum.TryParse<ConnectorResetJobState>(record.State, out var state)
-                ? state
-                : ConnectorResetJobState.Interrupted,
-            CreatedAt = record.CreatedAt,
-            StartedAt = record.StartedAt,
-            CompletedAt = record.CompletedAt,
-            ErrorMessage = record.ErrorMessage,
-            TotalConnectors = record.TotalConnectors,
-            CompletedConnectors = record.CompletedConnectors,
-            Connectors = connectors,
-        };
-    }
-
-    void IConnectorResetProgress.ConnectorStarted(string connectorName) =>
-        _connectors.AddOrUpdate(
-            connectorName,
-            _ => new ConnectorResetConnectorProgress
-            {
-                ConnectorName = connectorName,
-                State = ConnectorResetConnectorState.Running,
-            },
-            (_, existing) => existing with { State = ConnectorResetConnectorState.Running });
-
-    void IConnectorResetProgress.ConnectorCompleted(ConnectorCursorResetResult result)
-    {
-        var state = result.Result.Success
-            ? ConnectorResetConnectorState.Succeeded
-            : ConnectorResetConnectorState.Failed;
-
-        _connectors[result.ConnectorName] = new ConnectorResetConnectorProgress
-        {
-            ConnectorName = result.ConnectorName,
-            State = state,
-            Reason = result.Result.Reason,
-            Result = result.Result,
-        };
-    }
-
-    public ConnectorResetJobInfo GetInfo() => new()
-    {
-        JobId = _id,
-        TenantId = _tenantId,
-        TenantSlug = _tenantSlug,
-        CreatedAt = _createdAt,
-        State = _state,
-        TotalConnectors = _connectorOrder.Count,
+        JobId = record.Id,
+        TenantId = record.TenantId,
+        TenantSlug = record.TenantSlug,
+        State = Enum.TryParse<ConnectorResetJobState>(record.State, out var state)
+            ? state
+            : ConnectorResetJobState.Interrupted,
+        CreatedAt = record.CreatedAt,
+        StartedAt = record.StartedAt,
+        CompletedAt = record.CompletedAt,
+        ErrorMessage = record.ErrorMessage,
+        TotalConnectors = record.TotalConnectors,
+        CompletedConnectors = record.CompletedConnectors,
+        Connectors = ConnectorResetRun.ConnectorsOf(record),
     };
-
-    public ConnectorResetJobStatus GetStatus()
-    {
-        var connectors = OrderedConnectors();
-        return new ConnectorResetJobStatus
-        {
-            JobId = _id,
-            TenantId = _tenantId,
-            TenantSlug = _tenantSlug,
-            State = _state,
-            CreatedAt = _createdAt,
-            StartedAt = _startedAt,
-            CompletedAt = _completedAt,
-            ErrorMessage = _errorMessage,
-            TotalConnectors = connectors.Count,
-            CompletedConnectors = connectors.Count(c =>
-                c.State is ConnectorResetConnectorState.Succeeded or ConnectorResetConnectorState.Failed),
-            Connectors = connectors,
-        };
-    }
-
-    /// <summary>Snapshots connectors in their original configured order, appending any later arrivals.</summary>
-    private IReadOnlyList<ConnectorResetConnectorProgress> OrderedConnectors()
-    {
-        var ordered = new List<ConnectorResetConnectorProgress>(_connectors.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var name in _connectorOrder)
-        {
-            if (_connectors.TryGetValue(name, out var p) && seen.Add(name))
-                ordered.Add(p);
-        }
-
-        foreach (var kvp in _connectors)
-        {
-            if (seen.Add(kvp.Key))
-                ordered.Add(kvp.Value);
-        }
-
-        return ordered;
-    }
-}
-
-/// <summary>Lifecycle state of a connector cursor reset job.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum ConnectorResetJobState
-{
-    /// <summary>Created and queued, not yet started.</summary>
-    Pending,
-    /// <summary>Actively re-pulling connectors.</summary>
-    Running,
-    /// <summary>Every connector has been processed successfully.</summary>
-    Completed,
-    /// <summary>At least one connector failed, or an unrecoverable error prevented the job from completing.</summary>
-    Failed,
-    /// <summary>The job was cancelled before completing.</summary>
-    Cancelled,
-    /// <summary>The API restarted while the job was running; the work did not complete and must be re-run.</summary>
-    Interrupted,
 }
 
 /// <summary>
-/// The one definition of which <see cref="ConnectorResetJobState"/> values mean a job is in flight.
+/// What a reset was asked to do, as <see cref="ConnectorResetJobRecord.RequestJson"/> holds it.
 /// </summary>
-public static class ConnectorResetJobStates
+internal sealed record ConnectorResetRequest(DateTime? From, List<SyncDataType>? DataTypes)
 {
-    /// <summary>The live states, by name as persisted in the reset job record.</summary>
-    public static IReadOnlyList<string> LiveNames { get; } =
-        Enum.GetValues<ConnectorResetJobState>().Where(IsLive).Select(s => s.ToString()).ToArray();
-
-    /// <summary>Whether a job in this state is pending or running, so can still be cancelled or interrupted.</summary>
-    public static bool IsLive(this ConnectorResetJobState state) =>
-        state is ConnectorResetJobState.Pending or ConnectorResetJobState.Running;
+    /// <summary>Types are stored by name: a live reset outlives the version that numbered them.</summary>
+    internal static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 }
 
 /// <summary>State of a single connector within a reset job.</summary>

@@ -69,6 +69,12 @@ public sealed record ConnectorHealthUpdate(
 /// <summary>The stored record of a platform-admin connector cursor reset job.</summary>
 /// <param name="State">The job state by name, as the startup sweep matches it.</param>
 /// <param name="ConnectorsJson">The per-connector progress snapshot, serialized.</param>
+/// <param name="RequestJson">
+/// The lower bound and data types asked for, serialized, and nothing else; null on a record an older
+/// version stored, which cannot be run again.
+/// </param>
+/// <param name="Revision">How many times the record has been written since it was stored.</param>
+/// <param name="Interruptions">The runs in a row that died part way through a connector, with none finished since.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,
@@ -80,4 +86,7 @@ public sealed record ConnectorResetJobRecord(
     string? ErrorMessage,
     int TotalConnectors,
     int CompletedConnectors,
-    string? ConnectorsJson);
+    string? ConnectorsJson,
+    string? RequestJson = null,
+    int Revision = 0,
+    int Interruptions = 0);
