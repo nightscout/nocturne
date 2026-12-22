@@ -676,7 +676,7 @@ public class StatisticsController : ControllerBase
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
         var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
-        var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
+        var carbTask = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
         var schedule = _insulinDelivery.ScheduleOver(widestStart, now);
@@ -818,6 +818,9 @@ public class StatisticsController : ControllerBase
             carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        // A clamped caller is served part of yesterday, and nothing in the records says so.
+        if (!HttpContext.IsCallerHistoryClamped())
+            CompleteDayDose.AddTo(result, insulin, basal, startDt, endDt, _timeProvider.GetUtcNow(), tz);
         return Ok(result);
     }
 

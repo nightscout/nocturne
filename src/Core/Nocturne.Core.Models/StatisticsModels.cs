@@ -1942,6 +1942,18 @@ public class DailyBasalBolusRatioResponse
     /// </summary>
     public int DaysWithData { get; set; }
 
+    /// <summary>
+    /// Average total daily dose in units over the <see cref="CompleteDays"/>. Null when there is none, and always for a
+    /// caller limited to the last 24 hours.
+    /// </summary>
+    public double? CompleteDayAverageTdd { get; set; }
+
+    /// <summary>
+    /// Local days that are over, lie wholly in the window, hold a record of insulin and have a basal that is exact
+    /// (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>).
+    /// </summary>
+    public int CompleteDays { get; set; }
+
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 

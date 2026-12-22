@@ -22,6 +22,10 @@
   const hintsQuery = getPackingHints();
   const hints = $derived(hintsQuery.current);
   let tripDays = $state(7);
+  let enteredTdd = $state<number | null>(null);
+
+  const avgTdd = $derived(hints?.avgTdd || (enteredTdd && enteredTdd > 0 ? enteredTdd : null));
+  const doseHistoryFailed = $derived(hints?.doseHistoryFailed || hintsQuery.error != null);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const iconMap: Record<string, any> = {
@@ -85,14 +89,45 @@
     </div>
   </div>
 
-  <!-- TDD Hint -->
-  {#if hints?.avgTdd}
+  {#if hints || doseHistoryFailed}
     <div class="flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-sm">
       <Info class="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
-      <p class="text-muted-foreground">
-        Your 14-day average insulin use is
-        <span class="font-semibold text-foreground">~{hints.avgTdd}u/day</span>.
-      </p>
+      {#if hints?.avgTdd}
+        <p class="text-muted-foreground">
+          Your average insulin use is
+          <span class="font-semibold text-foreground">~{hints.avgTdd}u/day</span>.
+          {plural(hints.completeDays, [
+            "This average uses # complete day from the 14 days before today.",
+            "This average uses # complete days from the 14 days before today.",
+          ])}
+        </p>
+      {:else}
+        <div class="space-y-2">
+          <p class="text-muted-foreground">
+            {#if doseHistoryFailed}
+              Could not read your dose history.
+            {:else}
+              There is no dose history for a complete day in the 14 days before today.
+            {/if}
+          </p>
+          <p class="text-muted-foreground">
+            Enter your average total daily dose. Without it, the list does not include insulin pens
+            or vials.
+          </p>
+          <div class="flex items-center gap-2">
+            <Label for="average-tdd">Average total daily dose</Label>
+            <Input
+              id="average-tdd"
+              type="number"
+              bind:value={enteredTdd}
+              min={1}
+              step="any"
+              class="w-24"
+            />
+            <span class="text-muted-foreground">u/day</span>
+          </div>
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -102,7 +137,7 @@
       config={category}
       icon={iconMap[category.icon]}
       {tripDays}
-      avgTdd={hints?.avgTdd ?? null}
+      {avgTdd}
       eventIntervals={hints?.eventIntervals ?? {}}
       bind:itemStates={categoryStates[ci]}
     />
