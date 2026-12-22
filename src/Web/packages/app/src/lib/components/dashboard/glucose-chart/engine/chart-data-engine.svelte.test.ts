@@ -46,7 +46,6 @@ import { getPredictions, getPredictionStatus } from "#lib/api/predictions.remote
 import { GLUCOSE_NEUTRAL_COLOR, transformChartData } from "@nocturne/charts/core";
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import type { Entry } from "#lib/websocket/types.js";
-import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./chart-data-engine-harness.test.svelte";
 import type { ChartDataView } from "@nocturne/charts";
 import type { ChartDataEngineOptions } from "./chart-data-engine.svelte";
