@@ -16,8 +16,8 @@ public sealed record LiveSummaryOptions(string ClientName)
 
 /// <summary>
 /// Keeps a client's summary current. It holds the data hub and the alarm hub, which fail and retry apart, and
-/// reads the summary at the start, each time the data hub is joined, on each hub event and at each poll
-/// interval. A hub event is only a cue to read: no value is taken from it.
+/// reads the summary at the start, each time the data hub is joined, on each hub event, when the basal of the
+/// last summary stops holding and at each poll interval. A hub event is only a cue to read: no value is taken from it.
 /// </summary>
 /// <remarks>
 /// <para>Events are raised on a thread-pool thread, so a client with a UI must marshal them. The one exception is
@@ -247,9 +247,10 @@ public sealed class LiveSummary : IAsyncDisposable
         {
             long? lastStart = null;
             var failures = 0;
+            SummarySnapshot? latest = null;
             while (true)
             {
-                using (CueAfterFailure(session, failures))
+                using (CueBeforePoll(session, failures, latest))
                     await session.Cues.WaitToReadAsync(cancellationToken);
 
                 if (lastStart is { } started)
@@ -263,6 +264,7 @@ public sealed class LiveSummary : IAsyncDisposable
                 lastStart = _time.GetTimestamp();
                 var fresh = await ReadAsync(failures > 0, cancellationToken);
                 failures = fresh is null ? failures + 1 : 0;
+                latest = fresh ?? latest;
                 Publish(session, fresh);
             }
         }
@@ -272,13 +274,18 @@ public sealed class LiveSummary : IAsyncDisposable
         }
     }
 
-    /// <summary>Asks for the next read once the wait after <paramref name="failures"/> is over, unless disposed first.</summary>
-    private ITimer? CueAfterFailure(Session session, int failures)
+    /// <summary>
+    /// Asks for the next read once the wait after <paramref name="failures"/> is over or the basal of
+    /// <paramref name="latest"/> has ended, whichever is first, unless disposed first. Null when the poll comes before.
+    /// </summary>
+    private ITimer? CueBeforePoll(Session session, int failures, SummarySnapshot? latest)
     {
-        if (failures == 0)
+        var wait = failures == 0 ? PollInterval : LiveRetry.Wait(failures, Random.Shared.NextDouble());
+        if (latest?.BasalHoldsForMills is { } left && left >= 0 && left < wait.TotalMilliseconds)
+            wait = TimeSpan.FromMilliseconds(left + 1);
+        else if (failures == 0)
             return null;
 
-        var wait = LiveRetry.Wait(failures, Random.Shared.NextDouble());
         return _time.CreateTimer(
             _ => session.Cue(), null, wait < PollInterval ? wait : PollInterval, Timeout.InfiniteTimeSpan);
     }

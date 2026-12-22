@@ -171,6 +171,47 @@ public class LiveSummaryReadTests
     }
 
     [Fact]
+    public async Task The_end_of_the_basal_is_a_cue()
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        var end = h.Clock.GetUtcNow().AddSeconds(60);
+        h.Source.Basal = new() { Rate = 1.2, HoldsUntilMills = end.ToUnixTimeMilliseconds() };
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the basal", () => h.Live.LastRead?.Latest?.HeldBasal is not null);
+        var before = h.Source.Starts.Count;
+        h.Source.Basal = null;
+
+        await h.AdvanceUntilAsync("a read", () => h.Source.Starts.Count > before);
+
+        // The clock may step while the summary is served, which makes the summary look that much older.
+        h.Source.Starts.ElementAt(before).Should().BeOnOrAfter(end.AddSeconds(-2));
+        await h.AdvanceUntilAsync(
+            "the summary without it", () => h.Live.LastRead is { Succeeded: true, Latest.Summary.Basal: null });
+    }
+
+    [Fact]
+    public async Task A_kept_basal_is_held_until_its_end_and_not_after()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Source.Basal = new()
+        {
+            Rate = 1.2,
+            HoldsUntilMills = h.Clock.GetUtcNow().AddSeconds(60).ToUnixTimeMilliseconds(),
+        };
+        h.Live.Start();
+        await Eventually.UntilAsync("the read", () => h.Live.LastRead is not null);
+        var kept = h.Live.LastRead!.Latest!;
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException(ServerDown));
+
+        h.Clock.Advance(TimeSpan.FromSeconds(60));
+        kept.HeldBasal.Should().BeSameAs(kept.Summary.Basal);
+
+        h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        kept.HeldBasal.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_first_read_that_fails_has_no_summary()
     {
         await using var h = new LiveSummaryHarness();
