@@ -1679,9 +1679,10 @@ public class GlookoConnectorService
             if (modeData != null)
             {
                 var modeSpans = context.StateSpanMapper.TransformV3PumpModeToStateSpans(modeData);
-                if (modeSpans.Count > 0 && await PublishByRouteAsync(modeSpans, config, cancellationToken))
-                    result.ItemsSynced[SyncDataType.StateSpans] =
-                        result.ItemsSynced.GetValueOrDefault(SyncDataType.StateSpans) + modeSpans.Count;
+                if (modeSpans.Count > 0)
+                    RecordPublishOutcome(
+                        result, SyncDataType.StateSpans, modeSpans.Count,
+                        await PublishByRouteAsync(modeSpans, config, cancellationToken));
             }
         }
 
@@ -1934,8 +1935,6 @@ public class GlookoConnectorService
         // its graph series. Both are reported under the DeviceEvents count, matching the v3 path.
         if (activeTypes.Contains(SyncDataType.DeviceEvents))
         {
-            var deviceEventCount = 0;
-
             var pumpEvents = await FetchSsv2SafelyAsync<GlookoPumpEventPage, GlookoPumpEvent>(
                 context,
                 GlookoConstants.Ssv2PumpEventsPath,
@@ -1946,12 +1945,10 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
             var deviceEvents = context.PumpEventMapper.TransformPumpEventsToDeviceEvents(pumpEvents);
-            var deviceEventsLanded = deviceEvents.Count == 0;
-            if (deviceEvents.Count > 0 && await PublishByRouteAsync(deviceEvents, config, cancellationToken))
-            {
-                deviceEventCount += deviceEvents.Count;
-                deviceEventsLanded = true;
-            }
+            var deviceEventsLanded = deviceEvents.Count == 0
+                || await PublishByRouteAsync(deviceEvents, config, cancellationToken);
+            if (deviceEvents.Count > 0)
+                RecordPublishOutcome(result, SyncDataType.DeviceEvents, deviceEvents.Count, deviceEventsLanded);
             await CommitSsv2CursorsAsync(context, deviceEventsLanded, GlookoConstants.Ssv2PumpEventsPath);
 
             var alarms = await FetchSsv2SafelyAsync<GlookoSsv2AlarmPage, GlookoSsv2Alarm>(
@@ -1964,16 +1961,11 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
             var systemEvents = context.SystemEventMapper.TransformSsv2AlarmsToSystemEvents(alarms);
-            var systemEventsLanded = systemEvents.Count == 0;
-            if (systemEvents.Count > 0 && await PublishByRouteAsync(systemEvents, config, cancellationToken))
-            {
-                deviceEventCount += systemEvents.Count;
-                systemEventsLanded = true;
-            }
+            var systemEventsLanded = systemEvents.Count == 0
+                || await PublishByRouteAsync(systemEvents, config, cancellationToken);
+            if (systemEvents.Count > 0)
+                RecordPublishOutcome(result, SyncDataType.DeviceEvents, systemEvents.Count, systemEventsLanded);
             await CommitSsv2CursorsAsync(context, systemEventsLanded, GlookoConstants.Ssv2AlarmsPath);
-
-            if (deviceEventCount > 0)
-                result.ItemsSynced[SyncDataType.DeviceEvents] = deviceEventCount;
 
             // Patient hardware inventory — the pumps / cgm_devices feeds map to PatientDevice (the user's
             // pump + CGM). Gated under DeviceEvents as the closest existing device gate (there is no
@@ -2031,14 +2023,10 @@ public class GlookoConnectorService
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
-                profileLanded = profile is null;
-                if (profile != null
-                    && await PublishByRouteAsync(new List<Profile> { profile }, config, cancellationToken))
-                {
-                    result.ItemsSynced[SyncDataType.Profiles] = 1;
-                    _logger.LogInformation("[{ConnectorSource}] Published profile from SSV2 pump settings", ConnectorSource);
-                    profileLanded = true;
-                }
+                profileLanded = profile is null
+                    || await PublishByRouteAsync(new List<Profile> { profile }, config, cancellationToken);
+                if (profile is not null)
+                    RecordPublishOutcome(result, SyncDataType.Profiles, 1, profileLanded, "from SSV2 pump settings");
             }
             await CommitSsv2CursorsAsync(context, profileLanded, GlookoConstants.Ssv2PumpSettingsPath);
         }
@@ -2209,6 +2197,7 @@ public class GlookoConnectorService
     ///     The failure when Glooko could not answer, for the caller to judge whether the run can do without
     ///     the profile. An expired session throws.
     /// </returns>
+    /// <exception cref="GlookoOtherPatientException">The signed-in user is not the current patient.</exception>
     private async Task<ExceptionDispatchInfo?> FetchV3UserProfileAsync(GlookoSyncContext context)
     {
         try
@@ -2219,10 +2208,13 @@ public class GlookoConnectorService
             if (!result.HasValue) return null;
 
             var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(result.Value.GetRawText());
-            if (profile?.CurrentUser != null)
+            if (profile?.PatientIsAnotherPerson == true)
+                throw new GlookoOtherPatientException();
+
+            if (profile?.Account is { } account)
             {
-                context.MeterUnits = profile.CurrentUser.MeterUnits ?? profile.CurrentUser.Preference?.MeterUnits;
-                context.Timezone = profile.CurrentUser.Timezone;
+                context.MeterUnits = account.MeterUnits ?? account.Preference?.MeterUnits;
+                context.Timezone = account.Timezone;
                 _logger.LogInformation("[{ConnectorSource}] User profile loaded. MeterUnits: {Units}, Timezone: {Timezone}",
                     ConnectorSource, context.MeterUnits ?? "(none)", context.Timezone ?? "(none)");
             }

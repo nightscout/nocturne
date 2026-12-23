@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Eversense.Configurations;
@@ -22,7 +23,9 @@ namespace Nocturne.Connectors.Eversense.Configurations;
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose],
     SensorReadingIntervalSeconds = 300,
-    LegacyIdPrefix = "eversense"
+    LegacyIdPrefix = "eversense",
+    // The vendor state holds only the history still owed, which is not to come back either.
+    KeptOutPurgeClears = ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor
 )]
 public class EversenseConnectorConfiguration : BaseConnectorConfiguration
 {

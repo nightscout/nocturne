@@ -7,7 +7,6 @@ namespace Nocturne.Core.Contracts.Auth;
 /// Service for managing TOTP (Time-based One-Time Password) two-factor authentication.
 /// </summary>
 /// <seealso cref="IPasskeyService"/>
-/// <seealso cref="IRecoveryCodeService"/>
 /// <seealso cref="ISubjectService"/>
 public interface ITotpService
 {

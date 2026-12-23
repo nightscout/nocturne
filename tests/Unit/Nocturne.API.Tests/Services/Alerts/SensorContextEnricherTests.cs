@@ -657,6 +657,19 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task Predictions_from_a_reading_after_a_long_gap_are_absent()
+    {
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+        var enricher = BuildEnricher(
+            predictionService: PredictionServiceTests.Forecasting(carbRatio: 10, PredictionServiceTests.AfterAGap()));
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.Predictions.Should().BeEmpty();
+        enriched.PredictionCurves.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Predictions_maps_curve_to_offset_minutes_using_response_interval()
     {
         var enricher = BuildEnricher();
@@ -826,6 +839,31 @@ public partial class SensorContextEnricherTests
             await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
 
         asOf.Should().Be(replay ? tick : null);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_deleted_rules_an_auto_resolve_tree_names_are_marked_and_all_of_them_when_the_read_fails(bool readFails)
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+        var read = _alertRepository.Setup(r => r.GetDeletedRuleIdsAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { deleted, stored })), It.IsAny<CancellationToken>()));
+        if (readFails)
+            read.ThrowsAsync(new TimeoutException("store unavailable"));
+        else
+            read.ReturnsAsync(new HashSet<Guid> { deleted });
+        AlertRuleSnapshot Reading(Guid other) =>
+            MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""") with
+            {
+                AutoResolveEnabled = true,
+                AutoResolveParams = AlertStateTrees.NotFiring(other),
+            };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [Reading(deleted), Reading(stored)], CancellationToken.None);
+
+        enriched.DeletedAlertRules.Should().BeEquivalentTo(readFails ? new[] { deleted, stored } : [deleted]);
+        enriched.DeletedAlertRulesUnread.Should().Be(readFails);
     }
 
     [Fact]
@@ -2203,8 +2241,7 @@ public partial class SensorContextEnricherTests
 
     private void ScheduleWithMorningTarget()
     {
-        _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
+        _activeProfileResolver.SetupActive("Default");
         _targetRangeScheduleRepository.Setup(s => s.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { new TargetRangeSchedule
             {
@@ -2237,7 +2274,7 @@ public partial class SensorContextEnricherTests
         enriched.TargetHigh.Should().Be(160m);
         enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
         _activeProfileResolver.Verify(
-            s => s.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
+            s => s.GetActiveAtAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -2318,8 +2355,7 @@ public partial class SensorContextEnricherTests
             .ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
         _targetRangeScheduleRepository.Setup(s => s.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { new TargetRangeSchedule { ProfileName = "Default", Entries = [new() { TimeAsSeconds = 0, Low = 100, High = 120 }] } });
-        _activeProfileResolver.Setup(s => s.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProfileActivationSnapshot { Targets = EntriesByClock() });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = EntriesByClock() });
 
         // Sydney 23:00 reads the last entry; the tenant zone's 04:00, UTC's 12:00 and the stored schedule do not.
         // The clinical defaults put each of these readings in the next bucket up.
@@ -2328,8 +2364,9 @@ public partial class SensorContextEnricherTests
         await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[2], reading: 255m, Nocturne.Core.Models.Alerts.GlucoseBucket.High);
 
         // Eight hours of timeshift take Sydney 23:00 to 07:00, the middle entry.
-        _activeProfileResolver.Setup(s => s.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CircadianAdjustment(100, 8 * 3_600_000L));
+        _activeProfileResolver.SetupActive(
+            adjustment: new CircadianAdjustment(100, 8 * 3_600_000L),
+            schedules: new ProfileActivationSnapshot { Targets = EntriesByClock() });
         await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[1], reading: 82m, Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
     }
 
@@ -2337,8 +2374,7 @@ public partial class SensorContextEnricherTests
     public async Task A_snapshot_without_targets_leaves_the_targets_absent_beside_a_stored_schedule()
     {
         ScheduleWithMorningTarget();
-        _activeProfileResolver.Setup(s => s.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
 
         var enriched = await BuildEnricher().EnrichAsOfAsync(
             BaseContext() with { LatestValue = 75m }, TargetAndBucketRules(), new DateTime(2026, 3, 22, 7, 0, 0, DateTimeKind.Utc),
@@ -2412,8 +2448,7 @@ public partial class SensorContextEnricherTests
     public async Task No_schedule_leaves_the_targets_absent_while_the_bucket_keeps_its_defaults()
     {
         var enricher = BuildEnricher();
-        _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
+        _activeProfileResolver.SetupActive("Default");
         var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
         var belowTarget = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""");
 

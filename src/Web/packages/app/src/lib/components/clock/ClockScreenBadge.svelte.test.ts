@@ -13,6 +13,12 @@ describe("ClockScreenBadge", () => {
     await expect.element(page.getByText("On now")).toBeVisible();
   });
 
+  it("counts the screens when more than one is on", async () => {
+    await render(ClockScreenBadge, { screen: { state: ClockScreenState.On, screensOn: 2 } });
+
+    await expect.element(page.getByText("On now on 2 screens")).toBeVisible();
+  });
+
   it("says a hidden screen is asleep", async () => {
     await render(ClockScreenBadge, {
       screen: { state: ClockScreenState.Asleep, lastSeenAt: new Date().toISOString() },

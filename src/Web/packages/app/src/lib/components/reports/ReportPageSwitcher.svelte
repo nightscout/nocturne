@@ -97,7 +97,10 @@
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="max-h-80 overflow-y-auto">
+        <DropdownMenu.Content
+          align="end"
+          class="max-h-[min(20rem,var(--bits-dropdown-menu-content-available-height))]"
+        >
           {#each saved?.current ?? [] as report (report.id)}
             <DropdownMenu.Item
               class="max-sm:min-h-11"

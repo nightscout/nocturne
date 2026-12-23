@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
@@ -1996,10 +1997,8 @@ public class PropertiesServiceTests
         schedules
             .Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
             .ReturnsAsync([StoreSchedule("Weekend", 2.4)]);
-        var active = Resolvers.ActiveProfileResolverMock.WithDefault();
-        active
-            .Setup(r => r.GetActiveProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Weekend");
+        var active = ActiveProfileResolverMock.WithDefault();
+        active.SetupActive("Weekend");
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var service = new PropertiesService(
             _mockDDataService.Object,
@@ -2181,6 +2180,26 @@ public class PropertiesServiceTests
         Assert.NotNull(current);
         Assert.NotNull(current["treatment"]); // Should have temp basal treatment
         Assert.NotNull(current["combobolustreatment"]); // Should have combo bolus treatment
+    }
+
+    /// <summary>Nightscout adds the <c>relative</c> a combo bolus was sent with, and works out none from its insulin.</summary>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(0.8, 0.8)]
+    public async Task GetAllPropertiesAsync_ComboBolus_AddsOnlyTheRelativeItWasSentWith(double? relative, double added)
+    {
+        var testDData = CreateTestDDataWithTempBasalAndComboBolus();
+        testDData.Treatments.RemoveAll(t => t.EventType == "Temp Basal");
+        var combo = testDData.Treatments.Single(t => t.EventType == "Combo Bolus");
+        (combo.Insulin, combo.Duration, combo.Relative) = (4, 60, relative);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(testDData);
+
+        var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
+
+        var current = (Dictionary<string, object>)((Dictionary<string, object>)result["basal"])["current"];
+        Convert.ToDouble(current["totalbasal"]).Should().BeApproximately(Convert.ToDouble(current["basal"]) + added, 1e-9);
     }
 
     [Theory]

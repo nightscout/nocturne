@@ -72,9 +72,9 @@ public class TreatmentLogControllerTests
     }
 
     private async Task<TreatmentLogStats> Stats(
-        TreatmentLogCategory category, string? search, int dayCount = 3)
+        TreatmentLogCategory category, string? search, int dayCount = 3, params TreatmentLogCategory[] kindsNamed)
     {
-        var result = await _controller.GetStats(From, To, dayCount, category, search);
+        var result = await _controller.GetStats(From, To, dayCount, category, search, kindsNamed);
         return (TreatmentLogStats)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
     }
 
@@ -137,6 +137,27 @@ public class TreatmentLogControllerTests
 
         stats.Counts.All.Should().Be(expected);
         CountOf(stats.Counts, kind).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Search_also_keeps_every_record_of_a_kind_the_reader_sees_under_that_name()
+    {
+        var stats = await Stats(TreatmentLogCategory.All, "evening", kindsNamed: TreatmentLogCategory.Bolus);
+
+        stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts { All = 3, Bolus = 2, Note = 1 });
+        stats.TreatmentSummary!.BolusCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(TreatmentLogCategory.Note, "evening", 1)]
+    [InlineData(TreatmentLogCategory.All, null, 8)]
+    [InlineData(TreatmentLogCategory.All, "  ", 8)]
+    public async Task Named_kinds_neither_widen_the_category_nor_narrow_a_blank_search(
+        TreatmentLogCategory category, string? search, int expected)
+    {
+        var stats = await Stats(category, search, kindsNamed: TreatmentLogCategory.Bolus);
+
+        stats.Counts.All.Should().Be(expected);
     }
 
     [Fact]

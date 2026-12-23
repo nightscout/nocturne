@@ -19,6 +19,7 @@ using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -62,8 +63,8 @@ public class GlookoDeviceClockProbeTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain(reason);
-        rig.Logger.Invocations.Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("A Glooko request was not sent"));
+        rig.Logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().Contain(m => m.Contains("A Glooko request was not sent"));
     }
 
     [Fact]

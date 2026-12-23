@@ -358,14 +358,6 @@ export function toAlertConditionType(kind: ConditionKind): AlertConditionType | 
   return enumValue(AlertConditionType, kind);
 }
 
-/**
- * Staleness is conceptually directional ("more than N minutes since…"), so the loop-staleness kinds
- * only accept `>` and `>=`. The wider {@link StalenessCondition} (BG staleness) was shipped
- * accepting all four operators and predates this narrowing; widening would break stored rules using
- * `<` for auto-resolve.
- */
-export type StalenessOperator = ">" | ">=";
-
 export type TrendBucket = "falling_fast" | "falling" | "flat" | "rising" | "rising_fast";
 
 export const TREND_BUCKETS: readonly TrendBucket[] = [
@@ -892,29 +884,8 @@ export function nodeFromApi(kind: string | undefined, params: unknown): Conditio
   if (!kind) return null;
   if (params === null || params === undefined) return null;
   const node = adoptWireNode({ type: kind, _uid: newUid(), [kind]: withoutSchemaVersion(params) });
-  // Defensive: a malformed loop-staleness rule with a `<`/`<=` operator would
-  // render an unselectable value in the editor (the dropdown only offers `>`
-  // and `>=`). Coerce on inbound and warn so we notice if it ever happens.
-  coerceStalenessOperator(node);
   adoptTree(node);
   return node;
-}
-
-function coerceStalenessOperator(node: ConditionNode): void {
-  const payload =
-    node.type === "loop_stale"
-      ? node.loop_stale
-      : node.type === "loop_enaction_stale"
-        ? node.loop_enaction_stale
-        : null;
-  if (!payload) return;
-  const op = payload.operator;
-  if (op === "<" || op === "<=") {
-    console.warn(
-      `[alerts] coercing ${node.type} operator '${op}' → '>' (staleness only supports '>' / '>=')`
-    );
-    payload.operator = ">";
-  }
 }
 
 /**
@@ -1253,12 +1224,26 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     _uid: newUid(),
     channelType: c.channelType ?? ChannelType.InApp,
     destination: c.destination ?? "",
+    storedDestination: c.destination ?? "",
     destinationLabel: c.destinationLabel ?? "",
     metadata: parseChannelMetadata(c.metadata),
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
   };
+}
+
+/**
+ * Whether the row still is the channel the API stored. Its id, state and recipient describe the
+ * stored destination, so they say nothing about another one typed or picked in its place.
+ */
+export function isStoredChannel(channel: ChannelDef): boolean {
+  return channel.storedDestination === channel.destination;
+}
+
+/** The state of the channel as edited: none once its destination is not the stored one. */
+export function currentChannelState(channel: ChannelDef): ChannelState {
+  return isStoredChannel(channel) ? channel : {};
 }
 
 /**
@@ -1349,14 +1334,13 @@ export interface ChannelState {
 }
 
 export interface ChannelDef extends ChannelState {
-  /**
-   * Set for a stored channel only. A stored channel can still lack a state: the alerts step of
-   * setup sends none.
-   */
+  /** Set for a stored channel only. */
   id?: string;
   _uid?: string;
   channelType: ChannelType;
   destination: string;
+  /** The destination the API judged; see {@link isStoredChannel}. Unset for a new channel. */
+  storedDestination?: string;
   destinationLabel?: string | null;
   /**
    * Channel-specific config persisted as JSONB on the wire. For <c>device_action</c> channels this

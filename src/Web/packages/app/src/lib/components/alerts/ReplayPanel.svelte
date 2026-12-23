@@ -23,7 +23,10 @@
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import ReplayView from "./ReplayView.svelte";
-  import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import {
+    chartTimeHref,
+    dayInReviewHref,
+  } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import type { ConditionNode } from "./types";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -168,19 +171,10 @@
   // Link to the Day in Review report for the day under replay. Prefers the
   // explicitly picked date; falls back to the day of the result window so the
   // link still works for a rolling last-24h / brushed window.
-  let dayInReviewHref = $derived.by<string | undefined>(() => {
-    let ymd: string | undefined;
-    if (selectedDate) {
-      ymd = selectedDate.toString();
-    } else if (result?.windowStart) {
-      const d = new Date(result.windowStart);
-      if (!Number.isNaN(d.getTime())) {
-        const pad = (n: number) => String(n).padStart(2, "0");
-        ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      }
-    }
-    return ymd ? `/reports/day-in-review?date=${ymd}` : undefined;
-  });
+  const replayDay = $derived(
+    selectedDate?.toDate(getLocalTimeZone()) ??
+      (result?.windowStart ? new Date(result.windowStart) : undefined)
+  );
 
   function clearDate(): void {
     selectedDate = undefined;
@@ -337,10 +331,10 @@
       </span>
     {/if}
 
-    {#if dayInReviewHref}
+    {#if replayDay}
       <Button
         variant="outline"
-        href={dayInReviewHref}
+        href={dayInReviewHref(replayDay)}
         size="sm"
         class="ml-auto"
         title="Open day in review for this day"
@@ -374,7 +368,7 @@
       {editingRuleId}
       {editingTree}
       onSelectionChange={handleBrushSelection}
-      onTimeClick={openDayInReview}
+      timeHref={chartTimeHref()}
       chartEngine={({ range, onSettled }) =>
         createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
       }

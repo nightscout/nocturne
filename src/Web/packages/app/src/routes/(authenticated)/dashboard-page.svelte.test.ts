@@ -59,6 +59,7 @@ function mainSection(id: WidgetId, enabled: boolean): WidgetConfig {
 const pageData: HarnessProps["data"] = {
   tenantless: false,
   opening: null,
+  reportTimeZone: null,
   dataSourceLabels: [],
   isAuthenticated: true,
   hasAccount: true,
