@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { BasalDeliveryOrigin } from "../enums.js";
-import { isBasalAdjusted } from "./basal-presentation";
+import { basalLayers, isBasalAdjusted } from "./basal-presentation";
 
 describe("isBasalAdjusted", () => {
   it("reports a rate that departs from a known schedule", () => {
@@ -19,7 +19,7 @@ describe("isBasalAdjusted", () => {
     expect(isBasalAdjusted(BasalDeliveryOrigin.Manual, 0.65, undefined)).toBe(false);
   });
 
-  it("only applies to algorithm and manual origins", () => {
+  it("applies to temp basals and not to the schedule or a suspension", () => {
     for (const origin of [
       BasalDeliveryOrigin.Scheduled,
       BasalDeliveryOrigin.Suspended,
@@ -27,5 +27,26 @@ describe("isBasalAdjusted", () => {
     ]) {
       expect(isBasalAdjusted(origin, 0.65, 0.9), origin).toBe(false);
     }
+  });
+});
+
+describe("basalLayers", () => {
+  const fillColor = "var(--insulin-extended-bolus)";
+
+  it("stacks an extended bolus on the schedule under it", () => {
+    expect(
+      basalLayers({ rate: 2.5, scheduledRate: 1, extendedBolusRate: 1.5, fillColor })
+    ).toEqual([
+      { from: 0, to: 1, fillColor: "var(--insulin-basal)" },
+      { from: 1, to: 2.5, fillColor },
+    ]);
+  });
+
+  it("draws every other rate whole, in the colour the server gave", () => {
+    const whole = [{ from: 0, to: 2.5, fillColor: "blue" }];
+    expect(basalLayers({ rate: 2.5, scheduledRate: 1, fillColor: "blue" })).toEqual(whole);
+    expect(basalLayers({ rate: 2.5, fillColor: "blue" })).toEqual(whole);
+    expect(basalLayers({ rate: 0, scheduledRate: 1, fillColor })).toEqual([]);
+    expect(basalLayers({ fillColor })).toEqual([]);
   });
 });

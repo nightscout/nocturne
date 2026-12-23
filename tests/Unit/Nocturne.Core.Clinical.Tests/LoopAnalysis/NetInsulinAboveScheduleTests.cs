@@ -173,6 +173,70 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void AnExtendedBolusTemp_IsManualBolusAboveTheScheduleOverItsDuration()
+    {
+        var net = new NetInsulinAboveSchedule(
+            [new(T0Mills, T0Mills + Hour, 3.0, BasalDeliveryOrigin.ExtendedBolus)],
+            [new(T0Mills, T0Mills + Hour, 1.0)], []);
+
+        var half = net.Over(T0Mills + 15 * Minute, T0Mills + 45 * Minute);
+        half.ManualBolus.Should().Be(1.0);
+        half.ManualTemp.Should().Be(0);
+        half.NetLoopCorrection.Should().Be(0);
+        half.Total.Should().Be(1.0);
+        half.CoveredMs.Should().Be(30 * Minute);
+        net.Doses.Should().BeEmpty("it is not a dose given at once");
+    }
+
+    [Fact]
+    public void AnExtendedBolusTempBelowTheSchedule_IsAShortfallOfAManualTempAndNoNegativeBolus()
+    {
+        var net = new NetInsulinAboveSchedule(
+            [new(T0Mills, T0Mills + Hour, 0.5, BasalDeliveryOrigin.ExtendedBolus)],
+            [new(T0Mills, T0Mills + Hour, 1.0)], [])
+            .Over(T0Mills, T0Mills + Hour);
+
+        net.ManualBolus.Should().Be(0);
+        net.ManualTemp.Should().Be(-0.5);
+    }
+
+    [Fact]
+    public void TotalInsulin_CountsAnExtendedBolusTempOnce()
+    {
+        var insulin = new NetInsulinAboveSchedule(
+            [new(T0Mills, T0Mills + Hour, 3.0, BasalDeliveryOrigin.ExtendedBolus)],
+            [new(T0Mills, T0Mills + Hour, 1.0)],
+            [new(T0Mills + 10 * Minute, 0.5, false)]);
+        var series = new EventSeries(new DailyProfileInputs { Zone = TimeZoneInfo.Utc, Insulin = insulin }, IntervalSet.Empty);
+
+        series.TotalInsulin(T0Mills, T0Mills + Hour, 1).Should().Be(3.5);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldEachBolusOnceAtItsFirstPieceThatGaveBolus()
+    {
+        static TempBasal WithId(TempBasal temp) { temp.Id = Guid.NewGuid(); return temp; }
+        // The last bolus runs under the schedule.
+        var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals(
+            [
+                WithId(Temp(0, 20, 3.0, TempBasalOrigin.ExtendedBolus)),
+                WithId(Temp(20, 10, 2.0, TempBasalOrigin.ExtendedBolus)),
+                WithId(Temp(30, 10, 2.0, TempBasalOrigin.Superbolus)),
+                WithId(Temp(40, 10, 0.5, TempBasalOrigin.ExtendedBolus)),
+            ], PumpSuspensions.None, T0Mills + Hour);
+        var delivered = clipped.Select(t => new DeliveredBasalSegment(
+            t.StartMills, t.EndMills!.Value, t.Rate!.Value, t.Origin.ToDeliveryOrigin()));
+
+        // The schedule steps inside the first bolus, so that bolus runs in two pieces.
+        new NetInsulinAboveSchedule(
+                delivered, [new(T0Mills, T0Mills + 10 * Minute, 1.0), new(T0Mills + 10 * Minute, T0Mills + Hour, 0.8)],
+                [], temps: clipped)
+            .ExtendedBolusStarts.Should().Equal(T0Mills, T0Mills + 20 * Minute);
+        new NetInsulinAboveSchedule(delivered, [], [], temps: clipped)
+            .ExtendedBolusStarts.Should().BeEmpty("with no schedule all of it is basal");
+    }
+
+    [Fact]
     public void OverrideScaleFactor_ScalesTheBaseline()
     {
         var baseline = new ScheduledBasal(
