@@ -280,9 +280,10 @@ public class RefreshTokenService : IRefreshTokenService
             return false;
         }
 
-        if (record.RevokedAt != null)
+        // A rotated token's session goes on in its successor.
+        if (record is { RevokedAt: not null, ReplacedByTokenId: null })
         {
-            return true; // Already revoked
+            return true;
         }
 
         await _repository.RevokeSessionForSubjectAsync(record.SubjectId, SessionKeyOf(record), reason);

@@ -83,8 +83,7 @@ public class TrustedDeviceService : ITrustedDeviceService
         if (device is null || device.SubjectId != subjectId || device.ExpiresAt <= now)
             return false;
 
-        await _devices.MarkUsedAsync(device.Id, now, ct);
-        return true;
+        return await _devices.MarkUsedAsync(device.Id, now, ct);
     }
 
     /// <inheritdoc />
