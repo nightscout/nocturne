@@ -142,8 +142,7 @@ public class V3ConditionalReadTests
     public async Task A_settings_search_is_not_modified_for_the_etag_it_sent()
     {
         var settings = new Mock<ISettingsRepository>();
-        settings.Setup(s => s.GetSettingsWithAdvancedFilterAsync(
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        settings.Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Settings { Id = "s1", Key = "s1", SrvModified = Changed }]);
         SettingsController Search() => At(new SettingsController(
             settings.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<SettingsController>.Instance), null);

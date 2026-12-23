@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Nocturne.API.Middleware;
 
 /// <summary>
-/// Handles <c>.json</c>, <c>.txt</c>, <c>.csv</c>, <c>.tsv</c>, <c>.html</c>, <c>.js</c>, <c>.svg</c> and
+/// Handles <c>.json</c>, <c>.txt</c>, <c>.csv</c>, <c>.tsv</c>, <c>.xml</c>, <c>.html</c>, <c>.js</c>, <c>.svg</c> and
 /// <c>.png</c> extensions in API routes for legacy Nightscout compatibility. Strips the extension
 /// from the path so a standard controller route handles it, and replaces the caller's
 /// <c>Accept</c> header with the extension's media type.
@@ -29,7 +29,8 @@ public class JsonExtensionMiddleware
 
     /// <summary>
     /// The non-JSON extensions Nightscout honours, by route prefix: the entries router (which also
-    /// serves <c>times</c> and <c>slice</c>) and the status router.
+    /// serves <c>times</c> and <c>slice</c>), the status router, and the v3 collections, which answer the one they do
+    /// not write with a 406.
     /// </summary>
     private static readonly (string Prefix, string Extensions)[] ExtensionsByPrefix =
     [
@@ -37,6 +38,7 @@ public class JsonExtensionMiddleware
         ("/api/v1/times/", EntriesFormats),
         ("/api/v1/slice/", EntriesFormats),
         ("/api/v1/status", ".txt .html .js .svg .png"),
+        ("/api/v3/", ".csv .xml .txt .html"),
     ];
 
     private static readonly Dictionary<string, string> MediaTypeByExtension = new(
@@ -47,6 +49,7 @@ public class JsonExtensionMiddleware
         [".txt"] = "text/plain",
         [".csv"] = "text/csv",
         [".tsv"] = "text/tab-separated-values",
+        [".xml"] = "application/xml",
         [".html"] = "text/html",
         [".js"] = "application/javascript",
         [".svg"] = "image/svg+xml",

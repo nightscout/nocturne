@@ -1,7 +1,10 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Primitives;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
@@ -141,15 +144,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         };
         var filterRegex = new System.Text.RegularExpressions.Regex(@"^(.+)\$([a-zA-Z]+)$");
 
-        foreach (var param in query)
+        foreach (var (name, rawValue) in FilterParameters(query.Where(param => !reservedParams.Contains(param.Key.ToLower()))))
         {
-            if (reservedParams.Contains(param.Key.ToLower()))
-                continue;
-
-            var field = param.Key;
+            var field = name;
             var op = "eq";
 
-            var match = filterRegex.Match(param.Key);
+            var match = filterRegex.Match(name);
             if (match.Success)
             {
                 field = match.Groups[1].Value;
@@ -163,7 +163,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
             if (field == "isValid")
                 continue;
 
-            var rawValue = param.Value.FirstOrDefault();
             var value = ParseFilterValue(field, rawValue);
 
             filterCriteria.Add(
@@ -178,6 +177,34 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return filterCriteria;
     }
+
+    /// <summary>
+    /// The filters of a search by name, those of a <c>filter_parameters</c> among them: the Swagger page of
+    /// Nightscout sends all its filters in that one parameter, separated by spaces.
+    /// </summary>
+    private static Dictionary<string, string?> FilterParameters(IEnumerable<KeyValuePair<string, StringValues>> query)
+    {
+        var filters = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (name, values) in query)
+        {
+            if (name != "filter_parameters")
+            {
+                filters[name] = values.FirstOrDefault();
+                continue;
+            }
+
+            foreach (var filter in values.SelectMany(value => FilterStart.Split(value ?? "")).Where(f => f.Length > 0))
+            {
+                var parts = filter.Trim().Split('=', 2);
+                filters[parts[0]] = parts.ElementAtOrDefault(1);
+            }
+        }
+
+        return filters;
+    }
+
+    /// <summary>The space before a filter that names an operator; any other space is part of a value.</summary>
+    private static readonly Regex FilterStart = new(@"\s+(?=[^\s=]*\$(?:eq|ne|gte|gt|lte|lt|in|nin|re)=)", RegexOptions.Compiled);
 
     private static readonly HashSet<string> DateFields = ["date", "srvModified", "srvCreated", "created_at"];
 
@@ -397,7 +424,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // authentication runs, so a stored entry would outlive the credential check.
         Response.Headers["Cache-Control"] = "private, max-age=60";
         Response.Headers["Last-Modified"] = effectiveLastModified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture);
-        Response.Headers["Vary"] = "Accept";
     }
 
     /// <summary>
@@ -512,10 +538,31 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     /// <param name="result">Result data</param>
     /// <returns>Nightscout-compatible success response</returns>
+    /// <remarks>A request that asks for CSV or XML is answered with the bare documents in it (<see cref="V3Rendering"/>).</remarks>
     protected ActionResult CreateV3SuccessResponse(object result)
     {
-        return Ok(new V3Envelope<object> { Result = result });
+        Response.Headers.Append("Vary", "Accept");
+        switch (V3Rendering.Negotiate(Request.Headers.Accept))
+        {
+            case null:
+                return CreateV3ErrorResponse(StatusCodes.Status406NotAcceptable, "Unsupported output format requested");
+            case V3Rendering.Csv:
+                return Content(V3Rendering.ToCsv(ServedDocuments(result)), V3Rendering.Csv, Encoding.UTF8);
+            case V3Rendering.Xml:
+                var documents = ServedDocuments(result);
+                return Content(
+                    V3Rendering.ToXml(IsList(result) ? new JsonArray([.. documents]) : documents[0]), V3Rendering.Xml, Encoding.UTF8);
+            default:
+                return Ok(new V3Envelope<object> { Result = result });
+        }
     }
+
+    private static bool IsList(object result) => result is System.Collections.IEnumerable and not JsonObject;
+
+    private static List<JsonObject> ServedDocuments(object result) =>
+        IsList(result)
+            ? [.. ((System.Collections.IEnumerable)result).Cast<object>().Select(ToServedDocument)]
+            : [ToServedDocument(result)];
 
     /// <summary>
     /// Create the V3 success response for a delete: <c>{"status": 200}</c> with no result.
@@ -960,16 +1007,20 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     /// <param name="storedId">Stored id of the existing document.</param>
     /// <param name="srvModified">The existing document's <c>srvModified</c>, in Unix milliseconds.</param>
-    protected ActionResult V3Deduplicated(string? storedId, long? srvModified)
+    protected ActionResult V3Deduplicated(string? storedId, long? srvModified) =>
+        V3DeduplicatedAs(MongoObjectId.Coerce(storedId), srvModified);
+
+    /// <summary><see cref="V3Deduplicated"/> for an <paramref name="identifier"/> already in its wire form.</summary>
+    protected ActionResult V3DeduplicatedAs(string? identifier, long? srvModified)
     {
         var lastModified = srvModified ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Response.Headers["Last-Modified"] = FormatHttpDate(lastModified);
-        Response.Headers.Location = DocumentPath(MongoObjectId.Coerce(storedId));
+        Response.Headers.Location = DocumentPath(identifier);
         return Ok(
             new V3CreateResponse
             {
                 Status = 200,
-                Identifier = MongoObjectId.Coerce(storedId),
+                Identifier = identifier,
                 IsDeduplication = true,
                 LastModified = lastModified,
             }
@@ -1084,10 +1135,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         SetV3ResponseHeaders(data, parameters, lastModified);
 
-        // Nightscout V3 API returns {"status": 200, "result": [...]}
-        return Ok(
-            new Dictionary<string, object> { ["status"] = 200, ["result"] = responseData.ToList() }
-        );
+        return CreateV3SuccessResponse(responseData.ToList());
     }
 
     #region Parameter Parsing Helpers

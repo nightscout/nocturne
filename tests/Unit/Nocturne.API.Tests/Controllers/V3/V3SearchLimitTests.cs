@@ -113,13 +113,12 @@ public class V3SearchLimitTests
     [InlineData("", 1000)]
     [InlineData("?limit=5", 5)]
     [InlineData("?limit=5000", 1000)]
-    public async Task Settings_AskTheStoreForTheLimit(string queryString, int expected)
+    public async Task Settings_AnswerNoMoreThanTheLimit(string queryString, int expected)
     {
         var settings = new Mock<ISettingsRepository>();
         settings
-            .Setup(s => s.GetSettingsWithAdvancedFilterAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<Settings>());
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. Enumerable.Range(0, 1200).Select(i => new Settings { Key = $"key{i:D4}" })]);
         var controller = new SettingsController(
             settings.Object,
             Mock.Of<IDocumentProcessingService>(),
@@ -128,12 +127,9 @@ public class V3SearchLimitTests
             ControllerContext = Context(queryString),
         };
 
-        await controller.GetSettings();
+        var answer = (await controller.GetSettings()).Should().BeOfType<OkObjectResult>().Subject;
 
-        settings.Verify(
-            s => s.GetSettingsWithAdvancedFilterAsync(expected, It.IsAny<int>(), It.IsAny<string?>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        ((IEnumerable<object>)((V3Envelope<object>)answer.Value!).Result!).Should().HaveCount(expected);
     }
 
     [Theory]
