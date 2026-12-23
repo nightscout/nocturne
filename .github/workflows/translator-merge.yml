@@ -9,8 +9,12 @@ name: Translator merge
 # the pull request: it checks out the default branch for the script and the allowlist, and reads the
 # pull request's tested commit through the API.
 #
-# A commit pushed with this workflow's token starts no push workflow, so it dispatches the image
-# publish on main itself. Workflow_run only fires for a workflow file on the default branch.
+# With the MAIN_DEPLOY_KEY secret (see sync-translations.yml) the commit is pushed with that key,
+# which a ruleset that requires the merge queue lets through, and the push starts main's workflows.
+# It also makes the queue test again the groups that wait. Unlike the catalogue sync it does not hold
+# back for them, since nothing would start it again.
+# Without it the commit is pushed with this workflow's token, which starts no push workflow, so it
+# dispatches the image publish on main itself. Workflow_run only fires for a workflow file on the default branch.
 
 on:
   workflow_run:
@@ -30,6 +34,9 @@ jobs:
       && github.event.workflow_run.path == '.github/workflows/tests.yml'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment:
+      name: main-push
+      deployment: false
     permissions:
       actions: write
       contents: write
@@ -50,11 +57,15 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          MAIN_DEPLOY_KEY: ${{ secrets.MAIN_DEPLOY_KEY }}
         with:
           script: |
             const fs = require("fs");
             const allowlist = JSON.parse(fs.readFileSync(".github/translators.json", "utf8"));
             const { run } = require("./.github/scripts/translator-merge.cjs");
+            const { pushWithDeployKey } = require("./.github/scripts/push-with-deploy-key.cjs");
+            const key = process.env.MAIN_DEPLOY_KEY;
+            delete process.env.MAIN_DEPLOY_KEY;
             const landed = await run({
               github,
               context,
@@ -62,8 +73,9 @@ jobs:
               allowlist,
               headSha: process.env.HEAD_SHA,
               headRepository: process.env.HEAD_REPOSITORY,
+              moveBranch: key ? (move) => pushWithDeployKey({ ...move, key }) : undefined,
             });
-            if (landed) {
+            if (landed && !key) {
               const { owner, repo } = context.repo;
               await github.rest.actions.createWorkflowDispatch({
                 owner,

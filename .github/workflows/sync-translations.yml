@@ -1,5 +1,15 @@
 name: Sync Translations
 
+# Pushes the extracted catalogues straight to main. Once a ruleset requires the merge queue, that
+# push needs the MAIN_DEPLOY_KEY secret, a deploy key with write access that the ruleset lets
+# bypass it: GitHub accepts no bypass for GITHUB_TOKEN. The secret belongs to the `main-push`
+# environment, which only main may use, so that a workflow on another branch cannot read the key.
+# Without the secret the push uses GITHUB_TOKEN.
+#
+# A direct push makes the queue rebuild and test again every group that waits, so nothing is pushed
+# while the queue holds one. A later merge that changes a string, or a daily run that finds the
+# queue empty, syncs instead.
+
 on:
   push:
     branches: [main]
@@ -7,6 +17,8 @@ on:
       - "src/Web/**/*.svelte"
       - "src/Web/**/*.ts"
       - "src/Web/locales/en.po"
+  schedule:
+    - cron: "40 4 * * *"
   workflow_dispatch:
 
 # Queued rather than cancelled: GitHub keeps only the newest pending run, so a burst of merges
@@ -16,17 +28,23 @@ concurrency:
   group: sync-translations
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
-  sync:
+  # Runs the install scripts of npm packages, so it holds neither the deploy key nor a write token.
+  extract:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-
+      contents: read
+    outputs:
+      base: ${{ steps.result.outputs.base }}
+      changed: ${{ steps.result.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           ref: main
+          persist-credentials: false
 
       - name: Set up Node and pnpm
         uses: ./.github/actions/setup-pnpm
@@ -37,34 +55,76 @@ jobs:
         working-directory: src/Web
         run: pnpm run translations:sync
 
-      # The catalogues are extracted from the source, so when main moves before the push the run
-      # extracts again on the new main instead of rebasing its commit, which could conflict with
-      # another run's catalogue commit.
-      - name: Commit translation changes
-        env:
-          COMMIT_AUTHOR: "${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>"
+      - name: Look for changed catalogues
+        id: result
         run: |
           set -euo pipefail
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git status --porcelain -- 'src/Web/locales/*.po')" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No translation changes on $(git rev-parse --short HEAD)."
+          fi
+
+      - uses: actions/upload-artifact@v6
+        if: steps.result.outputs.changed == 'true'
+        with:
+          name: catalogues
+          path: src/Web/locales/*.po
+          retention-days: 1
+
+  push:
+    needs: extract
+    if: needs.extract.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: main-push
+      deployment: false
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          ssh-key: ${{ secrets.MAIN_DEPLOY_KEY }}
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: catalogues
+          path: src/Web/locales
+
+      # The catalogues are extracted from the source, so when main moved since then a new run extracts
+      # them again. Pushing these could undo another commit's change to a catalogue.
+      - name: Push translation changes
+        env:
+          BASE: ${{ needs.extract.outputs.base }}
+          COMMIT_AUTHOR: "${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_again() {
+            echo "::notice::main moved during the run; a new run extracts the catalogues again."
+            gh workflow run sync-translations.yml --ref main
+            exit 0
+          }
+
+          queued=$(git ls-remote --heads origin 'refs/heads/gh-readonly-queue/main/*' | wc -l)
+          if [ "$queued" -gt 0 ]; then
+            echo "::notice::The merge queue is testing $queued groups, which a push to main would restart. A later run syncs the catalogues."
+            exit 0
+          fi
+          [ "$(git rev-parse HEAD)" = "$BASE" ] || run_again
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          catalogues='src/Web/locales/*.po'
-
-          for attempt in 1 2 3 4 5; do
-            if [ -z "$(git status --porcelain -- "$catalogues")" ]; then
-              echo "No translation changes on $(git rev-parse --short HEAD)."
-              exit 0
-            fi
-            git add -- "$catalogues"
-            git commit --author "$COMMIT_AUTHOR" -m "chore: sync translations [skip ci]"
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-
-            echo "main moved during the run (attempt $attempt); extracting again on the latest main."
-            git fetch --depth=1 origin main
-            git reset --hard FETCH_HEAD
-            (cd src/Web && pnpm install --frozen-lockfile && pnpm run translations:sync)
-          done
-
-          echo "::error::main moved on every attempt; the next run on main syncs the catalogues."
-          exit 1
+          git add -- 'src/Web/locales/*.po'
+          git commit --author "$COMMIT_AUTHOR" -m "chore: sync translations [skip ci]"
+          if ! git push origin HEAD:main; then
+            main=$(git ls-remote origin refs/heads/main | cut -f1)
+            [ "$main" = "$BASE" ] || run_again
+            echo "::error::GitHub refused the push although main has not moved. Check MAIN_DEPLOY_KEY in the main-push environment and the ruleset's bypass list."
+            exit 1
+          fi

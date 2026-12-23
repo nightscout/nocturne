@@ -16,6 +16,8 @@ const MARKER = "<!-- nocturne-translator-merge -->";
 const CLA_CONTEXT = "license/cla";
 const MAX_LISTED_PROBLEMS = 20;
 const LAND_ATTEMPTS = 3;
+// In a commit message on main these would stop its workflows, the image publish among them.
+const SKIP_CI = /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/gi;
 // The Wuchale whose loading rules itemKey and readCatalog copy; web-static fails when another is
 // installed, so they are checked again on an upgrade.
 const WUCHALE_VERSION = "0.25.8";
@@ -262,7 +264,7 @@ async function blobText({ github, owner, repo, sha }) {
  * `{ landed: sha }`, `{ refused: message }`, or `{ raced: true }` when the default branch moved
  * before the commit was written.
  */
-async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha, pr, core }) {
+async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha, pr, core, moveBranch }) {
   const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `heads/${defaultBranch}` });
   const mainSha = ref.object.sha;
 
@@ -327,7 +329,7 @@ async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mer
     owner,
     repo,
     message: [
-      `${pr.title} (#${pr.number})`,
+      `${pr.title.replace(SKIP_CI, "").trim()} (#${pr.number})`,
       "",
       `Landed by translator-merge: ${login} is the allowlisted translator for ${path}.`,
       "",
@@ -337,15 +339,18 @@ async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mer
     parents: [mainSha],
   });
   try {
-    await github.rest.git.updateRef({ owner, repo, ref: `heads/${defaultBranch}`, sha: commit.sha, force: false });
+    if (moveBranch) await moveBranch({ owner, repo, branch: defaultBranch, sha: commit.sha });
+    else await github.rest.git.updateRef({ owner, repo, ref: `heads/${defaultBranch}`, sha: commit.sha, force: false });
   } catch (error) {
+    const { data: now } = await github.rest.git.getRef({ owner, repo, ref: `heads/${defaultBranch}` });
+    if (now.object.sha === mainSha) throw error;
     core.info(`${defaultBranch} moved while landing: ${error.message}`);
     return { raced: true };
   }
   return { landed: commit.sha, dropped, skipped };
 }
 
-async function landIfEligible({ github, context, core, pr, allowlist, headSha }) {
+async function landIfEligible({ github, context, core, pr, allowlist, headSha, moveBranch }) {
   const { owner, repo } = context.repo;
   const defaultBranch = context.payload.repository.default_branch;
   const prNumber = pr.number;
@@ -385,7 +390,7 @@ async function landIfEligible({ github, context, core, pr, allowlist, headSha })
 
   let outcome = { raced: true };
   for (let attempt = 0; attempt < LAND_ATTEMPTS && outcome.raced; attempt++) {
-    outcome = await landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha: diff.merge_base_commit.sha, pr, core });
+    outcome = await landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha: diff.merge_base_commit.sha, pr, core, moveBranch });
   }
   if (outcome.raced) throw new Error(`#${prNumber}: ${defaultBranch} kept moving; run this workflow again`);
   if (outcome.refused) return comment(`Not merged automatically: ${outcome.refused}`);
@@ -416,9 +421,10 @@ async function landIfEligible({ github, context, core, pr, allowlist, headSha })
 /**
  * Finds the open pull requests into the default branch whose head is the commit and repository
  * Tests passed on, and lands those an allowlisted translator opened. Returns whether anything
- * landed.
+ * landed. `moveBranch({ owner, repo, branch, sha })` moves the default branch to the commit without
+ * force; without it the API does, with the workflow's token.
  */
-async function run({ github, context, core, allowlist, headSha, headRepository }) {
+async function run({ github, context, core, allowlist, headSha, headRepository, moveBranch }) {
   const { owner, repo } = context.repo;
   const defaultBranch = context.payload.repository.default_branch;
   const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", base: defaultBranch, per_page: 100 });
@@ -429,7 +435,7 @@ async function run({ github, context, core, allowlist, headSha, headRepository }
   }
   let landed = false;
   for (const pr of prs) {
-    if ((await landIfEligible({ github, context, core, pr, allowlist, headSha })) === true) landed = true;
+    if ((await landIfEligible({ github, context, core, pr, allowlist, headSha, moveBranch })) === true) landed = true;
   }
   return landed;
 }

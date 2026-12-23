@@ -27,6 +27,8 @@ on:
       - 'src/Web/pnpm-lock.yaml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -39,17 +41,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A merge group builds the films when its own files touch them. A push to main builds them unless
+  # the merge queue built them on the same commit.
   changes:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
-      video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
+      # `client` runs only when the films are built, so its name says that they were.
+      video: >-
+        ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        && steps.filter.outputs.video == 'true' || github.event_name == 'workflow_dispatch'
+        || github.event_name == 'push' && !(contains(fromJSON(steps.queue.outputs.passed || '[]'), 'client')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (report)')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (feature)')) }}
     steps:
       - uses: actions/checkout@v5
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/queue-passed.sh video.yml
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
