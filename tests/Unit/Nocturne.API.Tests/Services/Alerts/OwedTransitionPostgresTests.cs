@@ -2163,7 +2163,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.SilenceTimelineAsync(excursion)).Should().BeEquivalentTo(
             new (AlertTimelineEntryKind, string?)[]
             {
-                (AlertTimelineEntryKind.SupersessionEnded, null), (AlertTimelineEntryKind.SupersederUnheard, "Urgent Low Now"),
+                (AlertTimelineEntryKind.Superseded, null), (AlertTimelineEntryKind.SupersessionEnded, null), (AlertTimelineEntryKind.SupersederUnheard, "Urgent Low Now"),
             });
     }
 

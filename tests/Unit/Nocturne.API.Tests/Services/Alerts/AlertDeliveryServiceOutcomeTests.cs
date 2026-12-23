@@ -459,7 +459,9 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             [Channel(ChannelType.WebPush, string.Empty), Channel(ChannelType.DiscordDm, "1234567890123456789")],
             Payload(Guid.Empty), CancellationToken.None);
 
-        notSent.Should().Equal(new AlertChannelNotSent(1, ChannelType.DiscordDm, AlertChannelState.NoRecipient));
+        notSent.Should().Equal(
+            new AlertChannelNotSent(0, ChannelType.WebPush, AlertChannelState.NoRecipient),
+            new AlertChannelNotSent(1, ChannelType.DiscordDm, AlertChannelState.NoRecipient));
         await using var db = await _factory.CreateDbContextAsync();
         (await db.AlertDeliveries.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
@@ -507,7 +509,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var fired = await CreateService().TestFireAsync(Guid.NewGuid(), channels, Payload(Guid.Empty), CancellationToken.None);
         var dryRun = await CreateService().TestFireDryRunAsync(channels, Payload(Guid.Empty), CancellationToken.None);
 
-        fired.NotSent.Should().Equal(dryRun).And.ContainSingle();
+        fired.NotSent.Should().Equal(dryRun).And.HaveCount(2);
     }
 
     [Theory]

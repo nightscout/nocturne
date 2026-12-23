@@ -716,6 +716,30 @@ public partial class SensorContextEnricherTests
         asOf.Should().Be(replay ? tick : null);
     }
 
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_deleted_rules_an_auto_resolve_tree_names_are_marked_and_all_of_them_when_the_read_fails(bool readFails)
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+        var read = _alertRepository.Setup(r => r.GetDeletedRuleIdsAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { deleted, stored })), It.IsAny<CancellationToken>()));
+        if (readFails)
+            read.ThrowsAsync(new TimeoutException("store unavailable"));
+        else
+            read.ReturnsAsync(new HashSet<Guid> { deleted });
+        AlertRuleSnapshot Reading(Guid other) =>
+            MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""") with
+            {
+                AutoResolveEnabled = true,
+                AutoResolveParams = AlertStateTrees.NotFiring(other),
+            };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [Reading(deleted), Reading(stored)], CancellationToken.None);
+
+        enriched.DeletedAlertRules.Should().BeEquivalentTo(readFails ? new[] { deleted, stored } : [deleted]);
+    }
+
     [Fact]
     public async Task ActiveAlerts_pulled_only_when_alert_state_referenced()
     {
