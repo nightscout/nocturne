@@ -96,6 +96,13 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     public string? SensorStatus { get; set; }
 
     /// <summary>
+    /// Set when the CGM showed LOW (<c>Below</c>) or HIGH (<c>Above</c>), because glucose was past what it
+    /// can measure. Still send a number in <see cref="Mgdl"/>, at the edge of the range or just past it: alerts
+    /// use it. Null when the sensor did not say. Do not work it out from the number.
+    /// </summary>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Whether this glucose value is smoothed or unsmoothed.
     /// Accepted values: "Smoothed", "Unsmoothed". Case-insensitive. Null for unknown.
     /// </summary>

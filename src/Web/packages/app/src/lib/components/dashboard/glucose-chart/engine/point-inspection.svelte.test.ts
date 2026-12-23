@@ -54,6 +54,65 @@ function inspect_at_120(units?: () => GlucoseUnits | undefined): PointInspection
   return inspection;
 }
 
+describe("createPointInspection past the sensor's range", () => {
+  const at = new Date("2026-01-01T12:00:00Z");
+  const reading = (side?: string) => ({ sgv: 401, color: "red", outsideSensorRange: side });
+
+  it.each([
+    ["Above", "Above", undefined],
+    [undefined, "Above", undefined],
+    ["Above", undefined, undefined],
+    [undefined, undefined, 401],
+  ])("knows a change only between two measured readings (%s, %s)", (before, now, previous) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          { ...no_context_finders, findPreviousGlucose: () => ({ time: at, ...reading(before) }) },
+          () => [],
+          series_data,
+          () => "mg/dl"
+        );
+      })
+    );
+
+    inspection.inspect(at, reading(now));
+
+    expect(inspection.context?.previousGlucoseValue).toBe(previous);
+    expect(untrack(() => inspection.pickerOptions)[0].preview).toBe(now ? "HIGH" : "401 mg/dL");
+  });
+});
+
+describe("createPointInspection from another track", () => {
+  it("inspects the reading nearest the time, with its side and the reading before it", () => {
+    const at = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 12, minutes));
+    const nearest = { time: at(10), sgv: 401, color: "red", outsideSensorRange: "Above" };
+    const asked: Date[] = [];
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findSeriesValue: ((series: unknown[]) => series[0]) as SeriesFinders["findSeriesValue"],
+            findPreviousGlucose: (time) => {
+              asked.push(time);
+              return undefined;
+            },
+          },
+          () => [nearest],
+          series_data
+        );
+      })
+    );
+
+    inspection.inspectFromTrack(at(12));
+
+    expect(inspection.glucosePoint?.outsideSensorRange).toBe("Above");
+    expect(asked).toEqual([at(10)]);
+  });
+});
+
 describe("createPointInspection glucose preview", () => {
   it("previews the reading in the units it is given, not the viewer's", () => {
     glucoseUnits.current = "mg/dl";

@@ -817,13 +817,33 @@ public class NightscoutWriteBackSinkTests
     public async Task TreatmentEdit_OfACopyUnderItsIdentifierAsItsId_AsksWhetherThatIsAnObjectId(bool heldAsObjectId)
     {
         const string legacyId = "65a1b2c3d4e5f60718293a4b";
-        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}"}]""";
+        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"1970-01-01T00:00:00.000Z","eventType":"Correction Bolus"}]""";
         var handler = Upstream(copy, byId: heldAsObjectId ? copy : "[]");
 
         await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
 
         handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, heldAsObjectId ? HttpMethod.Put : HttpMethod.Post);
         handler.Uris[1].PathAndQuery.Should().Be($"/api/v1/treatments.json?find[_id]={legacyId}&count=1");
+        IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
+    }
+
+    /// <summary>
+    /// Up to 15.0.6 a POST upserts by time and event type, so one that moved either would insert a second document
+    /// under the <c>_id</c> of the first, and is refused. The copy, which only write-back creates, goes first.
+    /// </summary>
+    [Theory]
+    [InlineData("1970-01-01T00:01:00.000Z", "Correction Bolus")]
+    [InlineData("1970-01-01T00:00:00.000Z", "Meal Bolus")]
+    public async Task TreatmentEdit_ThatMovedACopyUnderAStringId_RemovesItFirst(string createdAt, string eventType)
+    {
+        const string legacyId = "65a1b2c3d4e5f60718293a4b";
+        var handler = Upstream(
+            $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"{{createdAt}}","eventType":"{{eventType}}"}]""", byId: "[]");
+
+        await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
+
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post);
+        handler.Uris[2].Query.Should().Contain(legacyId);
         IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
     }
 
