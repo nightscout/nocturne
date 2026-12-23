@@ -8,6 +8,8 @@ export interface ReportViewLabels {
   noData: string;
   /** Opens a panel's whole summary under its facts and sentence. */
   fullSummary: string;
+  /** Names a reached step's mark with its date; the mark has its date alone without it. */
+  reached?: (date: string) => string;
   /**
    * How a keyboard reads a chart's values, said when the chart takes focus; the chart takes no
    * focus without it.

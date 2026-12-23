@@ -58,6 +58,7 @@ public class TreatmentFoodEntity : ITenantScoped, ISystemTimestamped
     /// </summary>
     [Column("note")]
     [MaxLength(ColumnLengths.TreatmentFood.Note)]
+    [FitToColumn]
     public string? Note { get; set; }
 
     /// <summary>

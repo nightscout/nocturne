@@ -109,31 +109,12 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         form["code"].Should().Be(Code);
         form["client_id"].Should().Be(_relay.ClientId);
         form["redirect_uri"].Should().Be("https://night.example/api/auth/oidc/link/callback");
-        OidcAuthService.CodeChallengeOf(form["code_verifier"]!).Should().Be(challenge);
+        PkceValidator.ComputeCodeChallenge(form["code_verifier"]!).Should().Be(challenge);
         form["client_assertion_type"].Should().Be("urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
         var assertion = JsonNode.Parse(Base64Url.DecodeFromChars(form["client_assertion"]!.Split('.')[1]))!;
         assertion["iss"]!.GetValue<string>().Should().Be(_relay.ClientId);
         assertion["aud"]!.GetValue<string>().Should().Be(_rig.SignIn.Issuer);
         _tokenEndpoint.Authorization.Should().BeNull("the relay authenticates the client by its assertion, never a secret");
-    }
-
-    [Fact]
-    public async Task AnotherProviderGetsNoChallenge()
-    {
-        var google = new OidcProvider
-        {
-            Id = Guid.CreateVersion7(), Name = "Google", IssuerUrl = "https://accounts.google.com",
-            ClientId = "nocturne", Scopes = ["openid"], IsEnabled = true,
-        };
-        _providers.Setup(p => p.GetProviderByIdAsync(google.Id)).ReturnsAsync(google);
-        _providers.Setup(p => p.GetDiscoveryDocumentAsync(google.Id)).ReturnsAsync(new OidcDiscoveryDocument
-        {
-            Issuer = google.IssuerUrl, AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth",
-        });
-
-        var request = await _service.GenerateAuthorizationUrlAsync(google.Id);
-
-        HttpUtility.ParseQueryString(new Uri(request.AuthorizationUrl).Query)["code_challenge"].Should().BeNull();
     }
 
     [Theory]

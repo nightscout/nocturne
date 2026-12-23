@@ -27,11 +27,14 @@ public static class TrackerSuccession
     /// run would rewind the tracker. Starts nothing when <paramref name="alreadyStarted"/> says a
     /// running instance already stands for this start, or when another writer completes a running
     /// instance first. With <paramref name="replay"/> it also starts nothing when nothing is running
-    /// and a run of the definition ended after <paramref name="startedAt"/>: someone has already
+    /// and a run of the definition, or one <paramref name="completeTreatmentId"/> started, ended after
+    /// <paramref name="startedAt"/>: someone has already
     /// moved the tracker past the start being re-offered. Each run it completes is broadcast as
     /// <see cref="TrackerRealtimeAction.Complete"/>, then the new run as
     /// <see cref="TrackerRealtimeAction.Create"/>; with no <paramref name="broadcast"/> nothing is,
     /// for a caller inside a transaction it has yet to commit, which broadcasts after.
+    /// The reason of each run it completes is inferred (<see cref="ReasonFor"/>) unless
+    /// <paramref name="replaced"/> gives the reason of that very run.
     /// <paramref name="afterCommit"/> runs with the result of a start once the repository's work returns and
     /// before any broadcast, for a caller that owns no outer transaction, as the broadcasts are (see
     /// <see cref="TrackerDeviceEventWriter"/>), and gives the result to broadcast and return.
@@ -65,7 +68,8 @@ public static class TrackerSuccession
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
         Func<TrackerSuccessionResult, Task<TrackerSuccessionResult>>? afterCommit = null,
-        Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null)
+        Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null,
+        ReplacedRunReason? replaced = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         TrackerSuccessionResult? attempted = null;
@@ -84,16 +88,16 @@ public static class TrackerSuccession
                 if (definition.Mode == TrackerMode.Duration)
                 {
                     if (replay && running.Count == 0
-                        && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, token))
+                        && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, completeTreatmentId, token))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.EndedSince, null, completed);
-                    if (running.Any(i => i.StartedAt >= startedAt))
+                    if (AnyStartedSince(running, startedAt))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.NewerRunning, null, completed);
 
                     foreach (var instance in running)
                     {
                         var won = await tx.CompleteInstanceAsync(
                             instance.Id,
-                            TrackerSchedule.ReasonForReplacement(definition.LifespanHours, instance.StartedAt, startedAt),
+                            replaced?.InstanceId == instance.Id ? replaced.Reason : ReasonFor(definition, instance, startedAt),
                             completionNotes,
                             completeTreatmentId,
                             startedAt,
@@ -140,8 +144,29 @@ public static class TrackerSuccession
     }
 
     /// <summary>
+    /// The newest run a start of <paramref name="definition"/> at <paramref name="startedAt"/> would
+    /// complete among those <paramref name="running"/>, newest first, with the reason
+    /// <see cref="StartAsync"/> infers for it. Null when it would complete none.
+    /// </summary>
+    public static ReplacedRun? Replaces(
+        TrackerDefinition definition, IReadOnlyList<TrackerInstance> running, DateTime startedAt)
+    {
+        startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
+        return definition.Mode == TrackerMode.Duration && running.Count > 0 && !AnyStartedSince(running, startedAt)
+            ? new ReplacedRun(running[0], ReasonFor(definition, running[0], startedAt))
+            : null;
+    }
+
+    private static bool AnyStartedSince(IReadOnlyList<TrackerInstance> running, DateTime startedAt) =>
+        running.Any(i => i.StartedAt >= startedAt);
+
+    private static CompletionReason ReasonFor(TrackerDefinition definition, TrackerInstance run, DateTime startedAt) =>
+        TrackerSchedule.ReasonForReplacement(definition.LifespanHours, run.StartedAt, startedAt);
+
+    /// <summary>
     /// Takes back <paramref name="run"/>, which another start of the same change replaced, and ends what it had
-    /// replaced where it ended itself, by the same record. The caller broadcasts.
+    /// replaced where it ended itself, by the same record. A reason a person gave for the end of
+    /// <paramref name="run"/> goes to those runs, since theirs is the end that stands. The caller broadcasts.
     /// </summary>
     /// <returns>The runs that end there now, or null when <paramref name="run"/> is running or no longer there.</returns>
     public static Task<List<TrackerInstance>?> WithdrawAsync(
@@ -154,11 +179,13 @@ public static class TrackerSuccession
                     || await tx.RevertStartAsync(run.DefinitionId, startedBy, endedAt, token) is not { } revert)
                     return null;
 
+                // Nothing records whether a person chose the reason, so one that is not the inferred one counts as chosen.
+                var given = run.CompletionReason == ReasonFor(run.Definition, run, endedAt) ? null : run.CompletionReason;
                 List<TrackerInstance> ended = [];
                 foreach (var replaced in revert.Reopened)
                     if (await tx.CompleteInstanceAsync(
                             replaced.Id,
-                            TrackerSchedule.ReasonForReplacement(replaced.Definition.LifespanHours, replaced.StartedAt, endedAt),
+                            given ?? ReasonFor(replaced.Definition, replaced, endedAt),
                             run.CompletionNotes,
                             run.CompleteTreatmentId,
                             endedAt,
@@ -169,6 +196,15 @@ public static class TrackerSuccession
             standsWithoutCheck: ended => ended is null,
             ct);
 }
+
+/// <summary>The run a start completes, and the reason inferred for it.</summary>
+public sealed record ReplacedRun(TrackerInstance Run, CompletionReason Reason);
+
+/// <summary>
+/// The reason a person gave for the end of run <paramref name="InstanceId"/>. It names the run they were
+/// asked about, so it is not stored on another that took its place before the start arrived.
+/// </summary>
+public sealed record ReplacedRunReason(Guid InstanceId, CompletionReason Reason);
 
 /// <summary>How a <see cref="TrackerSuccession.StartAsync"/> call ended.</summary>
 public enum TrackerSuccessionOutcome

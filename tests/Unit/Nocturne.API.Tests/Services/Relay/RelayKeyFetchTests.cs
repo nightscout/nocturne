@@ -152,6 +152,32 @@ public sealed class RelayKeyFetchTests : IAsyncLifetime
         _endpoint.Requests.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"keys":[]}""")]
+    [InlineData("""{"keys":[{"kty":"RSA","kid":"rsa-1","n":"AQAB","e":"AQAB"},{"kty":"EC","crv":"P-256","kid":"bad","x":"AA","y":"AA"}]}""")]
+    public async Task AnAnswerWithNoUsableKeyIsAFailedFetchThatKeepsTheKeysHeld(string keySet)
+    {
+        var held = Token();
+        (await _entitlements.IsSignedByRelayAsync(held, "JWT", CancellationToken.None)).Should().BeTrue();
+        _rig.Relay.RotateSigningKey();
+        _rig.Time.Advance(TimeSpan.FromMinutes(1));
+        _endpoint.Answer = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(keySet) });
+
+        (await IsSignedAsync()).Should().BeFalse();
+        (await _entitlements.IsSignedByRelayAsync(held, "JWT", CancellationToken.None)).Should().BeTrue();
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("signing keys");
+
+        _endpoint.Answer = KeysAsync;
+        _rig.Time.Advance(TimeSpan.FromSeconds(5) - Tick);
+        (await IsSignedAsync()).Should().BeFalse();
+        _endpoint.Requests.Should().Be(2);
+
+        _rig.Time.Advance(Tick);
+        (await IsSignedAsync()).Should().BeTrue();
+        _endpoint.Requests.Should().Be(3);
+    }
+
     private string Token() => _rig.Relay.Mint("instance-1", "jkt", type: "JWT");
 
     private Task<bool> IsSignedAsync(CancellationToken ct = default) => _entitlements.IsSignedByRelayAsync(Token(), "JWT", ct);
