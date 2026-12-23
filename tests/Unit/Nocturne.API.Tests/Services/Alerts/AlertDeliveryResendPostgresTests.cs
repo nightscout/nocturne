@@ -187,7 +187,18 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         return muted;
     }
 
+    /// <summary>
+    /// The rule's channels after one save removed them all and a second added
+    /// <paramref name="channels"/>, so each has a new id and is known only by its type and destination.
+    /// </summary>
     private async Task<IReadOnlyList<AlertRuleChannelSnapshot>> ResaveAsync(
+        Seeded seeded, params AlertRuleChannelSnapshot[] channels)
+    {
+        await SaveChannelsAsync(seeded);
+        return await SaveChannelsAsync(seeded, channels);
+    }
+
+    private async Task<IReadOnlyList<AlertRuleChannelSnapshot>> SaveChannelsAsync(
         Seeded seeded, params AlertRuleChannelSnapshot[] channels)
     {
         var repository = new AlertRuleRepository(new SuppliedContextFactory(seeded.Context), TimeProvider.System);
@@ -547,6 +558,22 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
 
         _webhook.CapturedBody.Should().BeNull("the place was already sent to");
         (await AllRowsAsync(seeded)).Should().ContainSingle().Which.Id.Should().Be(delivered);
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_save_that_keeps_the_channels_sends_each_pending_row_of_its_own_channel()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        var delivered = await SeedRowAsync(seeded, first, status: "delivered");
+        var pending = await SeedRowAsync(seeded, second);
+        var current = await SaveChannelsAsync(seeded, first, second);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        (await AllRowsAsync(seeded)).Select(r => (r.Id, r.AlertRuleChannelId, r.Status)).Should().BeEquivalentTo(
+            [(delivered, (Guid?)first.Id, "delivered"), (pending, (Guid?)second.Id, "delivered")]);
     }
 
     [Fact]
