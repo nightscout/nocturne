@@ -152,6 +152,34 @@ public class BasalInjectionController(
     }
 
     /// <summary>
+    /// Withdraw your own copy of a basal injection, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same basal injection, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var withdrawn = await Repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
     /// Enforces the two rules every basal injection write shares: <see cref="BasalInjection.Units"/>
     /// must be in (0, 500], and <see cref="V4RecordBase.Timestamp"/> must be no more than five
     /// minutes in the future.

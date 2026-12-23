@@ -57,11 +57,38 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
         string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx,
-            ctx.Set<TEntity>().Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
-            $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.EveryCopy, origin, ct);
+        return await DeleteBySyncIdentifierAsync(
+            ctx, ctx.Set<TEntity>(), dataSource, syncIdentifier, DuplicateDelete.EveryCopy, origin, ct);
     }
+
+    /// <summary>
+    /// Soft-deletes only <paramref name="dataSource"/>'s own record under
+    /// <paramref name="syncIdentifier"/>. Unlike <see cref="DeleteBySyncIdentifierAsync(string, string, WriteOrigin, CancellationToken)"/>,
+    /// a copy another source reported survives and becomes its group's primary.
+    /// </summary>
+    /// <param name="dataSource">The external data source name.</param>
+    /// <param name="syncIdentifier">The external sync identifier.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The number of records soft-deleted.</returns>
+    public async Task<int> WithdrawBySyncIdentifierAsync(
+        string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await DeleteBySyncIdentifierAsync(
+            ctx, Withdrawable(ctx.Set<TEntity>()), dataSource, syncIdentifier, DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <summary>The rows a withdrawal may find, for a type whose reads hide some of its own source's rows.</summary>
+    protected virtual IQueryable<TEntity> Withdrawable(IQueryable<TEntity> rows) => rows;
+
+    private Task<int> DeleteBySyncIdentifierAsync(
+        NocturneDbContext ctx, IQueryable<TEntity> rows, string dataSource, string syncIdentifier,
+        DuplicateDelete duplicates, WriteOrigin origin, CancellationToken ct) =>
+        AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            rows.Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
+            $"sync_identifier={dataSource}/{syncIdentifier}", duplicates, origin, ct);
 
     /// <summary>
     /// Finds a single record by data source and sync identifier. The global query filter

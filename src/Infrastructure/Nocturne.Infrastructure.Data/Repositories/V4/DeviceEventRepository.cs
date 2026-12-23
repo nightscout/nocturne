@@ -155,16 +155,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         ReactToLiveDeleteAsync(deleted, promoted, ct);
 
     /// <inheritdoc />
-    public async Task<int> WithdrawBySyncIdentifierAsync(
-        string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx,
-            ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
-                .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
-            $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
-    }
+    /// <remarks>The inferred sensor starts that detection turned off hides are still inference's to withdraw.</remarks>
+    protected override IQueryable<DeviceEventEntity> Withdrawable(IQueryable<DeviceEventEntity> rows) =>
+        DuplicateGroupPrimaries.GroupCopies(rows);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<DeviceEvent>> GetAllCopiesAsync(
