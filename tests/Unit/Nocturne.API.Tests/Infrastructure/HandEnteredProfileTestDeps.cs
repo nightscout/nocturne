@@ -1,7 +1,6 @@
 using Moq;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -50,7 +49,6 @@ public static class HandEnteredProfileTestDeps
                 Mock.Of<IProfileActivationResolver>(), Mock.Of<IProfileActivationRepository>(),
                 new ProfileStoreTimelineSource(settings)),
             TempBasalTestDeps.NoReresolution(),
-            Mock.Of<ILoopClosedLoopStamper>(),
             time);
     }
 }

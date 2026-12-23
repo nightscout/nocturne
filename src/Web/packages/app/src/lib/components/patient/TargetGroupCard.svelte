@@ -5,7 +5,7 @@
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
   import type { DiabetesPopulation } from "@nocturne/api-client";
@@ -70,6 +70,7 @@
       });
       picked = undefined;
     } catch (err) {
+      if (errorStatus(err) === 409) void profiles.refresh();
       error = describeSubmitError(err, "We could not save the target range.");
     } finally {
       saving = false;

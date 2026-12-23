@@ -2,9 +2,10 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const profiles = vi.hoisted(() => ({ edit: vi.fn() }));
+const profiles = vi.hoisted(() => ({ edit: vi.fn(), refresh: vi.fn() }));
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   editProfile: profiles.edit,
+  getProfileSummary: () => ({ refresh: profiles.refresh }),
 }));
 
 import { TherapyGlucoseField } from "#lib/api/index.js";
@@ -29,6 +30,7 @@ async function type(name: string, value: string) {
 beforeEach(() => {
   glucoseUnits.current = "mmol";
   profiles.edit.mockReset().mockResolvedValue({});
+  profiles.refresh.mockReset().mockResolvedValue(undefined);
 });
 
 // The units persist to localStorage, which later test files in the browser run share.
@@ -203,5 +205,12 @@ describe("ProfileScheduleCard", () => {
     await expect.element(page.getByText(/has changed since you opened it/)).toBeVisible();
     expect(profiles.edit.mock.calls[0][0].versionId).toBe("v1");
     await expect.element(field("Basal rates from 00:00")).toHaveValue(0.9);
+    expect(profiles.refresh).toHaveBeenCalledOnce();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    profiles.edit.mockResolvedValue({});
+    await page.getByRole("button", { name: "Edit Basal rates" }).click();
+    await save().click();
+    await expect.poll(() => profiles.edit.mock.calls[1]?.[0].versionId).toBe("v2");
   });
 });

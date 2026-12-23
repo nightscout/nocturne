@@ -6,7 +6,7 @@
     TargetRangeSchedule,
     WrongUnitRule,
   } from "@nocturne/api-client";
-  import ProfileScheduleCard from "./ProfileScheduleCard.svelte";
+  import ProfileScheduleCard, { type ScheduleKind } from "./ProfileScheduleCard.svelte";
 
   interface Props {
     profileName: string;
@@ -29,6 +29,10 @@
     wrongUnitRules,
   }: Props = $props();
 
+  let open = $state<{ profileName: string; kind: ScheduleKind } | null>(null);
+  /** The schedule being edited; an editor closes with its card when another profile is shown. */
+  const openKind = $derived(open?.profileName === profileName ? open.kind : null);
+
   const cards = $derived(
     (
       [
@@ -43,6 +47,14 @@
 
 <div class="grid gap-4 @3xl:grid-cols-2">
   {#each cards as { kind, entries } (`${profileName}:${kind}`)}
-    <ProfileScheduleCard {kind} {profileName} {entries} {versionId} {wrongUnitRules} />
+    <ProfileScheduleCard
+      {kind}
+      {profileName}
+      {entries}
+      {versionId}
+      {wrongUnitRules}
+      locked={openKind !== null && openKind !== kind}
+      onediting={(editing) => (open = editing ? { profileName, kind } : null)}
+    />
   {/each}
 </div>

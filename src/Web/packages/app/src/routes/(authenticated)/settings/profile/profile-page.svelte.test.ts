@@ -32,12 +32,15 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () =>
     remoteQuery(() => ({
       therapySettings,
-      origins: therapySettings.map(({ profileName, source = "Entered", updatedRecently }) => ({
-        profileName,
-        source,
-        isEditable: source === "Entered",
-        updatedRecently: updatedRecently ?? false,
-      })),
+      origins: therapySettings.map(
+        ({ profileName, source = "Entered", updatedRecently, enteredBy }) => ({
+          profileName,
+          source,
+          sourceName: enteredBy,
+          isEditable: source === "Entered",
+          updatedRecently: updatedRecently ?? false,
+        })
+      ),
       defaultProfileName: namedDefault
         ? namedDefault.name
         : therapySettings.find((settings) => settings.isDefault)?.profileName,
@@ -165,6 +168,17 @@ describe("settings/profile editing", () => {
     await render(ProfilePage, {});
     await expect.element(page.getByText("No carb ratio set")).toBeVisible();
     expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+  });
+
+  it("opens one editor at a time, so a save cannot make the person's other edit out of date", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
+    await render(ProfilePage, {});
+
+    await page.getByRole("button", { name: "Set the basal rates" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
   });
 
   it("sends an owner with no profile to enter one", async () => {

@@ -21,6 +21,9 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
     private const string UploadedId = "5f8d0c1e8a7b4c3d9e5f2101";
     private static readonly string[] Schedules = ["basal", "carb-ratio", "sensitivity", "target-range"];
 
+    private static readonly string[] Tables =
+        ["therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules", "target_range_schedules"];
+
     private HttpClient _person = null!;
 
     public HandEnteredProfileIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -127,6 +130,59 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AnEditAndACopy_LeaveLastWeeksSchedulesAsTheyWere_WithAnUploadInBetween()
+    {
+        var app = CreateAuthenticatedClient();
+        await EnterAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(await AuthTestHelpers.GetTenantIdAsync(conn), local: false);
+            foreach (var table in Tables)
+                await conn.ExecuteAsync($"UPDATE {table} SET timestamp = now() - interval '5 days'");
+        }
+        (await app.PostAsJsonAsync("/api/v1/profile", Upload(DateTimeOffset.UtcNow.AddDays(-3)))).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(await AuthTestHelpers.GetTenantIdAsync(conn), local: false);
+            await conn.ExecuteAsync("UPDATE therapy_settings SET is_default = (profile_name = 'Default')");
+        }
+
+        var from = DateTime.UtcNow.AddDays(-7).ToString("O");
+        var to = DateTime.UtcNow.AddMinutes(-1).ToString("O");
+        Task<string> LastWeek() => _person.GetStringAsync($"/api/v4/profile/active-schedules?from={from}&to={to}");
+        var before = await LastWeek();
+        before.Should().Contain("Default");
+
+        (await _person.PostAsJsonAsync("/api/v4/profile/edit", new
+        {
+            profileName = "Default",
+            versionId = NewestOf(await SummaryAsync(_person), "therapySettings", "Default")["id"]!.GetValue<string>(),
+            glucoseUnits = "mg/dl",
+            carbRatio = new[] { new { time = "00:00", value = 14 } },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LastWeek()).Should().Be(before);
+
+        (await _person.PostAsJsonAsync("/api/v4/profile/copy", new { profileName = "Loop", newName = "Mine", makeDefault = false }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LastWeek()).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task ANullTimeBlock_IsABadRequest()
+    {
+        await EnterAsync();
+
+        (await _person.PostAsJsonAsync("/api/v4/profile/edit", new
+        {
+            profileName = "Default",
+            versionId = Guid.NewGuid(),
+            glucoseUnits = "mg/dl",
+            basal = new object?[] { null },
+        })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task TwoPeopleWhoEditTheSameVersionAtOnce_CannotBothSave()
     {
         await EnterAsync();
@@ -215,8 +271,7 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
         await using (var conn = await OpenPostgresAsync())
         {
             await conn.PinTenantAsync(await AuthTestHelpers.GetTenantIdAsync(conn), local: false);
-            foreach (var table in new[]
-                     { "therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules", "target_range_schedules" })
+            foreach (var table in Tables)
             {
                 await conn.ExecuteAsync(
                     $"UPDATE {table} SET sys_created_at = now() - interval '31 days', sys_updated_at = now() - interval '31 days' WHERE profile_name = 'Loop'");

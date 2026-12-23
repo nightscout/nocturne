@@ -172,7 +172,7 @@
     entries={sensitivity}
     onchange={(entries) => (sensitivity = entries)}
     step={glucoseStep}
-    warning={wrongUnitWarning(rules, TherapyGlucoseField.Sensitivity)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Sensitivity, units)}
   />
 
   <ScheduleView
@@ -185,7 +185,7 @@
     onchange={(entries) => (targetRange = entries)}
     range
     step={glucoseStep}
-    warning={wrongUnitWarning(rules, TherapyGlucoseField.Target)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Target, units)}
   />
 
   <div class="flex flex-wrap items-center justify-end gap-3">

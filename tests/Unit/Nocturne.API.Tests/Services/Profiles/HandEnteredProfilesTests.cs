@@ -67,7 +67,7 @@ public class HandEnteredProfilesTests : IDisposable
     private async Task<TherapySettings> StoreAsync(
         string name = "Default", string? dataSource = DataSources.ManualEntry, double daysOld = 60,
         double? arrivedDaysAgo = null, bool isDefault = false, bool managed = false, double carbRatio = 10,
-        double isf = 50, string time = "00:00")
+        double isf = 50, string time = "00:00", double low = 100)
     {
         var at = DaysAgo(daysOld);
         var correlation = Guid.CreateVersion7();
@@ -93,7 +93,7 @@ public class HandEnteredProfilesTests : IDisposable
             BasalScheduleMapper.ToEntity(Stamp(new BasalSchedule { ProfileName = name, Entries = [new() { Time = time, Value = 0.8 }] })),
             CarbRatioScheduleMapper.ToEntity(Stamp(new CarbRatioSchedule { ProfileName = name, Entries = [new() { Time = time, Value = carbRatio }] })),
             SensitivityScheduleMapper.ToEntity(Stamp(new SensitivitySchedule { ProfileName = name, Entries = [new() { Time = time, Value = isf }] })),
-            TargetRangeScheduleMapper.ToEntity(Stamp(new TargetRangeSchedule { ProfileName = name, Entries = [new() { Time = time, Low = 100, High = 120, VeryHigh = 300 }] })),
+            TargetRangeScheduleMapper.ToEntity(Stamp(new TargetRangeSchedule { ProfileName = name, Entries = [new() { Time = time, Low = low, High = 120, VeryHigh = 300 }] })),
         ];
         _db.AddRange(rows);
         await _db.SaveChangesAsync();
@@ -333,12 +333,13 @@ public class HandEnteredProfilesTests : IDisposable
     [Fact]
     public async Task ACopy_LeavesOutARatioOfZero_AndStartsItsFirstBlockAtMidnight()
     {
-        await StoreAsync("Pump", dataSource: "glooko-connector", carbRatio: 0, isf: 0, time: "06:00");
+        await StoreAsync("Pump", dataSource: "glooko-connector", carbRatio: 0, isf: 0, time: "06:00", low: 0);
 
         await Service().CopyAsync("Pump", "Mine", makeDefault: false, default);
 
         (await RowsAsync<CarbRatioScheduleEntity>("Mine")).Should().BeEmpty();
         (await RowsAsync<SensitivityScheduleEntity>("Mine")).Should().BeEmpty();
+        (await RowsAsync<TargetRangeScheduleEntity>("Mine")).Should().BeEmpty();
         BasalScheduleMapper.ToDomainModel((await RowsAsync<BasalScheduleEntity>("Mine")).Single())
             .Entries.Single().Time.Should().Be("00:00");
     }
@@ -438,6 +439,44 @@ public class HandEnteredProfilesTests : IDisposable
 
         await _db.BasalSchedules.ExecuteUpdateAsync(u => u.SetProperty(t => t.SysUpdatedAt, DaysAgo(1)));
         (await Origins().OfAsync("Default", default)).UpdatedRecently.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("glooko-connector")]
+    public async Task APersonsCorrectionOfWrongUnits_IsNoUpdateOfTheApp(string? dataSource)
+    {
+        await StoreAsync(dataSource: dataSource, daysOld: 90);
+        await _db.SensitivitySchedules.ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.SysUpdatedAt, DaysAgo(1))
+            .SetProperty(t => t.AdditionalPropertiesJson, $$"""{"{{ProfileOrigins.CorrectedHereKey}}":true}"""));
+
+        (await Origins().OfAsync("Default", default)).UpdatedRecently.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(10, true)]
+    public async Task AnUploadDatedBeforeAHandEnteredProfile_MakesItTheApps_OnlyWhenItArrivedLater(
+        double arrivedDaysAgo, bool editable)
+    {
+        await StoreAsync(daysOld: 5);
+        await StoreAsync(dataSource: null, daysOld: 40, arrivedDaysAgo: arrivedDaysAgo);
+
+        (await Origins().OfAsync("Default", default)).IsEditable.Should().Be(editable);
+    }
+
+    [Theory]
+    [InlineData("tconnectsync-connector", "tconnectsync-connector", "Tandem")]
+    [InlineData("nightscout-connector", "Loop", "Loop")]
+    [InlineData(null, "Trio", "Trio")]
+    public async Task TheApp_IsNamedByItsBrand_AndByItsOwnNameBehindNightscout(
+        string? dataSource, string enteredBy, string expected)
+    {
+        await StoreAsync(dataSource: dataSource);
+        await _db.TherapySettings.ExecuteUpdateAsync(u => u.SetProperty(t => t.EnteredBy, enteredBy));
+
+        (await Origins().OfAsync("Default", default)).SourceName.Should().StartWith(expected).And.NotContain("connector");
     }
 
     [Fact]

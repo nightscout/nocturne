@@ -51,7 +51,7 @@ public interface ITempBasalRateReresolver
 /// the versions from before it. A tenant with no schedule-derived percent temps costs one indexed probe.
 /// <para>
 /// A version's window runs to the next version of its profile; the newest also covers the time
-/// before the first, which reads the newest (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>),
+/// before the first, which can read the newest (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>),
 /// and with no version left every time is covered. A document's stores each get a window from its
 /// start, which covers the per-time default store moving there. An activation with no end is
 /// open-ended: a permanent one applies again after a temporary one ends

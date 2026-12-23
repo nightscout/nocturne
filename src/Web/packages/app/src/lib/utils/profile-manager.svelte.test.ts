@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "$app/state";
 import {
   pendingQuery,
   remoteQuery,
@@ -18,8 +17,7 @@ import { activeProfileManager } from "./profile-manager.svelte.js";
 const MANAGED = {
   name: "Pump",
   source: "Synced",
-  enteredBy: "Uploader",
-  dataSource: "glooko-connector",
+  sourceName: "Glooko",
 };
 
 const serve = (status: Record<string, unknown>) =>
@@ -27,7 +25,6 @@ const serve = (status: Record<string, unknown>) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  page.data = { dataSourceLabels: [{ id: "glooko-connector", brandName: "Glooko" }] };
   serve({ profileInUse: { name: "Home", source: "Entered" } });
 });
 
@@ -42,8 +39,11 @@ describe("activeProfileManager", () => {
     expect(server.status).not.toHaveBeenCalled();
   });
 
-  it("answers null for a profile that is set here", () => {
-    expect(activeProfileManager(["carb_ratio"], ["*"])).toBeNull();
+  it("says that a person entered the profile here", () => {
+    expect(activeProfileManager(["carb_ratio"], ["*"])).toEqual({
+      enteredHere: true,
+      profileName: "Home",
+    });
   });
 
   it("says that nobody manages a profile that does not exist", () => {
@@ -62,7 +62,7 @@ describe("activeProfileManager", () => {
     });
   });
 
-  it("names the data source of the managed profile the server says is in use", () => {
+  it("names the app of the managed profile the server says is in use", () => {
     serve({ active: { baseProfileName: "Replaced" }, profileInUse: MANAGED });
 
     expect(activeProfileManager(["carb_ratio"], ["therapy.read"])).toEqual({
@@ -72,11 +72,9 @@ describe("activeProfileManager", () => {
     });
   });
 
-  it("names the app that entered the profile when there is no data source, else none", () => {
-    serve({ profileInUse: { ...MANAGED, dataSource: undefined } });
-    expect(activeProfileManager(["targets"], ["*"])).toMatchObject({ app: "Uploader" });
+  it("names no app when the server does not know one", () => {
+    serve({ profileInUse: { ...MANAGED, sourceName: undefined } });
 
-    serve({ profileInUse: { ...MANAGED, dataSource: undefined, enteredBy: undefined } });
     expect(activeProfileManager(["targets"], ["*"])).toEqual({
       app: null,
       imported: false,

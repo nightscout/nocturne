@@ -135,6 +135,9 @@
               <Label for="copy-default-no">No, keep the current default profile</Label>
             </div>
           </RadioGroup.Root>
+          <p class="text-xs text-muted-foreground">
+            A profile switch that runs now keeps its own values until it ends.
+          </p>
         </fieldset>
       {/if}
 

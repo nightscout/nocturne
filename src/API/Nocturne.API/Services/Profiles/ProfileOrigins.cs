@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
@@ -24,23 +25,31 @@ public interface IProfileOrigins
 /// </summary>
 /// <remarks>
 /// <para>
-/// A profile is what its newest settings row says. It is <see cref="TherapySource.Entered"/> when that row
+/// A profile is what its newest settings row says, except that a row an app sent directly after a person wrote
+/// theirs makes the profile that app's even when it is dated earlier: an app may date a profile when it was made. It is <see cref="TherapySource.Entered"/> when that row
 /// was written by hand (<see cref="DataSources.ManualEntry"/>), <see cref="TherapySource.Imported"/> when the
 /// row was created while a migration run of this tenant was going, and <see cref="TherapySource.Synced"/>
-/// otherwise, so a newer upload from an app over a hand-entered or imported profile makes it that app's.
+/// otherwise.
 /// </para>
 /// <para>
 /// An uploaded profile's last update is the newest time any of its rows starts. For one an app sends directly,
 /// the time its rows arrived or changed counts too, since an app may send a profile dated when it was made. A
 /// connector's first sync and an import bring old profiles, so for those an arrival is not an update; a change
 /// of a stored schedule still is one for a connector. A settings row's own change does not count: moving the
-/// default flag makes one.
+/// default flag makes one. Nor does a correction a person made of values in the wrong unit
+/// (<see cref="CorrectedHereKey"/>).
 /// </para>
 /// </remarks>
 internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimeProvider time) : IProfileOrigins
 {
     /// <summary>How long after a row was created a change of it is still the write that created it.</summary>
     private static readonly TimeSpan SameWrite = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The additional property of an uploaded schedule whose values a person corrected in place. The app's next
+    /// write of the row replaces it.
+    /// </summary>
+    public const string CorrectedHereKey = "correctedHere";
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, ProfileOrigin>> ReadAllAsync(CancellationToken ct)
@@ -70,17 +79,37 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
             .Select(g => g.OrderByDescending(t => t.Timestamp).ThenByDescending(t => t.Id).First())
             .ToListAsync(ct);
 
-        var uploaded = newest.Where(t => t.DataSource != DataSources.ManualEntry).ToList();
-        var runs = uploaded.Count == 0
+        var entered = newest.Where(t => t.DataSource == DataSources.ManualEntry).Select(t => t.ProfileName).ToList();
+        var overEntered = entered.Count == 0
+            ? []
+            : await db.TherapySettings.AsNoTracking()
+                .Where(t => entered.Contains(t.ProfileName) && t.DataSource == null)
+                .ToListAsync(ct);
+        var runs = entered.Count == newest.Count && overEntered.Count == 0
             ? []
             : await db.MigrationRuns.AsNoTracking()
                 .Where(r => r.TenantId == db.TenantId)
                 .Select(r => new ValueTuple<DateTime?, DateTime?>(r.StartedAt, r.CompletedAt))
                 .ToListAsync(ct);
-        var schedules = uploaded.Count == 0 ? [] : await ScheduleStampsAsync(db, profileName, ct);
 
-        return newest.ToDictionary(t => t.ProfileName, t => Of(t, runs, schedules), StringComparer.Ordinal);
+        // In force, by who wrote it last: a direct upload that arrived after the hand-entered row.
+        var owners = newest.Select(t => t.DataSource != DataSources.ManualEntry
+                ? t
+                : overEntered
+                    .Where(u => u.ProfileName == t.ProfileName && u.SysCreatedAt > t.SysCreatedAt && !IsImported(u, runs))
+                    .MaxBy(u => u.SysCreatedAt) ?? t)
+            .ToList();
+        var schedules = owners.All(t => t.DataSource == DataSources.ManualEntry)
+            ? []
+            : await ScheduleStampsAsync(db, profileName, ct);
+
+        return owners.ToDictionary(t => t.ProfileName, t => Of(t, runs, schedules), StringComparer.Ordinal);
     }
+
+    private static bool IsImported(
+        TherapySettingsEntity settings, IReadOnlyList<(DateTime? StartedAt, DateTime? CompletedAt)> runs) =>
+        !settings.IsExternallyManaged && runs.Any(r =>
+            r.StartedAt <= settings.SysCreatedAt && (r.CompletedAt is null || settings.SysCreatedAt <= r.CompletedAt));
 
     private ProfileOrigin Of(
         TherapySettingsEntity settings,
@@ -90,8 +119,7 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
         if (settings.DataSource == DataSources.ManualEntry)
             return new ProfileOrigin { ProfileName = settings.ProfileName, Source = TherapySource.Entered };
 
-        var imported = !settings.IsExternallyManaged && runs.Any(r =>
-            r.StartedAt <= settings.SysCreatedAt && (r.CompletedAt is null || settings.SysCreatedAt <= r.CompletedAt));
+        var imported = IsImported(settings, runs);
         var direct = !imported && settings.DataSource is null;
 
         var updates = new List<DateTime> { settings.Timestamp };
@@ -100,7 +128,9 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
         foreach (var schedule in schedules.Where(s => s.ProfileName == settings.ProfileName))
         {
             updates.Add(schedule.Timestamp);
-            if (direct || !imported && schedule.UpdatedAt - schedule.CreatedAt > SameWrite)
+            if (direct)
+                updates.Add(schedule.CreatedAt);
+            if (!imported && !schedule.CorrectedHere && schedule.UpdatedAt - schedule.CreatedAt > SameWrite)
                 updates.Add(schedule.UpdatedAt);
         }
 
@@ -109,13 +139,24 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
         {
             ProfileName = settings.ProfileName,
             Source = imported ? TherapySource.Imported : TherapySource.Synced,
-            SourceName = imported ? null : settings.EnteredBy ?? settings.Device,
+            SourceName = imported ? null : AppOf(settings),
             LastUpdate = last,
             UpdatedRecently = last >= time.GetUtcNow().UtcDateTime - ProfileOrigin.RecentUpdateWindow,
         };
     }
 
-    private sealed record ScheduleStamps(string ProfileName, DateTime Timestamp, DateTime CreatedAt, DateTime UpdatedAt);
+    /// <summary>
+    /// The app to change the profile in: the brand of the source that sent it, or, for one that Nightscout passed
+    /// on, the app that entered it there.
+    /// </summary>
+    private static string? AppOf(TherapySettingsEntity settings)
+    {
+        var brand = settings.DataSource is { } source ? DataSourceService.BrandOf(source) : null;
+        var enteredBy = settings.EnteredBy ?? settings.Device;
+        return DataSources.IsNightscoutConnector(settings.DataSource) ? enteredBy ?? brand : brand ?? enteredBy;
+    }
+
+    private sealed record ScheduleStamps(string ProfileName, DateTime Timestamp, DateTime CreatedAt, DateTime UpdatedAt, bool CorrectedHere);
 
     /// <summary>The newest version of each kind of schedule, of each profile.</summary>
     private static async Task<IReadOnlyList<ScheduleStamps>> ScheduleStampsAsync(
@@ -126,7 +167,9 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
                 .Where(s => (profileName == null || s.ProfileName == profileName) && s.DataSource != DataSources.ManualEntry)
                 .GroupBy(s => s.ProfileName)
                 .Select(g => g.OrderByDescending(s => s.Timestamp).ThenByDescending(s => s.Id)
-                    .Select(s => new ScheduleStamps(s.ProfileName, s.Timestamp, s.SysCreatedAt, s.SysUpdatedAt))
+                    .Select(s => new ScheduleStamps(
+                        s.ProfileName, s.Timestamp, s.SysCreatedAt, s.SysUpdatedAt,
+                        s.AdditionalPropertiesJson != null && s.AdditionalPropertiesJson.Contains(CorrectedHereKey)))
                     .First())
                 .ToListAsync(ct);
 

@@ -15,7 +15,10 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <remarks>
 /// The newest document, and the one holding the tenant's <see cref="TherapySettings.IsDefault"/>
 /// row, default to that row's store: a user who picks another default changes the newest document's,
-/// as Nightscout's in-place PUT of the document does. Any other document defaults to its recorded
+/// as Nightscout's in-place PUT of the document does. The newest document an app uploaded keeps reading it
+/// once rows written on their own through the V4 API follow, if it came after the IsDefault row: until such a
+/// row was written it was the newest, and a row that only adds its store does not change the time before it.
+/// Any other document defaults to its recorded
 /// <see cref="TherapySettings.DocumentDefaultProfile"/> when it holds that store. A row decomposed
 /// before that was recorded defaults to the first of these it holds, since a document usually keeps
 /// the <c>defaultProfile</c> of the one before it: the IsDefault row's store; the store the document
@@ -86,6 +89,8 @@ internal sealed class ProfileStoreTimeline
         var epochs = new Epoch[documents.Count];
         var positions = new Dictionary<string, int>(documents.Count, StringComparer.Ordinal);
         var joiners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var lastUploaded = documents.FindLastIndex(d => d.Rows.Any(r => r.FromDocument));
+        var flagged = documents.FindIndex(d => d.Id == chosenRow?.DocumentId);
         // The documents whose default is read off each document's, or off the one holding the IsDefault row.
         var heirs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         // The newest document so far, in this order, holding each store.
@@ -106,7 +111,8 @@ internal sealed class ProfileStoreTimeline
             var recorded = fromDocument
                 ? document.Rows.Select(r => r.DocumentDefault).FirstOrDefault(d => d is not null && names.Contains(d))
                 : null;
-            var takesChosen = chosen is not null && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault));
+            var takesChosen = chosen is not null
+                && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault) || (i > flagged && i >= lastUploaded));
             var defaultStore = takesChosen
                 ? chosen!
                 : recorded
@@ -272,6 +278,13 @@ internal sealed class ProfileStoreTimeline
         if (i > 0 && _epochs[i - 1].Sources is not null
             && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
             yield return _epochs[i - 1].DocumentId;
+
+        // An upload also ends the run of rows that kept the chosen default after the upload before it.
+        for (var before = i - 2; _epochs[i].Sources is null && before >= 0 && _epochs[before].Sources is not null; before--)
+        {
+            if (_epochs[before].DiffersAsNewest)
+                yield return _epochs[before].DocumentId;
+        }
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { documentId };
         var pending = new Queue<string>([documentId]);

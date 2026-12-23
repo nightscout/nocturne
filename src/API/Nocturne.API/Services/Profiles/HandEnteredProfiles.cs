@@ -92,7 +92,6 @@ internal sealed class HandEnteredProfiles(
     IRawMmolProfileDetector rawMmol,
     Core.Contracts.Profiles.Resolvers.IActiveProfileResolver activeProfiles,
     ITempBasalRateReresolver tempBasalRates,
-    ILoopClosedLoopStamper closedLoop,
     TimeProvider time,
     IRecordChangePublisher? changes = null) : IHandEnteredProfiles
 {
@@ -238,7 +237,6 @@ internal sealed class HandEnteredProfiles(
                 Created(written.Sensitivity), Created(written.TargetRange),
             ]), CancellationToken.None);
         await tempBasalRates.AfterProfilesChangedAsync(CancellationToken.None);
-        await closedLoop.AfterLoopSettingsWrittenAsync([written.Settings.Timestamp], CancellationToken.None);
         return written.Settings;
     }
 
@@ -405,8 +403,9 @@ internal sealed class HandEnteredProfiles(
 
     /// <summary>
     /// The schedules a copy starts with, in the form the editor saves: times as HH:mm, and the earliest block,
-    /// which is in force before its start too, from midnight. A carb ratio or sensitivity schedule with a value
-    /// of 0 or less, which an app sends for one it does not have, is left out, so the copy says it is not set.
+    /// which is in force before its start too, from midnight. A carb ratio, sensitivity or target range schedule
+    /// with a value of 0 or less, which an app sends for one it does not have, is left out, so the copy says it is
+    /// not set.
     /// </summary>
     private static ProfileSchedules Copied(ProfileSchedules uploaded)
     {
@@ -431,12 +430,13 @@ internal sealed class HandEnteredProfiles(
             return entries;
         }
 
-        if (uploaded.TargetRange is { } targets)
+        var targets = uploaded.TargetRange is { } sent && sent.All(t => t.Low > 0 && t.High > 0) ? sent : null;
+        if (targets is not null)
             Normalize(
                 targets, e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time),
                 (e, time, seconds) => (e.Time, e.TimeAsSeconds) = (time, seconds));
         return new ProfileSchedules(
             Values(uploaded.Basal, aboveZero: false), Values(uploaded.CarbRatio, aboveZero: true),
-            Values(uploaded.Sensitivity, aboveZero: true), uploaded.TargetRange);
+            Values(uploaded.Sensitivity, aboveZero: true), targets);
     }
 }

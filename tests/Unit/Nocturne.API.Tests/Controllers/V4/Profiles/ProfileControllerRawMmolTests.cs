@@ -1,3 +1,7 @@
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -56,5 +60,55 @@ public class ProfileControllerRawMmolTests
             HandEnteredProfileTestDeps.App());
 
         (await controller.DismissRawMmolIsf(Guid.CreateVersion7())).Should().BeOfType<NotFoundResult>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APerson_CorrectsAScheduleOfAnUploadedProfile_OnlyWhileItIsListed(bool listed)
+    {
+        var id = Guid.CreateVersion7();
+        var detector = new Mock<IRawMmolProfileDetector>();
+        detector.Setup(d => d.DetectAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RawMmolSchedule { Id = listed ? id : Guid.CreateVersion7() }]);
+        var sensitivity = new Mock<ISensitivityScheduleRepository>();
+        sensitivity.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SensitivitySchedule { Id = id });
+        sensitivity.Setup(r => r.UpdateAsync(id, It.IsAny<SensitivitySchedule>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensitivitySchedule { Id = id });
+        var targets = new Mock<ITargetRangeScheduleRepository>();
+        targets.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new TargetRangeSchedule { Id = id });
+        targets.Setup(r => r.UpdateAsync(id, It.IsAny<TargetRangeSchedule>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeSchedule { Id = id });
+        var controller = new ProfileController(
+            Mock.Of<ITherapySettingsRepository>(),
+            Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ICarbRatioScheduleRepository>(),
+            sensitivity.Object,
+            targets.Object,
+            Mock.Of<IProfileProjectionService>(),
+            Mock.Of<IProfileDeletionService>(),
+            TempBasalTestDeps.NoReresolution(),
+            Mock.Of<ILoopClosedLoopStamper>(),
+            detector.Object,
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            new TestAuditActor { AuthType = nameof(AuthType.SessionCookie), TokenId = Guid.NewGuid() });
+
+        var corrected = new SensitivitySchedule();
+        var writes = new Func<Task>[]
+        {
+            () => controller.UpdateSensitivitySchedule(id, corrected),
+            () => controller.UpdateTargetRangeSchedule(id, new TargetRangeSchedule()),
+        };
+        foreach (var write in writes)
+        {
+            if (listed)
+                await write.Should().NotThrowAsync();
+            else
+                await write.Should().ThrowAsync<ConflictRefusedException>();
+        }
+
+        (corrected.AdditionalProperties?.ContainsKey(ProfileOrigins.CorrectedHereKey) ?? false).Should().Be(listed);
     }
 }

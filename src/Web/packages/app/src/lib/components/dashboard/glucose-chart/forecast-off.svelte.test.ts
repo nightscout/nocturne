@@ -68,11 +68,11 @@ describe("GlucoseChartCard with no forecast", () => {
       .element(
         note.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
-      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile\?name=Default$/));
   });
 
   it("says that the app that manages the profile did not send the setting, with a link to view it", async () => {
-    profile.inUse = { name: "Default", source: "Synced", enteredBy: "MyLife" };
+    profile.inUse = { name: "Default", source: "Synced", sourceName: "MyLife" };
     predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
     await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },

@@ -37,6 +37,8 @@ const ALLOWED_DIFFERENCES = {
 
 const sorted = (keys: Iterable<string>) => [...keys].sort();
 
+const HERE = { enteredHere: true, profileName: null } as const;
+
 describe("the app's and the bot's alert text", () => {
   it("names the same held facts", () => {
     expect(sorted(Object.keys(FACT_NAMES))).toEqual(sorted(KNOWN_FACTS));
@@ -87,7 +89,7 @@ describe("the app's and the bot's alert text", () => {
     expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
     expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
     for (const setting of settings) {
-      const copy = missingTherapySettingCopy(setting, ["*"], null);
+      const copy = missingTherapySettingCopy(setting, ["*"], HERE);
       expect(`Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`, setting).toBe(
         copy.forecastOff
       );
@@ -102,7 +104,7 @@ describe("the app's and the bot's alert text", () => {
     "words the forecast-off card as the app's notice to $reader for each missing setting",
     ({ granted, hasFullAccess }) => {
       for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-        const copy = missingTherapySettingCopy(setting, granted, null);
+        const copy = missingTherapySettingCopy(setting, granted, HERE);
         expect(copy.fix, setting).not.toBeNull();
         expect(
           forecastOffText(setting, {

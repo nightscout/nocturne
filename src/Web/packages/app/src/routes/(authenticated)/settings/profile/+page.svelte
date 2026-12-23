@@ -363,8 +363,8 @@
             <Alert.Title>
               {#if origin?.source === TherapySource.Imported}
                 Imported from Nightscout
-              {:else if relayedBy}
-                Managed by {relayedBy}
+              {:else if origin?.sourceName}
+                Managed by {origin.sourceName}
               {:else}
                 Managed by another app
               {/if}
@@ -374,9 +374,9 @@
                 {#if origin?.source === TherapySource.Imported}
                   You cannot change an imported profile in Nocturne. If an app manages these
                   settings, change them in the app. To change them here, copy the profile.
-                {:else if relayedBy}
-                  You cannot change this profile in Nocturne. Change these settings in {relayedBy}.
-                  To enter your own values here, copy the profile.
+                {:else if origin?.sourceName}
+                  You cannot change this profile in Nocturne. Change these settings in
+                  {origin.sourceName}. To enter your own values here, copy the profile.
                 {:else}
                   You cannot change this profile in Nocturne. Change these settings in the app that
                   sent them. To enter your own values here, copy the profile.

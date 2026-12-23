@@ -66,7 +66,7 @@ describe("COBPill with an unknown COB", () => {
   });
 
   it("says that the app that manages the profile did not send the carb ratio", async () => {
-    profile.inUse = { name: "Default", source: "Synced", enteredBy: "MyLife" };
+    profile.inUse = { name: "Default", source: "Synced", sourceName: "MyLife" };
     await render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
 
     await page.getByRole("button", { name: /COB/ }).click();

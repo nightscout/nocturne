@@ -97,7 +97,7 @@ describe("the guided page of a lasting item", () => {
   });
 
   it("names the app that manages the profile and did not send a setting, with a link to view it", async () => {
-    state.profileInUse = { name: "Default", source: "Synced", enteredBy: "MyLife" };
+    state.profileInUse = { name: "Default", source: "Synced", sourceName: "MyLife" };
     await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
 
     const gaps = page.getByTestId("therapy-setting-gaps");

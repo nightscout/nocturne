@@ -23,6 +23,12 @@ export interface ProfileManager {
   profileName: string | null;
 }
 
+/** A person entered the profile in use here, so they set its values here. */
+export interface EnteredHere {
+  enteredHere: true;
+  profileName: string | null;
+}
+
 /**
  * How a component learns who manages the profile: `activeProfileManager` in the app, which asks the
  * server. A component that the browser extension also renders takes it as a prop, because the
@@ -31,7 +37,7 @@ export interface ProfileManager {
 export type ProfileManagerReader = (
   settings: readonly MissingTherapySettingValue[],
   granted: readonly string[] | undefined
-) => ProfileManager | "nobody" | null | undefined;
+) => ProfileManager | EnteredHere | "nobody" | undefined;
 
 interface ProfileView {
   text: string;
@@ -63,7 +69,7 @@ export interface MissingTherapySettingCopy {
 export function missingTherapySettingCopy(
   setting: MissingTherapySettingValue,
   granted: readonly string[] | undefined,
-  manager: ProfileManager | "nobody" | null | undefined
+  manager: ProfileManager | EnteredHere | "nobody" | undefined
 ): MissingTherapySettingCopy {
   const words = missingSettingWords(setting);
   const scopes = granted ?? [];
@@ -71,7 +77,7 @@ export function missingTherapySettingCopy(
     if (manager === "nobody") {
       return { ...words, fix: enterProfile(scopes), managed: null, view: null };
     }
-    if (manager !== null) {
+    if (manager === undefined || !("enteredHere" in manager)) {
       return {
         ...words,
         fix: null,
@@ -80,7 +86,15 @@ export function missingTherapySettingCopy(
       };
     }
   }
-  return { ...words, fix: therapySettingFix(setting, scopes), managed: null, view: null };
+
+  const profileName =
+    typeof manager === "object" && "enteredHere" in manager ? manager.profileName : null;
+  return {
+    ...words,
+    fix: therapySettingFix(setting, scopes, profileName),
+    managed: null,
+    view: null,
+  };
 }
 
 type ProfileSetting = Exclude<
@@ -136,13 +150,13 @@ function enterProfile(granted: readonly string[]): TherapySettingFix | null {
 }
 
 function profileView(manager: ProfileManager | undefined): ProfileView {
+  return { text: readOnlyAdvice(manager), href: profileHref(manager?.profileName) };
+}
+
+/** The profile page, open on the profile in use, which a switch can make another than the default. */
+function profileHref(profileName: string | null | undefined): string {
   const profile = resolve("/(authenticated)/settings/profile");
-  return {
-    text: readOnlyAdvice(manager),
-    href: manager?.profileName
-      ? `${profile}?name=${encodeURIComponent(manager.profileName)}`
-      : profile,
-  };
+  return profileName ? `${profile}?name=${encodeURIComponent(profileName)}` : profile;
 }
 
 /**
@@ -189,11 +203,12 @@ function notSent(setting: ProfileSetting, { app, imported }: ProfileManager): st
  */
 function therapySettingFix(
   setting: MissingTherapySettingValue,
-  granted: readonly string[]
+  granted: readonly string[],
+  profileName: string | null
 ): TherapySettingFix | null {
   if (!satisfiesScope(granted, "therapy.readwrite")) return null;
 
-  const profile = resolve("/(authenticated)/settings/profile");
+  const profile = profileHref(profileName);
   const patient = resolve("/(authenticated)/settings/patient");
   switch (setting) {
     case "insulin_action_time":
@@ -231,7 +246,7 @@ export function missingSettingLabels(settings: readonly MissingTherapySettingVal
 export function missingSettingInfo(
   settings: readonly MissingTherapySettingValue[],
   granted: readonly string[] | undefined,
-  manager: ProfileManager | "nobody" | null | undefined
+  manager: ProfileManager | EnteredHere | "nobody" | undefined
 ): PillInfoItem[] {
   return settings.map((setting) => {
     const { label, fix, managed, view } = missingTherapySettingCopy(setting, granted, manager);

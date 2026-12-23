@@ -1,11 +1,13 @@
 import type { TherapyGlucoseField, WrongUnitRule } from "#lib/api/index.js";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { getUnitLabel } from "#lib/utils/formatting.js";
+import { getUnitLabel, type GlucoseUnits } from "#lib/utils/formatting.js";
 
 /** The note under a typed value that the server's checks read as a value in the other glucose unit. */
-export function wrongUnitWarning(rules: readonly WrongUnitRule[], field: TherapyGlucoseField) {
+export function wrongUnitWarning(
+  rules: readonly WrongUnitRule[],
+  field: TherapyGlucoseField,
+  units: GlucoseUnits
+) {
   return (value: number): string | undefined => {
-    const units = glucoseUnits.current;
     const flagged = rules.some(
       (r) =>
         r.field === field &&

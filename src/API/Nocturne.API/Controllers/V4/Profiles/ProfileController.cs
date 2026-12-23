@@ -410,10 +410,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     private void RefusePersonsEdit(V4RecordBase? written, V4RecordBase? stored)
     {
-        if (_audit.GrantId() is null
-            || Enum.TryParse<AuthType>(_audit.AuthType, out var credential) && SessionCredentials.IsSession(credential)
-            || written?.DataSource == DataSources.ManualEntry
-            || stored?.DataSource == DataSources.ManualEntry)
+        if (IsPersonsEdit(written, stored))
             throw new ConflictRefusedException(
                 "This record belongs to a therapy profile. Change a profile that was entered by hand with the edit endpoint. A profile that an app uploaded cannot be changed here.");
     }
@@ -425,9 +422,25 @@ public class ProfileController : ControllerBase, IWriteScopedController
     private async Task RefusePersonsEditUnlessRawMmolAsync(
         Guid id, V4RecordBase written, V4RecordBase? stored, CancellationToken ct)
     {
+        if (!IsPersonsEdit(written, stored))
+            return;
         if ((await _rawMmol.DetectAsync(ct)).All(listed => listed.Id != id))
+            RefusePersonsEditOf(written, stored);
+        (written.AdditionalProperties ??= [])[ProfileOrigins.CorrectedHereKey] = true;
+    }
+
+    /// <summary><see cref="RefusePersonsEdit"/> for a write of a stored row; one that is not stored is not found.</summary>
+    private void RefusePersonsEditOf(V4RecordBase? written, V4RecordBase? stored)
+    {
+        if (stored is not null)
             RefusePersonsEdit(written, stored);
     }
+
+    private bool IsPersonsEdit(V4RecordBase? written, V4RecordBase? stored) =>
+        _audit.GrantId() is null
+        || Enum.TryParse<AuthType>(_audit.AuthType, out var credential) && SessionCredentials.IsSession(credential)
+        || written?.DataSource == DataSources.ManualEntry
+        || stored?.DataSource == DataSources.ManualEntry;
 
     #endregion
 
@@ -633,7 +646,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
-        RefusePersonsEdit(model, stored);
+        RefusePersonsEditOf(model, stored);
         model.DocumentDefaultProfile = stored?.DocumentDefaultProfile;
         var move = stored is null ? null : await _moves.BeforeWriteAsync(stored, model.Timestamp, ct);
         TherapySettings updated;
@@ -669,7 +682,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     public async Task<ActionResult> DeleteTherapySettings(Guid id, CancellationToken ct = default)
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
-        RefusePersonsEdit(null, stored);
+        RefusePersonsEditOf(null, stored);
         try
         {
             await _therapyRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -754,7 +767,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var stored = await _basalRepo.GetByIdAsync(id, ct);
-        RefusePersonsEdit(model, stored);
+        RefusePersonsEditOf(model, stored);
         BasalSchedule updated;
         try
         {
@@ -784,7 +797,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     public async Task<ActionResult> DeleteBasalSchedule(Guid id, CancellationToken ct = default)
     {
         var stored = await _basalRepo.GetByIdAsync(id, ct);
-        RefusePersonsEdit(null, stored);
+        RefusePersonsEditOf(null, stored);
         try
         {
             await _basalRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -867,7 +880,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         CancellationToken ct = default
     )
     {
-        RefusePersonsEdit(model, await _carbRatioRepo.GetByIdAsync(id, ct));
+        RefusePersonsEditOf(model, await _carbRatioRepo.GetByIdAsync(id, ct));
         try
         {
             var updated = await _carbRatioRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -889,7 +902,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteCarbRatioSchedule(Guid id, CancellationToken ct = default)
     {
-        RefusePersonsEdit(null, await _carbRatioRepo.GetByIdAsync(id, ct));
+        RefusePersonsEditOf(null, await _carbRatioRepo.GetByIdAsync(id, ct));
         try
         {
             await _carbRatioRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -1000,7 +1013,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         CancellationToken ct = default
     )
     {
-        RefusePersonsEdit(null, await _sensitivityRepo.GetByIdAsync(id, ct));
+        RefusePersonsEditOf(null, await _sensitivityRepo.GetByIdAsync(id, ct));
         try
         {
             await _sensitivityRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -1111,7 +1124,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         CancellationToken ct = default
     )
     {
-        RefusePersonsEdit(null, await _targetRangeRepo.GetByIdAsync(id, ct));
+        RefusePersonsEditOf(null, await _targetRangeRepo.GetByIdAsync(id, ct));
         try
         {
             await _targetRangeRepo.DeleteAsync(id, WriteOrigin.Live, ct);

@@ -48,9 +48,6 @@ public sealed class ProfileInUse
     /// </summary>
     public TherapySource Source { get; set; }
 
-    /// <summary>The source that wrote the profile, when it recorded one.</summary>
-    public string? DataSource { get; set; }
-
-    /// <inheritdoc cref="TherapySettings.EnteredBy"/>
-    public string? EnteredBy { get; set; }
+    /// <inheritdoc cref="ProfileOrigin.SourceName"/>
+    public string? SourceName { get; set; }
 }

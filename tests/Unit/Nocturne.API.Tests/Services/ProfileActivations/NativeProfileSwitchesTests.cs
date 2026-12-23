@@ -74,7 +74,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         origins.Setup(o => o.OfAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, CancellationToken _) => new ProfileOrigin
             {
-                ProfileName = name, Source = _sources.GetValueOrDefault(name, TherapySource.None),
+                ProfileName = name, Source = _sources.GetValueOrDefault(name).Source, SourceName = _sources.GetValueOrDefault(name).App,
             });
 
         var stores = new ProfileStoreTimelineSource(_therapy.Object);
@@ -335,14 +335,9 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.RecordedProfileChanged.Should().BeFalse();
     }
 
-    private readonly Dictionary<string, TherapySource> _sources = [];
+    private readonly Dictionary<string, (TherapySource Source, string? App)> _sources = [];
 
-    private void StoredProfile(string name, TherapySource source, string? dataSource = null, string? enteredBy = null)
-    {
-        _sources[name] = source;
-        _therapy.Setup(r => r.GetActiveAtAsync(name, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TherapySettings { ProfileName = name, DataSource = dataSource, EnteredBy = enteredBy });
-    }
+    private void StoredProfile(string name, TherapySource source, string? app = null) => _sources[name] = (source, app);
 
     [Fact]
     public async Task TheStatusNamesTheProfileAnActiveSwitchReadsAndTheAppThatManagesIt()
@@ -353,7 +348,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             new ProfileStoreRow("document", true, "Rhys", T0.AddDays(-1), false),
         ];
         StoredProfile("Default", TherapySource.Entered);
-        StoredProfile("Rhys", TherapySource.Synced, DataSources.MyLifeConnector, "MyLife");
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
         await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
             dataSource: DataSources.MyLifeConnector);
 
@@ -363,8 +358,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         {
             Name = "Rhys",
             Source = TherapySource.Synced,
-            DataSource = DataSources.MyLifeConnector,
-            EnteredBy = "MyLife",
+            SourceName = "MyLife",
         });
     }
 
@@ -376,26 +370,15 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             new ProfileStoreRow("replaced", true, "Rhys", T0.AddDays(-2), false),
             new ProfileStoreRow("newest", true, "Default", T0.AddDays(-1), true),
         ];
-        StoredProfile("Default", TherapySource.Synced, enteredBy: "Loop");
-        StoredProfile("Rhys", TherapySource.Synced, DataSources.MyLifeConnector, "MyLife");
+        StoredProfile("Default", TherapySource.Synced, "Loop");
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
         await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
             dataSource: DataSources.MyLifeConnector);
 
         var status = await _native.GetStatusAsync(default);
 
         status.Active!.BaseProfileName.Should().Be("Rhys");
-        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse { Name = "Default", Source = TherapySource.Synced, EnteredBy = "Loop" });
-    }
-
-    [Fact]
-    public async Task AProfileWhoseOnlyVersionStartsLaterIsReadFromThatVersion()
-    {
-        _storeIndex = [new ProfileStoreRow("document", true, "Pump", T0.AddMinutes(5), true)];
-        _therapy.Setup(r => r.GetByProfileNameAsync("Pump", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new TherapySettings { ProfileName = "Pump", Timestamp = T0.AddMinutes(5), EnteredBy = "Loop" }]);
-
-        (await _native.GetStatusAsync(default)).ProfileInUse
-            .Should().BeEquivalentTo(new ProfileInUse { Name = "Pump", EnteredBy = "Loop" });
+        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse { Name = "Default", Source = TherapySource.Synced, SourceName = "Loop" });
     }
 
     [Fact]

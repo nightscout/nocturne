@@ -22,8 +22,9 @@
   import type { Icon } from "@lucide/svelte";
   import ScheduleView from "./ScheduleView.svelte";
   import ScheduleEditor from "./ScheduleEditor.svelte";
-  import { editProfile } from "#lib/api/generated/profiles.generated.remote.js";
+  import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
   import { TherapyGlucoseField, type WrongUnitRule } from "#lib/api/index.js";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
@@ -46,9 +47,24 @@
      */
     versionId?: string;
     wrongUnitRules?: WrongUnitRule[];
+    /**
+     * Another schedule of the profile is open: each save makes a new version, so only one is edited
+     * at a time
+     */
+    locked?: boolean;
+    /** Told when the editor opens and closes */
+    onediting?: (editing: boolean) => void;
   }
 
-  let { kind, profileName, entries, versionId, wrongUnitRules = [] }: Props = $props();
+  let {
+    kind,
+    profileName,
+    entries,
+    versionId,
+    wrongUnitRules = [],
+    locked = false,
+    onediting,
+  }: Props = $props();
 
   interface Look {
     title: string;
@@ -130,18 +146,26 @@
     glucose
       ? wrongUnitWarning(
           wrongUnitRules,
-          kind === "sensitivity" ? TherapyGlucoseField.Sensitivity : TherapyGlucoseField.Target
+          kind === "sensitivity" ? TherapyGlucoseField.Sensitivity : TherapyGlucoseField.Target,
+          units
         )
       : undefined
   );
 
   function edit() {
-    if (versionId) editing = { units: glucoseUnits.current, versionId };
+    if (!versionId) return;
+    editing = { units: glucoseUnits.current, versionId };
+    onediting?.(true);
+  }
+
+  function close() {
+    editing = null;
+    onediting?.(false);
   }
 
   async function save(typed: Entry[]) {
     if (!editing) return;
-    await editProfile({
+    const change = {
       profileName,
       versionId: editing.versionId,
       glucoseUnits: editing.units,
@@ -150,8 +174,15 @@
           ? { time: e.time ?? "", low: e.low, high: e.high }
           : { time: e.time ?? "", value: e.value }
       ),
-    });
-    editing = null;
+    };
+    try {
+      await editProfile(change);
+    } catch (err) {
+      // The refusal tells the person to check the values, so the page has to hold the ones stored now.
+      if (errorStatus(err) === 409) void getProfileSummary(undefined).refresh();
+      throw err;
+    }
+    close();
   }
 </script>
 
@@ -164,7 +195,8 @@
     </Alert.Description>
   </Alert.Root>
   <p class="text-xs text-muted-foreground">
-    The new values apply from now. Earlier dates keep the values they had.
+    The new values apply from now. Earlier dates keep the values they had. A profile switch that
+    runs now keeps its own values until it ends.
   </p>
 {/snippet}
 
@@ -183,7 +215,7 @@
     {warning}
     {note}
     {save}
-    cancel={() => (editing = null)}
+    cancel={close}
     saveErrorMessage={look.saveError}
   />
 {:else if entries.length > 0}
@@ -198,7 +230,13 @@
   >
     {#snippet actions()}
       {#if versionId}
-        <Button variant="ghost" size="sm" aria-label="Edit {look.title}" onclick={edit}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Edit {look.title}"
+          disabled={locked}
+          onclick={edit}
+        >
           <Pencil class="mr-1 h-4 w-4" />
           Edit
         </Button>
@@ -229,6 +267,6 @@
     </CardContent>
   </Card>
   {#snippet add()}
-    <Button variant="outline" size="sm" onclick={edit}>{look.add}</Button>
+    <Button variant="outline" size="sm" disabled={locked} onclick={edit}>{look.add}</Button>
   {/snippet}
 {/if}

@@ -42,10 +42,12 @@ const CANNOT_SET: [string, readonly string[] | undefined][] = [
   ["a reader whose scopes are unknown", undefined],
 ];
 
+const HERE = { enteredHere: true, profileName: null } as const;
+
 describe("missingTherapySettingCopy", () => {
   describe.each(CANNOT_SET)("for %s", (_reader, granted) => {
     it.each(SETTINGS)("names %s and gives no instruction or link", (setting) => {
-      const copy = missingTherapySettingCopy(setting, granted, null);
+      const copy = missingTherapySettingCopy(setting, granted, HERE);
 
       expect(copy.label).toMatch(/^No /);
       expect(copy.forecastOff).toMatch(/^Forecast off: no .+ set\.$/);
@@ -55,10 +57,18 @@ describe("missingTherapySettingCopy", () => {
     });
   });
 
-  it.each(SETTINGS)("names %s the same for every reader", (setting) => {
-    const { label, forecastOff } = missingTherapySettingCopy(setting, OWNER, null);
+  it("opens the profile in use, which a switch can make another than the default", () => {
+    const manager = { enteredHere: true, profileName: "Weekend" } as const;
 
-    expect(missingTherapySettingCopy(setting, undefined, null)).toMatchObject({
+    expect(
+      missingTherapySettingCopy(MissingTherapySetting.CarbRatio, OWNER, manager).fix?.href
+    ).toBe("/settings/profile?name=Weekend");
+  });
+
+  it.each(SETTINGS)("names %s the same for every reader", (setting) => {
+    const { label, forecastOff } = missingTherapySettingCopy(setting, OWNER, HERE);
+
+    expect(missingTherapySettingCopy(setting, undefined, HERE)).toMatchObject({
       label,
       forecastOff,
     });
@@ -72,12 +82,12 @@ describe("missingTherapySettingCopy", () => {
     [MissingTherapySetting.BasalSchedule, "/settings/profile"],
     [MissingTherapySetting.Targets, "/settings/profile"],
   ])("sends an owner who misses %s to %s", (setting, href) => {
-    expect(missingTherapySettingCopy(setting, OWNER, null).fix?.href).toBe(href);
+    expect(missingTherapySettingCopy(setting, OWNER, HERE).fix?.href).toBe(href);
   });
 
   it("sends a therapy writer without full access to the patient record for the insulin", () => {
     expect(
-      missingTherapySettingCopy(MissingTherapySetting.InsulinActionTime, THERAPY_WRITER, null).fix
+      missingTherapySettingCopy(MissingTherapySetting.InsulinActionTime, THERAPY_WRITER, HERE).fix
     ).toEqual({
       help: "Set a rapid-acting insulin and its action time in the patient record.",
       href: "/settings/patient",
@@ -87,10 +97,10 @@ describe("missingTherapySettingCopy", () => {
   it.each(SETTINGS.filter((s) => s !== MissingTherapySetting.InsulinActionTime))(
     "tells a therapy writer the same as an owner about %s",
     (setting) => {
-      const { fix } = missingTherapySettingCopy(setting, THERAPY_WRITER, null);
+      const { fix } = missingTherapySettingCopy(setting, THERAPY_WRITER, HERE);
 
       expect(fix).not.toBeNull();
-      expect(fix).toEqual(missingTherapySettingCopy(setting, OWNER, null).fix);
+      expect(fix).toEqual(missingTherapySettingCopy(setting, OWNER, HERE).fix);
     }
   );
 });
@@ -179,7 +189,7 @@ describe("missingTherapySettingCopy for a profile that another app manages", () 
   });
 
   it.each(OTHER_SETTINGS)("still says where to set %s, held outside the profile", (setting) => {
-    const here = missingTherapySettingCopy(setting, OWNER, null);
+    const here = missingTherapySettingCopy(setting, OWNER, HERE);
 
     expect(here.fix).not.toBeNull();
     expect(missingTherapySettingCopy(setting, OWNER, GLOOKO)).toEqual(here);
@@ -205,8 +215,8 @@ describe("the texts wuchale extracts", () => {
 
   it.each(SETTINGS)("hold every sentence about %s whole", (setting) => {
     const cases = [
-      missingTherapySettingCopy(setting, OWNER, null),
-      missingTherapySettingCopy(setting, THERAPY_WRITER, null),
+      missingTherapySettingCopy(setting, OWNER, HERE),
+      missingTherapySettingCopy(setting, THERAPY_WRITER, HERE),
       missingTherapySettingCopy(setting, OWNER, { app: "{0}", imported: false, profileName: null }),
       missingTherapySettingCopy(setting, OWNER, UNNAMED),
       missingTherapySettingCopy(setting, OWNER, IMPORTED),
@@ -233,14 +243,14 @@ describe("the lists of missing settings", () => {
   });
 
   it("gives a pill the instruction only for a reader who can follow it", () => {
-    expect(missingSettingInfo(settings, OWNER, null)).toEqual([
+    expect(missingSettingInfo(settings, OWNER, HERE)).toEqual([
       {
         label: "No insulin action time",
         value: "Set a rapid-acting insulin and its action time in Devices.",
       },
       { label: "No carb ratio", value: "Set a carb ratio in the therapy profile." },
     ]);
-    expect(missingSettingInfo(settings, ["therapy.read"], null)).toEqual([
+    expect(missingSettingInfo(settings, ["therapy.read"], HERE)).toEqual([
       { label: "No insulin action time", value: "" },
       { label: "No carb ratio", value: "" },
     ]);

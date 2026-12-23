@@ -172,17 +172,8 @@ public sealed class NativeProfileSwitches
     private async Task<ProfileInUse> ProfileInUseAsync(DateTime now, CancellationToken ct)
     {
         var name = await _profiles.GetProfileNameAsync(now.ToMills(), ct);
-        // Before a profile's first version the resolvers read its newest, so this does too.
-        var settings = await _therapySettings.GetActiveAtAsync(name, now, ct)
-            ?? (await _therapySettings.GetByProfileNameAsync(name, ct)).MaxBy(s => s.Timestamp);
-
-        return new ProfileInUse
-        {
-            Name = name,
-            Source = (await _origins.OfAsync(name, ct)).Source,
-            DataSource = settings?.DataSource,
-            EnteredBy = settings?.EnteredBy,
-        };
+        var origin = await _origins.OfAsync(name, ct);
+        return new ProfileInUse { Name = name, Source = origin.Source, SourceName = origin.SourceName };
     }
 
     private async Task<NativeProfileSwitchResult> RecordAsync(
