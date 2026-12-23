@@ -72,6 +72,60 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
             new { cob = 4.5, foods = new[] { new { name = "bread", carbs = 10 } }, othercorrection = 0 })).Should().BeTrue();
     }
 
+    /// <summary>A calculation is stored through V4 before its dose, and names no group. The dose names it.</summary>
+    [Theory]
+    [InlineData("meal")]
+    [InlineData("bolus")]
+    [InlineData("bulk")]
+    [InlineData("edited bolus")]
+    public async Task A_calculation_that_a_v4_dose_names_is_served_with_it(string write)
+    {
+        async Task<JsonNode> SendAsync(HttpMethod method, string path, object body)
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+            var response = await AuthenticatedClient.SendAsync(request);
+            var answer = await response.Content.ReadAsStringAsync();
+            response.IsSuccessStatusCode.Should().BeTrue(answer);
+            return JsonNode.Parse(answer)!;
+        }
+
+        var calculation = (await SendAsync(HttpMethod.Post, "/api/v4/insulin/calculations", new
+        {
+            timestamp = At, carbInput = 30, bloodGlucoseInput = 180, dataSource = "a-v4-client",
+        }))["id"]!.GetValue<Guid>();
+        (await ReadAsync("/api/v1/treatments.json?count=10")).Should().ContainSingle("no dose names it yet");
+        object Dose(Guid? named) => new { timestamp = At, insulin = 2, bolusCalculationId = named, dataSource = "a-v4-client" };
+
+        switch (write)
+        {
+            case "meal":
+                await SendAsync(HttpMethod.Post, "/api/v4/nutrition/meals", new
+                {
+                    timestamp = At, insulin = 2, carbs = 30, bolusCalculationId = calculation, dataSource = "a-v4-client",
+                });
+                break;
+            case "bolus":
+                await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses", Dose(calculation));
+                break;
+            case "bulk":
+                await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses/bulk", new[] { Dose(calculation) });
+                break;
+            default:
+                var bolus = (await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses", Dose(null)))["id"]!.GetValue<Guid>();
+                (await ReadAsync("/api/v1/treatments.json?count=10")).Should().HaveCount(2);
+                await SendAsync(HttpMethod.Put, $"/api/v4/insulin/boluses/{bolus}", Dose(calculation));
+                break;
+        }
+
+        foreach (var path in new[] { "/api/v1/treatments.json?count=10", "/api/v3/treatments" })
+        {
+            var served = (await ReadAsync(path)).Should().ContainSingle(path).Subject;
+            served["insulin"]!.GetValue<double>().Should().Be(2);
+            if (write == "meal")
+                served["carbs"]!.GetValue<double>().Should().Be(30);
+        }
+    }
+
     private async Task<Guid> V4IdAsync(string route) =>
         (await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v4/{route}"))
             .GetProperty("data").EnumerateArray().Single().GetProperty("id").GetGuid();
@@ -186,8 +240,8 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         dose["identifier"]!.GetValue<string>().Should().Be(created["_id"]!.GetValue<string>());
         dose["insulin"]!.GetValue<double>().Should().Be(1.1);
         dose["CR"].Should().BeNull();
-        var tombstone = changed.Single(t => t["isValid"]?.GetValue<bool>() == false);
-        tombstone["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
+        var tombstone = changed.Single(t =>
+            t["isValid"]?.GetValue<bool>() == false && t["identifier"]!.GetValue<string>() == MongoObjectId.FromGuid(calculation));
         tombstone["carbs"].Should().BeNull();
     }
 
