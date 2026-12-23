@@ -1361,6 +1361,43 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
     };
 
+    /// <summary>The copy left serves the dose under the id it had, and AAPS would invalidate its own dose on a delete.</summary>
+    [Fact]
+    public async Task A_dose_still_served_under_its_id_after_a_copy_is_deleted_is_not_sent_as_deleted()
+    {
+        var pumps = Dose("Correction Bolus", Pump);
+        var key = pumps.Id!;
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key })));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Relay), pumps]);
+
+        _sent.Should().NotContain(s => s.Action == "delete");
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The document is named by the copy stored first and shows the pump's, and both go.</summary>
+    [Fact]
+    public async Task A_third_copy_left_by_v4_withdrawals_before_a_late_event_is_created()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await using (var db = await _contexts.CreateAsync())
+                await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
+            var third = V4Bolus(null);
+            third.DataSource = ThirdPump;
+            await V4Boluses().CreateAsync(third, WriteOrigin.Live);
+            await V4Boluses().WithdrawBySyncIdentifierAsync(Relay, "sync", WriteOrigin.Live);
+            await V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Relay), Dose("Correction Bolus", Pump)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>A V4 withdrawal tells no legacy client, so the late event is the one to create the copy reads show.</summary>
     [Fact]
     public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()
