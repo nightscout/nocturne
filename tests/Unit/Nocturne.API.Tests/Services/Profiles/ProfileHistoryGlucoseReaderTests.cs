@@ -94,13 +94,14 @@ public class ProfileHistoryGlucoseReaderTests
     [Theory]
     [InlineData(1, null)]
     [InlineData(5, null)]
-    [InlineData(5.1, 16)]
+    [InlineData(5.3, null)]
+    [InlineData(5.4, 17)]
     [InlineData(7, 21)]
     [InlineData(14, 42)]
     [InlineData(20, 60)]
     [InlineData(90, 5 * 60)]
     [InlineData(365, 19 * 60)]
-    public async Task TheShortestGapIsABucketRoundedUp_WhereABucketIsLongerThanTheRuleOfTheReadings(
+    public async Task TheShortestGapIsABucketRoundedUp_WhereABucketIsAMinuteLongerThanTheRuleOfTheReadings(
         double days, int? expected)
     {
         (await ShortestGapAsync(days, Every5(0, 60))).Should().Be(expected);
@@ -116,12 +117,62 @@ public class ProfileHistoryGlucoseReaderTests
     }
 
     [Fact]
-    public async Task TheShortestGapIsNamedWhereOnlyAnEarlierSensorHasGapsShorterThanABucket()
+    public async Task AOneMinuteSensorWithReadingsAFewSecondsEarlyNamesNoShortestGapInADay()
     {
-        double[] oneMinuteThenFive = [.. Enumerable.Range(0, 30).Select(i => (double)i), .. Every5(34, 134)];
+        double[] every59Seconds = [.. Enumerable.Range(0, 60).Select(i => i * 59 / 60.0)];
 
-        (await ShortestGapAsync(3, Every5(0, 134))).Should().BeNull();
-        (await ShortestGapAsync(3, oneMinuteThenFive)).Should().Be(9);
+        (await ShortestGapAsync(1, every59Seconds)).Should().BeNull();
+    }
+
+    /// <summary>Buckets of 9 minutes, where only the one-minute stretch has gaps a bucket hides.</summary>
+    [Theory]
+    [InlineData(5, 9)]
+    [InlineData(10, 11)]
+    [InlineData(10.5, 11)]
+    [InlineData(15, 16)]
+    [InlineData(16, 9)]
+    public async Task TheShortestGapIsPastTheLongestIntervalThatIsNoGap_OneMinuteThenFive(double interval, int expected)
+    {
+        double[] minutes =
+        [
+            .. Enumerable.Range(0, 30).Select(i => (double)i),
+            .. Every5(34, 84),
+            .. Every5(84 + interval, 134 + interval),
+        ];
+
+        (await ShortestGapAsync(3, minutes)).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(7, 15, 21)]
+    [InlineData(7, 30, 31)]
+    [InlineData(7, 45, 46)]
+    [InlineData(14, 30, 42)]
+    [InlineData(14, 45, 46)]
+    public async Task TheShortestGapIsPastTheLongestIntervalThatIsNoGap_FiveMinutesThenFifteen(
+        double days, double interval, int expected)
+    {
+        double[] every15 = [.. Enumerable.Range(0, 9).Select(i => i * 15.0)];
+        double[] minutes =
+        [
+            .. Every5(0, 60),
+            .. every15.Select(m => 75 + m),
+            .. every15.Select(m => 195 + interval + m),
+        ];
+
+        (await ShortestGapAsync(days, minutes)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task OneReadingNamesNoShortestGap()
+    {
+        (await ShortestGapAsync(90, [0])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TwoCloseReadingsAreJudgedByTheirOwnRuleAndNotByThatOfTheNextReading()
+    {
+        (await ShortestGapAsync(3, [0, 1])).Should().BeNull();
     }
 
     [Fact]

@@ -192,8 +192,9 @@ public class GlucoseTrace
     /// <summary>
     /// The length from which every gap in the readings is marked by <see cref="GlucoseTracePoint.StartsRun"/>,
     /// where the buckets are long enough to hide a shorter gap: a bucket's length in minutes, rounded up to
-    /// a whole minute below an hour, a whole hour below a day, and a whole day above it. Null when no gap is
-    /// too short to be marked, or there are no readings.
+    /// a whole minute below an hour, a whole hour below a day, and a whole day above it. It is longer where
+    /// the readings have an interval of at least a bucket that is no gap for their sensor. Null when the
+    /// buckets can hide less than a minute of gap, or there are fewer than two readings.
     /// </summary>
     public int? ShortestGapMinutes { get; set; }
 }

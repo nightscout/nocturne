@@ -52,12 +52,26 @@ public sealed class ProfileHistoryGlucoseReader(
                 }),
         ];
 
-        var widthMinutes = width / (double)TimeSpan.MillisecondsPerMinute;
-        return new GlucoseTrace
-        {
-            Points = points,
-            ShortestGapMinutes = widthMinutes > runs.ShortestLimitMinutes ? RoundUpToUnit(widthMinutes) : null,
-        };
+        return new GlucoseTrace { Points = points, ShortestGapMinutes = ShortestGap(readings, runs, width) };
+    }
+
+    /// <summary><see cref="GlucoseTrace.ShortestGapMinutes"/> for buckets of <paramref name="width"/> milliseconds.</summary>
+    /// <remarks>
+    /// Each stretch is judged by its own sensor's limit, so an interval longer than a bucket is no gap where
+    /// a slower sensor missed a reading. The length named is past the longest such interval.
+    /// </remarks>
+    private static int? ShortestGap(List<SensorGlucose> readings, GlucoseRuns runs, long width)
+    {
+        const double minute = TimeSpan.MillisecondsPerMinute;
+        if (!(width / minute - runs.ShortestLimitMinutes >= 1))
+            return null;
+
+        var longestUnmarked = Enumerable.Range(1, readings.Count - 1)
+            .Where(i => !runs.Starts[i])
+            .Select(i => readings[i].Mills - readings[i - 1].Mills)
+            .DefaultIfEmpty()
+            .Max();
+        return RoundUpToUnit(longestUnmarked >= width ? Math.Floor(longestUnmarked / minute) + 1 : width / minute);
     }
 
     private static int RoundUpToUnit(double minutes)
