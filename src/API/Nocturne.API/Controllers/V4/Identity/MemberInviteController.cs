@@ -841,7 +841,6 @@ public class MemberInviteController : ControllerBase
     /// </summary>
     [HttpGet("members/{id:guid}/effective-permissions")]
     [RequireScope(Scope.SharingManage)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

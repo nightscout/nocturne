@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -13,14 +15,18 @@ public interface IRefreshTokenService
     /// <param name="ipAddress">Client IP address</param>
     /// <param name="loginCodeId">The login code the session was redeemed from, which its rotation
     /// chain carries; null for a session the subject signed in for.</param>
+    /// <param name="proof">What the sign-in proved the subject with
+    /// (<see cref="IFirstPartyTokenRepository.CreateAsync"/>).</param>
     /// <returns>Plain refresh token string (only returned once)</returns>
+    /// <exception cref="SignInProofEndedException">Part of <paramref name="proof"/> is gone.</exception>
     Task<string> CreateRefreshTokenAsync(
         Guid subjectId,
         string? oidcSessionId = null,
         string? deviceDescription = null,
         string? ipAddress = null,
         string? userAgent = null,
-        Guid? loginCodeId = null);
+        Guid? loginCodeId = null,
+        SignInProof? proof = null);
 
     /// <summary>
     /// Validate a refresh token and return its owner if valid
@@ -84,12 +90,15 @@ public interface IRefreshTokenService
     Task<int> RevokeSessionForSubjectAsync(Guid subjectId, string sessionId, string reason);
 
     /// <summary>
-    /// Revoke every session of a subject except the given one (log out everywhere else).
+    /// Revoke every session of a subject except the given one, and stop trusting every device except the calling
+    /// one (log out everywhere else), as one step.
     /// </summary>
     /// <param name="currentSessionId">Session key to keep</param>
+    /// <param name="trustedDeviceToken">The trusted-device token the caller presents, whose device stays trusted.
+    /// With none, or one that names no device of the subject, every device is removed.</param>
     /// <param name="reason">Reason for revocation</param>
-    /// <returns>Number of tokens revoked</returns>
-    Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason);
+    Task<EndedElsewhere> EndOthersForSubjectAsync(
+        Guid subjectId, string currentSessionId, string? trustedDeviceToken, string reason);
 
     /// <summary>Revoke every session of a subject.</summary>
     /// <param name="reason">Reason for revocation</param>
