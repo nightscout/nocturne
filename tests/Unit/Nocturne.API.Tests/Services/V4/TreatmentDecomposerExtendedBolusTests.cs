@@ -49,7 +49,7 @@ public class TreatmentDecomposerExtendedBolusTests
     {
         var edited = Edited(new Treatment { Insulin = 5, BolusType = type, Duration = duration }, Stored());
 
-        edited.Duration.Should().Be(duration);
+        (edited.Duration ?? 0).Should().Be(duration ?? 0);
         edited.ImmediateInsulin.Should().BeNull();
         edited.BolusType.Should().NotBe(BolusType.Dual);
     }

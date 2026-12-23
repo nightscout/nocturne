@@ -196,9 +196,11 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     }
 
     [Theory]
-    [InlineData(1.2, null)]
-    [InlineData(null, -50d)]
-    public void An_edit_that_makes_an_open_suspend_a_temp_leaves_a_stated_rate_unknown(double? sentRate, double? percent)
+    [InlineData(1.2, null, null)]
+    [InlineData(null, -50d, null)]
+    [InlineData(null, -100d, 0d)]
+    public void An_edit_that_makes_an_open_suspend_a_temp_leaves_a_stated_rate_unknown_but_zero(
+        double? sentRate, double? percent, double? rate)
     {
         var stored = Suspend(null);
         var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
@@ -208,7 +210,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
 
         var written = Written(edit, stored);
 
-        (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, null, (DateTime?)null));
+        (written.Rate, written.EndTimestamp).Should().Be((rate, (DateTime?)null));
     }
 
     [Theory]

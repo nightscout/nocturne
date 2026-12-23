@@ -898,7 +898,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var rate = treatment.Rate is 0d ? null : treatment.Rate;
             if (treatment.Percent is { } percent)
-                (model.Rate, model.ScheduledRate, model.Percent) = Relative(rate, percent);
+                (model.Rate, model.ScheduledRate, model.Percent) = Relative(rate ?? (percent <= -100 ? 0 : null), percent);
             else if (rate is not null)
                 model.Rate = rate;
         }
