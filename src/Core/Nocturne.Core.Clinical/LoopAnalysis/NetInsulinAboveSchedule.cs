@@ -29,6 +29,8 @@ public enum NetInsulinOrigin
     /// except where the baseline is scaled by an override the pump schedule does not carry.
     /// </summary>
     Inferred,
+
+    /// <summary>Boluses the person gave, and what an extended bolus delivered as a temp basal gave above the schedule.</summary>
     ManualBolus,
 }
 
@@ -56,6 +58,17 @@ public readonly record struct BasalPiece(
     long Start, long End, double? Delivered, double? Scheduled, NetInsulinOrigin? Origin)
 {
     public bool HasDelta => Delivered.HasValue && Scheduled.HasValue;
+
+    /// <summary>
+    /// The part of <see cref="Delivered"/> that is bolus insulin, U/h, by the rule of <see cref="DeliveredPieceSplit"/>:
+    /// what an extended bolus gave above the schedule, and none where no schedule is known.
+    /// </summary>
+    public double Bolus => Origin == NetInsulinOrigin.ManualBolus && HasDelta
+        ? Math.Max(0, Delivered!.Value - Scheduled!.Value)
+        : 0;
+
+    /// <summary><see cref="Delivered"/> without its <see cref="Bolus"/>.</summary>
+    public double? Basal => Delivered - Bolus;
 }
 
 /// <summary>What the pump's records say about basal delivery over a window.</summary>
@@ -93,6 +106,7 @@ public sealed class NetInsulinAboveSchedule
     private readonly BasalPiece[] _pieces;
     private readonly InsulinDose[] _doses;
     private readonly InsulinDose[] _given;
+    private readonly long[] _extendedBolusStarts;
 
     /// <param name="delivered">Non-overlapping; see <see cref="DeliveredFromSeries"/>.</param>
     /// <param name="scheduled">Non-overlapping; see <see cref="ScheduledBasal.Segments"/>.</param>
@@ -101,23 +115,81 @@ public sealed class NetInsulinAboveSchedule
     /// The insulin of the doses at the times it was given, with an extended bolus in its parts
     /// (<see cref="BolusDelivery"/>), which <see cref="Over"/> sums; null when every dose was given at once.
     /// </param>
+    /// <param name="temps">
+    /// The clipped temp basals behind <paramref name="delivered"/>, for <see cref="ExtendedBolusStarts"/>; null when
+    /// the caller does not read it.
+    /// </param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
         IEnumerable<InsulinDose> doses,
-        IEnumerable<InsulinDose>? given = null)
+        IEnumerable<InsulinDose>? given = null,
+        IEnumerable<TempBasal>? temps = null)
     {
         _pieces = [.. Merge(
             [.. delivered.Where(d => d.End > d.Start).OrderBy(d => d.Start)],
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
         _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
+        _extendedBolusStarts = StartsOf(temps ?? []);
     }
 
     public IReadOnlyList<BasalPiece> Pieces => _pieces;
 
     /// <summary>Doses with insulin, each whole at its start, by time.</summary>
     public IReadOnlyList<InsulinDose> Doses => _doses;
+
+    /// <summary>
+    /// When each extended bolus delivered as a temp basal began to give bolus insulin, once per bolus however many
+    /// pieces it runs in. Its insulin is in <see cref="Pieces"/>, so it is not among <see cref="Doses"/>.
+    /// </summary>
+    public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
+
+    /// <remarks>
+    /// Records of different streams that start within <see cref="StatisticsService.MirrorSkewTolerance"/> of each other
+    /// are copies of one bolus, of which clipping can leave a piece at either end. Two of one stream are two boluses.
+    /// </remarks>
+    private long[] StartsOf(IEnumerable<TempBasal> temps)
+    {
+        var records = temps
+            .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value))
+            .GroupBy(t => (t.Id, t.RecordStartMills, Stream: StatisticsService.TempBasalStreamKey(t)))
+            .Select(pieces => (Record: pieces.Key, Start: pieces.Min(t => t.StartMills)))
+            .OrderBy(r => r.Record.RecordStartMills);
+
+        var boluses = new List<(long RecordStart, HashSet<string> Streams, long Start)>();
+        foreach (var (record, start) in records)
+        {
+            var copied = -1;
+            for (var i = boluses.Count - 1;
+                i >= 0 && record.RecordStartMills - boluses[i].RecordStart <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
+                i--)
+            {
+                if (!boluses[i].Streams.Contains(record.Stream))
+                    copied = i;
+            }
+            if (copied < 0)
+            {
+                boluses.Add((record.RecordStartMills, [record.Stream], start));
+                continue;
+            }
+
+            boluses[copied].Streams.Add(record.Stream);
+            boluses[copied] = boluses[copied] with { Start = Math.Min(boluses[copied].Start, start) };
+        }
+
+        return [.. boluses.Select(b => b.Start).Order()];
+    }
+
+    private bool GaveBolus(long start, long end)
+    {
+        for (var i = SortedSearch.FirstEndingAfter(_pieces, start, static p => p.End); i < _pieces.Length && _pieces[i].Start < end; i++)
+        {
+            if (_pieces[i].Bolus > 0)
+                return true;
+        }
+        return false;
+    }
 
     public NetInsulin Over(long start, long end)
     {
@@ -133,11 +205,12 @@ public sealed class NetInsulinAboveSchedule
             if (ms <= 0)
                 continue;
             covered += ms;
-            var units = (piece.Delivered!.Value - piece.Scheduled!.Value) * ms / LocalSlotBinning.HourMs;
+            var units = (piece.Basal!.Value - piece.Scheduled!.Value) * ms / LocalSlotBinning.HourMs;
+            manualBolus += piece.Bolus * ms / LocalSlotBinning.HourMs;
             switch (piece.Origin)
             {
                 case NetInsulinOrigin.AlgorithmTemp: algorithm += units; break;
-                case NetInsulinOrigin.ManualTemp: manualTemp += units; break;
+                case NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus: manualTemp += units; break;
                 case NetInsulinOrigin.Suspend: suspend += units; break;
                 default: inferred += units; break;
             }
@@ -158,6 +231,7 @@ public sealed class NetInsulinAboveSchedule
     {
         BasalDeliveryOrigin.Algorithm => NetInsulinOrigin.AlgorithmTemp,
         BasalDeliveryOrigin.Manual => NetInsulinOrigin.ManualTemp,
+        BasalDeliveryOrigin.ExtendedBolus => NetInsulinOrigin.ManualBolus,
         BasalDeliveryOrigin.Suspended => NetInsulinOrigin.Suspend,
         _ => NetInsulinOrigin.Inferred,
     };

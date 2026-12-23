@@ -107,13 +107,13 @@ This bulk-overwrites the application's global commands to match Nocturne's manif
 
 To use `/bg` inside a Discord server (DMs work without this), invite the bot with the
 `bot` and `applications.commands` scopes. The quickest path: as a linked user, open
-**My settings > Discord** in Nocturne and use **Open Discord invite**, which
+**My settings > Chat accounts** in Nocturne and use **Open Discord invite**, which
 builds the correct OAuth2 URL for you.
 
 ## 7. Account linking from the web (optional)
 
 Users can always link by running `/connect` in Discord. If you also want the in-app **Link
-my Discord account** button (**My settings > Discord**), enable Discord OAuth2:
+my Discord account** button (**My settings > Chat accounts**), enable Discord OAuth2:
 
 1. In the Developer Portal, open **OAuth2** and copy the **Client Secret**.
 2. Add this redirect URL under **OAuth2 > Redirects**:

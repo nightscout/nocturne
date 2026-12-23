@@ -7,7 +7,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { COBPillData } from "#lib/types/status-pills.js";
 import COBPill from "./COBPill.svelte";
 
-const SET_HERE = { name: "Default", isExternallyManaged: false };
+const SET_HERE = { name: "Default", source: "Entered" };
 const profile = vi.hoisted(() => ({ inUse: undefined as object | undefined }));
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
@@ -66,12 +66,16 @@ describe("COBPill with an unknown COB", () => {
   });
 
   it("says that the app that manages the profile did not send the carb ratio", async () => {
-    profile.inUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    profile.inUse = { name: "Default", source: "Synced", sourceName: "MyLife" };
     await render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
 
     await page.getByRole("button", { name: /COB/ }).click();
     await expect
-      .element(page.getByText("MyLife manages this profile and did not send a carb ratio."))
+      .element(
+        page.getByText(
+          "MyLife manages this profile and did not send a carb ratio. Set the value in MyLife, or copy the profile to set it in Nocturne."
+        )
+      )
       .toBeVisible();
     expect(page.getByText(/^Set a carb ratio/).elements()).toHaveLength(0);
   });
