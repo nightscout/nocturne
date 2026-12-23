@@ -76,8 +76,8 @@ export function insulinCategoryDescriptions(): Record<InsulinCategory, string> {
     [InsulinCategory.RapidActing]: "Examples: Humalog, NovoRapid, Fiasp",
     [InsulinCategory.ShortActing]: "Examples: Humulin R, Actrapid",
     [InsulinCategory.IntermediateActing]: "Examples: Humulin N, Insulatard",
-    [InsulinCategory.LongActing]: "Examples: Lantus, Levemir, Tresiba",
-    [InsulinCategory.UltraLongActing]: "Example: Toujeo",
+    [InsulinCategory.LongActing]: "Examples: Lantus, Levemir",
+    [InsulinCategory.UltraLongActing]: "Examples: Tresiba, Toujeo",
     [InsulinCategory.Premixed]: "Examples: NovoMix 30, Humalog Mix",
   };
 }
