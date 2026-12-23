@@ -1004,9 +1004,10 @@ public class GlookoConnectorService
     ///     <paramref name="carbs"/>, so no dose is stored twice, and the next sync tries again.
     /// </summary>
     /// <remarks>
-    ///     The carbs go first. Their old id can be made only while the bolus row still has its old amount. They
-    ///     take the new id also when the run does not sync carbs, as they would otherwise be stored again once
-    ///     it does.
+    ///     The carbs go first, while the bolus row still has the old amount that their id follows from. When the store
+    ///     then fails on the boluses, the next sync finds the carbs under the new id and changes the bolus alone.
+    ///     The carbs change whichever of the two types the run syncs, as they would otherwise be stored again when the
+    ///     other type is turned on.
     /// </remarks>
     /// <param name="window">The raw times the answer holds every bolus between, or null when it may lack some.</param>
     /// <returns>Whether the store took every change. A failure is recorded as a failed publish.</returns>
@@ -1042,7 +1043,6 @@ public class GlookoConnectorService
             var changed = GlookoChangedDoses.Find(
                 answer.Doses, read, writesBoluses: !context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses),
                 boluses, carbs, storedBoluses, storedCarbs);
-            GlookoChangedDoses.PublishOntoStoredRows(changed.Kept);
             ids = changed.Boluses.Select(change => change.Record.SyncIdentifier!)
                 .Concat(changed.Carbs.Select(change => change.Record.SyncIdentifier!))
                 .ToHashSet(StringComparer.Ordinal);
