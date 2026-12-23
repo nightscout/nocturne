@@ -130,6 +130,24 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task The_calendar_says_that_all_the_readings_of_a_day_are_excluded()
+    {
+        var noon = new DateTimeOffset(_now.UtcDateTime.Date.AddDays(-10).AddHours(12), TimeSpan.Zero);
+        var entries = Enumerable.Range(0, Kept)
+            .Select(i => new { type = "sgv", sgv = FalseLow, date = noon.AddMinutes(5 * i).ToUnixTimeMilliseconds() }).ToArray();
+        (await _owner.PostAsJsonAsync("/api/v1/entries", entries)).EnsureSuccessStatusCode();
+        // The span reaches into the day before, which has no reading.
+        await ExcludeAsync(noon.AddDays(-1), noon.AddHours(2));
+
+        var path = $"/api/v4/statistics/punch-card?startDate={noon.AddDays(-1):yyyy-MM-dd}&endDate={noon:yyyy-MM-dd}";
+        var days = (await GetAsync(path)).GetProperty("months").EnumerateArray()
+            .SelectMany(m => m.GetProperty("days").EnumerateArray()).OrderBy(d => d.GetProperty("date").GetString()).ToList();
+
+        days.Select(d => d.GetProperty("totalReadings").GetInt32()).Should().Equal(0, 0);
+        days.Select(d => d.GetProperty("hasOnlyExcludedReadings").GetBoolean()).Should().Equal(false, true);
+    }
+
+    [Fact]
     public async Task Posted_readings_leave_out_those_in_excluded_time()
     {
         var posted = Enumerable.Range(1, 2 * Kept)

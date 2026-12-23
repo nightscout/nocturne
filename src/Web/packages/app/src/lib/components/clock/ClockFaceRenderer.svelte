@@ -17,10 +17,11 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
-  import { elementName } from "#lib/clock-builder/labels.svelte.js";
+  import { shortElementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
+    backgroundImageUrl,
     buildCustomCssString,
     buildStyleString,
     clockBackgroundStyle,
@@ -30,6 +31,7 @@
     isFilledByGlucose,
     getFontClass,
     getFontWeightClass,
+    isBackgroundChart,
   } from "#lib/clock-builder/index.js";
   import { faceUnits, renderClockElementValue } from "#lib/components/clock/element-value.js";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
@@ -116,10 +118,6 @@
     )
   );
 
-  function isBackgroundChart(element: ClockElement): boolean {
-    return element.type === "chart" && (element.chartConfig?.asBackground ?? false);
-  }
-
   const backgroundChart = $derived.by(() => {
     const rows = config?.rows ?? [];
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
@@ -133,8 +131,9 @@
   const filled = $derived(isFilledByGlucose(config?.settings, faceStatus));
   const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
+  const hasImage = $derived(backgroundImageUrl(config?.settings) !== undefined);
   const overlayOpacity = $derived(
-    config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
+    hasImage ? (100 - (config.settings?.backgroundOpacity ?? 100)) / 100 : 0
   );
 
   // Screensaver bouncing state
@@ -287,7 +286,7 @@
     class="leading-none italic opacity-60"
     style={buildStyleString(element, faceStatus, scale, filled)}
   >
-    {info ? elementName(info.type) : element.type}
+    {info ? shortElementName(info.type) : element.type}
   </span>
 {/snippet}
 
@@ -363,7 +362,7 @@
     </span>
   {/if}
   <!-- Background overlay for image opacity -->
-  {#if config?.settings?.backgroundImage}
+  {#if hasImage}
     <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>
   {/if}
 

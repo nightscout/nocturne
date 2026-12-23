@@ -60,7 +60,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await using var scope = OpenScope();
         var configuration = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
         await configuration.SaveConfigurationAsync(
-            Connector, JsonSerializer.SerializeToDocument(new { enabled = false, url = _upstream.Url, writeBackEnabled = true }));
+            Connector, JsonSerializer.SerializeToDocument(new { enabled = true, url = _upstream.Url, writeBackEnabled = true }));
         await configuration.SaveSecretsAsync(Connector, new() { ["apiSecret"] = NightscoutContainer.ApiSecret }, null, null);
     }
 
@@ -289,7 +289,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             services, new HttpClient(), publisher.Object, Mock.Of<IRetryDelayStrategy>());
         var config = await services.GetRequiredService<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>()
             .LoadForTenantAsync(CancellationToken.None);
-        config.Enabled = true;
         var now = DateTime.UtcNow;
         var result = await connector.SyncDataAsync(
             new SyncRequest

@@ -48,6 +48,7 @@ public class ValidatorColumnCapTests
         ["Notification"] = ["InAppNotification"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
         ["CompleteTrackerInstance"] = ["TrackerInstance"],
+        ["CorrectTrackerInstance"] = ["TrackerInstance"],
         ["ApplyPreset"] = ["TrackerInstance"],
         ["NotificationThreshold"] = ["TrackerNotificationThreshold"],
         ["ConnectorFoodEntryImport"] = ["ConnectorFoodEntry"],
