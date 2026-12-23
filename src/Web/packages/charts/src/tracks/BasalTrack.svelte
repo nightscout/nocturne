@@ -92,18 +92,14 @@
 
     // Add closing points so curveStepAfter renders the last step of each segment.
     // Without this, a segment with a single point (e.g. a temp basal immediately
-    // followed by a suspended period) produces no visible area.
+    // followed by a suspended period) produces no visible area. The last one holds to the
+    // end of the series.
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       const lastPoint = seg.points[seg.points.length - 1];
-      const nextSegFirstPoint = segments[i + 1]?.points[0];
+      const end = segments[i + 1]?.points[0].timestamp ?? ctx.view.basalUntil;
 
-      if (nextSegFirstPoint && lastPoint.timestamp !== nextSegFirstPoint.timestamp) {
-        seg.points.push({
-          ...lastPoint,
-          timestamp: nextSegFirstPoint.timestamp,
-        });
-      }
+      if (end > (lastPoint.timestamp ?? 0)) seg.points.push({ ...lastPoint, timestamp: end });
     }
 
     return segments.filter((segment) => segment.origin !== BasalDeliveryOrigin.Unknown);

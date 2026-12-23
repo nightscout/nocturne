@@ -278,6 +278,8 @@ export interface ChartDataView {
   readonly hasScheduledBasal: boolean;
   /** Where the basal track has no rate to draw. */
   readonly basalGaps: BasalGap[];
+  /** Where the last rate of the basal series ends, in Unix milliseconds: the end of the window, or now when that is earlier. */
+  readonly basalUntil: number;
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
@@ -452,9 +454,13 @@ export function createChartDataView(
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
+  // The last point of the series holds to here.
+  const basalUntil = $derived(Math.min(displayDateRange.to.getTime(), source.nowMinute));
+
   // A run that ends where no schedule covers the next point gets a closing point at
-  // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
-  // only towards a following point in the same defined run.
+  // that time, and the last run one where the series ends, as BasalTrack does for its
+  // delivery runs: curveStepAfter draws a step only towards a following point in the
+  // same defined run.
   const scheduledBasalData = $derived.by(() => {
     const points: ScheduledBasalPoint[] = [];
     for (const d of basalData) {
@@ -464,15 +470,18 @@ export function createChartDataView(
       }
       points.push({ timestamp: d.timestamp, rate: d.scheduledRate });
     }
+    const last = points[points.length - 1];
+    if (last?.rate != null && basalUntil > (last.timestamp ?? 0)) {
+      points.push({ timestamp: basalUntil, rate: last.rate });
+    }
     return points;
   });
   const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
   const basalGaps = $derived.by((): BasalGap[] => {
-    const until = Math.min(displayDateRange.to.getTime(), source.nowMinute);
     return basalData.flatMap((d, i) => {
       if (d.rate != null) return [];
       const start = d.timestamp ?? 0;
-      const end = basalData[i + 1]?.timestamp ?? until;
+      const end = basalData[i + 1]?.timestamp ?? basalUntil;
       return end > start ? [dateSpan(start, end)] : [];
     });
   });
@@ -851,6 +860,9 @@ export function createChartDataView(
     },
     get basalGaps() {
       return basalGaps;
+    },
+    get basalUntil() {
+      return basalUntil;
     },
     get maxIOB() {
       return maxIOB;

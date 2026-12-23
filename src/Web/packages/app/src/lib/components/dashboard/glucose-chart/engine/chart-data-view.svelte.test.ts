@@ -218,6 +218,7 @@ describe("createStaticChartView", () => {
       { timestamp: at(30), rate: 0.8 },
       { timestamp: at(30), rate: undefined },
       { timestamp: at(60), rate: 1.2 },
+      { timestamp: TO, rate: 1.2 },
     ]);
     expect(engine.hasScheduledBasal).toBe(true);
   });
@@ -238,6 +239,34 @@ describe("createStaticChartView", () => {
       { timestamp: at(30), rate: 0.8 },
       { timestamp: at(60), rate: 0.8 },
     ]);
+  });
+
+  it.each([
+    ["the window's end", undefined, TO],
+    ["the window's end when now is after it", TO + MINUTE, TO],
+    ["now when that is before the window's end", at(45), at(45)],
+  ])("holds the last scheduled rate to %s", (_, now, until) => {
+    const engine = engineFor(
+      { basalSeries: [{ timestamp: at(0), rate: 0.8, scheduledRate: 0.8 }] },
+      undefined,
+      now
+    );
+
+    expect(engine.basalUntil).toBe(until);
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: until, rate: 0.8 },
+    ]);
+  });
+
+  it("does not close a last scheduled rate that starts after now", () => {
+    const engine = engineFor(
+      { basalSeries: [{ timestamp: at(30), rate: 0.8, scheduledRate: 0.8 }] },
+      undefined,
+      at(20)
+    );
+
+    expect(engine.scheduledBasalData).toEqual([{ timestamp: at(30), rate: 0.8 }]);
   });
 
   it("has no scheduled basal line when no point has a schedule", () => {
