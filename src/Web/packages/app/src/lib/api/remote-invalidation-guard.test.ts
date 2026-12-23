@@ -101,6 +101,17 @@ const UNCALLED: { reason: string; functions: string[] }[] = [
   },
   {
     reason:
+      "the attribute is on `V4CrudControllerBase.Restore`, which also serves the controllers whose records the entry dialog restores",
+    functions: [
+      "bolusCalculations.generated.remote#restore",
+      "calibrations.generated.remote#restore",
+      "meterGlucoses.generated.remote#restore",
+      "sensorGlucoses.generated.remote#restore",
+      "tempBasals.generated.remote#restore",
+    ],
+  },
+  {
+    reason:
       "the attribute is on `V4ReadOnlyControllerBase.GetAll`, which also serves controllers the app calls",
     functions: [
       "basalInjections.generated.remote#getAll",
