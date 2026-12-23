@@ -8,9 +8,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <summary>
     /// Clears the source of the state spans, live and deleted, that an import stored under the name of their uploader:
     /// the <c>enteredBy</c> or <c>app</c> of a treatment, or the <c>enteredBy</c> of an activity. That name says who
-    /// entered the record, not who sent it, so the Nightscout connector never claimed the span and no edit or delete
-    /// upstream reached it. With no source the connector claims it (<see cref="StoredDataSourceExtensions"/>), as it
-    /// does the spans <see cref="ClearNightscoutSourceOnImportedStateSpans"/> cleared.
+    /// entered the record, not who sent it, but it kept the Nightscout connector from claiming the span, so a pull that
+    /// finds what to edit or delete by source passed it over. With no source the connector's next publish of the span
+    /// claims it (<see cref="StoredDataSourceExtensions"/>), as it does the spans
+    /// <see cref="ClearNightscoutSourceOnImportedStateSpans"/> cleared.
     /// </summary>
     /// <remarks>
     /// <para>
