@@ -25,10 +25,17 @@
     hourLabel,
     bgText,
   } from "#lib/utils/formatting.js";
-  import { glucoseAxisMax, highestGlucose, type GlucoseThresholds } from "@nocturne/charts/core";
+  import {
+    glucoseAxisMax,
+    highestGlucose,
+    loneRunPoints,
+    withRunBreaks,
+    type GlucoseThresholds,
+  } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import { closeRoundedEnds, stepRuns } from "./step-runs.js";
+  import { DOT_RADIUS, drawnPointAt, tracePoints } from "./trace-runs.js";
   import {
     DAY_MS,
     attributeUnit,
@@ -141,7 +148,12 @@
 
   const sensitivityScheduled = $derived(stepPoints(lanes?.sensitivity));
   const sensitivityLoop = $derived(
-    (lanes?.loop ?? []).map((p) => ({ t: p.mills ?? 0, v: p.sensitivity ?? 0 }))
+    (lanes?.loop ?? []).map((p) => ({
+      t: p.mills ?? 0,
+      time: new Date(p.mills ?? 0),
+      v: p.sensitivity ?? 0,
+      startsRun: p.startsRun,
+    }))
   );
   const sensitivityDomain = $derived(
     domain(
@@ -172,14 +184,8 @@
     )
   );
 
-  const trace = $derived(
-    (glucose ?? []).map((p) => ({
-      t: p.mills ?? 0,
-      v: p.average ?? 0,
-      low: p.min ?? 0,
-      high: p.max ?? 0,
-    }))
-  );
+  const trace = $derived(tracePoints(glucose));
+  const drawnTrace = $derived(withRunBreaks(trace));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -235,11 +241,14 @@
 
   let plot = $state<HTMLDivElement | null>(null);
   let hoverAt = $state<number | null>(null);
+  /** How far from a dot's middle the pointer is still on it. */
+  let dotReachMs = $state(0);
 
   function onPointerMove(event: PointerEvent) {
     if (!plot) return;
     const box = plot.getBoundingClientRect();
     const fraction = (event.clientX - box.left) / box.width;
+    dotReachMs = (DOT_RADIUS / box.width) * (to - from);
     hoverAt = fraction >= 0 && fraction <= 1 ? from + fraction * (to - from) : null;
   }
 
@@ -282,14 +291,7 @@
         }
         case "sensitivity": {
           const sensitivity = stepAt(lanes?.sensitivity, at);
-          const loop = (lanes?.loop ?? []).reduce<{ mills?: number; sensitivity?: number } | null>(
-            (nearest, p) =>
-              Math.abs((p.mills ?? 0) - at) < Math.abs((nearest?.mills ?? Infinity) - at)
-                ? p
-                : nearest,
-            null
-          );
-          const near = loop && Math.abs((loop.mills ?? 0) - at) <= 10 * 60_000 ? loop : null;
+          const loop = drawnPointAt(sensitivityLoop, at, dotReachMs);
           const unit = attributeUnit(ProfileAttribute.Sensitivity);
           return {
             key,
@@ -297,7 +299,7 @@
             value: sensitivity
               ? `${attributeValue(ProfileAttribute.Sensitivity, sensitivity.value)} ${unit}`
               : null,
-            detail: near ? `${bgText(near.sensitivity ?? 0)} ${unit} from the loop` : null,
+            detail: loop ? `${bgText(loop.v)} ${unit} from the loop` : null,
           };
         }
         case "carbRatio": {
@@ -322,16 +324,13 @@
           };
         }
         case "glucose": {
-          let value: string | null = null;
-          if (trace.length > 0) {
-            const nearest = trace.reduce((a, b) =>
-              Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a
-            );
-            const bucket = trace.length > 1 ? trace[1].t - trace[0].t : 0;
-            if (Math.abs(nearest.t - at) <= Math.max(bucket, 5 * 60_000))
-              value = `${bgText(nearest.v)} ${bgLabel()}`;
-          }
-          return { key, label: "Glucose", value, detail: null };
+          const average = drawnPointAt(trace, at, dotReachMs);
+          return {
+            key,
+            label: "Glucose",
+            value: average ? `${bgText(average.v)} ${bgLabel()}` : null,
+            detail: null,
+          };
         }
       }
     });
@@ -417,7 +416,12 @@
           xDomain={stageWindow}
           yDomain={sensitivityDomain}
           lines={[
-            { key: "loop", points: sensitivityLoop, class: "stroke-insulin stroke-1" },
+            {
+              key: "loop",
+              points: withRunBreaks(sensitivityLoop),
+              dots: { points: loneRunPoints(sensitivityLoop), class: "fill-insulin" },
+              class: "stroke-insulin stroke-1",
+            },
             {
               key: "scheduled",
               points: sensitivityScheduled,
@@ -469,7 +473,7 @@
     {/if}
 
     {#if !hidden.has("glucose") && glucose !== null}
-      {#if trace.length > 1 && glucoseMax !== null}
+      {#if trace.length > 0 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
           unit={bgLabel()}
@@ -490,14 +494,18 @@
               : []),
             {
               key: "spread",
-              points: trace,
+              points: drawnTrace,
               class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
           ]}
           lines={[
             {
               key: "average",
-              points: trace,
+              points: drawnTrace,
+              dots: {
+                points: loneRunPoints(trace),
+                class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
+              },
               class: thresholds
                 ? "stroke-glucose-in-range stroke-2"
                 : "stroke-muted-foreground stroke-2",
@@ -505,7 +513,7 @@
           ]}
           axisFormat={(v) => bgText(v)}
         />
-      {:else if trace.length <= 1}
+      {:else if trace.length === 0}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">
           No glucose readings in this time.
         </p>

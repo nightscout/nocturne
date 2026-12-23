@@ -1,4 +1,5 @@
 using System.Globalization;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -181,6 +182,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 Mills = cycle.Mills,
                 SensitivityRatio = cycle.SensitivityRatio.Value,
                 Sensitivity = ScaledRounding.Round(sensitivity[step].Value / cycle.SensitivityRatio.Value, ValueDigits),
+                StartsRun = points.Count > 0 && cycle.Mills - points[^1].Mills > LoopHealthCalculator.LoopGapMs,
             });
         }
 
