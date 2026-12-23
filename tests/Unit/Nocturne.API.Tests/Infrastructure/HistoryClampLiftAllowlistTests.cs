@@ -74,8 +74,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansKeyedOrEndingPastClampAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansAroundPastClampAsync",
         // The same fold reads the pump suspends and resumes around an uploaded one.
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetDecomposedTimelineAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetFirstDecomposedAfterAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetKeyedTimelineAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetFirstKeyedAfterAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetByLegacyIdsPastClampAsync",
         // A keyed upsert finds the row its key holds even when the clamp hides it, since the unique index spans
         // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and

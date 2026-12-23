@@ -100,6 +100,33 @@ public class TempBasalMapperTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void ASuspend_IsStoredWithNoRateAndNoPercent_WhateverTheWriteCarries()
+    {
+        TempBasal Sent(TempBasalOrigin origin, TempBasalOriginEvidence evidence) => new()
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
+            Rate = 1.2,
+            Percent = 20,
+            RateFromSchedule = true,
+            Origin = origin,
+            OriginEvidence = evidence,
+        };
+        void DeliversNothing(TempBasalEntity stored) =>
+            (stored.Origin, stored.Rate, stored.Percent, stored.RateFromSchedule).Should().Be(("Suspended", 0d, null, false));
+
+        var entity = TempBasalMapper.ToEntity(Sent(TempBasalOrigin.Suspended, TempBasalOriginEvidence.Reported));
+        DeliversNothing(entity);
+
+        // The stored statement holds against an upload that only defaults to another origin.
+        TempBasalMapper.UpdateEntity(entity, Sent(TempBasalOrigin.Manual, TempBasalOriginEvidence.Uploader));
+        DeliversNothing(entity);
+
+        TempBasalMapper.UpdateEntity(entity, Sent(TempBasalOrigin.Manual, TempBasalOriginEvidence.Reported));
+        (entity.Origin, entity.Rate, entity.Percent).Should().Be(("Manual", 1.2, 20d));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void ToEntity_EmptyGuid_GeneratesNewId()
     {
         var model = new TempBasal { StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime, Rate = 1.0 };
@@ -374,7 +401,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = stored, ApsSnapshotId = snapshotId,
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = stored,
+            ApsSnapshotId = snapshotId,
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal
@@ -397,7 +428,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = "Snapshot", ApsSnapshotId = Guid.NewGuid(),
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = "Snapshot",
+            ApsSnapshotId = Guid.NewGuid(),
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal

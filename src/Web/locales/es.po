@@ -451,6 +451,7 @@ msgstr "Última actualización: 21 de febrero de 2026"
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
+#: src/lib/components/status-pills/PumpValuePill.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/lib/utils/data-source-display.svelte.ts
@@ -2431,9 +2432,8 @@ msgstr "Alimento"
 msgid "Connector health and data metrics"
 msgstr "Estado del conector y métricas de datos"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Syncing..."
-msgstr "<0/> Sincronizando..."
+#~ msgid "<0/> Syncing..."
+#~ msgstr "<0/> Sincronizando..."
 
 #~ msgid "BackingOff"
 #~ msgstr "En espera"
@@ -2441,14 +2441,12 @@ msgstr "<0/> Sincronizando..."
 #~ msgid "<0/> Backing Off"
 #~ msgstr "<0/> En espera"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Healthy"
 msgstr "<0/> Correcto"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Disabled"
-msgstr "<0/> Desactivado"
+#~ msgid "<0/> Disabled"
+#~ msgstr "<0/> Desactivado"
 
 #~ msgid "Unreachable"
 #~ msgstr "Inaccesible"
@@ -2456,9 +2454,8 @@ msgstr "<0/> Desactivado"
 #~ msgid "Offline"
 #~ msgstr "Sin conexión"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Offline"
-msgstr "<0/> Sin conexión"
+#~ msgid "<0/> Offline"
+#~ msgstr "<0/> Sin conexión"
 
 #, python-brace-format
 #~ msgid "Recent data only (last {0} days)."
@@ -15209,13 +15206,11 @@ msgstr "Visitar GitHub"
 #~ msgid "Check the documentation for environment variable configuration."
 #~ msgstr "Consulta la documentación para configurar las variables de entorno."
 
-#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-msgid "Healthy"
-msgstr "Correcto"
+#~ msgid "Healthy"
+#~ msgstr "Correcto"
 
-#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-msgid "Unhealthy"
-msgstr "Con problemas"
+#~ msgid "Unhealthy"
+#~ msgstr "Con problemas"
 
 #~ msgid "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 #~ msgstr "Eliminar la configuración de este conector. Será necesario configurarlo de nuevo para reanudar la sincronización."
@@ -15966,9 +15961,8 @@ msgstr "Modo salvapantallas (rebote)"
 msgid "This connector is not currently enabled, but historical data from previous syncs is still stored. Enable the connector in your server configuration to resume syncing, or delete the data below."
 msgstr "Este conector no está habilitado actualmente, pero los datos históricos de sincronizaciones anteriores siguen almacenados. Habilita el conector en la configuración del servidor para reanudar la sincronización o elimina los datos de abajo."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "This connector is not currently running, but data from previous syncs is still stored. You can delete this data below."
-msgstr "Este conector no se está ejecutando actualmente, pero los datos de sincronizaciones anteriores siguen almacenados. Puedes eliminar esos datos abajo."
+#~ msgid "This connector is not currently running, but data from previous syncs is still stored. You can delete this data below."
+#~ msgstr "Este conector no se está ejecutando actualmente, pero los datos de sincronizaciones anteriores siguen almacenados. Puedes eliminar esos datos abajo."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Last successful sync"
@@ -15978,9 +15972,8 @@ msgstr "Última sincronización correcta"
 msgid "Last sync attempt"
 msgstr "Último intento de sincronización"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "This connector is not currently running or cannot be reached. Check your server configuration and logs."
-msgstr "Este conector no se está ejecutando actualmente o no se puede acceder a él. Comprueba la configuración y los registros del servidor."
+#~ msgid "This connector is not currently running or cannot be reached. Check your server configuration and logs."
+#~ msgstr "Este conector no se está ejecutando actualmente o no se puede acceder a él. Comprueba la configuración y los registros del servidor."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Download food data from MyFitnessPal for the date range above, without creating treatments. Useful for populating your food database."
@@ -33790,17 +33783,14 @@ msgstr "Eliminar y permitir la reimportación"
 msgid "Delete all data"
 msgstr "Eliminar todos los datos"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Backing off"
-msgstr "<0/> En espera antes de reintentar"
+#~ msgid "<0/> Backing off"
+#~ msgstr "<0/> En espera antes de reintentar"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Connector not running"
-msgstr "El conector no está en ejecución"
+#~ msgid "Connector not running"
+#~ msgstr "El conector no está en ejecución"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Connector offline"
-msgstr "Conector sin conexión"
+#~ msgid "Connector offline"
+#~ msgstr "Conector sin conexión"
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "<0/> Sync now"
@@ -59527,9 +59517,8 @@ msgstr "Los ajustes que dejes en blanco quedarán sin configurar. La insulina ac
 msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor."
 msgstr "La sincronización funciona, pero la fuente no envía lecturas de glucemia. Asegúrate de que la función de compartir datos esté activada en la aplicación de tu sensor."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> No new readings"
-msgstr "<0/> No hay lecturas nuevas"
+#~ msgid "<0/> No new readings"
+#~ msgstr "<0/> No hay lecturas nuevas"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "No new readings"
@@ -61383,21 +61372,17 @@ msgstr "Consolidar hidratos de carbono de las comidas"
 msgid "Combine multiple carb entries from the same meal"
 msgstr "Combinar varias entradas de hidratos de carbono de una misma comida"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Consolidate temp basals"
-msgstr "Consolidar basales temporales"
+#~ msgid "Consolidate temp basals"
+#~ msgstr "Consolidar basales temporales"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Combine consecutive temporary basal segments"
-msgstr "Combinar segmentos consecutivos de basal temporal"
+#~ msgid "Combine consecutive temporary basal segments"
+#~ msgstr "Combinar segmentos consecutivos de basal temporal"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Temp basal window"
-msgstr "Intervalo de basal temporal"
+#~ msgid "Temp basal window"
+#~ msgstr "Intervalo de basal temporal"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Time window in minutes for consolidating temp basals"
-msgstr "Intervalo de tiempo en minutos para consolidar basales temporales"
+#~ msgid "Time window in minutes for consolidating temp basals"
+#~ msgstr "Intervalo de tiempo en minutos para consolidar basales temporales"
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "App platform"
@@ -67904,4 +67889,53 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "This connector has no records from the last 24 hours."
+msgstr ""
+
+#. 0: program.name
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "Nocturne could not read a rate in the basal program \"{0}\" and did not update it. The last version that Nocturne could read stays in use."
+msgstr ""
+
+#. 0: program.name
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "Nocturne could not read a rate in the basal program \"{0}\" and has no earlier version of it. There is no basal rate for this program."
+msgstr ""
+
+#: src/lib/components/status-pills/PumpValuePill.svelte
+msgid "Last report"
+msgstr ""
+
+#. 0: state; 1: age
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "{0}, {1}"
+msgstr ""
+
+#: src/lib/utils/extended-bolus-text.svelte.ts
+msgid "Counted as given all at once, because its details are not known. The IOB can be too high or too low."
+msgstr ""
+
+#. 0: extendedBolusCountedWholeText()
+#: src/lib/components/reports/RetrospectiveStats.svelte
+msgid "Extended bolus: {0}"
+msgstr ""
+
+#: src/lib/components/status-pills/IOBPill.svelte
+msgid "Extended bolus"
+msgstr ""
+
+#: src/lib/components/alerts/alert-labels.svelte.ts
+msgid "Loop suspension"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop suspended"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop not suspended"
 msgstr ""

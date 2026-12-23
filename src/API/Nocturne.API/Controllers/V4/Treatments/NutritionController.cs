@@ -217,6 +217,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             BolusType = request.BolusType,
             Kind = BolusKind.Manual,
             Duration = request.Duration,
+            ImmediateInsulin = request.ImmediateInsulin,
             SyncIdentifier = request.SyncIdentifier,
             InsulinType = request.InsulinType,
             BolusCalculationId = request.BolusCalculationId,

@@ -57,8 +57,7 @@ public static class ExerciseAdjustments
     /// <paramref name="openEnd"/>.
     /// </summary>
     /// <remarks>
-    /// The name is the first of the metadata's <c>name</c> (a device status override), <c>reason</c>
-    /// (a treatment) and <c>reasonDisplay</c>, else a state that is not one of the category's own
+    /// The name is <see cref="StateSpan.GivenName"/>, else a state that is not one of the category's own
     /// states. A temporary target's range is <c>targetBottom</c> to <c>targetTop</c> in the units
     /// <see cref="TemporaryTargetUnits"/> reads them in; an override's is its <c>correctionRange</c>,
     /// its device status <c>currentCorrectionRange</c>, else the same target fields, and its insulin
@@ -267,12 +266,8 @@ public static class ExerciseAdjustments
 
     private static string? Name(StateSpan span, string[] ownStates)
     {
-        var metadata = span.Metadata;
-        foreach (var key in (string[])["name", "reason", "reasonDisplay"])
-        {
-            if (metadata.TryReadString(key) is { } value && AdjustmentIdentity.PresetName(value) is not null)
-                return value;
-        }
+        if (span.GivenName is { } given)
+            return given;
         return span.State is { Length: > 0 } state && !ownStates.Contains(state, StringComparer.OrdinalIgnoreCase)
             ? state
             : null;

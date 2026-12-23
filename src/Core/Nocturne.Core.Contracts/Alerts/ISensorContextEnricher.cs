@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Alerts;
@@ -64,9 +65,22 @@ public interface ISensorContextEnricher
     /// <param name="rules">Rules being evaluated this tick.</param>
     /// <param name="asOf">Replay timestamp; every fact in the returned context reflects state
     /// at this instant. UTC.</param>
+    /// <param name="sensorReports">The sensor state reports of a window that holds <paramref name="asOf"/>
+    /// (<see cref="ReadSensorReportsAsync"/>), or null to read the tick's own.</param>
     Task<SensorContext> EnrichAsOfAsync(
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,
         DateTime asOf,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports,
+        CancellationToken ct);
+
+    /// <summary>
+    /// The sensor state reports <see cref="EnrichAsOfAsync"/> reads at any instant from <paramref name="from"/>
+    /// to <paramref name="to"/>, read once for all of them; empty when no rule needs one.
+    /// </summary>
+    Task<IReadOnlyList<ArrivedSensorStateReport>> ReadSensorReportsAsync(
+        IEnumerable<AlertRuleSnapshot> rules,
+        DateTime from,
+        DateTime to,
         CancellationToken ct);
 }

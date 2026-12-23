@@ -828,6 +828,16 @@ internal class TreatmentService : ITreatmentService
         _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);
 
     /// <inheritdoc />
+    public Task FoldPumpSuspensionsAsync(
+        IReadOnlyList<Core.Models.V4.DeviceEvent> stored, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        _decomposer.FoldPumpSuspensionsAsync(stored, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MovePumpSuspensionsAsync(
+        IReadOnlyCollection<Core.Models.V4.DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        _decomposer.MovePumpSuspensionsAsync(redated, origin, cancellationToken);
+
+    /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>
     public async Task<long> DeleteTreatmentsAsync(
         string? find = null, CancellationToken cancellationToken = default)

@@ -32,15 +32,25 @@ export function drawnPointAt<T extends RunPoint>(
   mills: number,
   dotReachMs: number
 ): T | null {
-  const distance = (point: T) => Math.abs(point.time.getTime() - mills);
   const end = drawnSegmentEnd(points, mills);
   if (end !== null) {
     const [before, after] = [points[end - 1], points[end]];
-    return distance(before) < distance(after) ? before : after;
+    return distance(before, mills) < distance(after, mills) ? before : after;
   }
+  return nearestDot(points, mills, dotReachMs);
+}
+
+const distance = (point: RunPoint, mills: number) => Math.abs(point.time.getTime() - mills);
+
+/** The nearest of `points` drawn as a dot, no more than `reachMs` from `mills`. */
+export function nearestDot<T extends RunPoint>(
+  points: T[],
+  mills: number,
+  reachMs: number
+): T | null {
   let nearest: T | null = null;
   for (const point of loneRunPoints(points)) {
-    if (nearest === null || distance(point) < distance(nearest)) nearest = point;
+    if (nearest === null || distance(point, mills) < distance(nearest, mills)) nearest = point;
   }
-  return nearest !== null && distance(nearest) <= dotReachMs ? nearest : null;
+  return nearest !== null && distance(nearest, mills) <= reachMs ? nearest : null;
 }

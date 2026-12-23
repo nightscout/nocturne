@@ -63,10 +63,11 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
-    public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseAndTemporaryTargetSpans()
+    public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseTemporaryTargetAndLoopSuspensionSpans()
     {
         StateSpanCategories.TreatmentSpans.Should().Equal(
-            StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget);
+            StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget,
+            StateSpanCategory.LoopSuspension);
     }
 
     [Fact]
@@ -84,6 +85,7 @@ public class LegacyTreatmentTablesTests
     [InlineData(StateSpanCategory.Override, "t1", true)]
     [InlineData(StateSpanCategory.TemporaryTarget, "t1", true)]
     [InlineData(StateSpanCategory.Exercise, "t1", true)]
+    [InlineData(StateSpanCategory.LoopSuspension, "t1", true)]
     [InlineData(StateSpanCategory.Override, null, false)]
     [InlineData(StateSpanCategory.PumpMode, "t1", false)]
     public void ServesStateSpan_IsTheServedCategoriesOfSpansWrittenFromATreatment(

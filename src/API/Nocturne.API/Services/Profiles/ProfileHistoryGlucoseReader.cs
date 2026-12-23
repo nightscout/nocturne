@@ -16,10 +16,9 @@ public sealed class ProfileHistoryGlucoseReader(
     /// oldest first. A bucket without readings is left out.
     /// </summary>
     /// <remarks>
-    /// A bucket starts a run where <see cref="GlucoseGaps.Mark"/> finds a gap before its first reading and
-    /// the gap is at least as long as a bucket. A shorter gap is not marked, so in a long window an hour
-    /// without readings is no break where the buckets are longer than an hour. The length decides, not
-    /// whether a bucket edge happens to fall in the gap. The readings before the window are not looked at,
+    /// A bucket starts a run where <see cref="GlucoseGaps.StartsAcrossBuckets"/> says its first reading
+    /// does, so in a long window an hour without readings is no break where the buckets are longer than
+    /// an hour. The readings before the window are not looked at,
     /// so the first bucket never starts a run, for a history-clamped reader either.
     /// </remarks>
     public async Task<GlucoseTrace> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
@@ -33,13 +32,11 @@ public sealed class ProfileHistoryGlucoseReader(
             return new GlucoseTrace();
 
         var runs = GlucoseGaps.Mark(readings);
+        var starts = GlucoseGaps.StartsAcrossBuckets(readings, runs, width);
         List<GlucoseTracePoint> points =
         [
             .. readings
-                .Select((r, i) => (
-                    r.Mills,
-                    r.Mgdl,
-                    AfterGap: runs.Starts[i] && r.Mills - readings[i - 1].Mills >= width))
+                .Select((r, i) => (r.Mills, r.Mgdl, AfterGap: starts[i]))
                 .GroupBy(r => Math.Min((r.Mills - fromMs) / width, buckets - 1))
                 .OrderBy(g => g.Key)
                 .Select(g => new GlucoseTracePoint

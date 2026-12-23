@@ -10,21 +10,24 @@ public static class PumpSuspensionSpanKeys
     /// <summary>The prefix of a span a pump snapshot opened, followed by the snapshot's id.</summary>
     public const string StatusPrefix = "pump-suspended:";
 
-    /// <summary>The prefix of a span a Pump Suspend treatment opened, followed by the treatment's id.</summary>
-    public const string TreatmentPrefix = "pump-suspended-tx:";
+    /// <summary>
+    /// The prefix of a span a Pump Suspend device event opened, followed by the event's legacy id: the id of the
+    /// treatment it was decomposed from, or the one a connector gave it.
+    /// </summary>
+    public const string DeviceEventPrefix = "pump-suspended-tx:";
 
     /// <summary>The key of the span the pump snapshot <paramref name="snapshotId"/> opens.</summary>
     public static string OfStatus(Guid snapshotId) => StatusPrefix + snapshotId;
 
-    /// <summary>The key of the span the Pump Suspend treatment <paramref name="treatmentId"/> opens.</summary>
-    public static string OfTreatment(string treatmentId) => TreatmentPrefix + LegacyIdCase.Stored(treatmentId);
+    /// <summary>The key of the span the Pump Suspend device event stored under <paramref name="legacyId"/> opens.</summary>
+    public static string OfDeviceEvent(string legacyId) => DeviceEventPrefix + LegacyIdCase.Stored(legacyId);
 
     /// <summary>
-    /// The keys a span stored under <paramref name="key"/> may be held under: for a treatment's span,
-    /// <see cref="LegacyIdCase.DerivedLookupForms"/> of its treatment's id; any other key as it is.
+    /// The keys a span stored under <paramref name="key"/> may be held under: for a device event's span,
+    /// <see cref="LegacyIdCase.DerivedLookupForms"/> of its event's legacy id; any other key as it is.
     /// </summary>
     public static IReadOnlyList<string> LookupForms(string key) =>
-        key.StartsWith(TreatmentPrefix, StringComparison.Ordinal)
-            ? LegacyIdCase.DerivedLookupForms(key[TreatmentPrefix.Length..], id => TreatmentPrefix + id)
+        key.StartsWith(DeviceEventPrefix, StringComparison.Ordinal)
+            ? LegacyIdCase.DerivedLookupForms(key[DeviceEventPrefix.Length..], id => DeviceEventPrefix + id)
             : [key];
 }

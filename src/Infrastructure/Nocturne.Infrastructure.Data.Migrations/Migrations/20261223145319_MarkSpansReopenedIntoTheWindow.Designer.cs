@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223142822_MarkSpansReopenedIntoTheWindow")]
+    [Migration("20261223145319_MarkSpansReopenedIntoTheWindow")]
     partial class MarkSpansReopenedIntoTheWindow
     {
         /// <inheritdoc />
@@ -10016,6 +10016,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double?>("Duration")
                         .HasColumnType("double precision")
                         .HasColumnName("duration");
+
+                    b.Property<double?>("ImmediateInsulin")
+                        .HasColumnType("double precision")
+                        .HasColumnName("immediate_insulin");
 
                     b.Property<double>("Insulin")
                         .HasColumnType("double precision")

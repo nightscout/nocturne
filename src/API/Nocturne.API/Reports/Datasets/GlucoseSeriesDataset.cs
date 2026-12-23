@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
@@ -37,9 +38,9 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         new("time", "Time", ReportFieldKind.Time, null, "When the reading was taken, Unix milliseconds."),
         new("glucose", "Glucose", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The reading in the user's display unit (mg/dL, or mmol/L to one decimal).",
-            Color: ChartColor.GlucoseInRange, GlucoseScale: true, Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, GlucoseScale: true, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("glucoseMgdl", "Glucose (mg/dL)", ReportFieldKind.Number, "mg/dL", "The reading in mg/dL.",
-            Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("direction", "Trend", ReportFieldKind.Category, null,
             "The trend arrow: DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, or empty."),
         new("targetLow", "Target range low", ReportFieldKind.Number, ReportField.GlucoseUnit,
@@ -54,6 +55,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Mean),
         new("basalRate", "Basal rate", ReportFieldKind.Number, "U/h", "The basal rate running at the reading.",
             Scope.TreatmentsRead, ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
+        new(ReportField.StartsRunField, "Starts a run", ReportFieldKind.Category, null, "'yes' for a reading that readings are missing before.", Companion: true),
     ];
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
@@ -117,18 +119,28 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
     /// <summary>
     /// The first reading in each <paramref name="intervalMinutes"/> slot counted from
     /// <paramref name="fromMills"/>: real readings, none averaged, so a low stays as low as it was read.
+    /// A reading keeps its mark only after a gap of a slot or more (<see cref="GlucoseGaps.StartsAcrossBuckets"/>).
     /// </summary>
     internal static List<GlucosePointDto> Downsample(IEnumerable<GlucosePointDto> readings, long fromMills, int intervalMinutes)
     {
         var slot = intervalMinutes * 60_000L;
         var kept = new List<GlucosePointDto>();
         long? last = null;
+        long? before = null;
         foreach (var reading in readings.OrderBy(r => r.Time))
         {
+            var shortGap = reading.StartsRun && reading.Time - before < slot;
+            before = reading.Time;
             var index = Math.Max(0, reading.Time - fromMills) / slot;
             if (index == last)
                 continue;
-            kept.Add(reading);
+            kept.Add(!shortGap ? reading : new GlucosePointDto
+            {
+                Time = reading.Time,
+                Sgv = reading.Sgv,
+                Direction = reading.Direction,
+                DataSource = reading.DataSource,
+            });
             last = index;
         }
         return kept;
@@ -151,6 +163,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             ["time"] = r.Time,
             ["glucose"] = ReportGlucose.Scale(r.Sgv, useMmol),
             ["glucoseMgdl"] = Math.Round(r.Sgv),
+            [ReportField.StartsRunField] = r.StartsRun ? "yes" : null,
             ["direction"] = r.Direction,
             ["targetLow"] = low,
             ["targetHigh"] = high,
