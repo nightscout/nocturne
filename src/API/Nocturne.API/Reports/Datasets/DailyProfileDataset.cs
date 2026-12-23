@@ -237,14 +237,14 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             facts.Add(ReportFacts.Glucose("Highest median", highest.Glucose!.P50, useMmol, $"at {Clock(highest.MinuteOfDay)}").Of(GlucoseFields));
             facts.Add(ReportFacts.Glucose("Lowest median", lowest.Glucose!.P50, useMmol, $"at {Clock(lowest.MinuteOfDay)}").Of(GlucoseFields));
             facts.Add(new ReportFact("Widest P10 to P90",
-                $"{GlucoseSummary.Format(widest.Glucose!.P10, useMmol)}-{GlucoseSummary.Format(widest.Glucose!.P90, useMmol)}",
+                $"{ReportFacts.GlucoseNumber(widest.Glucose!.P10, useMmol)}-{ReportFacts.GlucoseNumber(widest.Glucose!.P90, useMmol)}",
                 ReportFacts.GlucoseUnit(useMmol), $"at {Clock(widest.MinuteOfDay)}", GlucoseFields));
         }
         if (range.Summary.Insulin is { } insulin)
-            facts.Add(new ReportFact("Insulin per day", Number(insulin.Total.P50, "0.#"), "U", $"median of {insulin.Total.N} days",
-                ["deliveredBasal|netLoopCorrection|iob"]));
+            facts.Add(ReportFacts.Figure("Insulin per day", insulin.Total.P50, "U", note: $"median of {insulin.Total.N} days")
+                .Of("deliveredBasal|netLoopCorrection|iob"));
         if (range.Summary.NetLoopCorrectionPerDay is { } perDay)
-            facts.Add(new ReportFact("Net loop correction", Number(perDay, "0.##"), "U/day", About: ["netLoopCorrection"]));
+            facts.Add(ReportFacts.Figure("Net loop correction", perDay, "U/day", "0.##").Of("netLoopCorrection"));
         return facts;
     }
 

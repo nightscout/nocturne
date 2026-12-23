@@ -10,4 +10,10 @@ public static class HistoryClamp
     public const int WindowHours = 24;
 
     public static TimeSpan Window => TimeSpan.FromHours(WindowHours);
+
+    /// <summary>
+    /// Whether the clamp shows, at <paramref name="now"/>, a row with <paramref name="recency"/> in the column its
+    /// policy reads: its time, or for a span its end, null while it runs.
+    /// </summary>
+    public static bool Shows(DateTime? recency, DateTime now) => !(recency < now - Window);
 }

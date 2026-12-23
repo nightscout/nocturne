@@ -47,7 +47,7 @@ describe("ElementInspector: chart settings", () => {
   it("offers the line color only for a single color", async () => {
     await show({ lineColorMode: "threshold" });
 
-    expect(page.getByLabelText("Line color").elements()).toHaveLength(0);
+    expect(page.getByLabelText("Single line color").elements()).toHaveLength(0);
   });
 
   it("saves the line color picked for a single color", async () => {
@@ -56,7 +56,7 @@ describe("ElementInspector: chart settings", () => {
       lineColor: "#22c55e",
     });
 
-    const picker = page.getByLabelText("Line color").first().element();
+    const picker = page.getByLabelText("Single line color").first().element();
     expect(picker).toBeInstanceOf(HTMLInputElement);
     if (!(picker instanceof HTMLInputElement)) return;
     picker.value = "#112233";

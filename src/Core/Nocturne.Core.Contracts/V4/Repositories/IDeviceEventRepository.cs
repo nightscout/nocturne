@@ -129,6 +129,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// the events at the first date after any instant in the window are among them. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
@@ -138,9 +139,16 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// after each of <paramref name="after"/>, other than those of <paramref name="except"/>, in one query. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="ILegacyKeyedRepository{TRecord}.GetByLegacyIdsAsync"/>, with those the caller's history clamp
+    /// hides: a fold decides what it writes from them and answers none.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetByLegacyIdsPastClampAsync(IEnumerable<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
     /// Runs the reactions a live delete through this repository runs, for one that went around it: the
