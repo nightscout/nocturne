@@ -46,6 +46,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// any, are among them. Given <paramref name="storedBy"/>, only the snapshots the server stored by then are
     /// read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(
         DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
 
@@ -54,6 +55,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// other than those of <paramref name="except"/>, in one query. Given <paramref name="storedBy"/>, only the
     /// snapshots the server stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetFirstDeliveringAfterAsync(
         IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except, DateTime? storedBy = null,
         CancellationToken ct = default);
@@ -64,6 +66,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// each read only when given. Given <paramref name="storedBy"/>, only the snapshots the server stored by then
     /// are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetNearestReportingAsync(
         DateTime? before, DateTime? after, DateTime? storedBy = null, CancellationToken ct = default);
 
@@ -73,7 +76,10 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// pump is suspended; null otherwise. Given <paramref name="storedBy"/>, only the snapshots the server stored
     /// by then are read.
     /// </summary>
-    /// <remarks>Stored too, so a snapshot its source dated ahead does not count before that time has passed.</remarks>
+    /// <remarks>
+    /// Stored too, so a snapshot its source dated ahead does not count before that time has passed.
+    /// Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.
+    /// </remarks>
     Task<PumpSnapshot?> GetFirstOfSilenceAsync(
         DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
 
@@ -88,6 +94,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// <paramref name="through"/>, by date then id. Given <paramref name="storedBy"/>, only the snapshots the server
     /// stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetPageAfterAsync(
         (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default);
 
