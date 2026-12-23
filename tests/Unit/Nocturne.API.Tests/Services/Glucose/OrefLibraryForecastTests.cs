@@ -6,7 +6,7 @@ namespace Nocturne.API.Tests.Services.Glucose;
 
 /// <summary>
 /// What the native library answers to what the forecast hands it. The library is not in this repository, so
-/// where it is not loaded, as in CI, these return without a check; the tests beside them pin what is handed over.
+/// where it is not loaded, as in CI, these are skipped; the tests beside them pin what is handed over.
 /// </summary>
 public class OrefLibraryForecastTests
 {
@@ -17,7 +17,7 @@ public class OrefLibraryForecastTests
 
     private static long Ago(int minutes) => Now.AddMinutes(-minutes).ToUnixTimeMilliseconds();
 
-    [Theory]
+    [OrefLibraryTheory]
     [InlineData(1, 1, 42.4)]
     [InlineData(1, 5, 42.4)]
     [InlineData(2, 1, 23.2)]
@@ -28,9 +28,6 @@ public class OrefLibraryForecastTests
     [InlineData(5, 5, 0)]
     public void SixtyGrams_AreAbsorbedAsTheHoursPass(int hours, int sensorMinutes, double cob)
     {
-        if (!OrefService.IsAvailable())
-            return;
-
         var readings = Enumerable.Range(0, (hours * 60 + 15) / sensorMinutes + 1)
             .Select(i => new GlucoseReading { Sgv = 150, Date = Ago(i * sensorMinutes) });
 
@@ -41,7 +38,7 @@ public class OrefLibraryForecastTests
         result!.Cob.Should().BeApproximately(cob, 0.01);
     }
 
-    [Theory]
+    [OrefLibraryTheory]
     [InlineData("rapid-acting", null, 2.551, 0.0164)]
     [InlineData("rapid-acting", 75, 2.551, 0.0164)]
     [InlineData("rapid-acting", 55, 2.34, 0.022)]
@@ -49,9 +46,6 @@ public class OrefLibraryForecastTests
     [InlineData(null, null, 2.551, 0.0164)]
     public void ThreeUnitsAfter45Minutes_ActByTheInsulinsPeak(string? curve, int? peak, double iob, double activity)
     {
-        if (!OrefService.IsAvailable())
-            return;
-
         var result = OrefService.CalculateIob(
             Profile(curve, peak), [new OrefTreatment { EventType = "Correction Bolus", Mills = Ago(45), Insulin = 3 }], Now);
 
@@ -59,21 +53,29 @@ public class OrefLibraryForecastTests
         result.Activity.Should().BeApproximately(activity, 0.00005);
     }
 
-    [Theory]
+    [OrefLibraryTheory]
     [InlineData(1)]
     [InlineData(5)]
     public void AFallOfTwoEachMinute_ForecastsTheSameWhateverTheSensor(int sensorMinutes)
     {
-        if (!OrefService.IsAvailable())
-            return;
-
         var readings = Enumerable.Range(0, 45 / sensorMinutes + 1)
             .Select(i => new GlucoseReading { Sgv = 100 + 2 * i * sensorMinutes, Date = Ago(i * sensorMinutes) });
-        var status = OrefGlucose.StatusOf(OrefGlucose.EveryFiveMinutes(readings), Now.ToUnixTimeMilliseconds())!;
+        var status = OrefGlucose.StatusOf(OrefGlucose.EveryFiveMinutes(readings))!;
 
         var forecast = OrefService.GetPredictions(Profile(), status, new IobData(), new CurrentTemp { Rate = 1 }, Now);
 
         // 30 minutes ahead; read as 2 mg/dL in five minutes, the fall gave 95.6.
         forecast!.PredictedBg![6].Should().BeApproximately(77.9, 0.05);
+    }
+}
+
+/// <summary>A theory over the native oref library, skipped where that is not loaded.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class OrefLibraryTheoryAttribute : TheoryAttribute
+{
+    public OrefLibraryTheoryAttribute()
+    {
+        if (!OrefService.IsAvailable())
+            Skip = "The native oref library is not loaded.";
     }
 }

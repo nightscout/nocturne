@@ -687,16 +687,16 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
     private static V4Models.TempBasal StoredTempBasal(
         V4Models.TempBasalOrigin origin, V4Models.TempBasalOriginEvidence evidence) => new()
-    {
-        Id = Guid.CreateVersion7(),
-        LegacyId = "tb-batch-origin",
-        StartTimestamp = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc),
-        EndTimestamp = new DateTime(2026, 9, 20, 12, 30, 0, DateTimeKind.Utc),
-        Rate = 0.4,
-        Origin = origin,
-        OriginEvidence = evidence,
-        App = "Trio",
-    };
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "tb-batch-origin",
+            StartTimestamp = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2026, 9, 20, 12, 30, 0, DateTimeKind.Utc),
+            Rate = 0.4,
+            Origin = origin,
+            OriginEvidence = evidence,
+            App = "Trio",
+        };
 
     [Theory]
     [InlineData(V4Models.TempBasalOriginEvidence.Snapshot)]
@@ -1146,13 +1146,20 @@ public class TreatmentDecomposerBatchTests : IDisposable
             .ReturnsAsync((IEnumerable<V4Models.Bolus> records, WriteOrigin _, CancellationToken _) => [.. records]);
         var echo = new Treatment
         {
-            Id = "66f0a1b2c3d4e0f6a7b8c9d0", UpstreamIdentifier = legacyId, EventType = "Correction Bolus",
-            Mills = 1700000000000, Insulin = 2.5, DataSource = "nightscout-connector",
+            Id = "66f0a1b2c3d4e0f6a7b8c9d0",
+            UpstreamIdentifier = legacyId,
+            EventType = "Correction Bolus",
+            Mills = 1700000000000,
+            Insulin = 2.5,
+            DataSource = "nightscout-connector",
         };
         var pulled = new Treatment
         {
-            Id = "66f0a1b2c3d4e0f6a7b8c9d1", EventType = "Correction Bolus",
-            Mills = 1700000300000, Insulin = 1, DataSource = "nightscout-connector",
+            Id = "66f0a1b2c3d4e0f6a7b8c9d1",
+            EventType = "Correction Bolus",
+            Mills = 1700000300000,
+            Insulin = 1,
+            DataSource = "nightscout-connector",
         };
 
         var echoes = await _decomposer.ResolveStoredIdentitiesAsync([echo, pulled]);
@@ -1332,8 +1339,12 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
     private static Treatment PulledBolus(string id, string? identifier, double insulin = 2.5) => new()
     {
-        Id = id, UpstreamIdentifier = identifier, EventType = "Correction Bolus",
-        Mills = 1700000000000, Insulin = insulin, DataSource = "nightscout-connector",
+        Id = id,
+        UpstreamIdentifier = identifier,
+        EventType = "Correction Bolus",
+        Mills = 1700000000000,
+        Insulin = insulin,
+        DataSource = "nightscout-connector",
     };
 
     /// <summary>

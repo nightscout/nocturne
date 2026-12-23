@@ -54,7 +54,10 @@ public static class ReplayScenarioRunner
                         ? new ReplayExpectedRuleTick { RuleId = r.RuleId, Skipped = true }
                         : new ReplayExpectedRuleTick
                         {
-                            RuleId = r.RuleId, Met = r.Met, Unknown = r.Unknown ? true : null, Firing = r.Firing,
+                            RuleId = r.RuleId,
+                            Met = r.Met,
+                            Unknown = r.Unknown ? true : null,
+                            Firing = r.Firing,
                         }).ToList()))
                 .ToList(),
         };

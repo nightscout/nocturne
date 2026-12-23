@@ -1,4 +1,3 @@
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Oref.Models;
 
@@ -66,14 +65,13 @@ internal static class OrefGlucose
     }
 
     /// <summary>
-    /// The newest of <paramref name="readings"/> (newest first) and its change per five minutes; null when it is
-    /// older than oref0 forecasts from at <paramref name="nowMills"/>, or no reading of the
-    /// <see cref="ShortMinutes"/> before it is there to compare it with. oref0 answers a change of 0 in the
-    /// second case, which draws a level forecast out of nothing known.
+    /// The newest of <paramref name="readings"/> (newest first) and its change per five minutes; null when no
+    /// reading of the <see cref="ShortMinutes"/> before it is there to compare it with. oref0 answers a change
+    /// of 0 there, which draws a level forecast out of nothing known.
     /// </summary>
-    public static GlucoseStatus? StatusOf(IReadOnlyList<GlucoseReading> readings, long nowMills)
+    public static GlucoseStatus? StatusOf(IReadOnlyList<GlucoseReading> readings)
     {
-        if (readings.Count == 0 || nowMills - readings[0].Date > GlucoseConstants.StaleAfterMinutes * 60_000L)
+        if (readings.Count == 0)
             return null;
 
         var newest = readings[0];

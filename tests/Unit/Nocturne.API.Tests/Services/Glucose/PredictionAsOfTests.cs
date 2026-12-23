@@ -36,13 +36,16 @@ public class PredictionAsOfTests
     public async Task OrefIsGivenTheReadingsNewestFirst_WithoutThoseOfZero()
     {
         var run = new Run(
+            new Entry { Mgdl = 110, Mills = AsOfMills - 25 * Minute },
+            new Entry { Mgdl = 120, Mills = AsOfMills - 20 * Minute },
+            new Entry { Mgdl = 130, Mills = AsOfMills - 15 * Minute },
             new Entry { Mgdl = 140, Mills = AsOfMills - 10 * Minute },
             new Entry { Mgdl = 0, Mills = AsOfMills - 5 * Minute },
             new Entry { Mgdl = 150, Mills = AsOfMills });
 
         await run.Service.GetPredictionsAsync(asOf: AsOf);
 
-        run.Service.Readings.Select(r => r.Sgv).Should().Equal(150, 140);
+        run.Service.Readings.Select(r => r.Sgv).Should().Equal(150, 140, 130, 120, 110);
     }
 
     private sealed class Run
@@ -50,7 +53,7 @@ public class PredictionAsOfTests
         public Run(params Entry[] readings)
         {
             if (readings.Length == 0)
-                readings = [new Entry { Mgdl = 150, Mills = AsOfMills }, new Entry { Mgdl = 150, Mills = AsOfMills - 5 * Minute }];
+                readings = Enumerable.Range(0, 5).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
 
             double? At(double value, long time, string? profile)
             {
@@ -66,7 +69,7 @@ public class PredictionAsOfTests
             var treatments = new Mock<ITreatmentService>();
             treatments.Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long from, long to, CancellationToken _) => TreatmentRange = (from, to))
-                .ReturnsAsync([]);
+                .ReturnsAsync([new Treatment { Carbs = 20, Mills = AsOfMills }]);
             var iobCob = new Mock<IIobCobReader>();
             iobCob.Setup(r => r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long at, CancellationToken _) => TimesRead.Add(at))

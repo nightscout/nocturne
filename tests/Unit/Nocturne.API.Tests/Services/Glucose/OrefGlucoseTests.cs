@@ -16,7 +16,7 @@ public class OrefGlucoseTests
             .ToList();
 
     private static GlucoseStatus? Status(IEnumerable<GlucoseReading> readings) =>
-        OrefGlucose.StatusOf(OrefGlucose.EveryFiveMinutes(readings), Now);
+        OrefGlucose.StatusOf(OrefGlucose.EveryFiveMinutes(readings));
 
     [Theory]
     [InlineData(1)]
@@ -66,12 +66,6 @@ public class OrefGlucoseTests
     [InlineData(60, false)]
     public void AReadingFromBeforeALongGap_IsNotComparedWith(double minutesAgo, bool compared) =>
         (Status([At(0, 150), At(minutesAgo, 120), At(minutesAgo + 5, 120)]) is not null).Should().Be(compared);
-
-    [Theory]
-    [InlineData(12, true)]
-    [InlineData(12.1, false)]
-    public void AnOldNewestReading_HasNoStatus(double minutesAgo, bool hasStatus) =>
-        (Status([At(minutesAgo, 150), At(minutesAgo + 5, 150)]) is not null).Should().Be(hasStatus);
 
     [Fact]
     public void ALoneReading_OrNone_HasNoStatus()
