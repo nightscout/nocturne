@@ -1,5 +1,5 @@
 /**
- * Remote functions for the Discord integration settings page.
+ * Remote functions for the Discord section of the chat accounts page.
  *
  * Only contains server-side logic that needs process.env or crypto. For CRUD operations on chat
  * identity links, use #lib/api/generated/chatIdentities.generated.remote.ts.

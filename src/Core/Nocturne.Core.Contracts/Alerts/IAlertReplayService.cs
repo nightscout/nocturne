@@ -188,7 +188,14 @@ public record AlertReplayEvent(
     Guid RuleId,
     string RuleName,
     AlertRuleSeverity Severity,
-    AlertReplayEventKind Kind = AlertReplayEventKind.Fired);
+    AlertReplayEventKind Kind = AlertReplayEventKind.Fired)
+{
+    /// <summary>
+    /// On an opening, what each true forecast and loop condition of the rule, and each true glucose
+    /// condition whose limit names a fact, met its comparison with; null when there is none.
+    /// </summary>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; init; }
+}
 
 /// <summary>
 /// Result of <see cref="IAlertReplayService.ReplayAsync"/>. Window timestamps are UTC; the
