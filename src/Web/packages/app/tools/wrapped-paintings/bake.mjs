@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- a developer tool; every path is its own */
 // Paints the watercolours of Wrapped into src/lib/components/wrapped/engine/paintings. Run it from
 // packages/app after a change to scene.ts or to water-ui's engine:
 //
@@ -35,7 +36,10 @@ water.initSync({
 const horizons = ["dusk", "moonlight", "slate", "water", "ember"].map((palette) => ({
   name: `horizon-${palette}`,
   ...HORIZON_IMAGE,
-  scene: horizonScene(water, HORIZON.width, HORIZON.height, { palette, dpr: DPR }),
+  scene: horizonScene(water, HORIZON.width, HORIZON.height, {
+    palette,
+    dpr: DPR,
+  }),
 }));
 const crew = DISC_SEEDS.map((seed, i) => ({
   name: `crew-${i + 1}`,
