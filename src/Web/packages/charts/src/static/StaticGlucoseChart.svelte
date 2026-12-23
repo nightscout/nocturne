@@ -22,7 +22,7 @@
     type StaticKeyItem,
   } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
-  import { loneRunPoints } from "../view/glucose-runs.js";
+  import { glucoseMarks, pointsFit } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -218,8 +218,7 @@
         strokeWidth={2}
         fill="none"
       />
-      {@const points =
-        glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+      {@const points = glucoseMarks(glucose, pointsFit(glucose.length, chart.width)).dots}
       {#if points.length > 0}
         <Circle
           data={points}

@@ -395,11 +395,14 @@ describe("therapy timeline stage", () => {
       expect(readout()).not.toContain(timeOf(10));
     });
 
-    it("shows nothing for a swipe that scrolls the page", async () => {
+    it.each([
+      ["that scrolls the page", "pointercancel"],
+      ["at the end of the page, which scrolls nothing", "pointerup"],
+    ])("shows nothing for a swipe %s", async (_, end) => {
       const { fire, lane, readout } = await stage();
 
-      for (const type of ["pointerdown", "pointermove", "pointercancel", "pointerleave"])
-        fire(type, lane("glucose"), 300);
+      fire("pointerdown", lane("glucose"), 300);
+      for (const type of ["pointermove", end, "pointerleave"]) fire(type, lane("glucose"), 340);
 
       await tick();
       expect(readout()).toContain(HINT);

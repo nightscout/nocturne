@@ -2,9 +2,15 @@
   An area layer: each bound field as a line with a fill from zero to it, in the field's colour.
 -->
 <script lang="ts">
-  import { Path } from "layerchart";
+  import { Circle, Path } from "layerchart";
   import type { TextureKey } from "../../print/patterns.js";
-  import { areaPath, fieldColor, fieldTexture, linePath } from "../layered/layered-layout.js";
+  import {
+    areaPath,
+    fieldColor,
+    fieldTexture,
+    linePath,
+    loneRunMarks,
+  } from "../layered/layered-layout.js";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -29,7 +35,7 @@
   {@const color = fieldColor(layer, field)}
   {@const key = fieldTexture(layer, field)}
   {@const ink = key ? texture?.(key) : undefined}
-  {@const fill = areaPath(layer.rows, xName, 0, field.name, x, y, field.step)}
+  {@const fill = areaPath(layer.rows, xName, 0, field, x, y, field.step)}
   <Path
     pathData={fill}
     fill={paint(`color-mix(in oklab, ${color} 35%, transparent)`)}
@@ -46,4 +52,7 @@
     strokeWidth={1.5}
     fill="none"
   />
+  {#each loneRunMarks(layer, field, x, y) as dot (dot.key)}
+    <Circle cx={dot.cx} cy={dot.cy} r={1.5} fill={paint(color)} data-testid="report-lone-reading" />
+  {/each}
 {/each}

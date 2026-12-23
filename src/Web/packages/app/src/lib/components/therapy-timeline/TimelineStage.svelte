@@ -245,6 +245,9 @@
   /** How far from a dot a finger still takes it, in pixels: half a comfortable touch target. */
   const FINGER_REACH = 22;
 
+  /** How far a finger may move between touching and lifting for it to be a tap, in pixels. */
+  const TAP_SLOP = 10;
+
   let plot = $state<HTMLDivElement | null>(null);
   let pointedAt = $state<number | null>(null);
   // A tapped time outlives a move of the window, so it can lie outside the one now drawn.
@@ -271,9 +274,19 @@
     pointedAt = at;
   }
 
-  /** A tap, which stays until the next one. A swipe that scrolls the page ends in no pointerup. */
+  let pressed: { x: number; y: number } | null = null;
+
+  function onPointerDown(event: PointerEvent) {
+    pressed = { x: event.clientX, y: event.clientY };
+  }
+
+  /**
+   * A tap, which stays until the next one. A swipe is none: one that scrolls the page ends in no
+   * pointerup, and one at the end of the page lifts away from where it began.
+   */
   function onPointerUp(event: PointerEvent) {
-    if (!plot || hovers(event)) return;
+    if (!plot || !pressed || hovers(event)) return;
+    if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > TAP_SLOP) return;
     const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
     dotReachMs = DOT_RADIUS * msPerPixel;
     const dot = at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * msPerPixel);
@@ -389,6 +402,7 @@
   role="group"
   aria-label="Therapy timeline lanes"
   onpointermove={onPointerMove}
+  onpointerdown={onPointerDown}
   onpointerup={onPointerUp}
   onpointerleave={onPointerLeave}
 >

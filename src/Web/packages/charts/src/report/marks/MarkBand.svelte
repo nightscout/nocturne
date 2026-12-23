@@ -70,7 +70,7 @@
       />
     {:else}
       {@const ink = set.texture ? texture?.(set.texture) : undefined}
-      {@const fill = areaPath(set.rows, xName, low, high, x, y, step)}
+      {@const fill = areaPath(set.rows, xName, low, { name: high }, x, y, step)}
       <Path
         pathData={fill}
         fill={paint(which === "outer" ? set.outer : set.inner)}
