@@ -240,8 +240,10 @@ public class GlookoStateSpanMapper
 
             var startTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
             var durationSeconds = point.Duration ?? 0;
+            // Assumed: a length of 0 is a lost connection that was over at once. No sample shows what Glooko means
+            // by it, and left open it would count as lost for ever. With no length the end is not known.
             var endTimestamp =
-                durationSeconds > 0
+                point.Duration is >= 0
                     ? startTimestamp.AddSeconds(durationSeconds)
                     : (DateTime?)null;
 
