@@ -17,7 +17,7 @@
     type LegendState,
   } from "@nocturne/charts";
   import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
-  import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
   interface Props {
@@ -105,7 +105,7 @@
       {@render over?.()}
     {/snippet}
     {#snippet overlays(_ctx)}
-      <ChartTooltip onTimeClick={openDayInReview} />
+      <ChartTooltip timeHref={chartTimeHref()} />
     {/snippet}
   </GlucoseChartShell>
 </div>

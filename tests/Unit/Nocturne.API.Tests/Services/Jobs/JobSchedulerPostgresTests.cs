@@ -9,6 +9,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors;
@@ -110,19 +111,21 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(job.Name, tenant)).Id.Should().Be(enrolled.Id);
     }
 
-    [Fact]
-    public async Task The_address_backfill_retirement_migration_removes_only_the_v1_ledger_rows()
+    [Theory]
+    [InlineData("RetireConnectorAddressBackfillJobV1", "connector-address-encryption-backfill", ConnectorAddressBackfillJob.JobName)]
+    [InlineData("RetireScopeClassBackfillJobV2", "alert-rule-scope-class-backfill-v2", RuleScopeClassBackfillJob.JobName)]
+    public async Task A_retirement_migration_removes_only_the_ledger_rows_of_the_previous_name(
+        string retirement, string previousJob, string currentJob)
     {
-        const string previousJob = "connector-address-encryption-backfill";
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.EnrolPerTenantAsync(previousJob, Start, TimeSpan.Zero, default);
-        await ledger.EnrolPerTenantAsync(ConnectorAddressBackfillJob.JobName, Start, TimeSpan.Zero, default);
+        await ledger.EnrolPerTenantAsync(currentJob, Start, TimeSpan.Zero, default);
         var options = new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(_migrator, o => o.MigrationsAssembly("Nocturne.Infrastructure.Data.Migrations")).Options;
         await using var db = TestDbContextFactory.ForOptions(options).CreateDbContext();
         var migrations = db.GetService<IMigrationsAssembly>();
-        var migrationType = migrations.Migrations.Single(m => m.Key.EndsWith("_RetireConnectorAddressBackfillJobV1")).Value;
+        var migrationType = migrations.Migrations.Single(m => m.Key.EndsWith("_" + retirement)).Value;
         var migration = migrations.CreateMigration(migrationType, db.Database.ProviderName!);
         var sql = migration.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Subject.Sql;
         await using var conn = new NpgsqlConnection(_migrator);
@@ -132,7 +135,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         await command.ExecuteNonQueryAsync();
 
         (await ledger.FindAsync(previousJob, tenant, default)).Should().BeNull();
-        (await RowAsync(ConnectorAddressBackfillJob.JobName, tenant)).NextDueAt.Should().Be(Start);
+        (await RowAsync(currentJob, tenant)).NextDueAt.Should().Be(Start);
     }
 
     [Fact]
