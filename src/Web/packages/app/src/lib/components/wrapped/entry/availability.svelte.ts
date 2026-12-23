@@ -4,8 +4,8 @@ import { getAvailability } from "#lib/api/generated/wrappeds.generated.remote.js
 import { whenIdle } from "#lib/utils/when-idle.js";
 
 /**
- * The open review's year, for a viewer `allowed` to read reports.
- * Call it while a component initialises: it starts an effect.
+ * The open review's year, for a viewer `allowed` to read reports. Call it while a component
+ * initialises: it starts an effect.
  */
 export function openWrapped(allowed: () => boolean) {
   let idle = $state(false);
