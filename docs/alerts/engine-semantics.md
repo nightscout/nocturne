@@ -2235,7 +2235,8 @@ marks its event on the timeline ended, records the re-notification and holds the
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
 Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
-stands. Such an alert was never acknowledged for everyone, so the
+stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
+that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
 host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
 those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
