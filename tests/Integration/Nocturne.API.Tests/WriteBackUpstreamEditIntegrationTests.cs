@@ -1343,7 +1343,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
     /// <summary>
     /// An upstream edit that removes a sent bolus's insulin leaves the record nothing, so the pull deletes it as the
-    /// system. The delete raises no write-back event and asks for no upstream delete, so nothing goes upstream.
+    /// system. Clients are told that it is gone. The delete raises no write-back event and asks for no upstream delete,
+    /// so nothing goes upstream.
     /// </summary>
     [Fact]
     public async Task AnUpstreamEditThatRemovesTheInsulin_DeletesTheBolus_AndSendsNothingUpstream()
@@ -1373,6 +1374,11 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         }
 
         (await BolusesAsync(legacyId)).Should().BeEmpty();
+        sink.Verify(s => s.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Count == 1 && removed[0].Insulin == 1.5),
+            It.IsAny<CancellationToken>()), Times.Once);
         sink.VerifyNoOtherCalls();
         upstreamDeletion.VerifyNoOtherCalls();
         upstream.Writes.Count.Should().Be(writes);

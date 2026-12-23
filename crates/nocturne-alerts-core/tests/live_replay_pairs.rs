@@ -623,6 +623,7 @@ fn rule_from(n: u128, node: &Value) -> Rule {
         glucose_freshness: TimeDelta::minutes(12),
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }

@@ -382,7 +382,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IPumpSnapshotRepository pump,
         IUploaderSnapshotRepository uploader) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
-            aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
+            aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()

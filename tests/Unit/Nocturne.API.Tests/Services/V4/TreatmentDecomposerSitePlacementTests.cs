@@ -278,6 +278,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         _events.Verify(e => e.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
             It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 1),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Count == 0),
             It.IsAny<CancellationToken>()), Times.Once);
         _events.VerifyNoOtherCalls();
     }
@@ -328,6 +329,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         _events.Verify(e => e.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
             It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 1),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Count == 0),
             It.IsAny<CancellationToken>()), Times.Once);
         _events.VerifyNoOtherCalls();
     }

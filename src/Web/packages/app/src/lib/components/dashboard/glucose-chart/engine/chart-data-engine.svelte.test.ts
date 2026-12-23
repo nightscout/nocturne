@@ -49,16 +49,15 @@ import type { Entry } from "#lib/websocket/types.js";
 import Harness from "./chart-data-engine-harness.test.svelte";
 import type { ChartDataView } from "@nocturne/charts";
 import type { ChartDataEngineOptions } from "./chart-data-engine.svelte";
+import type { ChartRead } from "#lib/utils/chart-read.js";
 
 // The server half of the merge is deliberately empty, so every point the engine
 // produces came from the realtime store and the window under test is the only
 // thing deciding which ones survive.
-const served = transformChartData({
-  maxBasalRate: 0,
-  maxIob: 0,
-  minIob: 0,
-  maxCob: 0,
-});
+const served = {
+  ...transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 }),
+  readAt: 0,
+};
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -113,6 +112,59 @@ describe("chart data engine — realtime merge window", () => {
     const sgvs = await glucoseOf({ focusHours: 3, enablePredictions: false });
 
     expect(sgvs).toEqual([110, 120, 130, 140]);
+  });
+
+  describe("whose page gives its read", () => {
+    const dateRange = { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) };
+
+    async function engineReading(query: ReturnType<typeof remoteQuery<typeof served>>) {
+      vi.mocked(getChartData).mockClear();
+      const readChartData = vi.fn(() => query);
+      let engine!: ChartDataView;
+      await render(Harness, {
+        props: {
+          entries,
+          options: { dateRange, enablePredictions: false, readChartData },
+          onengine: (e: ChartDataView) => (engine = e),
+        },
+      });
+      return { engine, readChartData };
+    }
+
+    it("reads its window through it", async () => {
+      const { engine, readChartData } = await engineReading(remoteQuery(() => served));
+
+      await vi.waitFor(() => expect(engine.serverChartData).toEqual(served));
+      expect(readChartData).toHaveBeenCalledExactlyOnceWith({
+        startTime: 5 * MINUTE,
+        endTime: 65 * MINUTE,
+        intervalMinutes: 5,
+      });
+      expect(getChartData).not.toHaveBeenCalled();
+    });
+
+    it("draws what a refresh of it brings", async () => {
+      let answer = served;
+      const query = remoteQuery(() => answer, {
+        refresh: () => {
+          answer = { ...served, maxIob: 7 };
+        },
+      });
+      const { engine } = await engineReading(query);
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(0));
+
+      await query.refresh();
+
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(7));
+    });
+
+    it("says why it could not be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { engine } = await engineReading(remoteQueryError(new Error("down")));
+
+      await vi.waitFor(() => expect(engine.chartDataError).not.toBeNull());
+      expect(engine.serverChartData).toBeNull();
+    });
   });
 
   it("includes a reading sitting exactly on either bound", async () => {
@@ -297,12 +349,15 @@ describe("chart data engine — realtime glucose source", () => {
       await mountSidebar(
         {
           ...sidebar,
-          initialChartData: transformChartData({
-            maxBasalRate: 0,
-            maxIob: 0,
-            minIob: 0,
-            maxCob: 0,
-          }),
+          initialChartData: {
+            ...transformChartData({
+              maxBasalRate: 0,
+              maxIob: 0,
+              minIob: 0,
+              maxCob: 0,
+            }),
+            readAt: 0,
+          },
         },
         (s) => {
           store = s;
@@ -341,9 +396,12 @@ describe("chart data engine — predictions", () => {
         entries: [],
         options: {
           focusHours: 3,
-          initialChartData: transformChartData({
-            glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }],
-          } as never),
+          initialChartData: {
+            ...transformChartData({
+              glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }],
+            } as never),
+            readAt: 0,
+          },
         },
         onengine: () => {},
       },
@@ -357,10 +415,12 @@ describe("chart data engine — predictions", () => {
     try {
       vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
       forecast.fetches = 0;
-      const withReading = (minutesAgo: number) =>
-        transformChartData({
+      const withReading = (minutesAgo: number) => ({
+        ...transformChartData({
           glucoseData: [{ time: Date.now() - minutesAgo * MINUTE, sgv: 120 }],
-        } as never);
+        } as never),
+        readAt: Date.now(),
+      });
       vi.mocked(getChartData).mockImplementation((() =>
         remoteQuery(() => withReading(1))) as never);
 
@@ -487,27 +547,22 @@ describe("chart data engine: whether its data is loaded", () => {
 
 describe("chart data engine: refresh of a live window", () => {
   const SECOND = 1000;
-  type Served = typeof served;
+  type Served = ChartRead;
   type Store = RealtimeStore;
 
+  const noData = (): Served => ({
+    ...transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 }),
+    readAt: Date.now(),
+  });
+
   function boluslike(minutesAgo: number): Served {
-    const data = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    });
+    const data = noData();
     data.bolusMarkers = [{ time: new Date(Date.now() - minutesAgo * MINUTE), insulin: 2 }] as never;
     return data;
   }
 
   async function mount(
-    initial: Served = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    }),
+    initial: Served = noData(),
     initialLoad?: (s: Store) => void,
     options: ChartDataEngineOptions = {
       focusHours: 3,
@@ -549,6 +604,8 @@ describe("chart data engine: refresh of a live window", () => {
     return { engine, store };
   }
 
+  const insulinOf = (engine: ChartDataView) =>
+    engine.serverChartData?.bolusMarkers.map((m) => m.insulin);
   const calls = () => vi.mocked(getChartData).mock.calls.length;
   const spanHours = (call: number) => {
     const { startTime, endTime } = vi.mocked(getChartData).mock.calls[call][0] as {
@@ -572,12 +629,7 @@ describe("chart data engine: refresh of a live window", () => {
   });
 
   it("refetches once the debounce passes after the store's treatment data changes, replacing the window", async () => {
-    const initial = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    });
+    const initial = noData();
     initial.bolusMarkers = [{ time: new Date(Date.now() - 2 * MINUTE), insulin: 5 }] as never;
     const { engine, store } = await mount(initial);
 
@@ -587,7 +639,7 @@ describe("chart data engine: refresh of a live window", () => {
     await vi.advanceTimersByTimeAsync(2 * SECOND);
 
     expect(calls()).toBe(1);
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([2]);
+    expect(insulinOf(engine)).toEqual([2]);
   });
 
   it("coalesces changes inside the debounce into one fetch", async () => {
@@ -633,21 +685,16 @@ describe("chart data engine: refresh of a live window", () => {
     await vi.advanceTimersByTimeAsync(3 * SECOND);
     store.boluses = [{ id: "a" }, { id: "b" }];
     await vi.advanceTimersByTimeAsync(3 * SECOND);
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([2]);
+    expect(insulinOf(engine)).toEqual([2]);
 
-    slow.settle(transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 }));
+    slow.settle(noData());
     await vi.advanceTimersByTimeAsync(0);
 
     expect(engine.serverChartData?.bolusMarkers).toHaveLength(1);
   });
 
   const pageData = (insulin: number) => {
-    const data = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    });
+    const data = noData();
     data.bolusMarkers = [{ time: new Date(Date.now() - MINUTE), insulin }] as never;
     return data;
   };
@@ -661,9 +708,7 @@ describe("chart data engine: refresh of a live window", () => {
   };
 
   it("adopts replaced page data as a fresh window", async () => {
-    const options = reactiveOptions(
-      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
-    );
+    const options = reactiveOptions(noData());
     const { engine } = await mount(undefined, undefined, options);
 
     // Every successful form submit runs invalidateAll(), which hands the page new data.
@@ -671,7 +716,7 @@ describe("chart data engine: refresh of a live window", () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(insulinOf(engine)).toEqual([7]);
     expect(calls()).toBe(0);
   });
 
@@ -687,22 +732,163 @@ describe("chart data engine: refresh of a live window", () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(insulinOf(engine)).toEqual([7]);
     expect(calls()).toBe(0);
   });
 
-  it("keeps page data older than the refresh reaches", async () => {
-    const initial = pageData(7);
-    initial.bolusMarkers = [
-      { time: new Date(Date.now() - 10 * HOUR), insulin: 5 },
-      { time: new Date(Date.now() - MINUTE), insulin: 7 },
-    ] as never;
-    const { engine, store } = await mount(initial);
+  describe("over page data", () => {
+    const at = (minutesAgo: number, insulin: number) => ({
+      time: new Date(Date.now() - minutesAgo * MINUTE),
+      insulin,
+    });
+    const holding = (...bolusMarkers: ReturnType<typeof at>[]) => ({
+      ...noData(),
+      bolusMarkers: bolusMarkers as never,
+    });
+    const serve = (data: () => Served) =>
+      vi.mocked(getChartData).mockImplementation((() => remoteQuery(data)) as never);
+    const oldest = 48 * 60 - 1;
 
-    store.boluses = [{ id: "new" }];
-    await vi.advanceTimersByTimeAsync(3 * SECOND);
+    it("shows a late change to the oldest minute the overview can pan to", async () => {
+      const { engine, store } = await mount(holding(at(oldest, 5), at(1, 7)));
+      serve(() => holding(at(oldest, 6), at(1, 7)));
 
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([5, 2]);
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(calls()).toBe(1);
+      expect(spanHours(0)).toBeCloseTo(48, 0);
+      expect(insulinOf(engine)).toEqual([6, 7]);
+    });
+
+    it("leaves no gap after a sleep of any length", async () => {
+      const { engine } = await mount(holding(at(1, 7)));
+      vi.setSystemTime(Date.now() + 40 * HOUR);
+      serve(() => holding(at(40 * 60, 7), at(20 * 60, 4), at(1, 2)));
+
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      const [{ startTime, endTime }] = vi.mocked(getChartData).mock.calls[0];
+      expect(startTime).toBeLessThanOrEqual(Date.now() - 48 * HOUR + 3 * SECOND);
+      expect(endTime).toBeGreaterThanOrEqual(Date.now() - 3 * SECOND);
+      expect(insulinOf(engine)).toEqual([7, 4, 2]);
+    });
+
+    it("drops what has left the window, with the peaks and flags it set", async () => {
+      const initial = holding(at(oldest, 5));
+      initial.basalSeries = [
+        { timestamp: Date.now() - 47 * HOUR, rate: 5, scheduledRate: 1 },
+      ] as never;
+      Object.assign(initial, {
+        maxBasalRate: 5,
+        maxCob: 90,
+        maxIob: 12,
+        noInsulinActionTime: true,
+        cobMissingSettings: ["carb_ratio"],
+      });
+      const { engine, store } = await mount(initial);
+      expect(engine.maxBasalRate).toBe(5);
+      serve(() => ({ ...noData(), maxBasalRate: 1, maxCob: 20, maxIob: 2 }));
+
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(engine.serverChartData).toMatchObject({
+        bolusMarkers: [],
+        basalSeries: [],
+        maxBasalRate: 1,
+        maxCob: 20,
+        maxIob: 2,
+        noInsulinActionTime: false,
+        cobMissingSettings: [],
+      });
+    });
+
+    describe("that is reloaded while a refresh is out", () => {
+      /** A refresh for a write, read at 100 on the server's clock, crossed by a reload. */
+      async function cross(reloadReadAt: number) {
+        const options = reactiveOptions({ ...noData(), readAt: 0 });
+        const { engine, store } = await mount(undefined, undefined, options);
+        const slow = deferredQuery<Served>();
+        vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
+        store.noteTreatmentWrite();
+        await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+        options.initialChartData = { ...pageData(7), readAt: reloadReadAt };
+        flushSync();
+        expect(insulinOf(engine)).toEqual([7]);
+        slow.settle({ ...pageData(99), readAt: 100 });
+        await vi.advanceTimersByTimeAsync(3 * SECOND);
+        expect(calls()).toBe(1);
+        return engine;
+      }
+
+      it("still takes the refresh when the page data was read before it", async () => {
+        expect(insulinOf(await cross(50))).toEqual([99]);
+      });
+
+      it("keeps the page data when it was read after the refresh", async () => {
+        expect(insulinOf(await cross(150))).toEqual([7]);
+      });
+    });
+
+    it("keeps page data over an older refresh that lands after a reload that brought none", async () => {
+      const options = reactiveOptions({ ...noData(), readAt: 0 });
+      const { engine, store } = await mount(undefined, undefined, options);
+      const slow = deferredQuery<Served>();
+      vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      options.initialChartData = { ...pageData(7), readAt: 100 };
+      flushSync();
+      options.initialChartData = null;
+      flushSync();
+      slow.settle({ ...pageData(99), readAt: 90 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(insulinOf(engine)).toEqual([7]);
+    });
+
+    it("keeps a refresh over page data that was read earlier and lands later, and reads again", async () => {
+      const options = reactiveOptions({ ...noData(), readAt: 0 });
+      const { engine, store } = await mount(undefined, undefined, options);
+      const early = Date.now();
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+      expect(insulinOf(engine)).toEqual([2]);
+
+      options.initialChartData = { ...pageData(7), readAt: early };
+      flushSync();
+      expect(insulinOf(engine)).toEqual([2]);
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(calls()).toBe(2);
+    });
+
+    it("takes a refresh after the server's clock is set back", async () => {
+      const { engine, store } = await mount({ ...noData(), readAt: Date.now() + HOUR });
+
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(insulinOf(engine)).toEqual([2]);
+    });
+
+    it("keeps the chart and reads again when a reload brings none", async () => {
+      const options = reactiveOptions(pageData(7));
+      const { engine } = await mount(undefined, undefined, options);
+
+      options.initialChartData = null;
+      flushSync();
+      expect(insulinOf(engine)).toEqual([7]);
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(calls()).toBe(1);
+      expect(spanHours(0)).toBeCloseTo(48, 0);
+      expect(insulinOf(engine)).toEqual([2]);
+    });
   });
 
   it("clears the error of its own failed read when page data arrives", async () => {
@@ -720,21 +906,9 @@ describe("chart data engine: refresh of a live window", () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(insulinOf(engine)).toEqual([7]);
     expect(engine.chartDataError).toBeNull();
     vi.restoreAllMocks();
-  });
-
-  it("reaches back six hours over page data, however wide the window drawn", async () => {
-    const options = reactiveOptions(pageData(7));
-    options.focusHours = 24;
-    const { store } = await mount(undefined, undefined, options);
-
-    store.boluses = [{ id: "new" }];
-    await vi.advanceTimersByTimeAsync(3 * SECOND);
-
-    expect(calls()).toBe(1);
-    expect(spanHours(0)).toBe(6);
   });
 
   it("does not refresh for a change the store made before the data on its way landed", async () => {
@@ -764,42 +938,8 @@ describe("chart data engine: refresh of a live window", () => {
     expect(calls()).toBe(1);
   });
 
-  it("adopts page data from the window the server loaded, not from the client clock", async () => {
-    const insulinAt = (start: number, offsetMs: number, insulin: number) =>
-      ({ time: new Date(start + offsetMs), insulin }) as never;
-    const loadStart = Date.now() - 6 * HOUR;
-    const initial = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    });
-    initial.bolusMarkers = [insulinAt(loadStart, -HOUR, 1), insulinAt(loadStart, 2 * MINUTE, 2)];
-    const options = reactiveOptions(initial);
-    options.initialWindowStart = loadStart;
-    const { engine } = await mount(undefined, undefined, options);
-
-    // The reload was computed against a window starting 5 minutes earlier than
-    // the one the first load covered, so it holds the same marker again.
-    const next = transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    });
-    next.bolusMarkers = [insulinAt(loadStart, -3 * MINUTE, 9), insulinAt(loadStart, 2 * MINUTE, 2)];
-    options.initialWindowStart = loadStart - 5 * MINUTE;
-    options.initialChartData = next;
-    flushSync();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([1, 9, 2]);
-  });
-
   it("still refreshes when page data is replaced inside the debounce of a write", async () => {
-    const options = reactiveOptions(
-      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
-    );
+    const options = reactiveOptions(noData());
     const { engine, store } = await mount(undefined, undefined, options);
 
     store.noteTreatmentWrite();
@@ -810,25 +950,7 @@ describe("chart data engine: refresh of a live window", () => {
 
     // The timer the write armed survives the replacement and its result is the latest.
     expect(calls()).toBe(1);
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([2]);
-  });
-
-  it("does not let an older in-flight refresh overwrite newer page data", async () => {
-    const options = reactiveOptions(
-      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
-    );
-    const { engine, store } = await mount(undefined, undefined, options);
-    const slow = deferredQuery<Served>();
-    vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
-    store.noteTreatmentWrite();
-    await vi.advanceTimersByTimeAsync(3 * SECOND);
-
-    options.initialChartData = pageData(7);
-    flushSync();
-    slow.settle(pageData(99));
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(insulinOf(engine)).toEqual([2]);
   });
 
   it("refreshes when the app itself writes a treatment", async () => {
@@ -888,8 +1010,6 @@ describe("chart data engine: refresh of a live window", () => {
       });
       return options;
     };
-    const insulin = (engine: ChartDataView) =>
-      engine.serverChartData?.bolusMarkers.map((m) => m.insulin);
     /** Runs the store's clock beside the timers, as production does. */
     async function pass(store: Store, ms: number) {
       for (let left = ms; left > 0; left -= SECOND) {
@@ -925,7 +1045,7 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, 2 * SECOND);
 
       expect(calls()).toBe(2);
-      expect(insulin(engine)).toEqual([9]);
+      expect(insulinOf(engine)).toEqual([9]);
     });
 
     it("reads once per five minutes, not twice", async () => {
@@ -948,7 +1068,7 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, 3 * SECOND);
 
       expect(calls()).toBe(2);
-      expect(insulin(engine)).toEqual([2]);
+      expect(insulinOf(engine)).toEqual([2]);
     });
 
     it("recovers from a failed first read without a reload, then refreshes as usual", async () => {
@@ -960,7 +1080,7 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, 5 * MINUTE);
       expect(calls()).toBe(2);
       expect(engine.chartDataError).toBeNull();
-      expect(insulin(engine)).toEqual([2]);
+      expect(insulinOf(engine)).toEqual([2]);
 
       store.boluses = [{ id: "new" }];
       await pass(store, 3 * SECOND);
@@ -1055,7 +1175,7 @@ describe("chart data engine: refresh of a live window", () => {
         own({ focusHours: 12 }),
         remoteQuery(() => withBoluses([10 * 60, 5], [1, 1]))
       );
-      expect(insulin(engine)).toEqual([5, 1]);
+      expect(insulinOf(engine)).toEqual([5, 1]);
       const now = withBoluses([oldest, 3], [1, 1]);
       vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => now)) as never);
 
@@ -1063,7 +1183,7 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, 3 * SECOND);
 
       expect(calls()).toBe(2);
-      expect(insulin(engine)).toEqual([3, 1]);
+      expect(insulinOf(engine)).toEqual([3, 1]);
       expect(vi.mocked(getChartData).mock.calls[1][0].endTime).toBeGreaterThanOrEqual(Date.now());
     });
 
@@ -1132,7 +1252,7 @@ describe("chart data engine: refresh of a live window", () => {
         expect(await abandonWiderRead(options, store)).toBe(1);
         slow.settle(pageData(99));
         await pass(store, SECOND);
-        expect(insulin(engine)).toEqual([2]);
+        expect(insulinOf(engine)).toEqual([2]);
       });
 
       it("refreshes for a change made while that read was out", async () => {
@@ -1227,7 +1347,7 @@ describe("chart data engine: refresh of a live window", () => {
       slow.settle(pageData(99));
       await pass(store, SECOND);
 
-      expect(insulin(engine)).toEqual([2]);
+      expect(insulinOf(engine)).toEqual([2]);
     });
 
     it("holds the refresh while a wider window is being read, so the two never cross", async () => {
@@ -1246,7 +1366,7 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, 3 * SECOND);
 
       expect(calls()).toBe(3);
-      expect(insulin(engine)).toEqual([2]);
+      expect(insulinOf(engine)).toEqual([2]);
     });
 
     it("does not blank the chart when a narrower window follows a failed wider read", async () => {
@@ -1262,31 +1382,29 @@ describe("chart data engine: refresh of a live window", () => {
       options.focusHours = 3;
       await pass(store, SECOND);
 
-      expect(insulin(engine)).toEqual([2]);
+      expect(insulinOf(engine)).toEqual([2]);
       expect(engine.chartDataError).toBeNull();
     });
 
-    it("merges a refresh sent over page data that is gone when it lands", async () => {
-      const options = own({ focusHours: 24 });
-      const { engine, store } = await mountOwn(
-        options,
-        remoteQuery(() => withBoluses([20 * 60, 5], [1, 1]))
-      );
-      options.initialChartData = pageData(7);
-      await pass(store, SECOND);
-      expect(insulin(engine)).toEqual([5, 7]);
+    it("reads the page data's whole window when it lands while a narrower refresh is out", async () => {
+      const options = own();
+      const { engine, store } = await mountOwn(options);
       const slow = deferredQuery<Served>();
       vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
       store.boluses = [{ id: "new" }];
       await pass(store, 3 * SECOND);
-      expect(spanHours(1)).toBe(6);
+      expect(spanHours(1)).toBeCloseTo(6, 0);
 
-      options.initialChartData = null;
+      options.initialChartData = pageData(7);
       await pass(store, SECOND);
       slow.settle(pageData(9));
       await pass(store, SECOND);
+      expect(insulinOf(engine)).toEqual([7]);
+      await pass(store, 3 * SECOND);
 
-      expect(insulin(engine)).toEqual([5, 9]);
+      expect(calls()).toBe(3);
+      expect(spanHours(2)).toBeCloseTo(48, 0);
+      expect(insulinOf(engine)).toEqual([2]);
     });
 
     it("drops what has left the window, and the peak it set", async () => {
@@ -1338,7 +1456,7 @@ describe("chart data engine: refresh of a live window", () => {
 
         expect(calls()).toBe(2);
         expect(spanHours(1)).toBeGreaterThanOrEqual(24);
-        expect(insulin(engine)).toEqual([23, 1]);
+        expect(insulinOf(engine)).toEqual([23, 1]);
       });
 
       it("keeps the chart when that refresh fails", async () => {
@@ -1397,7 +1515,7 @@ describe("chart data engine: refresh of a live window", () => {
       expect(calls()).toBe(1);
     });
 
-    it("still refreshes page data after a sleep longer than the refresh reaches", async () => {
+    it("still refreshes page data after a sleep longer than the drawn window", async () => {
       await mount();
       setVisibility("hidden");
       vi.setSystemTime(Date.now() + 10 * HOUR);

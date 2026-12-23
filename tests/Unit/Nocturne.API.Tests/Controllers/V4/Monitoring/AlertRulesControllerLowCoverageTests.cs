@@ -161,7 +161,7 @@ public class AlertRulesControllerLowCoverageTests
         var low = Rule("Low");
         var controller = Create(low);
 
-        var result = await controller.ToggleRule(low.Id, CancellationToken.None);
+        var result = await controller.SetRuleEnabled(low.Id, new() { Enabled = false }, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<AlertRuleResponse>()

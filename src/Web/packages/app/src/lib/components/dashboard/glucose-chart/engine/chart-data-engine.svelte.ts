@@ -16,9 +16,9 @@ import {
   GLUCOSE_CHART_FETCH_HOURS,
 } from "#lib/stores/appearance-store.svelte.js";
 import { resolveChartThresholds } from "@nocturne/charts/core";
-import { replaceWindow } from "#lib/utils/chart-data-merge.js";
-import type { TransformedChartData } from "@nocturne/charts/core";
+import type { ChartRead } from "#lib/utils/chart-read.js";
 import { stableBy } from "#lib/utils/stable-by.js";
+import { chartWindow, FIVE_MINUTES_MS } from "./chart-window";
 import { mergeRealtimeGlucose } from "./merge-glucose";
 import {
   createChartDataView,
@@ -26,6 +26,7 @@ import {
   type PredictionAvailability,
 } from "@nocturne/charts";
 import { fresh } from "#lib/api/fresh-query.js";
+import type { Read } from "#lib/hooks/report-range-read.js";
 
 // ===== Options & Interfaces =====
 
@@ -38,11 +39,12 @@ export interface ChartDataEngineOptions {
    */
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
-  initialChartData?: TransformedChartData | null;
+  /** The last {@link GLUCOSE_CHART_FETCH_HOURS} hours, read with the page. */
+  initialChartData?: ChartRead | null;
+  /** Reads a window in place of `getChartData`, for a page whose document may bring its answer. */
+  readChartData?: (window: ReturnType<typeof chartWindow>) => Read<ChartRead>;
   /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
   initialDataPending?: boolean;
-  /** Where `initialChartData`'s window starts, in ms; adopting a reload replaces from here. */
-  initialWindowStart?: number;
   externalPredictionData?: PredictionData | null;
   enablePredictions?: boolean;
   /**
@@ -74,8 +76,7 @@ export interface ChartDataEngineOptions {
   onSettled?: () => void;
 }
 
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
-const RECENT_REFRESH_HOURS = 6;
+const MIN_REFRESH_HOURS = 6;
 const RECENT_REFRESH_DEBOUNCE_MS = 2000;
 const RECENT_REFRESH_FALLBACK_MS = FIVE_MINUTES_MS;
 
@@ -119,7 +120,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // per-element dependency, turning reaction-graph reconciliation O(N^2). The
   // realtime store uses `.raw` on its arrays for the same reason.
   // svelte-ignore state_referenced_locally
-  let serverChartData = $state.raw<TransformedChartData | null>(options.initialChartData ?? null);
+  let serverChartData = $state.raw<ChartRead | null>(options.initialChartData ?? null);
   // `.raw` for the same reason as serverChartData: prediction series are
   // reassigned wholesale, never deep-mutated.
   let predictionData = $state.raw<PredictionData | null>(null);
@@ -202,10 +203,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // Primitive deriveds, so the range object below is rebuilt only when a
   // rounded bound moves: `displayDateRange` is a fresh object every minute.
   const fetchRange = $derived(options.dateRange ? fullDataRange : displayDateRange);
-  const fetchStart = $derived(
-    Math.floor(fetchRange.from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS
-  );
-  const fetchEnd = $derived(Math.ceil(fetchRange.to.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS);
+  const fetchStart = $derived(chartWindow(fetchRange).startTime);
+  const fetchEnd = $derived(chartWindow(fetchRange).endTime);
   const stableFetchRange = $derived(
     !isBrowser || isNaN(fetchStart) || isNaN(fetchEnd)
       ? null
@@ -270,17 +269,23 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
 
   // A live window ends at now and moves with it; a named range stands still.
   const liveWindow = $derived(!options.dateRange && !realtimeOnly);
-  // How many hours back the engine's own read of the live window reaches, once it has landed.
-  let ownReadHours = $state<number | null>(null);
-  const ownReadCoversWindow = $derived(
-    liveWindow && ownReadHours !== null && ownReadHours >= lookbackHours
+  // How many hours back the data held for the live window reaches; null while none is held.
+  // svelte-ignore state_referenced_locally
+  let heldHours = $state<number | null>(
+    options.initialChartData ? GLUCOSE_CHART_FETCH_HOURS : null
+  );
+  const holdsLiveWindow = $derived(liveWindow && heldHours !== null && heldHours >= lookbackHours);
+
+  // Held here, not made in the effect: a query nothing holds is dropped, and no refresh reaches it.
+  const pageRead = $derived(
+    stableFetchRange ? options.readChartData?.({ ...stableFetchRange, intervalMinutes: 5 }) : null
   );
 
-  // Skip if we already have initial data from SSR, or our own read, which the refresh below
-  // keeps current. Until a read lands, the moving range retries it every five minutes.
+  // Skipped once the page's data or an own read is held, which the refresh below keeps current.
+  // Until a read lands, the moving range retries it every five minutes.
   $effect(() => {
     if (realtimeOnly) return;
-    if (options.initialChartData || options.initialDataPending || ownReadCoversWindow) return;
+    if (options.initialChartData || options.initialDataPending || holdsLiveWindow) return;
 
     const hours = liveWindow ? lookbackHours : null;
     const range = stableFetchRange;
@@ -290,27 +295,30 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     // Once it lands, this read holds every change up to now, so only a later one asks for a refresh.
     const readState = untrack(storeState);
 
-    getChartData({
-      startTime: range.startTime,
-      endTime: range.endTime,
-      intervalMinutes: 5,
-    })
-      .then((data) => {
-        if (cancelled) return;
-        serverChartData = data;
-        chartDataError = null;
-        ownReadHours = hours;
-        refreshedAt = Date.now();
-        if (readState !== null) seenFingerprint = heldFingerprint = readState;
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error("Failed to fetch chart data:", err);
-          serverChartData = null;
-          chartDataError = chartReadError(err);
-          ownReadHours = null;
-        }
-      });
+    const land = (data: ChartRead) => {
+      if (cancelled) return;
+      serverChartData = data;
+      chartDataError = null;
+      heldHours = hours;
+      refreshedAt = Date.now();
+      if (readState !== null) seenFingerprint = heldFingerprint = readState;
+    };
+    const fail = (err: unknown) => {
+      if (cancelled) return;
+      console.error("Failed to fetch chart data:", err);
+      serverChartData = null;
+      chartDataError = chartReadError(err);
+      heldHours = null;
+    };
+
+    if (pageRead) {
+      if (pageRead.error) fail(pageRead.error);
+      else if (!pageRead.loading && pageRead.current) land(pageRead.current);
+    } else {
+      getChartData({ ...range, intervalMinutes: 5 })
+        .then(land)
+        .catch(fail);
+    }
 
     return () => {
       cancelled = true;
@@ -322,9 +330,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // cadence), the store's backfill through the record arrays, and v4 record
   // broadcasts, legacy `treatments` socket events and app writes via
   // `treatmentRevision`; the timer covers IOB decaying with no new data.
-  const holdsLiveWindow = $derived(
-    liveWindow && (!!options.initialChartData || ownReadCoversWindow)
-  );
   // Tracked while the engine's own read is out too: its answer may predate a change made then.
   const dataFingerprint = $derived(
     liveWindow && (options.initialChartData || !options.initialDataPending)
@@ -341,8 +346,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
 
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-  // A response is applied only while its sequence number is still current; adopting
-  // page data, a newer refresh and teardown all bump it.
+  // A response is applied only while its sequence number is still current; a newer refresh and
+  // teardown bump it.
   let refreshSeq = 0;
   // The last state acted on, and the last one a landed read holds. They differ while a refresh is
   // still to land.
@@ -354,25 +359,18 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   let refreshedAt = Date.now();
   // svelte-ignore state_referenced_locally
   let seenInitialData = options.initialChartData;
+  // The last page data there was; a reload that brings none leaves it.
+  let lastPageData = seenInitialData;
 
   // Null until the store's own initial load, which rewrites the arrays, is done. It is done once.
   function storeState() {
     return realtimeStore.isReady ? dataFingerprint : null;
   }
 
-  function recentWindow() {
-    const now = Date.now();
-    const endTime = Math.ceil(now / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
-    if (options.initialChartData) {
-      return { startTime: endTime - RECENT_REFRESH_HOURS * 60 * 60 * 1000, endTime };
-    }
-    // All of the engine's own read, its oldest minutes included, so that a late edit anywhere in
-    // it shows and a sleep of any length leaves no gap in the drawn window.
-    const { from } = hoursEndingAt(now, Math.max(RECENT_REFRESH_HOURS, ownReadHours ?? 0));
-    return {
-      startTime: Math.floor(from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS,
-      endTime,
-    };
+  // All of what is held, its oldest minutes included, so that a late edit anywhere in it shows and
+  // a sleep of any length leaves no gap in the drawn window.
+  function refreshHours() {
+    return Math.max(MIN_REFRESH_HOURS, untrack(() => heldHours) ?? 0);
   }
 
   function scheduleRefresh() {
@@ -390,20 +388,21 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     }
     skippedWhileHidden = false;
 
-    const { startTime, endTime } = recentWindow();
-    const overPageData = !!options.initialChartData;
+    const hours = refreshHours();
+    const pageData = lastPageData;
     const readState = storeState();
     const seq = ++refreshSeq;
-    fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
+    fresh(getChartData(chartWindow(hoursEndingAt(Date.now(), hours))))
       .then((recent) => {
         if (seq !== refreshSeq) return;
         refreshedAt = Date.now();
         heldFingerprint = readState;
-        const current = untrack(() => serverChartData);
-        // Over its own read the refresh spans the whole window, so it replaces: rows that slid out
-        // go, with the peaks they set.
-        serverChartData =
-          current && overPageData ? replaceWindow(current, recent, startTime) : recent;
+        const adopted = lastPageData !== pageData ? lastPageData : null;
+        // Page data adopted meanwhile and read later holds the change this refresh was for.
+        if (adopted && adopted.readAt > recent.readAt) return;
+        // Page data can widen what is held, and this refresh was sent for the narrower window.
+        if (hours < refreshHours()) scheduleRefresh();
+        else serverChartData = recent;
       })
       .catch((err) => {
         if (seq === refreshSeq) console.error("Failed to refresh recent chart data:", err);
@@ -414,15 +413,21 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // freshly computed window; take it rather than discard it.
   $effect(() => {
     const next = options.initialChartData;
-    if (!next || next === seenInitialData) return;
+    if (next === seenInitialData) return;
     seenInitialData = next;
-    chartDataError = null;
-    refreshSeq++;
-    refreshedAt = Date.now();
     const current = untrack(() => serverChartData);
-    serverChartData = current
-      ? replaceWindow(current, next, options.initialWindowStart ?? recentWindow().startTime)
-      : next;
+    if (next) {
+      lastPageData = next;
+      chartDataError = null;
+      heldHours = GLUCOSE_CHART_FETCH_HOURS;
+      if (!current || next.readAt >= current.readAt) {
+        serverChartData = next;
+        refreshedAt = Date.now();
+        return;
+      }
+    }
+    // The reload failed, or was read before what is held.
+    if (current && liveWindow) scheduleRefresh();
   });
 
   $effect(() => {

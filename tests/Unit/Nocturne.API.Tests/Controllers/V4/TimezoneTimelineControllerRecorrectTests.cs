@@ -158,6 +158,17 @@ public class TimezoneTimelineControllerRecorrectTests
     }
 
     [Fact]
+    public async Task Recorrect_SaysHowManyRecordsOfEachConnectorCouldNotBeRead()
+    {
+        var (controller, _) = Controller(
+            Both, id => new SyncResult { Success = true, ItemsUnreadable = id == "glooko" ? 3 : 0 });
+
+        var outcomes = Outcomes(await controller.Recorrect(new RecorrectRequest(null), CancellationToken.None));
+
+        outcomes.Select(o => (o.ConnectorId, o.Unreadable)).Should().Equal(("glooko", 3), ("tandem", 0));
+    }
+
+    [Fact]
     public async Task Recorrect_LeavesOutAConnectorThisInstanceCannotRun()
     {
         var (controller, captured) = Controller(Both, canSync: id => id == "tandem");
@@ -195,7 +206,7 @@ public class TimezoneTimelineControllerRecorrectTests
     public void TheOutcomeIsAStringOnTheWire()
     {
         System.Text.Json.JsonSerializer.Serialize(new RecorrectOutcome("glooko", RecorrectOutcomeKind.AlreadyRunning))
-            .Should().Be("{\"ConnectorId\":\"glooko\",\"Outcome\":\"AlreadyRunning\",\"UnreadBefore\":null}");
+            .Should().Be("{\"ConnectorId\":\"glooko\",\"Outcome\":\"AlreadyRunning\",\"UnreadBefore\":null,\"Unreadable\":0}");
     }
 
     private sealed class CapturingLogger : ILogger<TimezoneTimelineController>

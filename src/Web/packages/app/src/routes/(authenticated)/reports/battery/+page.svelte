@@ -30,6 +30,7 @@
   import type { BatteryStatistics, ChargeCycle, BatteryReading } from "#lib/api/index.js";
   import { getBatteryReportData } from "#lib/api/battery.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -41,9 +42,10 @@
 
   let selectedDevice = $state<string | null>(null);
 
+  const readBatteryReport = documentAnswers().over("getBatteryReportData", getBatteryReportData);
   const batteryResource = contextResource(
     () =>
-      getBatteryReportData({
+      readBatteryReport({
         device: selectedDevice,
         from: reportsParams.fromDay,
         to: reportsParams.toDay,

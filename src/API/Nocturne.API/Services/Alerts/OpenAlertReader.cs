@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Authorization;
 using Nocturne.API.Models.Responses;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -74,8 +75,13 @@ public class OpenAlertReader(
             StartedAt = e.StartedAt,
             AcknowledgedAt = e.AcknowledgedAt,
             AcknowledgedBy = viewer.NamesMembers ? e.AcknowledgedBy : null,
+            AcknowledgedApp = viewer.NamesMembers ? e.AcknowledgedApp : null,
+            AcknowledgementGivenAt = viewer.NamesMembers ? e.AcknowledgementGivenAt : null,
             MutedByCaller = mutedByCaller.Contains(e.Id),
             AcknowledgesForEveryone = acknowledgesForEveryone,
+            MetBy = AlertMetByReadScopeGuard.Redact(
+                AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy),
+                viewer.Authority.GrantedScopes),
             Receipts = AlertReceiptResponse.From(receipts[e.Id]),
             HysteresisStartedAt = e.HysteresisStartedAt,
             SnoozedUntil = e.Instances

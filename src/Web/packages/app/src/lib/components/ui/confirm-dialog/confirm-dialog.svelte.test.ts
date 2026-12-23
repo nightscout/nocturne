@@ -56,6 +56,32 @@ describe("ConfirmDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("keeps the confirm button off until the phrase is typed exactly", async () => {
+    const onConfirm = vi.fn();
+    await render(ConfirmDialog, { ...base, confirmationPhrase: "DELETE", onConfirm });
+
+    const confirm = page.getByRole("button", { name: "Delete" });
+    await expect.element(confirm).toBeDisabled();
+    await page.getByLabelText("Type DELETE to confirm:").fill("delete");
+    await expect.element(confirm).toBeDisabled();
+    await page.getByRole("textbox").fill("DELETE");
+    await confirm.click();
+
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("asks for the phrase again each time it opens", async () => {
+    const props = { ...base, confirmationPhrase: "DELETE" };
+    const screen = await render(ConfirmDialog, props);
+    await page.getByRole("textbox").fill("DELETE");
+
+    await screen.rerender({ ...props, open: false });
+    await screen.rerender({ ...props, open: true });
+
+    await expect.element(page.getByRole("textbox")).toHaveValue("");
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeDisabled();
+  });
+
   it("dresses a destructive confirm in the destructive button variant", async () => {
     await render(ConfirmDialog, { ...base, destructive: true });
 

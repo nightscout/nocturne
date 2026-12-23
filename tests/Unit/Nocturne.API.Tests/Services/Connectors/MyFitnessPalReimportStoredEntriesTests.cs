@@ -120,6 +120,9 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
         (await RowsAsync()).Select(e => (e.Id, e.ConsumedAt, e.MealName, e.Status)).Should().Equal(
             (timed, NoonInNewYork, "", ConnectorFoodEntryStatus.Pending),
             (untimed, NoonInNewYork.AddHours(6), "Dinner", ConnectorFoodEntryStatus.Pending));
+        _matching.Verify(m => m.WithdrawSuggestionAsync("owner", timed, It.IsAny<CancellationToken>()), Times.Once);
+        _matching.Verify(m => m.WithdrawSuggestionAsync("owner", untimed, It.IsAny<CancellationToken>()), Times.Once);
+        _matching.Invocations.Should().HaveCount(2, "a corrected time raises no suggestion");
     }
 
     [Fact]

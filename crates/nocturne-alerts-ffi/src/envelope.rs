@@ -272,7 +272,25 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
     response.insert("result".into(), outcome.to_json());
     timers_json(&state.timers, rule.id, &mut response);
     response.insert("tracker".into(), tracker_json(&state.tracker, rule.id));
+    if outcome
+        .evaluation
+        .as_ref()
+        .is_some_and(|e| e.transition.silent)
+    {
+        superseded_by_json(&state.supersession, rule.id, &mut response);
+    }
     Ok(ok(Value::Object(response)))
+}
+
+/// Names the open rule that silences `rule_id`, when one does.
+pub(crate) fn superseded_by_json(
+    supersession: &Supersession,
+    rule_id: Uuid,
+    into: &mut Map<String, Value>,
+) {
+    if let Some(by) = supersession.superseded_by(rule_id) {
+        into.insert("superseded_by".into(), by.to_string().into());
+    }
 }
 
 /// The tracker after evaluation: empty until the rule has state.

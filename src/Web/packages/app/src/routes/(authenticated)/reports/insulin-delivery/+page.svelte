@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import {
     formatInsulinToCarbRatio,
     formatNumber,
@@ -200,6 +201,8 @@
         },
       ]}
     />
+
+    <BasalScheduleNote hours={insulinStats.basalScheduleMissingHours} class="text-sm" />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">

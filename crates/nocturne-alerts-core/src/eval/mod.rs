@@ -332,7 +332,7 @@ fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
         Payload::SensitivityRatio(p) => device::sensitivity_ratio(p, env),
         Payload::GlucoseBucket(p) => glucose::glucose_bucket(p, env),
         Payload::DayOfWeek(p) => clock::day_of_week(p, env).into(),
-        Payload::SleepSessionActive(p) => spans::sleep_session_active(p, env).into(),
+        Payload::SleepSessionActive(p) => spans::sleep_session_active(p, env),
         Payload::GlucoseChange(p) => window::glucose_change(p, env),
         Payload::GlucoseCount(p) => window::glucose_count(p, env),
         Payload::GlucoseExtreme(p) => window::glucose_extreme(p, env),

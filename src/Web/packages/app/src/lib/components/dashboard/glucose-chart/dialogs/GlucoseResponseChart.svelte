@@ -4,11 +4,12 @@
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import { time, bgText } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
     glucoseAxisMaxOrFloor,
+    glucoseMarks,
     highestGlucose,
     isDrawn,
-    withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -18,6 +19,7 @@
     sgv: number;
     color: string;
     startsRun?: boolean;
+    outsideSensorRange?: string;
   }
 
   interface Props {
@@ -38,6 +40,8 @@
     label,
     glucoseUnits,
   }: Props = $props();
+
+  const marks = $derived(glucoseMarks(glucoseData, true));
 
   // Compute x domain from glucose data
   const xDomain = $derived.by((): [Date, Date] => {
@@ -104,7 +108,7 @@
           <Rule y={thresholds.high} class="stroke-glucose-high/40" dashArray="4,4" />
 
           <!-- Low threshold line -->
-          <Rule y={thresholds.low} class="stroke-glucose-very-low/40" dashArray="4,4" />
+          <Rule y={thresholds.low} class="stroke-glucose-low/40" dashArray="4,4" />
         {/if}
 
         <!-- Center time vertical rule -->
@@ -126,7 +130,7 @@
         <ChartClipPath>
           <!-- Glucose line -->
           <Spline
-            data={withRunBreaks(glucoseData)}
+            data={marks.line}
             x={(d: GlucoseDataPoint) => d.time}
             defined={isDrawn}
             y="sgv"
@@ -139,7 +143,7 @@
           <!-- Glucose points: one data-mode Circle for the whole series (single
                mark registration) instead of one <Points> per reading (O(N^2)). -->
           <Circle
-            data={glucoseData}
+            data={marks.dots}
             key={(d: GlucoseDataPoint) => d.time.getTime()}
             cx={(d: GlucoseDataPoint) => d.time}
             cy="sgv"
@@ -170,7 +174,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(peakPoint.sgv, glucoseUnits)}
+            {shownGlucose(peakPoint.sgv, rangeSideOf(peakPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 
@@ -183,7 +187,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(nadirPoint.sgv, glucoseUnits)}
+            {shownGlucose(nadirPoint.sgv, rangeSideOf(nadirPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 

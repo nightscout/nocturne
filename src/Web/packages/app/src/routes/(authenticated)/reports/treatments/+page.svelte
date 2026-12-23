@@ -47,6 +47,7 @@
   } from "#lib/utils/formatting.js";
   import { toast } from "svelte-sonner";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
@@ -64,7 +65,8 @@
   // Get shared date params from context (set by reports layout)
   const reportsParams = requireDateParamsContext(7);
 
-  const reportsResource = contextResource(() => getTreatmentsData(reportsParams.dateRangeInput), {
+  const readTreatments = documentAnswers().over("getTreatmentsData", getTreatmentsData);
+  const reportsResource = contextResource(() => readTreatments(reportsParams.dateRangeInput), {
     errorTitle: "Error loading treatments",
     dateParams: reportsParams,
   });

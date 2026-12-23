@@ -28,13 +28,21 @@ public static class MyFitnessPalDiary
     public static FakeHttpHandler OfPages(IReadOnlyList<MyFitnessPalDiaryEntry>[] pages) =>
         Source([.. pages.Select((page, i) => Page(page, i < pages.Length - 1 ? $"cursor-{i}" : null, i < pages.Length - 1))]);
 
+    /// <summary>A diary read to its end more than once, that answers each read with the pages given for it.</summary>
+    public static FakeHttpHandler OfReads(params IReadOnlyList<MyFitnessPalDiaryEntry>[][] reads) =>
+        Source([.. reads.SelectMany(pages => pages.Select((page, i) =>
+            Page(page, i < pages.Length - 1 ? $"cursor-{i}" : null, i < pages.Length - 1)))]);
+
     /// <summary>A diary that says it has a page before the last of <paramref name="pages"/>, which it repeats when asked.</summary>
     public static FakeHttpHandler WithMoreAfter(IReadOnlyList<MyFitnessPalDiaryEntry>[] pages) =>
         Source([.. pages.Select((page, i) => Page(page, $"cursor-{i}", hasPrevious: true))]);
 
     /// <summary>A diary of one page that says it has another and gives no cursor to it.</summary>
-    public static FakeHttpHandler WithNoCursor(params MyFitnessPalDiaryEntry[] page) =>
-        Source([Page(page, cursor: null, hasPrevious: true)]);
+    public static FakeHttpHandler WithNoCursor(params MyFitnessPalDiaryEntry[] page) => WithNoCursorAfter([page]);
+
+    /// <summary>A diary that says it has a page before the last of <paramref name="pages"/> and gives no cursor to it.</summary>
+    public static FakeHttpHandler WithNoCursorAfter(IReadOnlyList<MyFitnessPalDiaryEntry>[] pages) =>
+        Source([.. pages.Select((page, i) => Page(page, i < pages.Length - 1 ? $"cursor-{i}" : null, hasPrevious: true))]);
 
     /// <summary>
     /// <paramref name="source"/>, naming <paramref name="meal"/> for the one entry of <paramref name="date"/>.

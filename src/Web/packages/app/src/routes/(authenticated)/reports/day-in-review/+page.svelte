@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { timeDay } from "d3-time";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { distinct } from "#lib/utils/collections.js";
@@ -24,6 +25,7 @@
   import Edit from "@lucide/svelte/icons/square-pen";
   import Filter from "@lucide/svelte/icons/funnel";
   import X from "@lucide/svelte/icons/x";
+  import { getChartData } from "#lib/api/chart-data.remote.js";
   import { getDayInReviewData } from "./data.remote";
   import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatLongDate, time } from "#lib/utils/formatting.js";
@@ -40,9 +42,11 @@
   import ApsStateCard from "#lib/components/reports/ApsStateCard.svelte";
   import TreatmentEditDialog from "#lib/components/treatments/TreatmentEditDialog.svelte";
   import { GlucoseChartCard } from "#lib/components/dashboard/glucose-chart/index.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { apsSnapshotToPrediction } from "#lib/utils/aps-snapshot-to-prediction.js";
   import {
+    dayPart,
     endOfDay,
     isDayString,
     startOfDay,
@@ -56,17 +60,28 @@
   const today = toDayString();
   const dateParam = $derived.by(() => {
     const fromUrl = page.url.searchParams.get("date");
-    return isDayString(fromUrl) ? fromUrl : today;
+    return isDayString(fromUrl) ? dayPart(fromUrl) : today;
   });
 
   setReportPrintMeta(() => ({ period: { from: dateParam, to: dateParam } }));
 
   // Create resource with automatic layout registration
-  const dayDataResource = contextResource(() => getDayInReviewData(dateParam), {
+  const sent = documentAnswers();
+  const readChartData = sent.over("getChartData", getChartData);
+  const readDay = sent.over("getDayInReviewData", ({ date }: { date: string }) =>
+    getDayInReviewData(date)
+  );
+  const dayDataResource = contextResource(() => readDay({ date: dateParam }), {
     errorTitle: "Error loading day in review",
   });
 
   const dayData = $derived(dayDataResource.current);
+
+  // The chart's answer can be here with the day's, and drawing it would hold the figures back.
+  let figuresShown = $state(false);
+  $effect(() => {
+    if (dayData) figuresShown = true;
+  });
 
   // Short aliases for deeply-nested backend data
   const analysis = $derived(dayData?.analysis);
@@ -400,6 +415,7 @@
               onBolusClick={openBolusDialog}
             />
           {/key}
+          <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
           <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
             <div>
               <div class="text-muted-foreground">Total carbs</div>
@@ -429,6 +445,8 @@
       }}
       showPredictions={hasApsSnapshots && selectedPredictionData != null}
       externalPredictionData={selectedPredictionData}
+      {readChartData}
+      deferDrawing={!figuresShown}
     />
 
     <!-- Both follow the scrubber, which paper cannot move. -->

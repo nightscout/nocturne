@@ -60,14 +60,17 @@ public class TwiistConnectorServiceTests
         result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsNobody);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_OverviewsUnreachable_ReportsFailureWithoutCredentialWording()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    public async Task SyncDataAsync_OverviewsRefused_ReportsFailureWithoutCredentialWording(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
-        // The overviews call failed at the transport layer, not as a refused credential, so the
+        // The overviews call failed after a sign-in Twiist accepted, so the
         // error must not send the tenant to re-enter a working password.
         var fixture = new ServiceFixture(responses: new()
         {
-            [TwiistConstants.OverviewsPath] = new HttpResponseMessage(HttpStatusCode.NotFound)
+            [TwiistConstants.OverviewsPath] = new HttpResponseMessage(status)
         });
 
         var result = await fixture.Service.SyncDataAsync(
@@ -76,7 +79,7 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().NotContain("password").And.NotContain("email");
-        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]
@@ -309,6 +312,8 @@ public class TwiistConnectorServiceTests
         store.Resumes.Should().Equal(at.AddMinutes(20));
         var positionOf = store.PositionReaders.Should().ContainSingle().Subject!;
         positionOf($"twiist_suspend_{at.AddMinutes(10).Ticks}").Should().NotBeNull();
+        var interval = store.Stored.Keys.Should().ContainSingle(key => key.Type == nameof(TempBasal)).Subject.Key;
+        positionOf(interval).Should().NotBeNull("a stored interval older than the blob is kept");
     }
 
     [Fact]

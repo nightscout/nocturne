@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
@@ -15,6 +16,18 @@ public class ActiveExcursionResponse
     public DateTime StartedAt { get; set; }
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedBy { get; set; }
+
+    /// <summary>The app that sent the acknowledgement. Null when it did not name itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement. <see cref="AcknowledgedAt"/> is when the server received
+    /// it, which is later when it was given offline. Null when the client did not say, or said a time in
+    /// the future or before the alert opened.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; set; }
 
     /// <summary>
     /// True when the caller muted this excursion for themselves. It is still unacknowledged for
@@ -48,6 +61,13 @@ public class ActiveExcursionResponse
     /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
     /// </summary>
     public DateTime? SilencedAt { get; set; }
+
+    /// <summary>
+    /// What each true forecast and loop condition of the rule, and each true glucose condition whose limit
+    /// names a fact, met its comparison with when the alert started. Null when there is none, or the caller
+    /// cannot read those values.
+    /// </summary>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
 
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 

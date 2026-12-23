@@ -60,11 +60,11 @@ const urgentNotice: InAppNotificationDto = {
 async function show(setup: (store: RealtimeStore) => void, canViewRealtimeData = true) {
   return render(Harness, {
     Page: NotificationsPage,
-    pageData: { canViewRealtimeData },
     onstore: (store: RealtimeStore) => {
       store.inAppNotifications = [];
       store.trackerInstances = [];
       store.trackerHistoryRevision = 0;
+      store.readsLiveData = () => canViewRealtimeData;
       store.isReady = true;
       setListRead(store, "notifications", "loaded");
       setListRead(store, "trackers", "loaded");

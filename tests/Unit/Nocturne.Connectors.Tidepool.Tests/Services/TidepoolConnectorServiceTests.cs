@@ -28,7 +28,7 @@ public class TidepoolConnectorServiceTests
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
-    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SignInUnavailable)]
     [InlineData(HttpStatusCode.InternalServerError, ConnectorSyncReason.SignInUnavailable)]
     public async Task SyncDataAsync_LoginFails_ReportsWhatTheAnswerProves(
@@ -43,6 +43,24 @@ public class TidepoolConnectorServiceTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse("an authentication failure must mark the sync unhealthy");
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>The two treatment fetches run at once, and each names its own failure.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_WhenOneOfTwoFetchesFails_NamesItsCause(
+        HttpStatusCode status, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler { BolusStatus = status }, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
         result.Reason.Should().Be(expected);
     }
 

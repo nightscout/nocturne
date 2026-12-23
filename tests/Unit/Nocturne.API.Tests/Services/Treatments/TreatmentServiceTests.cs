@@ -557,7 +557,7 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Single() == created),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>The group is one the writer's history clamp hides, or its read failed.</summary>
@@ -575,8 +575,8 @@ public class TreatmentServiceTests
         await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
 
         _mockEvents.Verify(x => x.OnServedChangedAsync(
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == copy), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -608,7 +608,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told =>
                 told.Single().Id == carbs.Id.ToString() && told.Single().Carbs == 24 && told.Single().Insulin == null),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == meal), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -635,7 +635,7 @@ public class TreatmentServiceTests
 
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Single() == served), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Single() == served), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A write that ends an earlier override reports that one's hidden copy too, which says nothing of the new one.</summary>
@@ -665,7 +665,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(created)),
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(updated)),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Clients hold the group the bolus took over, which no read showed the writer.</summary>
@@ -706,7 +706,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told =>
                 told.Count == 2 && told[0].Id == carbs.Id.ToString() && told[0].Insulin == null && told[1] == other),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A clamped writer's own old dose does not read back either.</summary>
@@ -725,7 +725,7 @@ public class TreatmentServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Single() == dose),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

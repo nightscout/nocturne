@@ -28,8 +28,7 @@
     getGlucoseColor,
     glucoseColoring,
     isDrawn,
-    loneRunPoints,
-    withRunBreaks,
+    glucoseMarks,
     type ForecastLinePoint,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
@@ -113,8 +112,7 @@
   onMount(() => (drawn ? undefined : afterHydration(() => (drawn = true))));
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
-  const lineData = $derived(withRunBreaks(data));
-  const loneRuns = $derived(loneRunPoints(data));
+  const marks = $derived(glucoseMarks(data, false));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -277,7 +275,7 @@
                     >
                       {#snippet children({ gradient })}
                         <Area
-                          data={lineData}
+                          data={marks.line}
                           defined={isDrawn}
                           x={(d: GlucosePoint) => d.time}
                           y="sgv"
@@ -299,7 +297,7 @@
                     >
                       {#snippet children({ gradient })}
                         <Spline
-                          data={lineData}
+                          data={marks.line}
                           defined={isDrawn}
                           x={(d: GlucosePoint) => d.time}
                           y="sgv"
@@ -311,7 +309,7 @@
                     </LinearGradient>
                   {:else}
                     <Spline
-                      data={lineData}
+                      data={marks.line}
                       defined={isDrawn}
                       x={(d: GlucosePoint) => d.time}
                       y="sgv"
@@ -321,9 +319,9 @@
                     />
                   {/if}
 
-                  {#if loneRuns.length > 0}
+                  {#if marks.dots.length > 0}
                     <Circle
-                      data={loneRuns}
+                      data={marks.dots}
                       key={(d) => d.time.getTime()}
                       cx={(d) => d.time}
                       cy={(d) => d.sgv}

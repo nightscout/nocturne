@@ -46,6 +46,10 @@ public enum ChartColor
     [EnumMember(Value = "insulin-scheduled-basal"), JsonStringEnumMemberName("insulin-scheduled-basal")]
     InsulinScheduledBasal,
 
+    /// <summary>Time with no known basal rate; no basal hue, since it is not delivery.</summary>
+    [EnumMember(Value = "insulin-basal-unknown"), JsonStringEnumMemberName("insulin-basal-unknown")]
+    InsulinBasalUnknown,
+
     // Carbs
     [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")]
     Carbs,

@@ -9,6 +9,11 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   create: (...args: unknown[]) => create(...args),
 }));
 
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getActiveDataSources: () => remoteQuery(() => []) };
+});
+
 import UploaderSetupDialog from "./UploaderSetupDialog.svelte";
 
 const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPlatform.Android };
@@ -18,6 +23,20 @@ const JUGGLUCO: UploaderApp = {
   platform: UploaderPlatform.Android,
 };
 const ROCKIT: UploaderApp = { id: "rockit", name: "Rockit", platform: UploaderPlatform.Mobile };
+
+describe("UploaderSetupDialog quick connect", () => {
+  it.each([
+    ["xdrip", "QR code to connect xDrip+"],
+    ["prelude", "QR code to connect Prelude"],
+  ])("shows the QR code of %s", async (id, alt) => {
+    await render(UploaderSetupDialog, {
+      open: true,
+      selectedUploader: { id, name: id, platform: UploaderPlatform.Android },
+    });
+
+    await expect.element(page.getByRole("img", { name: alt })).toBeVisible();
+  });
+});
 
 describe("UploaderSetupDialog API key", () => {
   beforeEach(() => {

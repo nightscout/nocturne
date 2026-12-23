@@ -97,6 +97,13 @@ public class IobResult
     public double? TreatmentIob { get; set; }
 
     /// <summary>
+    /// Whether a calculated <see cref="Iob"/> counts an extended bolus as given at its start, because its parts or
+    /// length are not known (<see cref="Bolus.ImmediateInsulin"/>, <see cref="Bolus.Duration"/>).
+    /// </summary>
+    [JsonIgnore]
+    public bool ExtendedBolusCountedWhole { get; set; }
+
+    /// <summary>
     /// <see cref="Iob"/> by Nightscout's <c>utils.toFixed</c>: "0" for zero, else
     /// <see cref="JsNumber.ToFixed2"/> with a negative value that rounds to zero unsigned. The
     /// calculator rounds <see cref="Iob"/> to three decimals first, as Nightscout does. Null while

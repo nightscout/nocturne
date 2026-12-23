@@ -24,6 +24,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertReplayServiceTests
 {
+    private readonly Mock<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository> _sensorStates = new() { DefaultValue = DefaultValue.Mock };
     private readonly Mock<IAlertRepository> _alertRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
@@ -45,6 +46,7 @@ public class AlertReplayServiceTests
     private readonly Mock<IStateSpanService> _stateSpanService = new();
     private readonly Mock<Nocturne.Core.Contracts.Repositories.IStateSpanRepository> _suspensionStore = MockStateSpans.Empty();
     private readonly Mock<Nocturne.API.Services.Devices.IReservoirEstimationService> _reservoirEstimation = new();
+    private readonly Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver> _targetRanges = new();
     private readonly SensorContextEnricher _enricher;
     private readonly AlertReplayService _sut;
 
@@ -82,13 +84,13 @@ public class AlertReplayServiceTests
             _stateSpanService.Object,
             _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object),
-            new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver>().Object,
+            _targetRanges.Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
             new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             _reservoirEstimation.Object,
-            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            _sensorStates.Object,
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(stateSpans: _suspensionStore.Object),
             Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
@@ -168,6 +170,56 @@ public class AlertReplayServiceTests
     private static AlertRuleSnapshot SignalLoss(Guid id, int minutes) =>
         new(id, Guid.NewGuid(), "signal-loss", AlertConditionType.SignalLoss,
             $$"""{"schema_version":2,"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
+
+    [NativeFact]
+    public async Task A_fire_says_what_met_the_rule_and_one_met_by_a_number_says_nothing()
+    {
+        var at = new DateTime(2026, 4, 28, 6, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low","offset":5}}""",
+        };
+        var number = ThresholdRule(Guid.NewGuid(), "<", 80m);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target, number]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeEntry { Low = 70, High = 180 });
+        SetupReadings(Reading(at.AddMinutes(1), 72));
+
+        var result = await _sut.ReplayAsync(null, null, at, at.AddMinutes(5), CancellationToken.None);
+
+        result.Events.Single(e => e.RuleId == target.Id).MetBy.Should().Equal(
+            new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 72m, 75m, AlertLimitFact.TargetLow, 5m));
+        result.Events.Single(e => e.RuleId == number.Id).MetBy.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The target range moves from 70 to 80 at 07:00 between two readings of 78, and a rule over it fires
+    /// there, as the live sweep evaluates it, not at the reading after; a rule over a number does not.
+    /// </summary>
+    [NativeFact]
+    public async Task A_rule_over_the_target_range_is_evaluated_where_the_range_moves()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 6, 50, 0, DateTimeKind.Utc);
+        var boundary = new DateTime(2026, 4, 28, 7, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""",
+        };
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) =>
+                new TargetRangeEntry { Low = at < boundary.ToMills() ? 70 : 80, High = 180 });
+        _targetRanges.Setup(r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) => at < boundary ? boundary : at.AddDays(1));
+        SetupReadings(Reading(windowStart.AddMinutes(8), 78), Reading(windowStart.AddMinutes(12.5), 78));
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+
+        result.Events.Should().ContainSingle().Which.At.Should().Be(boundary);
+        _targetRanges.Verify(
+            r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2),
+            "a tick before the range can move keeps the instant it has");
+    }
 
     /// <summary>
     /// Every rule is evaluated at the window's start and at each reading where live evaluated it:
@@ -375,6 +427,39 @@ public class AlertReplayServiceTests
         valueless.LastReadingAt.Should().Be(windowStart.AddMinutes(5));
         valueless.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, windowStart.AddMinutes(10)));
         At(20).Should().Match<SensorContext>(c => c.LatestValue == 80m && c.SensorState == null && c.LastReadingAt == windowStart.AddMinutes(20));
+    }
+
+    [NativeFact]
+    public async Task The_sensors_reports_are_read_once_and_each_tick_carries_the_one_it_knew()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var readings = Enumerable.Range(0, 6).Select(i => Reading(windowStart.AddMinutes(5 * i), 100)).ToArray();
+        foreach (var reading in readings)
+            (reading.Device, reading.DataSource) = ("cgm", "connector");
+        SetupReadings(readings);
+        var reportedAt = windowStart.AddMinutes(10);
+        _sensorStates
+            .Setup(r => r.GetWindowAsync(
+                windowStart - SensorStateReports.MaxAge, windowStart.AddMinutes(30), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ArrivedSensorStateReport(
+                new SensorStateReport { Device = "cgm", DataSource = "connector", Timestamp = reportedAt, CreatedAt = reportedAt, State = SensorState.Error },
+                reportedAt)]);
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), CancellationToken.None);
+
+        engine.Input!.Ticks.Should().HaveCount(6);
+        engine.Input.Ticks.Where(t => t.Context.SensorState is { State: SensorState.Error }).Select(t => t.At)
+            .Should().Equal(engine.Input.Ticks.Select(t => t.At)
+                .Where(at => at >= reportedAt && at <= reportedAt + SensorStateReports.MaxAge));
+        _sensorStates.Verify(r => r.GetWindowAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _sensorStates.VerifyNoOtherCalls();
     }
 
     /// <summary>

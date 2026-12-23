@@ -162,7 +162,6 @@
               {initialChartData}
               initialDataPending={chartPending}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
-              initialWindowStart={data.initialWindowStart}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
             />

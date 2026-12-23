@@ -215,6 +215,42 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DrawsALoopSuspensionAsTheLoopOffInThePumpModeLane()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, StateSpanCategory category, string state, int from, int? to) => new()
+        {
+            Id = id, Category = category, State = state, StartTimestamp = start.AddMinutes(from),
+            EndTimestamp = to is { } end ? start.AddMinutes(end) : null,
+            Metadata = new() { ["notes"] = "private" },
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.PumpMode] = [Span("auto", StateSpanCategory.PumpMode, "Automatic", 0, null)],
+                    [StateSpanCategory.LoopSuspension] =
+                    [
+                        Span("no-length", StateSpanCategory.LoopSuspension, "Suspended", 50, 50),
+                        Span("running", StateSpanCategory.LoopSuspension, "Running", 40, 45),
+                        Span("off", StateSpanCategory.LoopSuspension, "Suspended", 10, 40),
+                    ],
+                },
+            },
+            CancellationToken.None);
+
+        result.PumpModeSpans.Select(s => (s.Id, s.State)).Should().Equal(("off", "Off"), ("auto", "Automatic"));
+        var off = result.PumpModeSpans[0];
+        off.Category.Should().Be(StateSpanCategory.LoopSuspension);
+        (off.EndMills - off.StartMills).Should().Be(30 * 60_000);
+        off.Metadata.Should().BeNull("the lane is read without the treatments scope");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DrawsExactlyTheDrawnActivityCategories()
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
@@ -467,6 +503,35 @@ public class DtoMappingStageTests
             CancellationToken.None);
 
         result.OverrideSpans.Should().ContainSingle().Which.Color.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Running", "Running")]
+    [InlineData(null, "Custom")]
+    public async Task ExecuteAsync_OnlyAnOverrideIsCalledByTheNameItWasGiven(string? name, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(StateSpanCategory category, string state) => new()
+        {
+            Id = category.ToString(),
+            Category = category,
+            State = state,
+            StartTimestamp = start.AddHours(1),
+            EndTimestamp = start.AddHours(2),
+            Metadata = name is null ? null : new() { ["name"] = name },
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.Override] = [Span(StateSpanCategory.Override, "Custom")],
+            [StateSpanCategory.PumpMode] = [Span(StateSpanCategory.PumpMode, "Automatic")],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.OverrideSpans.Should().ContainSingle().Which.State.Should().Be(expected);
+        result.PumpModeSpans.Should().ContainSingle().Which.State.Should().Be("Automatic");
     }
 
     [Fact]
