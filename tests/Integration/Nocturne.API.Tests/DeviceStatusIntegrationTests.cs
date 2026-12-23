@@ -315,7 +315,7 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
     public async Task AnUploadersOwnIdThatIsNotAnObjectId_FindsAndDeletesItsStatus()
     {
         var at = UniqueTime();
-        var id = $"xdrip-{Guid.NewGuid():N}";
+        var id = Guid.NewGuid().ToString();
         await PostAsync(new { _id = id, created_at = Iso(at), mills = Mills(at), device = "xDrip-DexcomG6", uploader = new { battery = 40 } });
 
         (await AuthenticatedClient.GetFromJsonAsync<List<JsonElement>>($"/api/v1/devicestatus?find[_id]={id}"))
