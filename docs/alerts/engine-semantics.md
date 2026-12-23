@@ -2376,10 +2376,11 @@ timers and reports no next change.
 
 **Two processes on one rule.** An evaluation decides from the timers and tracker state it read, and
 another process may write either before the decision is stored. The backend compares both under the
-rule's transition lock and stores nothing decided from a changed one. A changed tracker state drops
-the decision: the other process acted on the rule. Changed timers alone do not say so, as an
-evaluation that only records a run or a not-true instant acts on nothing, so the rule is evaluated
-again from what is stored. A rule whose timers change under five evaluations in a row is undecided, as
+rule's transition lock and stores nothing decided from a changed one. A transition in the tracker
+state (its state, excursion, re-arm hold or hysteresis start) drops
+the decision: the other process acted on the rule. Changed timers, a changed next change or a changed
+hold do not say so, as an evaluation that only records one acts on nothing, so the rule is decided
+again from what is stored. A rule whose stored state changes so under five decisions in a row is undecided, as
 one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
 backend runs whole under that lock.
 

@@ -403,7 +403,7 @@ public class StaleRuleDecisionSeamTests
             Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
 
         await evaluate.Should().ThrowAsync<InvalidOperationException>();
-        locks.Taken.Should().Be(RustBackedAlertEngine.MaxEvaluations);
+        locks.Taken.Should().Be(ExcursionTransitionWriter.MaxEvaluations);
         (await store.GetTrackerStateAsync(RuleId)).Should().BeNull();
     }
 
@@ -445,6 +445,112 @@ public class StaleRuleDecisionSeamTests
 
         (await store.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None)).FirstTrue[snoozePath]
             .Should().BeOnOrAfter(T0.AddMinutes(-1));
+    }
+
+    private static AlertRule Low() => new()
+    {
+        Id = RuleId,
+        Name = "low",
+        ConditionType = AlertConditionType.Threshold,
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
+    };
+
+    /// <summary>
+    /// A rule whose stored tracker state is <paramref name="stored"/>, none when null, and which another
+    /// process writes as <paramref name="other"/> as this one takes its first transition lock.
+    /// </summary>
+    private static async Task<(EditAtLockRepository Locks, InMemoryTrackerRepository Store, ManualTimeProvider Time)> WrittenElsewhereAsync(
+        AlertRule rule, AlertTrackerState? stored, AlertTrackerState other)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var store = new InMemoryTrackerRepository([rule]);
+        if (stored is not null)
+            await store.UpsertTrackerStateAsync(stored);
+        return (new EditAtLockRepository(store, () => store.UpsertTrackerStateAsync(other)), store, time);
+    }
+
+    private static AlertTrackerState Tracked(
+        string state = "idle", Guid? excursion = null, bool nextChange = false, bool held = false,
+        bool awaitingRearm = false, DateTime? hysteresisStartedAt = null) => new()
+        {
+            AlertRuleId = RuleId,
+            State = state,
+            ActiveExcursionId = excursion,
+            UpdatedAt = T0.AddMinutes(-5),
+            NextChangeKnown = nextChange,
+            NextChangeAt = nextChange ? T0.AddMinutes(10) : null,
+            NextChangeGlucose = nextChange ? "older reading" : null,
+            HeldSince = held ? T0.AddMinutes(-1) : null,
+            HeldFacts = held ? "glucose:absent" : null,
+            AwaitingRearm = awaitingRearm,
+            HysteresisStartedAt = hysteresisStartedAt,
+        };
+
+    /// <summary>
+    /// The other process read an older reading that is not low and recorded only what an evaluation
+    /// records without deciding anything, so the opening this one made is not lost.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public async Task An_opening_is_still_made_when_another_process_moved_only_the_next_change_or_the_hold(
+        bool evaluatedBefore, bool nextChange, bool held)
+    {
+        var rule = Low();
+        var (locks, store, time) = await WrittenElsewhereAsync(
+            rule, evaluatedBefore ? Tracked() : null, Tracked(nextChange: nextChange, held: held));
+
+        var evaluation = await EngineTestHarness.BuildRustEngine(time, locks).EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+        var state = await store.GetTrackerStateAsync(RuleId);
+        state.Should().BeEquivalentTo(new { State = "active", ActiveExcursionId = evaluation.Transition.ExcursionId });
+        locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    [NativeTheory]
+    [InlineData("opened")]
+    [InlineData("awaiting re-arm")]
+    public async Task A_transition_another_process_made_drops_the_decision(string made)
+    {
+        var rule = Low();
+        var elsewhere = Guid.NewGuid();
+        var other = made == "opened"
+            ? Tracked("active", elsewhere, nextChange: true)
+            : Tracked(awaitingRearm: true, nextChange: true);
+        var (locks, store, time) = await WrittenElsewhereAsync(rule, Tracked(), other);
+
+        var evaluation = await EngineTestHarness.BuildRustEngine(time, locks).EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.None));
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(other);
+        locks.Taken.Should().Be(1);
+    }
+
+    /// <summary>The rule went into hysteresis elsewhere, or came out and in again, while its excursion stayed the same.</summary>
+    [NativeTheory]
+    [InlineData("active")]
+    [InlineData("hysteresis")]
+    public async Task A_hysteresis_another_process_started_drops_the_decision(string before)
+    {
+        var rule = Rule();
+        var excursion = Guid.NewGuid();
+        var (locks, store, time) = await WrittenElsewhereAsync(
+            rule,
+            Tracked(before, excursion, hysteresisStartedAt: before == "active" ? null : T0.AddMinutes(-3)),
+            Tracked("hysteresis", excursion, hysteresisStartedAt: T0.AddMinutes(-1)));
+
+        var evaluation = await EngineTestHarness.BuildRustEngine(time, locks).EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.AutoResolveTransition.Should().BeNull();
+        (await store.GetTrackerStateAsync(RuleId))!.State.Should().Be("hysteresis");
+        locks.Taken.Should().Be(1);
     }
 
     private static async Task ShouldStayActiveAsync(Fixture fixture)
