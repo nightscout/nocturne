@@ -2,8 +2,13 @@
 # because an app is one container. The API and the web app are taken from their published images,
 # so the app runs the same build as the compose bundle of the same tag.
 ARG BUILD_FROM
+ARG BUILD_ARCH
 ARG NOCTURNE_IMAGES=ghcr.io/nightscout/nocturne
 ARG NOCTURNE_TAG=latest
+# The app of the release the database baseline names, or the base image when no app of that
+# release exists. The API upgrades a database only from that release, and the app store offers only
+# the newest one, so the app carries that release's API to bring an older database up to it.
+ARG BASELINE_APP=${BUILD_FROM}
 
 FROM ${NOCTURNE_IMAGES}/nocturne-api:${NOCTURNE_TAG} AS api
 FROM ${NOCTURNE_IMAGES}/nocturne-web:${NOCTURNE_TAG} AS web
@@ -23,6 +28,19 @@ RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
 WORKDIR /opt/nocturne/web/packages/app
 # Dockerfile.web's check of the imports the server makes, copied from it by the publisher.
 RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-compression.js'); import('./server-origin-warning.js'); import('./server-imports.js').then((m) => m.assertServerImportsResolve()); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
+
+# /baseline holds that API, the settings template it reads, and its .NET when this app has no
+# runtime of that major version. It is empty over the base image.
+FROM ${BASELINE_APP} AS baseline-app
+COPY --from=api /usr/share/dotnet/shared/Microsoft.AspNetCore.App /tmp/runtimes
+RUN set -eux; \
+    install -d /baseline; \
+    [ -d /opt/nocturne/api ] || exit 0; \
+    mv /opt/nocturne/api /baseline/api; \
+    install -d /baseline/settings; \
+    cp /usr/share/nocturne/api.env /usr/share/nocturne/secrets /usr/share/nocturne/variables /baseline/settings/; \
+    major=$(ls /usr/share/dotnet/shared/Microsoft.AspNetCore.App | cut -d. -f1); \
+    ls /tmp/runtimes | grep -q "^$major\." || mv /usr/share/dotnet /baseline/dotnet
 
 FROM ${BUILD_FROM}
 ARG BUILD_ARCH
@@ -63,6 +81,7 @@ RUN set -eux; \
 
 COPY --from=api /usr/share/dotnet /usr/share/dotnet
 COPY --from=api /app /opt/nocturne/api
+COPY --from=baseline-app /baseline /opt/nocturne/baseline
 COPY --from=webapp /usr/local/bin/node /usr/local/bin/node
 COPY --from=webapp /usr/local/share/pnpm /usr/local/share/pnpm
 COPY --from=webapp /opt/nocturne/web /opt/nocturne/web
@@ -79,7 +98,7 @@ RUN set -eux; \
     /usr/local/bin/node --version; \
     caddy version; \
     /usr/lib/postgresql/17/bin/postgres --version; \
-    for file in api.env web.env postgres.env postgres.args routes.caddy tls-ask.caddy secrets variables postgres-init.sh; do \
+    for file in api.env web.env postgres.env postgres.args routes.caddy tls-ask.caddy secrets variables postgres-init.sh baseline; do \
         test -s "/usr/share/nocturne/$file"; \
     done
 
