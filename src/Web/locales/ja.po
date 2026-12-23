@@ -18142,7 +18142,6 @@ msgstr ""
 msgid "Carbs 52g · oatmeal"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr ""
@@ -19643,7 +19642,6 @@ msgstr ""
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
 msgstr ""
@@ -33205,7 +33203,6 @@ msgstr ""
 msgid "Insulin change"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr ""
@@ -33214,7 +33211,6 @@ msgstr ""
 msgid "Pod change"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr ""
@@ -38979,9 +38975,8 @@ msgstr ""
 msgid "Therapy timeline lanes"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-msgid "Point at the lanes to read the values at a time."
-msgstr ""
+#~ msgid "Point at the lanes to read the values at a time."
+#~ msgstr ""
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "No profile is recorded for this time."
@@ -48555,6 +48550,7 @@ msgid "Hours:"
 msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr ""
@@ -66999,4 +66995,8 @@ msgstr ""
 
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Loop not suspended"
+msgstr ""
+
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "Point at the lanes, or select a time in them, to read the values."
 msgstr ""
