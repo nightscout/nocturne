@@ -304,8 +304,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <see cref="KeepsRowsMatchedByLegacyId"/>.
     /// </remarks>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, IReadOnlySet<string> vacated,
-        CancellationToken ct)
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
         var now = ctx.Clock.GetUtcNow();
         var newestCounts = NewestDocumentCounts;
@@ -333,7 +332,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var hidden = await HiddenAsync(ctx, existingByKey.Values, ct);
         var blocked = await ctx.GetStoredSyncKeyBlocksAsync(entities, ct);
 
-        bool IsRanked(TEntity existing) => existing.DeletedAt == null && !vacated.Contains(existing.LegacyId ?? "");
+        // A row of a treatment an import read as re-typed is no document of the dose any more, and is handed over later.
+        bool IsRanked(TEntity existing) => existing.DeletedAt == null
+            && !(existing.LegacyId is { } id && NightscoutImport.Rows?.IsRetyped(typeof(TModel), id) == true);
         var takenLegacyIds = await TakenLegacyIdsAsync(
             ctx,
             entities.Where(e => e.SyncKey() is { } key && existingByKey.TryGetValue(key, out var row)

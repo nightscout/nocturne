@@ -66,14 +66,7 @@ public interface IBulkUpsertRepository<TRecord>
 /// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
 /// <param name="AsWriter">Whether the delete is attributed to the scope's writer, so a user's stops a re-sync of the rows.</param>
 /// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
-public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, bool AsWriter, IReadOnlyCollection<Guid> Kept)
-{
-    /// <summary>
-    /// Whether the rows stay live, because the write removes nothing. A record of the batch that holds the sync key of
-    /// one is written onto it, also when it is the older document of the two.
-    /// </summary>
-    public bool Stay { get; init; }
-}
+public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, bool AsWriter, IReadOnlyCollection<Guid> Kept);
 
 /// <summary>
 /// One record's outcome from <see cref="ILegacyKeyedRepository{TRecord}.BulkUpsertByLegacyIdAsync"/>:
