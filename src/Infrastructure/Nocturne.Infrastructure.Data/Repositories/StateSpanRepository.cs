@@ -788,19 +788,16 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 vacated.AddRange(VacatedBy(governing, sent.Category));
-                void Map()
+                if (write == KeyedWrite.TimesAndState)
                 {
-                    if (write == KeyedWrite.TimesAndState)
-                        (governing.State, governing.StartTimestamp, governing.Source) =
-                            (sent.State ?? string.Empty, sent.StartTimestamp, stateSpan.Source);
-                    else
-                        StateSpanMapper.UpdateEntity(governing, sent);
+                    (governing.State, governing.StartTimestamp) = (sent.State ?? string.Empty, sent.StartTimestamp);
+                    if (!EditedUpstream(governing))
+                        governing.UpsertKeepingSyncKey(() => governing.Source = stateSpan.Source);
                 }
-
-                if (EditedUpstream(governing))
-                    governing.EditKeepingSyncKey(Map);
+                else if (EditedUpstream(governing))
+                    governing.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
                 else
-                    governing.UpsertKeepingSyncKey(Map);
+                    governing.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
 
                 settlement.Take(governing, sent, SpanEndBy.Upload);
                 var entry = db.Entry(governing);
