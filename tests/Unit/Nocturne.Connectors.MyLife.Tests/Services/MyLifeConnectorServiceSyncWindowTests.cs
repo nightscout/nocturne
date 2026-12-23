@@ -366,14 +366,16 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_AnEntryThatRepeatsTheCarbsOfABolusBeforeTheLastEventOfTheMonth_IsNotStored()
     {
         var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
         var fixture = new Fixture(
+            GlucoseWatermark, TreatmentWatermark, null, store,
             EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":40}"),
             EventAt(MyLifeEventType.Glucose, monthStart.AddSeconds(-10), "120"),
             EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(20), "40"));
 
         await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
 
-        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(40);
+        store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(40);
     }
 
     [Theory]
