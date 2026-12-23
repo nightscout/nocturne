@@ -66811,3 +66811,13 @@ msgstr "Nocturne reads your {0} data again and corrects the times with your time
 #: src/lib/reports/DocumentAnswersHarness.test.svelte
 msgid "Refresh"
 msgstr "Refresh"
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In this strip, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr "In this strip, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
