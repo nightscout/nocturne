@@ -3411,11 +3411,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     /// <remarks>
     /// A suspension that ends at another's start is not written: the store ends it again where that one now starts. One
-    /// whose own end does not move and falls before its new start keeps its length. One the fold ended at its own start,
-    /// as it ends one dated ahead (<see cref="PumpModeSpanClock"/>), holds no end to keep, so it takes the first of the
-    /// events after it, or none. The events are written after the
-    /// spans, on their own, so a run may find spans an earlier one moved: one that already starts where its suspend is
-    /// about to be stays.
+    /// whose own end does not move and falls before its new start keeps its length. An end the fold gave because a resume
+    /// or the span was dated ahead, the resume's arrival or the span's own start (<see cref="PumpModeSpanClock.EndAt"/>),
+    /// stands for no time the pump reported, so the first of the events after the start replaces it, or none.
+    /// The events are written after the spans, on their own, so a run may find spans an earlier one moved: one that
+    /// already starts where its suspend is about to be stays.
     /// </remarks>
     public async Task MovePumpSuspensionsAsync(
         IReadOnlyCollection<V4Models.DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default)
@@ -3428,6 +3428,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var starts = new Dictionary<string, (DateTime From, DateTime To)>(StringComparer.Ordinal);
         var resumes = new Dictionary<DateTime, DateTime>();
+        var arrivals = new HashSet<DateTime>();
         foreach (var stored in await _repositories.DeviceEvents.GetByLegacyIdsAsync(sent.Keys.Select(k => k.LegacyId), ct))
         {
             if (!V4Models.PumpSuspensionEvents.Reads(stored)
@@ -3435,7 +3436,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 || RecordTime.AtMillisecond(stored.Timestamp) is var from && from == to)
                 continue;
             if (stored.EventType == DeviceEventType.PumpResume)
+            {
                 resumes[from] = to;
+                arrivals.UnionWith(new PumpModeSpanClock.Transition(stored.Timestamp, stored.CreatedAt).ReadAt.Where(at => at != from));
+            }
             else
                 foreach (var key in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
                     starts[key] = (from, to);
@@ -3447,7 +3451,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         DateTime? FirstAfter(DateTime start) => sent.Values.Where(at => at > start).Order().Cast<DateTime?>().FirstOrDefault();
 
         var spans = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
-            StateSpanCategory.PumpMode, [.. starts.Keys], [.. resumes.Keys], [], ct);
+            StateSpanCategory.PumpMode, [.. starts.Keys], [.. resumes.Keys, .. arrivals], [], ct);
         var moved = new List<StateSpan>();
         foreach (var span in spans.Where(s =>
             s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true))
@@ -3460,7 +3464,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var end = span.EndTimestamp;
             if (end is { } ended && span.SupersededById is null)
                 end = resumes.TryGetValue(ended, out var to) ? to
-                    : ended == span.StartTimestamp && start != ended ? FirstAfter(start)
+                    : arrivals.Contains(ended) || (ended == span.StartTimestamp && start != ended) ? FirstAfter(start)
                     : ended < start ? ended + (start - span.StartTimestamp)
                     : ended;
             if ((start, end) == (span.StartTimestamp, span.EndTimestamp))

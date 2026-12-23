@@ -246,36 +246,42 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
     }
 
     /// <summary>
-    /// A connector with no time zone set stores a suspension hours ahead, and the fold ends that one at its own start
-    /// when the resume was synced sooner after it happened. The correction gives it its real length.
+    /// A connector with no time zone set stores a suspension ahead, and the fold ends it at its own start, or where the
+    /// resume arrived, when the resume was synced sooner after it happened. The correction gives it its real length.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_suspension_stored_ahead_has_its_length_once_its_events_are_moved_back(bool redateOnly)
+    [InlineData(600, 60, 75, 600, true)]
+    [InlineData(600, 60, 75, 600, false)]
+    [InlineData(60, 50, 110, 110, true)]
+    [InlineData(60, 50, 110, 110, false)]
+    public async Task A_suspension_stored_ahead_has_its_length_once_its_events_are_moved_back(
+        int ahead, int suspendSynced, int resumeSynced, int foldedEnd, bool redateOnly)
     {
         var tenant = await NewTenantAsync();
-        var suspended = (DateTime.UtcNow - _t0).TotalMinutes - 80;
-        await PublishAsync(tenant, Event("s", Suspend, suspended + 600));
-        await using (var conn = await OpenPostgresAsync())
-        {
-            await conn.ExecuteAsync(
-                """
-                UPDATE state_spans SET created_at = @at WHERE tenant_id = @tenant;
-                UPDATE device_events SET sys_created_at = @at WHERE tenant_id = @tenant;
-                """,
-                ("at", At(suspended + 60)), ("tenant", tenant.TenantId));
-        }
+        await PublishAsync(tenant, Event("s", Suspend, ahead));
+        await ArrivedAsync(tenant, "s", suspendSynced);
+        await InScopeAsync(tenant, services => services.GetRequiredService<Core.Contracts.V4.Repositories.IDeviceEventRepository>()
+            .BulkCreateAsync([Event("r", Resume, ahead + 70)], WriteOrigin.Live));
+        await ArrivedAsync(tenant, "r", resumeSynced);
+        await PublishAsync(tenant, Event("r", Resume, ahead + 70));
+        (await SuspensionsAsync(tenant)).Should().Equal([(ahead, foldedEnd)], "the resume reads as ahead of the suspend");
 
-        await PublishAsync(tenant, Event("r", Resume, suspended + 670));
-        (await RowsAsync(tenant)).Single().Should().Match<Row>(r => r.End == r.Start, "the resume finds it dated ahead");
-
-        DeviceEvent[] corrected = [Event("s", Suspend, suspended), Event("r", Resume, suspended + 70)];
+        DeviceEvent[] corrected = [Event("s", Suspend, 0), Event("r", Resume, 70)];
         await (redateOnly ? RedateAsync(tenant, corrected) : PublishAsync(tenant, corrected));
 
-        var row = (await RowsAsync(tenant)).Should().ContainSingle().Subject;
-        row.Start.Should().BeApproximately(suspended, 0.001);
-        row.End.Should().BeApproximately(suspended + 70, 0.001);
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 70));
+    }
+
+    /// <summary>Sets when the server stored the event under <paramref name="id"/>, and the span it opened.</summary>
+    private async Task ArrivedAsync(TenantContext tenant, string id, double minutes)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.ExecuteAsync(
+            """
+            UPDATE device_events SET sys_created_at = @at WHERE tenant_id = @tenant AND legacy_id = @id;
+            UPDATE state_spans SET created_at = @at WHERE tenant_id = @tenant AND original_id = @key;
+            """,
+            ("at", At(minutes)), ("tenant", tenant.TenantId), ("id", id), ("key", PumpSuspensionSpanKeys.OfDeviceEvent(id)));
     }
 
     /// <summary>The spans move before the events, so a write of the events that fails leaves them to a second move.</summary>
