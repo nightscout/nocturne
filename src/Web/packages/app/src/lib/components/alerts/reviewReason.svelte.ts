@@ -15,7 +15,7 @@ function reviewText(reason: string): ReviewText {
       return {
         wrong:
           "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either.",
-        fix: "Check its threshold and save it.",
+        fix: "Correct its threshold and save it.",
       };
     case "condition_type_unrecognized":
       return {
