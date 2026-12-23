@@ -40,7 +40,9 @@ public class GlucoseProcessingConfigProvider(
 
         var value = await ReadAsync<GlucoseProcessing?>(
             PreferenceKey,
-            text => Enum.TryParse<GlucoseProcessing>(text.Trim('"'), ignoreCase: true, out var gp) ? gp : null,
+            text => Enum.TryParse<GlucoseProcessing>(text.Trim('"'), ignoreCase: true, out var gp)
+                ? gp
+                : throw new JsonException("The value names no glucose processing."),
             ct);
         _preferred[tenantAccessor.TenantId] = value;
         return value;
@@ -61,7 +63,7 @@ public class GlucoseProcessingConfigProvider(
 
     /// <summary>
     /// The setting's value, whether it is stored as JSON or as a string that holds it. One that cannot be
-    /// read counts as unset: every glucose upload without a processing hint reads these settings.
+    /// read counts as unset, because glucose uploads read these settings and must not be refused for them.
     /// </summary>
     private async Task<T?> ReadAsync<T>(string key, Func<string, T?> parse, CancellationToken ct)
     {

@@ -310,16 +310,20 @@ public class GlucoseProcessingConfigProviderTests
 
     [Theory]
     [Trait("Category", "Unit")]
-    [InlineData("\"Smoothed\"", GlucoseProcessing.Smoothed)]
-    [InlineData("\"Other\"", null)]
-    [InlineData("{}", null)]
-    [InlineData("\"\\ud800\"", null)]
-    public async Task GetPreferredProcessing_ReadsTheStoredFormAndCountsAnyOtherAsUnset(
-        string stored, GlucoseProcessing? expected)
+    [InlineData("\"Smoothed\"", GlucoseProcessing.Smoothed, 0)]
+    [InlineData("null", null, 0)]
+    [InlineData("\"Other\"", null, 1)]
+    [InlineData("{}", null, 1)]
+    [InlineData("\"\\ud800\"", null, 1)]
+    public async Task GetPreferredProcessing_ReadsTheStoredFormAndCountsAnyOtherAsUnsetWithOneWarning(
+        string stored, GlucoseProcessing? expected, int warnings)
     {
         Store("preferredGlucoseProcessing", stored);
 
         (await _sut.GetPreferredProcessingAsync()).Should().Be(expected);
+        (await _sut.GetPreferredProcessingAsync()).Should().Be(expected);
+
+        VerifyWarnings(Times.Exactly(warnings));
     }
 
     private void StoreSourceDefaults(string stored) => Store("glucoseProcessingSourceDefaults", stored);
