@@ -44,7 +44,8 @@
   /**
    * Whether a reading has ever arrived. Read from the realtime store's recent history and whether a
    * connector ever imported glucose or a treatment, never from its record count, which also counts
-   * types the dashboard does not chart, nor from its status, which says nothing about older records.
+   * types the dashboard does not chart, nor from its status, which says nothing about older
+   * records.
    */
   const hasEverReceivedReading = $derived(
     hasRecentHistory || connectors.some((c) => c.hasGlucoseOrTreatment)
