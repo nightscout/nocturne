@@ -336,16 +336,28 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         .. (await ReadAsync($"treatments?date$eq={_at}")).AsArray().Select(dose => AmountOf("treatments", dose!)).Order(),
     ];
 
-    [Fact]
-    public async Task A_dose_of_another_zone_at_the_time_of_a_v1_dose_is_stored_beside_it()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    public async Task Another_dose_at_the_time_of_a_v1_dose_is_stored_beside_it(int utcOffset)
     {
         await PostV1TreatmentAsync(insulin: 2);
         var document = Document("treatments", amount: 0.5);
-        document["utcOffset"] = 60;
+        document["utcOffset"] = utcOffset;
 
         await CreateAsync("treatments", document);
 
         (await DosesAsync()).Should().Equal(0.5, 2);
+    }
+
+    [Fact]
+    public async Task The_same_dose_at_the_time_of_a_v1_dose_is_that_dose()
+    {
+        await PostV1TreatmentAsync(insulin: 2);
+
+        (await SendAsync(HttpMethod.Post, "treatments", Document("treatments", amount: 2))).Status.Should().Be(HttpStatusCode.OK);
+
+        (await DosesAsync()).Should().Equal(2);
     }
 
     [Fact]
@@ -503,6 +515,8 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     [Theory]
     [InlineData("insulin", "carbs")]
     [InlineData("carbs", "insulin")]
+    [InlineData("insulin", "fat")]
+    [InlineData("protein", "insulin")]
     public async Task The_insulin_and_the_carbs_of_a_meal_do_not_replace_each_other(string first, string second)
     {
         JsonObject Half(string field, double amount)

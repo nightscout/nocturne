@@ -44,13 +44,13 @@ public static class TreatmentFallbackKey
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: Nightscout refuses the second of two apps that send the same time and event type with no
     /// device. Here each keeps its treatment, since a refusal would lose a dose.
-    /// A stored treatment with no device or app, as a v1 write leaves it, takes the sent one. A write with none is
-    /// not of a stored treatment that has one.
+    /// A stored treatment with no device or app, as a v1 write leaves it, takes a sent one of the same dose; another
+    /// dose is another uploader's. A write with none is not of a stored treatment that has one.
     /// Nor is a dose of insulin alone the same as one of carbs alone: AAPS uploads the two of one meal as a document
     /// each, which can have one event type and time.
     /// </remarks>
     public static bool IsSameV3Document(Treatment write, Treatment stored) =>
-        Matches(write, stored, withAmounts: false)
+        Matches(write, stored, withAmounts: !IsSameUploader(write, stored))
         && !AreHalvesOfAMeal(write, stored)
         && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
         && (AppOf(stored) is not { } app || app == AppOf(write));
@@ -58,9 +58,15 @@ public static class TreatmentFallbackKey
     private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
         (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));
 
-    private static bool HoldsOnlyInsulin(Treatment treatment) => Amount(treatment.Insulin) is not null && Amount(treatment.Carbs) is null;
+    private static bool HoldsOnlyInsulin(Treatment treatment) => HoldsInsulin(treatment) && !HoldsFood(treatment);
 
-    private static bool HoldsOnlyCarbs(Treatment treatment) => Amount(treatment.Carbs) is not null && Amount(treatment.Insulin) is null;
+    private static bool HoldsOnlyCarbs(Treatment treatment) => HoldsFood(treatment) && !HoldsInsulin(treatment);
+
+    private static bool HoldsInsulin(Treatment treatment) =>
+        treatment.Insulin is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Insulin);
+
+    private static bool HoldsFood(Treatment treatment) =>
+        treatment.Carbs is > 0 || treatment.Fat is > 0 || treatment.Protein is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
 
     /// <summary>Whether both name the same device and app, or both name none.</summary>
     public static bool IsSameUploader(Treatment write, Treatment stored) =>
