@@ -20,6 +20,8 @@ public class WriteBackFingerprintKeptFieldsTests
     [InlineData(""","nested":{"a":[1,2]}""", ""","nested":{"a":[2,1]}""")]
     [InlineData(""","insulinType":"Fiasp" """, ""","insulinType":"Lyumjev" """)]
     [InlineData("", ""","isBasalInsulin":true""")]
+    [InlineData(""","programmed":2""", ""","programmed":3""")]
+    [InlineData(""","unabsorbed":1""", ""","unabsorbed":0.5""")]
     [InlineData(""","bolusCalculatorResult":"a" """, ""","bolusCalculatorResult":"b" """)]
     public void AChangeOfOnlyAKeptField_IsNoEcho_OfWhatWasSentSinceTheyCount(string before, string after)
     {

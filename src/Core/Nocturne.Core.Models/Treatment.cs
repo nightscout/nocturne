@@ -961,6 +961,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public bool JoinsRecords { get; set; }
 
+    /// <summary>Whether it goes upstream as one half of a meal, without the other.</summary>
+    [JsonIgnore]
+    public bool IsHalfAlone { get; set; }
+
     /// <summary>
     /// Whether it is one half of a meal whose other half has the same legacy id and does not go upstream, so what is
     /// sent is of its own record (<see cref="RecordId"/>) and not of the legacy id.

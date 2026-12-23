@@ -95,4 +95,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// (<see cref="WriteBackFingerprint.Applied"/>).
 /// </param>
 public sealed record WriteBackSentRecord(
-    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false);
+    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false)
+{
+    /// <summary>
+    /// Whether a record named by its uuid went without the other half of its meal, whose row then keeps nothing of the
+    /// send. Otherwise the rows of its meal that have no legacy id keep it too.
+    /// </summary>
+    public bool WithoutItsMeal { get; init; }
+}

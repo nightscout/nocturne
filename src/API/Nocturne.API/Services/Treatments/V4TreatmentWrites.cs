@@ -184,6 +184,7 @@ internal sealed class V4TreatmentWrites(
         Treatment Alone(Row row) => LegacyTreatmentTables.AssembleWritten([(IV4Record)row.Record, .. notes])[0];
 
         var treatment = Alone(half);
+        treatment.IsHalfAlone = true;
         treatment.SrvCreated = whole.Treatment.SrvCreated;
         treatment.SrvModified = whole.Treatment.SrvModified;
         var ofCarbs = half.Model == typeof(CarbIntake);

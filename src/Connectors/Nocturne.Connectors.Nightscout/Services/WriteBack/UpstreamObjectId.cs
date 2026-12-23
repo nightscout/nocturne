@@ -16,10 +16,10 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// A copy an earlier POST left under the string stays upstream. The one beside it is the newer, and Nightscout serves
 /// it as the current profile also when both start at one time: 15.0.9 sorts equal starts by <c>_id</c>, an
 /// ObjectId above a string, and 15.0.6 reads the <c>startDate</c> index backwards, the last stored first. A
-/// read of the site takes the newer (<see cref="NightscoutDocumentReader{T}"/>).
+/// read of the site takes the newer (<see cref="NightscoutDocumentReader{T}"/>), and so does an import of its database.
 /// </para>
 /// </remarks>
-internal static class UpstreamObjectId
+public static class UpstreamObjectId
 {
     public static string? Of(string? id) =>
         MongoObjectId.IsObjectIdAnyCase(id) ? id!.ToLowerInvariant() : MongoObjectId.Coerce(id);

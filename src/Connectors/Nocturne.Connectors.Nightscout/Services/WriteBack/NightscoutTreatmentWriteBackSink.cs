@@ -245,8 +245,11 @@ public class NightscoutTreatmentWriteBackSink(
     protected override IEnumerable<WriteBackSentRecord> SentRecords(Treatment item) =>
         [
             item.IsHalfOfItsId
-                ? new(null, item.RecordId, [Sent(item, IsEdit(item)), WriteBackFingerprint.UnsentHalf])
-                : new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))]),
+                ? new(null, item.RecordId, [Sent(item, IsEdit(item)), WriteBackFingerprint.UnsentHalf]) { WithoutItsMeal = true }
+                : new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))])
+                {
+                    WithoutItsMeal = item.IsHalfAlone,
+                },
         ];
 
     /// <summary>

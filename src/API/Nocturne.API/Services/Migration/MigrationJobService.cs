@@ -9,6 +9,7 @@ using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
@@ -2890,8 +2891,8 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var pull = await ReadMongoCollectionAsync(
-            database.GetCollection<BsonDocument>(collectionName), collectionName, batchSize: 1000, StoreBatchAsync, ct);
+        var source = database.GetCollection<BsonDocument>(collectionName);
+        var pull = await ReadMongoCollectionAsync(source, collectionName, batchSize: 1000, StoreBatchAsync, ct);
         if (pull is null)
             return;
 
@@ -2905,7 +2906,8 @@ internal class MigrationJob
             {
                 try
                 {
-                    await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
+                    if (!await IsReplacedAsync(source, document, ct))
+                        await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
@@ -2916,6 +2918,18 @@ internal class MigrationJob
 
             return new MongoBatch(batch.Length - failed, failed, 0, tally);
         }
+    }
+
+    /// <summary>Whether <paramref name="document"/> is an older copy of one write-back sent since (<see cref="UpstreamObjectId"/>).</summary>
+    private static async Task<bool> IsReplacedAsync(IMongoCollection<BsonDocument> source, BsonDocument document, CancellationToken ct)
+    {
+        if (document.GetValue("_id", BsonNull.Value) is not BsonString { Value: var id }
+            || !ObjectId.TryParse(UpstreamObjectId.Of(id), out var sentUnder))
+            return false;
+
+        return await source
+            .Find(Builders<BsonDocument>.Filter.Eq("_id", sentUnder) & Builders<BsonDocument>.Filter.In("identifier", LegacyIdCase.UpstreamForms(id)))
+            .AnyAsync(ct);
     }
 
     private async Task TransformAndSaveDocumentAsync(
