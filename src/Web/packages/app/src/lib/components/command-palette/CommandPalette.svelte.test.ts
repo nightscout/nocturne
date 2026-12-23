@@ -282,6 +282,7 @@ describe("CommandPalette", () => {
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
     await overlayFocused();
+    await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 

@@ -75,6 +75,7 @@ describe("OidcProviderDialog", () => {
       throw new Error("refused");
     });
     await render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await overlayFocused();
 
     await page.getByRole("button", { name: "Create provider" }).click();
 

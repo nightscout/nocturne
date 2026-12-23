@@ -965,6 +965,7 @@ describe("EntryEditDialog saves", () => {
       await enterMeal();
       await saveButton().click();
       await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       await view.rerender({ open: false });
       await view.rerender({ open: true });

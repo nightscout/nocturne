@@ -18,6 +18,7 @@ import {
   type GoalsResponse,
 } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import {
   CLINICIAN,
@@ -711,6 +712,7 @@ describe("the next step of a goal", () => {
     await expect.element(sheet.getByRole("radio", { name: "21 days" })).toBeChecked();
     expect(calls.factReads, "a next step reads no fact list").toBe(0);
 
+    await overlayFocused();
     await valueField().fill("65");
     await sheet.getByRole("button", { name: "Set the next step" }).click();
 
@@ -1163,6 +1165,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
 
       await page.getByRole("button", { name: "Set the next step" }).click();
       const sheet = editor("Set the next step");
+      await overlayFocused();
       await valueField().fill("65");
       await sheet.getByRole("button", { name: "Set the next step" }).click();
 

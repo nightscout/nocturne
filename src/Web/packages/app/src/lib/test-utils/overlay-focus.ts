@@ -7,6 +7,9 @@ import { render } from "vitest-browser-svelte";
  * `fill` focuses its field and sends the text as a second step. A dialog that takes the focus in
  * between gets the text in its own first field, and the field of the test keeps what it had. A menu
  * takes the focus back from the item an arrow key moved to.
+ *
+ * Before a dialog opens again, wait until it has gone: it closes with the focus still in it, which
+ * passes here at once.
  */
 export async function overlayFocused() {
   await expect

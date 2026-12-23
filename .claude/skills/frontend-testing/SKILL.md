@@ -19,7 +19,7 @@ description: "Use when writing, editing, or reviewing frontend tests in the Noct
 - After a dialog or menu opens, wait for its focus before `fill` or a key: `renderDialog` and
   `overlayFocused` in `src/lib/test-utils/overlay-focus.ts`
 - Wait for a dialog, sheet or option list to go with `await expect.element(...).not.toBeInTheDocument()`:
-  its closing animation takes a third of the one second `vi.waitFor` allows
+  its closing animation runs first, and `vi.waitFor` allows one second in all
 - Never mock the API client - use remote functions as the testing boundary
 
 ## Test Architecture
