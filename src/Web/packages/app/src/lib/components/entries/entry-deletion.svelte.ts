@@ -11,12 +11,12 @@ import * as deviceEvent from "#lib/api/generated/deviceEvents.generated.remote.j
 import * as basalInjection from "#lib/api/generated/basalInjections.generated.remote.js";
 
 const REMOTES: Record<EntryCategoryId, Pick<typeof bolus, "remove" | "restore">> = {
-  bolus: { remove: bolus.remove, restore: bolus.restore },
-  carbs: { remove: carbs.remove, restore: carbs.restore },
-  bgCheck: { remove: bgCheck.remove, restore: bgCheck.restore },
-  note: { remove: note.remove, restore: note.restore },
-  deviceEvent: { remove: deviceEvent.remove, restore: deviceEvent.restore },
-  basalInjection: { remove: basalInjection.remove, restore: basalInjection.restore },
+  bolus,
+  carbs,
+  bgCheck,
+  note,
+  deviceEvent,
+  basalInjection,
 };
 
 /** One stored record, with the amount that names it when its kind has one. */
