@@ -185,6 +185,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 enriched = await ReadAsync("active alerts", () => _deps.Alerts.GetActiveAlertSnapshotsAsync(ct), ct) is { } activeAlerts
                     ? enriched with { ActiveAlerts = activeAlerts }
                     : enriched with { ActiveAlertsUnknown = true };
+
+                // When the read fails every rule counts as deleted, so no alert is resolved on a guess.
+                var deleted = await ReadAsync(
+                    "rules an alert-state condition names",
+                    () => _deps.Alerts.GetDeletedRuleIdsAsync(needs.ReferencedAlertRules, ct), ct);
+                enriched = enriched with
+                {
+                    DeletedAlertRules = deleted ?? needs.ReferencedAlertRules,
+                    DeletedAlertRulesUnread = deleted is null,
+                };
             }
         }
 

@@ -203,26 +203,123 @@ public class AlertAcknowledgementServiceTests
         stored.AcknowledgementGivenAt.Should().BeNull();
     }
 
-    [Fact]
-    public async Task AcknowledgeAll_AnAnswerGivenBeforeOneOfTheAlertsOpened_ClaimsItsTimeOnlyForTheOther()
+    private async Task StartedAtAsync(Guid excursionId, DateTime startedAt)
     {
-        var (early, _) = await SeedActiveExcursionAsync();
-        var (late, _) = await SeedActiveExcursionAsync();
-        var givenAt = DateTime.UtcNow.AddMinutes(-2);
-        await using (var seed = NewUnfilteredContext())
-        {
-            (await seed.AlertExcursions.SingleAsync(e => e.Id == late)).StartedAt = givenAt.AddMinutes(1);
-            await seed.SaveChangesAsync();
-        }
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.SingleAsync(e => e.Id == excursionId)).StartedAt = startedAt;
+        await db.SaveChangesAsync();
+    }
 
-        await _service.AcknowledgeAllAsync(
+    [Fact]
+    public async Task AcknowledgeAll_LeavesAloneAnAlertThatOpenedAfterItWasGiven()
+    {
+        var givenAt = DateTime.UtcNow.AddMinutes(-2);
+        var (early, _) = await SeedActiveExcursionAsync();
+        var (sameMoment, _) = await SeedActiveExcursionAsync();
+        await StartedAtAsync(sameMoment, givenAt);
+        var (late, lateInstance) = await SeedActiveExcursionAsync();
+        await StartedAtAsync(late, givenAt.AddSeconds(1));
+
+        var answered = await _service.AcknowledgeAllAsync(
             _tenantId, "user:bob", CancellationToken.None, new AcknowledgementOrigin("Phone app", givenAt));
 
+        answered.Should().BeEquivalentTo([early, sameMoment]);
         await using var db = NewUnfilteredContext();
-        (await db.AlertExcursions.ToDictionaryAsync(e => e.Id, e => e.AcknowledgementGivenAt)).Should().BeEquivalentTo(
-            new Dictionary<Guid, DateTime?> { [early] = givenAt, [late] = null });
-        Broadcasts().Select(b => (b.ExcursionIds.Single(), b.AcknowledgementGivenAt, b.AcknowledgedApp)).Should().BeEquivalentTo(
-            [(early, (DateTime?)givenAt, "Phone app"), (late, null, "Phone app")]);
+        var stored = await db.AlertExcursions.ToDictionaryAsync(e => e.Id);
+        stored[early].AcknowledgementGivenAt.Should().Be(givenAt);
+        stored[sameMoment].AcknowledgementGivenAt.Should().Be(givenAt);
+        stored[late].Should().BeEquivalentTo(
+            new { AcknowledgedAt = (DateTime?)null, AcknowledgedBy = (string?)null, AcknowledgedApp = (string?)null });
+        (await db.AlertInstances.SingleAsync(i => i.Id == lateInstance)).Status.Should().Be("triggered", "its escalation goes on");
+        var broadcast = Broadcasts().Should().ContainSingle().Subject;
+        broadcast.ExcursionIds.Should().BeEquivalentTo([early, sameMoment]);
+        broadcast.AcknowledgementGivenAt.Should().Be(givenAt);
+        _alarmRelay.Verify(
+            r => r.ClearIfQuietAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => !ids.Contains(late)), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _alarmRelay.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_WhenEveryAlertOpenedAfterItWasGiven_AnswersNone()
+    {
+        await SeedActiveExcursionAsync();
+
+        var answered = await _service.AcknowledgeAllAsync(
+            _tenantId, "user:bob", CancellationToken.None,
+            new AcknowledgementOrigin("Phone app", DateTime.UtcNow.AddMinutes(-20)));
+
+        answered.Should().BeEmpty();
+        (await AcknowledgedCountAsync()).Should().Be(0);
+        AnnouncedAcknowledgements.Should().BeEmpty();
+        Broadcasts().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(600)]
+    public async Task AcknowledgeAll_WithoutATimeOrWithOneStillToCome_AnswersEveryOpenAlert(int? minutesAhead)
+    {
+        var (first, _) = await SeedActiveExcursionAsync();
+        var (second, _) = await SeedActiveExcursionAsync();
+        var givenAt = minutesAhead is { } ahead ? DateTime.UtcNow.AddMinutes(ahead) : (DateTime?)null;
+
+        var answered = await _service.AcknowledgeAllAsync(
+            _tenantId, "user:bob", CancellationToken.None, new AcknowledgementOrigin("Phone app", givenAt));
+
+        answered.Should().BeEquivalentTo([first, second]);
+        Broadcasts().Should().ContainSingle().Which.AcknowledgementGivenAt.Should().BeNull();
+        (await AcknowledgedCountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_NamedByItsId_AppliesAlthoughItOpenedAfterTheAnswerWasGiven()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:bob", AlertAcknowledgementAuthority.System, broadcast: true,
+            CancellationToken.None, new AcknowledgementOrigin("Phone app", DateTime.UtcNow.AddMinutes(-20)));
+
+        await using var db = NewUnfilteredContext();
+        var stored = await db.AlertExcursions.SingleAsync();
+        stored.AcknowledgedAt.Should().NotBeNull();
+        stored.AcknowledgementGivenAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Mute_KeepsTheAppAndTheTimeOfTheFirstAnswer()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var viewer = Member(Guid.NewGuid(), ViewerPermissions, Scope.DeviceNotify);
+        var givenAt = DateTime.UtcNow.AddMinutes(-2);
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:viewer", viewer, broadcast: true, CancellationToken.None,
+            new AcknowledgementOrigin(" Phone app ", givenAt));
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:viewer", viewer, broadcast: true, CancellationToken.None,
+            new AcknowledgementOrigin("Other phone app", DateTime.UtcNow));
+
+        var mute = (await MutesAsync()).Should().ContainSingle().Subject;
+        mute.App.Should().Be("Phone app");
+        mute.GivenAt.Should().Be(givenAt);
+        mute.CreatedAt.Should().BeAfter(givenAt.AddMinutes(1), "it is when the mute arrived");
+    }
+
+    [Fact]
+    public async Task Mute_GivenBeforeTheAlertOpened_KeepsNoTime()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:viewer", Member(Guid.NewGuid(), ViewerPermissions, Scope.DeviceNotify),
+            broadcast: true, CancellationToken.None, new AcknowledgementOrigin(" ", DateTime.UtcNow.AddMinutes(-20)));
+
+        var mute = (await MutesAsync()).Should().ContainSingle().Subject;
+        mute.App.Should().BeNull();
+        mute.GivenAt.Should().BeNull();
     }
 
     private IReadOnlyList<AlertAcknowledgedEvent> Broadcasts() =>

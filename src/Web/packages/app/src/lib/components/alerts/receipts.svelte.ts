@@ -90,6 +90,10 @@ export function timelineEntryText(
         : "Silenced because an alert that replaces this one was active";
     case AlertTimelineEntryKind.SupersessionEnded:
       return "The silence ended. The alert was still active.";
+    case AlertTimelineEntryKind.SupersederUnheard:
+      return entry.supersededBy
+        ? `Not silenced by "${entry.supersededBy}", because no channel of that alert works`
+        : "Not silenced by an alert that replaces this one, because no channel of that alert works";
     default:
       return `Seen by ${actor}`;
   }
