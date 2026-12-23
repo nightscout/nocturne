@@ -18,10 +18,19 @@ public sealed class TandemBolusResult
     public List<DateTime> WithoutAmount { get; } = [];
 
     /// <summary>
-    /// The legacy ids of the boluses of <see cref="Boluses"/> put together from some of their events alone: the request
-    /// was not read, or the pump had not said, in what was read, what the extended part gave.
+    /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
     /// </summary>
-    public HashSet<string> InPart { get; } = [];
+    public Dictionary<string, BolusPart> InPart { get; } = [];
+}
+
+/// <summary>What the events a bolus was put together from did not say.</summary>
+public enum BolusPart
+{
+    /// <summary>The request: whether the pump gave it by itself, its type and its programmed duration.</summary>
+    Request,
+
+    /// <summary>What the extended part gave.</summary>
+    ExtendedEnd,
 }
 
 /// <summary>
@@ -112,8 +121,10 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
 
             if (delivered is { } insulin)
             {
-                if (msg1 is null || (isExtended && bolex is null))
-                    result.InPart.Add(LegacyIds.Of("bolus", bolusKey));
+                if (msg1 is null)
+                    result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.Request;
+                else if (isExtended && bolex is null)
+                    result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.ExtendedEnd;
                 result.Boluses.Add(new Bolus
                 {
                     Timestamp = timestamp,
@@ -195,6 +206,24 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
     /// </summary>
     private static double? KnownTotal(double? immediate, double? extended) =>
         immediate is null && extended is null ? null : (immediate ?? 0) + (extended ?? 0);
+
+    /// <summary>
+    /// <paramref name="read"/> with what it lacks taken from the <paramref name="stored"/> row of the same bolus, where each
+    /// holds an event the other does not: one the request, the other the end of the extended part.
+    /// </summary>
+    internal static Bolus Together(Bolus read, Bolus stored, BolusPart lacks)
+    {
+        var (request, amounts) = lacks is BolusPart.Request ? (stored, read) : (read, stored);
+        var immediate = amounts.ImmediateInsulin;
+        read.Duration = Bolus.RanFor(request.Duration, amounts.Insulin - immediate, amounts.Programmed - immediate);
+        (read.Insulin, read.Delivered, read.Programmed) = (amounts.Insulin, amounts.Delivered, amounts.Programmed);
+        (read.Automatic, read.Kind, read.BolusType) = (request.Automatic, request.Kind, request.BolusType);
+        read.AdditionalProperties = request.AdditionalProperties;
+        read.ImmediateInsulin = request.BolusType is BolusType.Dual ? immediate : null;
+        read.PumpRecordId = string.Join(',', $"{read.PumpRecordId},{stored.PumpRecordId}"
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct());
+        return read;
+    }
 
     /// <summary>
     /// What the pump's calculator recommended for carbs and for a correction. Its total field is not that: it is the

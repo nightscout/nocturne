@@ -274,23 +274,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
-    public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
+    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
+
+    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class
     {
         lock (_gate)
-            return Task.FromResult<IReadOnlyDictionary<string, Guid>>(
-                legacyIds
-                    .Select(id => _stored.TryGetValue((nameof(CarbIntake), id), out var stored) ? (Id: id, Stored: stored as CarbIntake) : default)
-                    .Where(found => found.Stored is not null)
-                    .ToDictionary(found => found.Id, found => found.Stored!.Id));
-    }
-    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
-    {
-        lock (_gate)
-            return Task.FromResult<IReadOnlyDictionary<string, Bolus>>(
-                legacyIds
-                    .Select(id => _stored.GetValueOrDefault((nameof(Bolus), id)))
-                    .OfType<Bolus>()
-                    .ToDictionary(bolus => bolus.LegacyId!));
+            return Task.FromResult<IReadOnlyDictionary<string, T>>(
+                legacyIds.Where(id => _stored.ContainsKey((typeof(T).Name, id))).ToDictionary(id => id, id => (T)_stored[(typeof(T).Name, id)]));
     }
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);

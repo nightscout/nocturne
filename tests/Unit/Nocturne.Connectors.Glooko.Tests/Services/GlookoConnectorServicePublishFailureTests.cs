@@ -181,10 +181,10 @@ public class GlookoConnectorServicePublishFailureTests
             .ReturnsAsync(true);
         var storedCarbId = Guid.CreateVersion7();
         treatments
-            .Setup(t => t.GetStoredCarbIntakeIdsAsync(
+            .Setup(t => t.GetStoredCarbIntakesAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> legacyIds, CancellationToken _) =>
-                legacyIds.Where(id => carbs.Any(c => c.LegacyId == id)).ToDictionary(id => id, _ => storedCarbId));
+                legacyIds.Where(id => carbs.Any(c => c.LegacyId == id)).ToDictionary(id => id, id => new CarbIntake { Id = storedCarbId, LegacyId = id }));
         var publisher = new Mock<IConnectorPublisher>();
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         publisher.SetupGet(p => p.Metadata).Returns(metadata.Object);

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Twiist.Tests.Mappers;
@@ -54,6 +55,30 @@ public class TwiistLegacyIdTests
             .Select(meal => (meal.LegacyId, meal.Carbs))
             .Should().Equal(
                 ("twiist_meal_1781649720000", 30), ("twiist_meal_1781649720000_2", 15), ("twiist_meal_1781649720000_3", 15));
+    }
+
+    /// <summary>The older version stored the first meal listed, which can be the later one.</summary>
+    [Theory]
+    [InlineData(15.0, null, "30:_2,15:")]
+    [InlineData(30.0, null, "30:,15:_2")]
+    [InlineData(15.0, 30.0, "30:_2,15:")]
+    // The stored meal was changed at the source: the other one still keeps its row.
+    [InlineData(40.0, 15.0, "30:,15:_2")]
+    public void A_meal_that_is_stored_keeps_the_id_it_has_whatever_the_order_of_the_meals(
+        double bare, double? second, string expected)
+    {
+        const string id = "twiist_meal_1781649720000";
+        var stored = new Dictionary<string, CarbIntake> { [id] = new() { Carbs = bare } };
+        if (second is { } carbs)
+            stored[$"{id}_2"] = new CarbIntake { Carbs = carbs };
+
+        var mapped = new TwiistMealMapper(NullLogger.Instance).MapMeals(
+        [
+            new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(9), Grams = 15m },
+            new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(1), Grams = 30m },
+        ], stored);
+
+        string.Join(',', mapped.Select(meal => $"{meal.Carbs}:{meal.LegacyId![id.Length..]}")).Should().Be(expected);
     }
 
     [Fact]

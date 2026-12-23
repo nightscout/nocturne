@@ -201,6 +201,87 @@ public partial class TandemE2eSyncTests
         PumpLogReads(next).Should().ContainSingle();
     }
 
+    /// <summary>Such a position starts within the day the run that gave a window up ended on, and the runs after it read that day whole.</summary>
+    [Fact]
+    public async Task The_day_a_give_up_ended_on_is_still_read_for_a_bolus_that_was_requested_on_it()
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 5, 16, 0, 5, 0) };
+        VendorOf(store)[PositionKey] = JsonSerializer.SerializeToNode(
+            new TandemPosition(0, 200, Utc(2026, 5, 16, 0, 5, 0), NotBefore: Utc(2026, 5, 15, 10, 0, 0)))!;
+
+        await RunAtAsync(store, "2026-05-16T00:20:00", [.. AutomaticRequest, Completed(20, 1300, "2026-05-16T00:08:00", 4.5)]);
+
+        ShouldBeTheAutomaticBolus(store);
+    }
+
+    [Fact]
+    public async Task A_run_with_no_position_holds_its_own_first_day_and_not_the_day_before_that_was_not_answered()
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 5, 16, 0, 5, 0) };
+        string[] log = [.. AutomaticRequest, Completed(20, 1300, "2026-05-16T00:08:00", 4.5)];
+
+        await RunAtAsync(store, "2026-05-16T00:20:00", log, leavesUnanswered: "startDate=2026-05-15");
+        StoredPosition(store).At.Should().Be(Utc(2026, 5, 16, 0, 0, 0));
+
+        var next = await RunAtAsync(store, "2026-05-16T00:30:00", log, leavesUnanswered: "startDate=2026-05-15");
+        StartDates(next).Should().Equal("2026-05-16", "2026-05-15");
+        StoredPosition(store).Unanswered!.Count.Should().Be(2);
+
+        await RunAtAsync(store, "2026-05-16T00:40:00", log);
+        ShouldBeTheAutomaticBolus(store);
+        StoredPosition(store).At.Should().Be(Utc(2026, 5, 16, 0, 40, 0));
+    }
+
+    /// <summary>1 U at 00:01 with its request the evening before, and 3 U that end when that day is not answered.</summary>
+    [Fact]
+    public async Task The_end_of_an_extended_bolus_is_added_to_the_stored_one_when_its_request_is_not_answered()
+    {
+        var store = new StoringConnectorPublisher();
+        string[] log =
+        [
+            .. Request(1100, "2026-05-15T23:59:00", 45, 151, options: 1, percentNow: 25, minutes: 180),
+            Completed(20, 1300, "2026-05-16T00:01:00", 1), Completed(21, 1400, "2026-05-16T03:00:00", 3),
+        ];
+        await RunAtAsync(store, "2026-05-16T00:05:00", log);
+
+        await RunAtAsync(store, "2026-05-16T03:05:00", log, leavesUnanswered: "startDate=2026-05-15");
+        ShouldBeWhole();
+        await RunAtAsync(store, "2026-05-16T03:10:00", log, leavesUnanswered: "startDate=2026-05-15");
+        ShouldBeWhole();
+        await RunAtAsync(store, "2026-05-16T03:15:00", log);
+        ShouldBeWhole();
+
+        void ShouldBeWhole()
+        {
+            var bolus = StoredAs<Bolus>(store, BolusId)!;
+            (bolus.Insulin, bolus.Delivered, bolus.Programmed, bolus.ImmediateInsulin).Should().Be((4, 4, 4, 1));
+            (bolus.BolusType, bolus.Duration).Should().Be((BolusType.Dual, 180));
+            bolus.AdditionalProperties!["notes"].Should().Be("Extended Bolus");
+            bolus.PumpRecordId!.Split(',').Should().BeEquivalentTo("1300", "1100", "1101", "1102", "1400");
+        }
+    }
+
+    /// <summary>The run's first day is a UTC date and the pump log goes by the pump's own.</summary>
+    [Theory]
+    [InlineData(-5, "2026-05-16T05:05:00", "2026-05-16T05:20:00")]
+    [InlineData(12, "2026-05-16T00:05:00", "2026-05-16T00:20:00")]
+    public async Task A_pump_away_from_utc_has_its_bolus_over_its_own_midnight_stored_whole(int offset, string readTo, string now)
+    {
+        var store = new StoringConnectorPublisher
+        {
+            Watermark = DateTime.SpecifyKind(DateTime.Parse(readTo, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),
+        };
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-16T12:15:00", "2026-05-10T00:00:00"),
+            PumpLogsOf([.. AutomaticRequest, Completed(20, 1300, "2026-05-16T00:08:00", 4.5)]),
+            clock: new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse(now + "Z", System.Globalization.CultureInfo.InvariantCulture)),
+            publisher: store, timezoneOffset: offset);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        ShouldBeTheAutomaticBolus(store);
+    }
+
     [Theory]
     [InlineData(SyncDataType.Boluses, true)]
     [InlineData(SyncDataType.CarbIntake, true)]

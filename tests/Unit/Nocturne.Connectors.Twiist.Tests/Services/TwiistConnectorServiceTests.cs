@@ -274,6 +274,25 @@ public class TwiistConnectorServiceTests
         (await SyncAsync(first, second)).Should().Equal(both);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_ASecondMealEnteredEarlierThanTheStoredOne_IsStoredBesideIt()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 35, 0, DateTimeKind.Utc);
+        var stored = new TwiistMeal { StartDate = at, AddedDate = at.AddMinutes(9), Grams = 15m };
+        var late = new TwiistMeal { StartDate = at, AddedDate = at.AddMinutes(1), Grams = 30m };
+        var store = new StoringConnectorPublisher();
+        foreach (List<TwiistMeal> meals in new List<TwiistMeal>[] { [stored], [stored, late] })
+        {
+            var package = new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus { MealHistory = meals } };
+            var fixture = new ServiceFixture(
+                responses: new() { ["/package"] = Json(package) }, patientId: PwdId, publisher: store);
+            await fixture.Service.SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.CarbIntake] }, fixture.Config, CancellationToken.None);
+        }
+
+        store.Stored.Values.OfType<CarbIntake>().Select(meal => meal.Carbs).Should().BeEquivalentTo([15.0, 30.0]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

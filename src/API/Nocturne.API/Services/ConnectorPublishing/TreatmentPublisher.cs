@@ -494,11 +494,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => _treatmentService.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
+    public async Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
     {
         var stored = await _repositories.CarbIntakes.GetByLegacyIdsAsync(legacyIds, cancellationToken);
-        return stored.ToDictionary(c => c.LegacyId!, c => c.Id, StringComparer.Ordinal);
+        return stored.ToDictionary(c => c.LegacyId!, StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

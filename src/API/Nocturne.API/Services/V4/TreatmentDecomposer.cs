@@ -4356,6 +4356,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
             calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
+        // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
+        if (calculation is not null && StoredUnder(stored.Of<V4Models.BolusCalculation>(), id) is { } held
+            && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
+            && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
+        {
+            calculation.InsulinRecommendation = held.InsulinRecommendation;
+            calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
+        }
         var deviceEvent = c.Writes<V4Models.DeviceEvent>()
             ? Added(Attributed(Mapped(() => MapToDeviceEvent(treatment, correlationId, c.ParsedDeviceEventType)), stored.Of<V4Models.DeviceEvent>(), (m, d) => m.DeviceId = d))
             : null;

@@ -36,7 +36,7 @@ public partial class TandemConnectorService
             return null;
 
         var day = fetchFrom.Date.AddDays(-1);
-        if (day < position?.NotBefore || (FirstEvent(device, time) is { } first && day < PumpDate(first, time)))
+        if (day < position?.NotBefore?.Date || (FirstEvent(device, time) is { } first && day < PumpDate(first, time)))
             return null;
 
         var held = TandemBolusMapper.RequestedBefore(fetchFrom.Date, events.Where(IsBolus));
@@ -66,28 +66,37 @@ public partial class TandemConnectorService
     }
 
     /// <summary>
-    /// <paramref name="boluses"/> without each one of <paramref name="inPart"/> whose stored row was put together from an
-    /// event this read did not hold: writing it would lose what that event said. A row's events are its
+    /// <paramref name="boluses"/> with each one of <paramref name="inPart"/> settled against its stored row, so that writing
+    /// it loses nothing an earlier read learned: it is left out when the row holds every event this read does and more, and
+    /// put together with the row when each holds an event the other lacks. A row's events are its
     /// <see cref="Bolus.PumpRecordId"/>.
     /// </summary>
-    private async Task<List<Bolus>> WithoutLesserReadsAsync(
-        List<Bolus> boluses, IReadOnlySet<string> inPart, HashSet<SyncDataType> activeTypes, CancellationToken cancellationToken)
+    private async Task<List<Bolus>> SettledWithStoredAsync(
+        List<Bolus> boluses, IReadOnlyDictionary<string, BolusPart> inPart, HashSet<SyncDataType> activeTypes, CancellationToken cancellationToken)
     {
-        var ids = boluses.Select(bolus => bolus.LegacyId!).Where(inPart.Contains).ToList();
+        var ids = boluses.Select(bolus => bolus.LegacyId!).Where(inPart.ContainsKey).ToList();
         if (ids.Count == 0 || !activeTypes.Contains(SyncDataType.Boluses) || Publisher is not { IsAvailable: true } publisher)
             return boluses;
 
         var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken);
-        var lesser = boluses
-            .Where(bolus => stored.TryGetValue(bolus.LegacyId!, out var row) && !EventsOf(row).IsSubsetOf(EventsOf(bolus)))
-            .ToHashSet();
-        if (lesser.Count == 0)
-            return boluses;
+        List<Bolus> settled = [];
+        foreach (var bolus in boluses)
+        {
+            if (!stored.TryGetValue(bolus.LegacyId!, out var row))
+            {
+                settled.Add(bolus);
+                continue;
+            }
 
-        _logger.LogInformation(
-            "[{Source}] Left {Count} stored boluses as they are: this read holds only part of their events",
-            ConnectorSource, lesser.Count);
-        return [.. boluses.Where(bolus => !lesser.Contains(bolus))];
+            var read = EventsOf(bolus);
+            var held = EventsOf(row);
+            if (held.IsSubsetOf(read))
+                settled.Add(bolus);
+            else if (!read.IsSubsetOf(held))
+                settled.Add(TandemBolusMapper.Together(bolus, row, inPart[bolus.LegacyId!]));
+        }
+
+        return settled;
     }
 
     private static HashSet<string> EventsOf(Bolus bolus) =>
