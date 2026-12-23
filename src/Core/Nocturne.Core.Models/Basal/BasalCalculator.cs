@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models.Basal;
 /// callers that care about visual deduplication can post-process.
 ///
 /// Closed-form integration (no time-step sampling): each segment is one schedule entry's tenure
-/// inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
+/// within one local day, inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
 /// For typical inputs (1 assignment, 4 entries, 90 days) that's ~360 segments — bounded and tiny.
 /// </remarks>
 public static class BasalCalculator
@@ -58,84 +58,60 @@ public static class BasalCalculator
             yield break;
 
         var tz = ResolveTimeZone(assignment.TimeZoneId);
-        // Dedupe by time-of-day: a duplicate entry (same TimeAsSeconds) would otherwise produce
-        // two boundaries at the same instant and silently mask the second value. Keep the last
-        // upload for each second-of-day, then sort.
         var entries = assignment.Entries
             .Select(e => (Seconds: ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Value))
-            .GroupBy(e => e.Seconds)
-            .Select(g => g.Last())
-            .OrderBy(e => e.Seconds)
             .ToList();
 
-        // Collect boundaries strictly inside (fromMills, toMills), then sort. Sorting matters for
-        // negative timeshifts that project a "day N entry" onto day N-1 in absolute time.
-        var boundaries = CollectBoundaries(fromMills, toMills, entries, tz, assignment.TimeshiftMs, assignment.Percentage);
-        boundaries.Sort((a, b) => a.Mills.CompareTo(b.Mills));
-
-        // Initial rate at fromMills.
-        var (rate, scheduled) = ResolveRateAt(fromMills, entries, tz, assignment.TimeshiftMs, assignment.Percentage);
         var segStart = fromMills;
-
-        foreach (var b in boundaries)
+        foreach (var boundary in Boundaries(fromMills, toMills, entries, tz, assignment.TimeshiftMs).Append(toMills))
         {
-            if (b.Mills <= segStart) continue;
-            yield return new BasalSegment(segStart, b.Mills, rate, scheduled, assignment.ProfileName);
-            segStart = b.Mills;
-            rate = b.Effective;
-            scheduled = b.Scheduled;
+            // Read as a lookup at that time reads it, not from the entry that made the boundary: two
+            // entries inside a spring-forward gap make one boundary, and midnight may have none.
+            var scheduled = ScheduledRateAt(segStart, entries, tz, assignment.TimeshiftMs);
+            yield return new BasalSegment(
+                segStart, boundary, scheduled * (assignment.Percentage / 100.0), scheduled, assignment.ProfileName);
+            segStart = boundary;
         }
-
-        if (segStart < toMills)
-            yield return new BasalSegment(segStart, toMills, rate, scheduled, assignment.ProfileName);
     }
 
-    private readonly record struct Boundary(long Mills, double Effective, double Scheduled);
-
-    private static List<Boundary> CollectBoundaries(
+    /// <summary>
+    /// The instants strictly inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) the rate can
+    /// change, in order: each entry's start, and local midnight, where the day's last entry gives way to
+    /// its earliest when none starts there. A start the clock repeats in autumn counts once, the first time.
+    /// </summary>
+    private static SortedSet<long> Boundaries(
         long fromMills,
         long toMills,
         List<(int Seconds, double Value)> entries,
         TimeZoneInfo tz,
-        long timeshiftMs,
-        double percentage)
+        long timeshiftMs)
     {
         // Span one local day before fromMills and one after toMills to capture boundaries that
         // straddle midnight after timeshift.
-        var fromUtc = fromMills.ToUtcDateTime();
-        var toUtc = toMills.ToUtcDateTime();
-        var firstLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(fromUtc, tz)).AddDays(-1);
-        var lastLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(toUtc, tz)).AddDays(1);
+        var firstLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(fromMills.ToUtcDateTime(), tz)).AddDays(-1);
+        var lastLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(toMills.ToUtcDateTime(), tz)).AddDays(1);
+        var starts = entries.Select(e => e.Seconds).Append(0).Distinct().ToList();
 
-        var result = new List<Boundary>(capacity: ((lastLocalDate.DayNumber - firstLocalDate.DayNumber) + 1) * entries.Count);
+        var boundaries = new SortedSet<long>();
         for (var day = firstLocalDate; day <= lastLocalDate; day = day.AddDays(1))
         {
-            foreach (var entry in entries)
+            foreach (var seconds in starts)
             {
-                var localBoundary = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified)
-                    .AddSeconds(entry.Seconds);
-                var boundaryUtc = TimeZoneHelper.LocalToUtc(localBoundary, tz);
-                var boundary = boundaryUtc.ToMills()
-                    - timeshiftMs;
-                if (boundary <= fromMills) continue;
-                if (boundary >= toMills) continue;
-                result.Add(new Boundary(boundary, entry.Value * (percentage / 100.0), entry.Value));
+                var local = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified).AddSeconds(seconds);
+                var boundary = TimeZoneHelper.LocalToUtc(local, tz).ToMills() - timeshiftMs;
+                if (boundary > fromMills && boundary < toMills)
+                    boundaries.Add(boundary);
             }
         }
-        return result;
+        return boundaries;
     }
 
-    private static (double Effective, double Scheduled) ResolveRateAt(
-        long atMills,
-        List<(int Seconds, double Value)> sortedEntries,
-        TimeZoneInfo tz,
-        long timeshiftMs,
-        double percentage)
+    private static double ScheduledRateAt(
+        long atMills, List<(int Seconds, double Value)> entries, TimeZoneInfo tz, long timeshiftMs)
     {
-        var localTod = ScheduleEntryTime.SecondsOfDay(atMills + timeshiftMs, tz);
-        ScheduleEntryTime.TryEntryAt(sortedEntries, localTod, e => e.Seconds, out var entry);
-        var scheduled = entry.Value;
-        return (scheduled * (percentage / 100.0), scheduled);
+        ScheduleEntryTime.TryEntryAt(
+            entries, ScheduleEntryTime.SecondsOfDay(atMills + timeshiftMs, tz), e => e.Seconds, out var entry);
+        return entry.Value;
     }
 
     private static TimeZoneInfo ResolveTimeZone(string? timezoneId)

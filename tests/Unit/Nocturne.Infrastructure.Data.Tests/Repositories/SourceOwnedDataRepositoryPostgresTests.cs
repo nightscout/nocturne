@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -137,11 +138,13 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         }
     }
 
-    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfEveryTable()
+    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfSeveralQueries()
     {
         var now = DateTime.UtcNow;
         SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
             new(contexts, User(), Mock.Of<IStatusOverrideKeeper>());
+        DeviceEventRepository Events(INocturneDbContextFactory contexts) =>
+            new(contexts, Mock.Of<IDuplicateLinker>(), User(), NullLogger<DeviceEventRepository>.Instance);
         return new()
         {
             { "buckets", c => Sources(c).BucketsAsync(now.AddDays(-1), now, default) },
@@ -153,20 +156,40 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             { "demo data", c => new DemoDataPurgeRepository(
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
             { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
+            { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange]) },
+            { "events since", c => Events(c).CountByEventTypesSinceAsync([DeviceEventType.SiteChange], now.AddDays(-30)) },
+            { "latest event as of a time", c => Events(c).GetLatestOfAnyTypeAsync([DeviceEventType.SiteChange], now) },
         };
     }
 
+    /// <summary>
+    /// Twelve site changes, then nine events of another kind: enough that the latest site change is found through the
+    /// groups of the later events, in a transaction planned for them.
+    /// </summary>
+    private async Task SeedDeviceEventsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        var start = DateTime.UtcNow.AddDays(-10);
+        db.DeviceEvents.AddRange(Enumerable.Range(0, 21).Select(i => new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"event-{i}", Timestamp = start.AddHours(i),
+            EventType = i < 12 ? nameof(DeviceEventType.SiteChange) : nameof(DeviceEventType.SensorStart), DataSource = Source,
+        }));
+        await db.SaveChangesAsync();
+    }
+
     [Theory]
-    [MemberData(nameof(ReadsOfEveryTable))]
-    public async Task AReadOfManyTablesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
+    [MemberData(nameof(ReadsOfSeveralQueries))]
+    public async Task AReadOfSeveralQueriesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
     {
         var tenant = await SeedTenantAsync();
+        await SeedDeviceEventsAsync(tenant);
         var opens = new OpenCount();
         var queries = new QueryCapture();
 
         await run(new SuppliedContextFactory(() => Context(tenant, opens, queries)));
 
-        queries.Queries.Should().HaveCountGreaterThan(1, "{0} reads several tables", read);
+        queries.Queries.Should().HaveCountGreaterThan(1, "{0} is several queries", read);
         opens.Opened.Should().Be(1);
     }
 

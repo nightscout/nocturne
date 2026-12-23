@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import StepSidebarHarness from "./StepSidebarHarness.test.svelte";
 
 const centreY = (el: Element) => {
@@ -38,6 +38,18 @@ describe("StepSidebar", () => {
       expect(r.top).toBeGreaterThanOrEqual(markers[i]!.getBoundingClientRect().bottom);
       expect(r.bottom).toBeLessThanOrEqual(markers[i + 1]!.getBoundingClientRect().top);
     });
+  });
+
+  it("jumps to any step reached and to none after it", async () => {
+    const onJumpToStep = vi.fn();
+    await render(StepSidebarHarness, { currentStep: 0, furthestStep: 2, onJumpToStep });
+
+    await page.getByRole("button", { name: "Units and timezone" }).click();
+
+    expect(onJumpToStep).toHaveBeenCalledWith(2);
+    await expect
+      .element(page.getByRole("button", { name: "Connect a data source" }))
+      .toBeDisabled();
   });
 
   it("is one control per step, which names the step and marks the current one", async () => {

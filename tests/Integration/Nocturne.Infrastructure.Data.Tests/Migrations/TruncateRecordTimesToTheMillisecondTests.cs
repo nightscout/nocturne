@@ -94,6 +94,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("meter_glucose", "moved", "boolean NOT NULL DEFAULT false"),
         ("calibrations", "moved", "boolean NOT NULL DEFAULT false"),
         ("state_spans", "write_back_sent_fingerprint", "text"),
+        ("state_spans", "reopened_into_window", "boolean NOT NULL DEFAULT false"),
         ("heart_rates", "write_back_sent_fingerprint", "text"),
         ("step_counts", "write_back_sent_fingerprint", "text"),
         ("boluses", "edited_fields", "text"),

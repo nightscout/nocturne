@@ -283,6 +283,30 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     }
 
     [Fact]
+    public async Task LongTexts_AreStoredCutAndTheNextSyncReportsNothing()
+    {
+        ConnectorFoodEntryImport Long()
+        {
+            var import = Import(new string('n', 600));
+            import.MealName = new string('m', 80);
+            import.ServingDescription = new string('s', 150);
+            import.Food!.BrandName = new string('b', 300);
+            return import;
+        }
+
+        var upsert = await _repository.UpsertAsync([Long()]);
+        _context.ChangeTracker.Clear();
+        await _repository.UpsertAsync([Long()]);
+
+        var food = await _context.Foods.AsNoTracking().SingleAsync();
+        (food.Name, food.Category).Should().Be((new string('n', 500), new string('b', 200)));
+        var entry = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        (entry.MealName, entry.ServingDescription).Should().Be((new string('m', 50), new string('s', 100)));
+        upsert.Entries.Single().MealName.Should().Be(entry.MealName, "an import is answered with what it stored");
+        WrittenTypes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ImportsNamingNoSourceOrNoEntryId_AreSkipped()
     {
         var noSource = Import();

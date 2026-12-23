@@ -13,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.V4;
@@ -142,9 +143,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         if (entries.Count == 0)
             return result;
 
-        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, _sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
-        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, _meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
-        var calibration = new EntryTable<Calibration>(_calibrationRepository, _calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)));
+        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, _sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct), Logger);
+        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, _meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)), Logger);
+        var calibration = new EntryTable<Calibration>(_calibrationRepository, _calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)), Logger);
 
         await sensor.ReadServedAsync(ServedIds("sgv"), KeyedIds(), ct);
         await meter.ReadServedAsync(ServedIds("mbg"), KeyedIds(), ct);
@@ -233,9 +234,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         {
             foreach (var move in moves)
                 await move.To.MoveAsync(move.Model, [.. move.From.Select(f => f.Table.Retirement(f.Row))], result, origin, ct);
-            await sensor.WriteAsync(result, origin, ct);
-            await meter.WriteAsync(result, origin, ct);
-            await calibration.WriteAsync(result, origin, ct);
+            await sensor.WriteAsync(result, edit, origin, ct);
+            await meter.WriteAsync(result, edit, origin, ct);
+            await calibration.WriteAsync(result, edit, origin, ct);
         }
 
         await _keys.RecordAppliedAsync(
@@ -422,7 +423,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// writes by legacy id or onto a stored row.
     /// </summary>
     private sealed class EntryTable<TRecord>(
-        ILegacyKeyedRepository<TRecord> repository, IMovableRecordRepository<TRecord> movable, Func<Entry, Guid?, Task<TRecord>> map)
+        ILegacyKeyedRepository<TRecord> repository, IMovableRecordRepository<TRecord> movable, Func<Entry, Guid?, Task<TRecord>> map,
+        ILogger logger)
         : IEntryTable
         where TRecord : class, IV4Record
     {
@@ -434,6 +436,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         private readonly HashSet<Guid> _invalidatedIds = [];
         private readonly List<TRecord> _storedDeleted = [];
         private readonly List<Entry> _invalidating = [];
+        private readonly Dictionary<TRecord, Entry> _entryOf = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>Every model the batch writes to the table, in batch order.</summary>
         public List<TRecord> Models { get; } = [];
@@ -527,6 +530,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             var stored = edit && entry.Id is { } id ? Named(id) : null;
             var model = await map(entry, movedFrom?.CorrelationId ?? stored?.CorrelationId ?? CorrelationIdFor(entry.Id, correlationIds));
             Models.Add(model);
+            _entryOf[model] = entry;
             result.CorrelationId ??= model.CorrelationId;
             if (stored is null)
             {
@@ -624,11 +628,25 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 await repository.StoreDeletedAsync(_storedDeleted, ct);
         }
 
-        public async Task WriteAsync(DecompositionResult result, WriteOrigin origin, CancellationToken ct)
+        /// <remarks>
+        /// A reading of an upload the writer's history clamp refuses is left out and rejected, and the rest are written.
+        /// An edit is one reading, whose refusal fails it.
+        /// </remarks>
+        public async Task WriteAsync(InvalidatingDecomposition<Entry> result, bool edit, WriteOrigin origin, CancellationToken ct)
         {
-            await BulkUpsertAsync(repository, _upserts, result, origin, ct);
+            await StoreRefusal.WriteEachRefusedAloneAsync(
+                _upserts,
+                batch => BulkUpsertAsync(repository, [.. batch], result, origin, ct),
+                reject: edit ? null : Reject,
+                refuses: ex => ex is HistoryClampRefusalException);
             foreach (var (stored, model) in _ontoStored)
                 await WriteOntoStoredAsync(repository, stored, model, result, origin, ct);
+
+            void Reject(TRecord model, DbUpdateException refusal)
+            {
+                logger.LogRefused(typeof(TRecord).Name, refusal.Message, model.DataSource ?? "api", refusal);
+                result.Reject(_entryOf[model], refusal.Message);
+            }
         }
     }
 

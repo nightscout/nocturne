@@ -66,8 +66,8 @@ public class AlertExcursionEventEntity : ITenantScoped, IIdentified
     public DateTime? EndedAt { get; set; }
 
     /// <summary>
-    /// For <see cref="AlertExcursionEventKind.Superseded"/>, the name the superseding rule had then;
-    /// null for any other event.
+    /// For <see cref="AlertExcursionEventKind.Superseded"/> and <see cref="AlertExcursionEventKind.SupersederUnheard"/>,
+    /// the name the superseding rule had then; null for any other event.
     /// </summary>
     [Column("superseded_by")]
     [MaxLength(ColumnLengths.AlertRule.Name)]

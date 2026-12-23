@@ -186,6 +186,25 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
         single.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task ALongDeviceName_IsADuplicateOfTheReadingThatHoldsItCut(string type)
+    {
+        var device = "xDrip-".PadRight(300, 'x');
+        SeedSgv(Start, 120, device);
+        SeedMbg(Start, 120, device);
+        SeedCal(Start, device);
+
+        var batch = await _sut.CheckDuplicatesAsync([Probe(device, type, Start), Probe("other", type, Start)]);
+        var single = await _sut.CheckDuplicateAsync(device, type, Start.ToMills());
+
+        single.Should().NotBeNull();
+        batch[0]!.Entry.Id.Should().Be(single!.Id);
+        batch[1].Should().BeNull();
+    }
+
     [Fact]
     public async Task TiedTimestamps_EchoTheSameRowThePerEntryProbeReturns()
     {

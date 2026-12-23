@@ -298,7 +298,10 @@ public class TotalIobAgreementTests
         var basalRate = StoredScheduleWithoutTherapySettings();
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills }]);
+            .ReturnsAsync([
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills },
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills - 5 * Minute },
+            ]);
         var treatments = new Mock<ITreatmentService>();
         treatments
             .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -314,7 +317,6 @@ public class TotalIobAgreementTests
             new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
         {
             Version = "test",
-            Status = new Nocturne.Core.Oref.Models.GlucoseStatus { Glucose = 110 },
         };
 
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());

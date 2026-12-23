@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -510,7 +511,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IQueryable<TEntity> query, DateTime? from, DateTime? to, string? device)
     {
         query = query.InWindow(from, to);
-        if (device != null) query = query.Where(e => e.Device == device);
+        if (ColumnText.DeviceOrApp(device) is { } stored) query = query.Where(e => e.Device == stored);
         return query;
     }
 
@@ -528,7 +529,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.Set<TEntity>().AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp < to);
-        if (device != null) query = query.Where(e => e.Device == device);
+        if (ColumnText.DeviceOrApp(device) is { } stored) query = query.Where(e => e.Device == stored);
         var entity = await query
             .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
             .FirstOrDefaultAsync(ct);
@@ -563,10 +564,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public async Task<IEnumerable<TModel>> GetByLegacyIdsAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default)
     {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LoadByLegacyIdsAsync(ctx, legacyIds, ct);
+    }
+
+    protected async Task<IReadOnlyList<TModel>> LoadByLegacyIdsAsync(
+        NocturneDbContext ctx, IEnumerable<string> legacyIds, CancellationToken ct)
+    {
         var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         if (ids.Length == 0) return [];
 
-        await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.Set<TEntity>()
             .AsNoTracking()
             .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId))
@@ -1064,6 +1071,67 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return matched.Where(e => !shown.Contains(e.Id)).ToHashSet();
     }
 
+    /// <summary>The value of the column the history clamp reads for <paramref name="row"/>, null for a span still running.</summary>
+    protected virtual DateTime? RecencyOf(TEntity row) => row.Timestamp;
+
+    private bool ClampShows(NocturneDbContext ctx, TEntity row) =>
+        HistoryClamp.Shows(RecencyOf(row), ctx.Clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    /// Refuses the write mapped onto <paramref name="written"/>, a row of <see cref="HiddenAsync"/>, when it moves the
+    /// row into the window: the row keeps stored values the writer did not send, such as its legacy id or its sync
+    /// key, and the writer would then read them.
+    /// </summary>
+    protected void RefuseMoveIntoWindow(NocturneDbContext ctx, TEntity written)
+    {
+        if (ClampShows(ctx, written))
+            throw new HistoryClampRefusalException();
+    }
+
+    /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.FindRefusedMovesAsync" />
+    public async Task<IEnumerable<TModel>> FindRefusedMovesAsync(
+        IReadOnlyCollection<TModel> records, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        if (!ctx.HistoryClamped)
+            return [];
+
+        var shown = records.Select(r => (Record: r, Sent: ToEntity(r))).Where(r => ClampShows(ctx, r.Sent)).ToList();
+        if (shown.Count == 0)
+            return [];
+
+        var matches = await ctx.WriteWithHistoryClampLiftedAsync(token => UpsertTargetsAsync(ctx, shown, token), ct);
+        var hidden = await HiddenAsync(ctx, [.. matches.Select(m => m.Stored).Distinct()], ct);
+        var leaving = LegacyKeyCase.LookupForms<TEntity>(replaced.SelectMany(r => r.LegacyIds)).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. matches
+                .Where(m => hidden.Contains(m.Stored) && !(m.Stored.LegacyId is { } id && leaving.Contains(id)))
+                .Select(m => m.Record).Distinct(),
+        ];
+    }
+
+    /// <summary>The live rows an upsert of <paramref name="records"/> would write over, each with its record.</summary>
+    protected virtual async Task<List<(TModel Record, TEntity Stored)>> UpsertTargetsAsync(
+        NocturneDbContext ctx, IReadOnlyList<(TModel Record, TEntity Sent)> records, CancellationToken ct)
+    {
+        var keyed = records.Where(r => !string.IsNullOrEmpty(r.Record.LegacyId)).ToList();
+        if (keyed.Count == 0)
+            return [];
+
+        var legacyIds = LegacyKeyCase.LookupForms<TEntity>(keyed.Select(r => r.Record.LegacyId!));
+        var stored = (await ctx.Set<TEntity>().AsNoTracking()
+                .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId))
+                .ToListAsync(ct))
+            .ToLookup(e => e.LegacyId!, StringComparer.Ordinal);
+        return
+        [
+            .. keyed
+                .Where(r => stored.Contains(r.Record.LegacyId!) && UpdatesStored(stored[r.Record.LegacyId!].First(), r.Record))
+                .Select(r => (r.Record, stored[r.Record.LegacyId!].First())),
+        ];
+    }
+
     /// <summary>
     /// The answer, and the record broadcast, for a stored row of <see cref="HiddenAsync"/> that a write
     /// updated: the record as the writer sent it, under the id of the row it reached. That id is the
@@ -1126,10 +1194,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var before = ToDomain(entity);
         WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model)));
         SettleDeviceLink(entity);
-        V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+        ctx.CutToStored(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         List<Guid> promoted = [];
-        await SaveWriteAsync(ctx, entity, before.Timestamp, promoted, ct);
+        await SaveUpdateAsync(ctx, entity, before.Timestamp, promoted, ct);
         return new RowUpdate(entity, before, materiallyChanged, promoted);
     }
 
@@ -1228,7 +1296,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             foreach (var (_, entity, before) in matched)
                 split.Classify(ctx, entity, before);
             if (inserted.Count > 0 || split.UpdatedInPlace.Count > 0)
-                await ctx.SaveChangesAsync(ct);
+                await ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
         }
         finally
         {
@@ -1579,7 +1647,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 SentForHidden[entity] = sentForHidden;
 
             var entry = ctx.Entry(entity);
-            V4RecordTables.CutRecordTimes(entry);
+            ctx.CutToStored(entry);
             if (NocturneDbContext.WritesNothing(entry))
             {
                 Unchanged.Add(entity);
@@ -1595,8 +1663,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         /// <summary>
-        /// Saves the rows updated in place, before the insert path clears the tracker. An update of a row
-        /// the clamp hides is checked against the SELECT policies, so that save runs with the clamp lifted.
+        /// Saves the rows updated in place, before the insert path clears the tracker. An update is checked
+        /// against the SELECT policies before and after it, and the clamp may hide the row then, so the save runs
+        /// with the clamp lifted.
         /// The groups the updates leave move with them (<see cref="TreatmentGroups"/>).
         /// </summary>
         public async Task SaveAsync(NocturneDbContext ctx, CancellationToken ct)
@@ -1605,10 +1674,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 return;
 
             var left = TreatmentGroups.LeftBy(ctx, UpdatedInPlace);
-            if (SentForHidden.Count == 0)
-                await ctx.SaveChangesAsync(ct);
-            else
-                await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
+            await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
             Regrouped.UnionWith(await TreatmentGroups.MoveAsync(ctx, left, ct));
         }
 
@@ -1717,6 +1783,21 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected virtual Task<int> SaveWriteAsync(
         NocturneDbContext ctx, TEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
         ctx.SaveChangesAsync(ct);
+
+    /// <summary>
+    /// <see cref="SaveWriteAsync"/> of a stored row the write updated, with the caller's history clamp lifted: the
+    /// row was found under the clamp or by a key the writer sent, and its new time may be before the window. The
+    /// transaction is opened before the lift, for the reason <see cref="HistoryClampLiftExtensions"/> gives.
+    /// </summary>
+    protected Task<int> SaveUpdateAsync(
+        NocturneDbContext ctx, TEntity written, DateTime vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        ctx.HistoryClamped
+            ? ctx.ExecuteInTransactionJudgedByCommitAsync(
+                token => ctx.WriteWithHistoryClampLiftedAsync(
+                    lifted => SaveWriteAsync(ctx, written, vacatedAt, promoted, lifted), token),
+                standsWithoutCheck: _ => false,
+                ct: ct)
+            : SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
 
     /// <summary>
     /// Announces rows a committed write made canonical in place of the rows it displaced, as a write of
@@ -2116,7 +2197,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         await KeepSyncKeysHeldElsewhereAsync(ctx, [.. applied.Select(a => (a.Entity, a.StoredSyncKey))], ct);
         foreach (var (entity, before, sent, _) in applied)
+        {
+            if (sent is not null)
+                RefuseMoveIntoWindow(ctx, entity);
             split.Classify(ctx, entity, before, sent);
+        }
 
         await split.SaveAsync(ctx, ct);
         return split;

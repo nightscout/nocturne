@@ -3,7 +3,6 @@ using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -28,12 +27,12 @@ public interface IPumpModeFolder
 
 /// <inheritdoc/>
 /// <remarks>
-/// The fold runs in a job scope of its own that reads as no one: under a history-clamped writer's clamp, a
-/// suspension before the window would open and the resume after it would not find it to end. It answers nothing,
-/// and the spans keep the uploader as their writer, as the snapshots do.
+/// The fold runs in a job scope of its own that reads as the uploader, past its history clamp where it decides what to
+/// write, as the fold of a v1 or v3 status does. It answers nothing, and the spans keep the uploader as their writer,
+/// as the snapshots do.
 /// </remarks>
 internal sealed class WrittenPumpModeFolder(
-    IServiceProvider scope, ITenantAccessor tenantAccessor, IAuditContext auditContext) : IPumpModeFolder
+    IServiceProvider scope, IAuditContext auditContext) : IPumpModeFolder
 {
     public const string AuditEndpoint = "pump-mode-fold";
 
@@ -43,11 +42,11 @@ internal sealed class WrittenPumpModeFolder(
         if (written.Count == 0)
             return;
 
-        await using var job = TenantJobScope.Open(scope, tenantAccessor.Context, AuditEndpoint);
+        await using var job = TenantJobScope.OpenFor(scope, TenantReader.Of(scope), AuditEndpoint);
         if (job.ServiceProvider.GetRequiredService<IAuditContext>() is AuditContext audit)
             audit.KeptWriterGrantId = auditContext.WriterGrantId;
         var stored = await job.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>()
-            .GetByIdsAsync([.. written.Select(p => p.Id)], ct);
+            .GetByIdsPastClampAsync([.. written.Select(p => p.Id)], ct);
         if (stored.Count > 0)
             await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(stored, origin, ct);
     }
@@ -173,20 +172,28 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
+            DateTime? storedAt = storedBy is null && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);
                 foreach (var span in folded.Ended)
                     owners[span] = owner;
                 if (folded.Opened is { } opened)
+                {
                     owners[opened] = owner;
+                    opened.OpenedFromRecordAt = storedAt;
+                }
             }
 
             if (!fold.FoldsMode)
                 continue;
             foreach (var span in FoldPumpMode(
                 fold.Pump, ReportedSuspensions.NewestBefore(modePriors, fold.Pump.Timestamp), spans, openerOf))
+            {
                 owners[span] = owner;
+                if (span.OriginalId == $"{ModeSpanKey}{fold.Pump.Id}")
+                    span.OpenedFromRecordAt = storedAt;
+            }
         }
 
         var contradicted = await suspensionFold.EndContradictedAsync(
@@ -453,9 +460,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
-    /// and the open span. The spans the caller's history clamp hides are read too, here and around the batch: a fold
-    /// that could not see one would open again a suspension that ended, or open a second one for it. An update of one
-    /// writes nothing.</remarks>
+    /// and the open span.</remarks>
     private async Task ReadGuardedSpansAsync(
         IReadOnlyList<PumpFold> folds, SpanState spans, CancellationToken ct)
     {
@@ -482,7 +487,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .Select(s => s.At)
             .Distinct()
             .ToList();
-        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct, pastClamp: true);
+        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct);
     }
 
     /// <summary>

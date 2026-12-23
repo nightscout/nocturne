@@ -301,6 +301,29 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         reached.SysUpdatedAt.Should().BeOnOrAfter(left.SysUpdatedAt, "a history client reads the reading after the delete");
     }
 
+    /// <summary>The reading would keep values of the hidden one, which the editor could then read.</summary>
+    [Fact]
+    public async Task A_limited_editors_move_that_would_bring_a_hidden_reading_into_the_window_changes_nothing()
+    {
+        var (sensor, meter) = await CreateAsync();
+        var recent = DateTime.UtcNow.AddHours(-1);
+        var stored = await sensor.CreateAsync(
+            new SensorGlucose { Timestamp = recent, Mgdl = 120, LegacyId = LegacyId, CorrelationId = Guid.CreateVersion7() }, WriteOrigin.Live);
+        await meter.CreateAsync(new MeterGlucose { Timestamp = At, Mgdl = 90, LegacyId = LegacyId }, WriteOrigin.Live);
+        _events.Clear();
+        _reader.ClampMemberHistory();
+        var moved = Meter(stored);
+        moved.Timestamp = recent;
+
+        var move = () => meter.MoveHereAsync(moved, null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+
+        await move.Should().ThrowAsync<HistoryClampRefusalException>();
+        await using var everything = TestContexts.Context(database.AppConnectionString, _tenant);
+        (await everything.SensorGlucose.AsNoTracking().SingleAsync()).Should().Match<SensorGlucoseEntity>(r => r.DeletedAt == null && !r.Moved);
+        (await everything.MeterGlucose.AsNoTracking().SingleAsync()).Should().Match<MeterGlucoseEntity>(m => m.Mgdl == 90 && m.Timestamp == At);
+        _events.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_client_told_of_the_delete_is_told_of_the_reading_though_an_announcement_fails()
     {
