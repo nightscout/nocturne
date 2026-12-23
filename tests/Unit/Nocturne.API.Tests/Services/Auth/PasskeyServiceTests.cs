@@ -19,6 +19,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -818,6 +819,28 @@ public class PasskeyServiceTests
         SharedOrigins(provider).Should().Be((origins, fullyQualified));
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(PostgresErrorCodes.ForeignKeyViolation, true)]
+    [InlineData(PostgresErrorCodes.UniqueViolation, false)]
+    public async Task ARegistration_IsRefusedWhenItsAccountWentWhileTheCeremonyRan_AndAnyOtherFailureIsAnError(
+        string sqlState, bool refused)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var provider = RegisteredProvider();
+        var passkeys = new Mock<IPasskeyCredentialRepository>();
+        passkeys.Setup(p => p.CreateAsync(It.IsAny<NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+            .ThrowsAsync(new DbUpdateException("refused", new PostgresException("refused", "ERROR", "ERROR", sqlState)));
+        var service = RegisteredService(provider, passkeys: passkeys.Object);
+        var options = await service.GenerateRegistrationOptionsAsync(_subjectId, "rhys", PasskeyRegistrationFlow.MemberInvite);
+
+        var thrown = await Record.ExceptionAsync(() => service.CompleteRegistrationAsync(
+            Attestation(key, options.OptionsJson, "https://localhost"), options.ChallengeToken,
+            PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
+
+        thrown.Should().BeOfType(refused ? typeof(PasskeyRegistrationRefusedException) : typeof(DbUpdateException));
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task ARegistrationWithNoAuthenticatorResponse_IsRefusedByTheVerification()
@@ -920,12 +943,12 @@ public class PasskeyServiceTests
     /// <summary>A service holding what <paramref name="provider"/> hands every request for the relying party.</summary>
     private PasskeyService RegisteredService(
         IServiceProvider provider, string environmentName = "Production",
-        IDataProtectionProvider? dataProtection = null)
+        IDataProtectionProvider? dataProtection = null, IPasskeyCredentialRepository? passkeys = null)
     {
         var contexts = _dbContext.AsFactory();
         return ActivatorUtilities.CreateInstance<PasskeyService>(
             provider,
-            new PasskeyCredentialRepository(contexts),
+            passkeys ?? new PasskeyCredentialRepository(contexts),
             _spent,
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),

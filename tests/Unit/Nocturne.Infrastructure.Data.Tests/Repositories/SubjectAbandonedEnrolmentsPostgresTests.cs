@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -121,6 +122,18 @@ public class SubjectAbandonedEnrolmentsPostgresTests(SubjectAbandonedEnrolmentsP
 
     private static NewPasskeyCredential Passkey(Guid subject) =>
         new(subject, Guid.NewGuid().ToByteArray(), [1], 0, [], null, null, DateTime.UtcNow);
+
+    [Fact]
+    public async Task A_passkey_stored_after_the_account_went_is_refused_as_a_missing_reference()
+    {
+        var subject = await LeftAsync(Invited);
+        await CleanAsync();
+
+        var storing = () => new PasskeyCredentialRepository(new SuppliedContextFactory(() => Context(Guid.Empty)))
+            .CreateAsync(Passkey(subject), Ct);
+
+        (await storing.Should().ThrowAsync<DbUpdateException>()).Which.IsForeignKeyViolation().Should().BeTrue();
+    }
 
     private async Task RequestAsync(Guid tenant, Guid subject) =>
         await new TenantMembershipRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off)
