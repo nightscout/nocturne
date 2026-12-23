@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Helpers;
 
