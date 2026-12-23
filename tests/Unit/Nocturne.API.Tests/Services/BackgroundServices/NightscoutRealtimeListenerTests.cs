@@ -877,6 +877,56 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
+    /// The connection a retry made can be lost before the retry that made it has returned. That loss is
+    /// retried like any other, not taken for one the finished series still handles.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_ConnectionLostBeforeItsRetryHasReturned_ConnectsAgainSoon()
+    {
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        using var retryMayReturn = new ManualResetEventSlim();
+        var started = 0;
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>
+        {
+            Written = message =>
+            {
+                if (message.StartsWith("Started real-time listener", StringComparison.Ordinal)
+                    && Interlocked.Increment(ref started) == 2)
+                    retryMayReturn.Wait();
+            },
+        };
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
+            var first = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+            site.Restart();
+            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            var second = await ConnectedAgainAsync(sut, tenantId, first, logger);
+
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+            site.Restart();
+            await QuickRetryScheduledAsync(logger, attempt: 0, occurrence: 2);
+            retryMayReturn.Set();
+            clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(0, jitter: 1));
+
+            await ConnectedAgainAsync(sut, tenantId, second, logger);
+        }
+        finally
+        {
+            retryMayReturn.Set();
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
     /// A site on a WebSocket that drops it, as when it restarts, is connected again by the service now
     /// that the library does not reconnect by itself.
     /// </summary>
