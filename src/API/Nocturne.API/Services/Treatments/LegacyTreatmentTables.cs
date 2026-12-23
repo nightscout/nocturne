@@ -103,16 +103,50 @@ internal sealed class CarbFoodIndex
 }
 
 /// <summary>
+/// The reads of the legacy treatment projection that name what they want, an instant or a treatment id, rather than
+/// a page: of one table, or of the span tables together (<see cref="LegacyStateSpanLookup"/>).
+/// </summary>
+/// <seealso cref="LegacyTreatmentTables.Lookups"/>
+internal interface ILegacyTreatmentLookup
+{
+    /// <summary>Record type name, reported when a per-type fetch fails.</summary>
+    string RecordType { get; }
+
+    /// <summary>
+    /// The records <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads that start exactly at one of
+    /// <paramref name="instants"/>: at each instant, the first <paramref name="limit"/> in the order a
+    /// newest-first <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads them, as a read of that instant alone returns them.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> AtAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<DateTime> instants,
+        int limit,
+        CancellationToken ct
+    );
+
+    /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
+    IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
+
+    /// <summary>
+    /// The live records written under one of <paramref name="treatmentKeys"/>, the treatment ids
+    /// <see cref="LegacyTreatmentTables.ServedKey"/> reads, non-primary copies left out as
+    /// <see cref="ILegacyTreatmentTable.ModifiedSinceAsync"/> leaves them out.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<string> treatmentKeys,
+        CancellationToken ct
+    );
+}
+
+/// <summary>
 /// One V4 record type behind the legacy treatment projection, in the terms both read surfaces need:
 /// a time-range read, a modified-since read, and the legacy <see cref="Treatment"/> a standalone
 /// record of that type projects into.
 /// </summary>
 /// <seealso cref="LegacyTreatmentTables"/>
-internal interface ILegacyTreatmentTable
+internal interface ILegacyTreatmentTable : ILegacyTreatmentLookup
 {
-    /// <summary>Record type name, reported when a per-type fetch fails.</summary>
-    string RecordType { get; }
-
     /// <summary>The model type of the records this table reads, whose writes change the treatments it serves.</summary>
     Type Model { get; }
 
@@ -132,21 +166,6 @@ internal interface ILegacyTreatmentTable
         LegacyTreatmentRange range,
         CancellationToken ct
     );
-
-    /// <summary>
-    /// The records <see cref="InRangeAsync"/> reads that start exactly at one of
-    /// <paramref name="instants"/>: at each instant, the first <paramref name="limit"/> in the order a
-    /// newest-first <see cref="InRangeAsync"/> reads them, as a read of that instant alone returns them.
-    /// </summary>
-    Task<IReadOnlyList<FetchedRecord>> AtAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<DateTime> instants,
-        int limit,
-        CancellationToken ct
-    );
-
-    /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
-    IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
 
     /// <summary>
     /// A page of records changed at or after <paramref name="cursorMills"/>, oldest first, ending on
@@ -182,17 +201,6 @@ internal interface ILegacyTreatmentTable
     Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
-        CancellationToken ct
-    );
-
-    /// <summary>
-    /// The live records written under one of <paramref name="treatmentKeys"/>, the treatment ids
-    /// <see cref="LegacyTreatmentTables.ServedKey"/> reads, non-primary copies left out as
-    /// <see cref="ModifiedSinceAsync"/> leaves them out.
-    /// </summary>
-    Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<string> treatmentKeys,
         CancellationToken ct
     );
 
@@ -455,7 +463,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
+    IQueryable ILegacyTreatmentLookup.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
 
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
@@ -676,12 +684,8 @@ internal sealed class LegacyStateSpanTable(
     internal IQueryable<StateSpanEntity> Rows(NocturneDbContext context) =>
         Served(context.StateSpans.AsNoTracking());
 
-    /// <summary>
-    /// Every live span of this category, served or not: an id may name a span this table does not serve
-    /// whose duplicate group it does serve (<see cref="DuplicateGroupServing.ReachedSpansAsync"/>).
-    /// </summary>
-    internal IQueryable<StateSpanEntity> Named(NocturneDbContext context) =>
-        context.StateSpans.AsNoTracking().Where(s => s.Category == _category);
+    /// <summary>The spans of <paramref name="spans"/> in this category.</summary>
+    internal IEnumerable<StateSpanEntity> Of(IEnumerable<StateSpanEntity> spans) => spans.Where(s => s.Category == _category);
 
     /// <summary>
     /// <paramref name="read"/> over the served spans of <paramref name="rows"/> a read shows, one per duplicate
@@ -698,10 +702,14 @@ internal sealed class LegacyStateSpanTable(
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
-    /// <summary>The deleted served spans of this category.</summary>
-    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
-        context.StateSpans.IncludingDeleted().AsNoTracking()
-            .Where(s => s.DeletedAt != null && s.Category == _category).Where(fromTreatment);
+    /// <summary>Whether this table serves <paramref name="span"/>, as a condition to join with other tables'.</summary>
+    internal Expression ServesCondition(ParameterExpression span)
+    {
+        Expression<Func<StateSpanEntity, bool>> inCategory = s => s.Category == _category;
+        return Expression.AndAlso(
+            ReplacingExpressionVisitor.Replace(inCategory.Parameters[0], span, inCategory.Body),
+            ReplacingExpressionVisitor.Replace(fromTreatment.Parameters[0], span, fromTreatment.Body));
+    }
 
     /// <summary>Served spans starting inside the window, bounds inclusive, duplicate copies included.</summary>
     internal IQueryable<StateSpanEntity> InWindow(NocturneDbContext context, DateTime? from, DateTime? to) =>
@@ -747,10 +755,10 @@ internal sealed class LegacyStateSpanTable(
 
     /// <inheritdoc />
     /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
-    IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
+    IQueryable ILegacyTreatmentLookup.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         InStartOrder(DuplicateGroupServing.ShownAmong(Rows(context).AtInstants(instants), keepDeleted: false, []), descending: true);
 
-    private static IOrderedQueryable<StateSpanEntity> InStartOrder(IQueryable<StateSpanEntity> spans, bool descending) =>
+    internal static IOrderedQueryable<StateSpanEntity> InStartOrder(IQueryable<StateSpanEntity> spans, bool descending) =>
         (descending ? spans.OrderByDescending(s => s.StartTimestamp) : spans.OrderBy(s => s.StartTimestamp))
             .ThenBy(s => s.Id);
 
@@ -891,6 +899,95 @@ internal sealed class LegacyStateSpanTable(
 }
 
 /// <summary>
+/// The lookups of the span <paramref name="tables"/> as one statement for all of them, where each table asks two of
+/// its own: a write looks a treatment up several times, and mostly finds no span.
+/// </summary>
+/// <remarks>
+/// Only a duplicate copy needs deciding whether it is shown (<see cref="DuplicateGroupServing.ReadShownOnceAsync{TResult}"/>),
+/// against the spans its own table serves, so a table one is found in reads for itself.
+/// </remarks>
+internal sealed class LegacyStateSpanLookup(IReadOnlyList<LegacyStateSpanTable> tables) : ILegacyTreatmentLookup
+{
+    private readonly string[] _categories = [.. tables.Select(table => table.Category.ToString())];
+
+    private readonly Expression<Func<StateSpanEntity, bool>> _served = ServedByAny(tables);
+
+    /// <inheritdoc />
+    public string RecordType => nameof(StateSpan);
+
+    /// <summary>Every served span, duplicate copies included.</summary>
+    internal IQueryable<StateSpanEntity> Rows(NocturneDbContext context) =>
+        context.StateSpans.AsNoTracking().Where(_served);
+
+    /// <summary>
+    /// Every live span of the tables' categories, served or not: an id may name a span its table does not serve
+    /// whose duplicate group it does serve (<see cref="DuplicateGroupServing.ReachedSpansAsync"/>).
+    /// </summary>
+    internal IQueryable<StateSpanEntity> Named(NocturneDbContext context) =>
+        context.StateSpans.AsNoTracking().Where(s => _categories.Contains(s.Category));
+
+    /// <summary>The deleted served spans.</summary>
+    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
+        context.StateSpans.IncludingDeleted().AsNoTracking().Where(s => s.DeletedAt != null).Where(_served);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> AtAsync(
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, int limit, CancellationToken ct) =>
+        ReadAsync(
+            AtInstants(context, instants),
+            spans => LegacyTreatmentTables.FirstAtEach(spans, s => s.StartTimestamp, limit),
+            table => table.AtAsync(context, instants, limit, ct),
+            ct);
+
+    /// <inheritdoc />
+    IQueryable ILegacyTreatmentLookup.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
+        AtInstants(context, instants);
+
+    private IQueryable<StateSpanEntity> AtInstants(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
+        LegacyStateSpanTable.InStartOrder(Rows(context).AtInstants(instants), descending: true);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
+        NocturneDbContext context, IReadOnlyCollection<string> treatmentKeys, CancellationToken ct)
+    {
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
+        return ReadAsync(
+            Rows(context).Where(s => keys.Contains(s.LegacyId!)),
+            spans => spans,
+            table => table.LiveByTreatmentKeyAsync(context, treatmentKeys, ct),
+            ct);
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/> in the order of the tables, as each table reads them: those <paramref name="take"/> takes
+    /// of its own, or what it <paramref name="reads"/> itself when one of them is a copy.
+    /// </summary>
+    private async Task<IReadOnlyList<FetchedRecord>> ReadAsync(
+        IQueryable<StateSpanEntity> rows,
+        Func<IEnumerable<StateSpanEntity>, IEnumerable<StateSpanEntity>> take,
+        Func<LegacyStateSpanTable, Task<IReadOnlyList<FetchedRecord>>> reads,
+        CancellationToken ct)
+    {
+        var spans = await rows.ToListAsync(ct);
+        var found = new List<FetchedRecord>();
+        foreach (var table in tables)
+        {
+            var own = table.Of(spans).ToList();
+            found.AddRange(own.Exists(s => s.IsDuplicate) ? await reads(table) : take(own).Select(table.Fetched));
+        }
+
+        return found;
+    }
+
+    private static Expression<Func<StateSpanEntity, bool>> ServedByAny(IReadOnlyList<LegacyStateSpanTable> tables)
+    {
+        var span = Expression.Parameter(typeof(StateSpanEntity), "s");
+        return Expression.Lambda<Func<StateSpanEntity, bool>>(
+            tables.Select(table => table.ServesCondition(span)).Aggregate(Expression.OrElse), span);
+    }
+}
+
+/// <summary>
 /// The <see cref="ProfileActivation"/>s <see cref="TreatmentDecomposer"/> wrote from a legacy
 /// treatment, read back as that treatment under the activation's own id. A connector's activations
 /// carry no legacy id and are not served, as the Profile spans they replace were not.
@@ -1018,7 +1115,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     }
 
     /// <inheritdoc />
-    IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
+    IQueryable ILegacyTreatmentLookup.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
 
     private static IQueryable<ProfileActivationEntity> At(
@@ -1181,6 +1278,9 @@ internal static class LegacyTreatmentTables
                 .Select(category => StateSpanTableDefinitions.Single(table => table.Category == category))]
             : throw new InvalidOperationException(
                 "StateSpanTableDefinitions and StateSpanCategories.TreatmentSpans name different categories.");
+
+    /// <summary>The lookups of <see cref="StateSpanTables"/>, read together.</summary>
+    internal static readonly LegacyStateSpanLookup StateSpanLookup = new(StateSpanTables);
 
     internal static readonly LegacyProfileActivationTable ProfileActivationTable = new();
 
@@ -1376,6 +1476,14 @@ internal static class LegacyTreatmentTables
         ProfileActivationTable,
     ];
 
+    /// <summary><see cref="All"/>, in its order, as a lookup reads them: the span tables together.</summary>
+    internal static readonly IReadOnlyList<ILegacyTreatmentLookup> Lookups =
+    [
+        .. All.TakeWhile(table => table is not LegacyStateSpanTable),
+        StateSpanLookup,
+        .. All.SkipWhile(table => table is not LegacyStateSpanTable).Where(table => table is not LegacyStateSpanTable),
+    ];
+
     /// <summary>
     /// The keyed tables in the order a treatment id is resolved and a decomposed treatment is named
     /// by: a temp basal first, a bolus before the carb intake it heads a Meal Bolus with, and a Note
@@ -1537,7 +1645,7 @@ internal static class LegacyTreatmentTables
     /// included, propagates.
     /// </summary>
     internal static async Task<T> GuardedAsync<T>(
-        ILegacyTreatmentTable table, ILogger logger, Func<Task<T>> read, T fallback)
+        ILegacyTreatmentLookup table, ILogger logger, Func<Task<T>> read, T fallback)
     {
         try
         {
