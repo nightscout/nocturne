@@ -590,6 +590,7 @@ public class RecordDatasetTests
         var facts = result.Panels.SelectMany(p => p.Facts.Select(f => (p.Id, f))).ToList();
         facts.Should().NotBeEmpty();
         facts.Should().OnlyContain(x => x.f.About != null && x.f.About.Count > 0);
+        ReportFactTests.ShouldCarryTheirNumbers(facts.Select(x => x.f));
 
         var loop = new Harness();
         var aggregate = new LoopAnalysisAggregate { P10 = 80, P25 = 100, P50 = 130, P75 = 160, P90 = 200, N = 12 };
@@ -636,6 +637,7 @@ public class RecordDatasetTests
             """), loopContext, CancellationToken.None);
 
         loopResult.Panels.Should().OnlyContain(p => p.Status == ReportPanelStatus.Ok);
+        ReportFactTests.ShouldCarryTheirNumbers(loopResult.Panels.SelectMany(p => p.Facts));
         foreach (var panel in loopResult.Panels)
             panel.Facts.Should().NotBeEmpty($"{panel.Id} has data").And.OnlyContain(f => f.About != null && f.About.Count > 0, panel.Id);
 
@@ -660,6 +662,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None);
 
         result.Panels.Should().OnlyContain(p => p.Facts.Count > 0 && p.Facts.Count <= ReportFacts.Max);
+        ReportFactTests.ShouldCarryTheirNumbers(result.Panels.SelectMany(p => p.Facts));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Sentence) && !p.Sentence!.Contains('\n'));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Context));
         var stats = result.Panels[0];

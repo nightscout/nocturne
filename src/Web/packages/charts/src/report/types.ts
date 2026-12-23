@@ -254,14 +254,32 @@ export interface ReportPanel {
 }
 
 /**
- * One figure under a panel: its words, its value as the API wrote it, its unit and an optional
- * note.
+ * A piece of a fact's value or note: words, or a number the view writes in its own format, with at
+ * least `minPlaces` and at most `maxPlaces` decimals. `percent` marks one that has its percent sign
+ * with it, and `signed` one with a "+" above zero.
+ */
+export type ReportTextPart =
+  | { text: string }
+  | {
+      number: number;
+      minPlaces: number;
+      maxPlaces: number;
+      percent?: boolean;
+      signed?: boolean;
+    };
+
+/**
+ * One figure under a panel: its words, its value, its unit and an optional note. `value` and `note`
+ * are the API's own text of them, in English notation; {@link formatReportFact} writes them for a
+ * viewer from their parts, which are absent where the text holds no number.
  */
 export interface ReportFact {
   label: string;
   value: string;
+  valueParts?: ReportTextPart[] | null;
   unit?: string | null;
   note?: string | null;
+  noteParts?: ReportTextPart[] | null;
 }
 
 /** An event cohort a panel asked for: its number (1 to 3) and the label that names its filter. */
@@ -439,6 +457,47 @@ export function formatReportFigure(
     text: formatReportValue(value, field, format),
     unit: written && field.unit ? field.unit : null,
   };
+}
+
+/**
+ * A fact's value, unit and note as printed. A percentage or a glucose value reads as
+ * {@link formatReportFigure} writes a field of that unit, so a fact and a tile of one figure
+ * agree.
+ */
+export function formatReportFact(
+  fact: ReportFact,
+  format: ChartFormat
+): { text: string; unit: string | null; note: string | null } {
+  const numeric = fact.unit === "%" || glucoseUnitsOf(fact) !== undefined;
+  const field: ReportField = { name: "", label: fact.label, kind: "number", unit: fact.unit };
+  let unit = fact.unit ?? null;
+  const text = fact.valueParts
+    ?.map((part) => {
+      if (!("number" in part) || !numeric || part.signed) return formatPart(part, format);
+      const figure = formatReportFigure(part.number, field, format);
+      unit = figure.unit;
+      return figure.text;
+    })
+    .join("");
+  return {
+    text: text ?? fact.value,
+    unit,
+    note: fact.noteParts?.map((part) => formatPart(part, format)).join("") ?? fact.note ?? null,
+  };
+}
+
+function formatPart(part: ReportTextPart, format: ChartFormat): string {
+  if ("text" in part) return part.text;
+  if (part.percent)
+    return formatPercent(part.number, format.locale, {
+      digits: { upTo: part.maxPlaces },
+      signed: part.signed,
+    });
+  return new Intl.NumberFormat(format.locale, {
+    minimumFractionDigits: part.minPlaces,
+    maximumFractionDigits: part.maxPlaces,
+    signDisplay: part.signed ? "exceptZero" : "auto",
+  }).format(part.number);
 }
 
 /** A field's value with its unit after it, a percentage in the locale's own form. */

@@ -58,8 +58,8 @@ export function resolvePatientTimeZone(locals: RequestEvent["locals"]): Promise<
 
 /**
  * The zone a report's days are cut on, for the page's own range: UTC when no source names one, as
- * `resolveReportRange` takes it. Null when the lookup fails, which must not take the shell down with
- * it.
+ * `resolveReportRange` takes it. Null when the lookup fails, which must not take the shell down
+ * with it.
  */
 export async function readReportTimeZone(locals: RequestEvent["locals"]): Promise<string | null> {
   try {

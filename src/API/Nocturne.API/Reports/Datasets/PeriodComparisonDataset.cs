@@ -426,10 +426,10 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             .Where(r => r["a"] is not null || r["b"] is not null)
             .Select(r =>
             {
-                string F(object? v) => v is double d ? ReportFacts.Number(d, "0.##") : "–";
+                static ReportNumber F(object? v) => new(v is double d ? d : double.NaN, "0.##");
                 var unit = (string?)r["unit"] is { Length: > 0 } u ? u : null;
                 var note = r["delta"] is double delta
-                    ? $"{(delta > 0 ? "+" : "")}{F(delta)}{(unit == "%" ? " points" : unit is null ? "" : " " + unit)}{(r["verdict"] is string v ? ", " + v : "")}"
+                    ? ReportText.Of($"{F(delta) with { Signed = true }}{(unit == "%" ? " points" : unit is null ? "" : " " + unit)}{(r["verdict"] is string v ? ", " + v : "")}")
                     : null;
                 return new ReportFact((string)r["label"]!, $"{F(r["a"])} to {F(r["b"])}", unit, note);
             }),

@@ -3,7 +3,7 @@
   the events are, a chip for each narrowing, and the count of events from the last preview.
 -->
 <script lang="ts">
-  import { formatList } from "#lib/utils/formatting.js";
+  import { chartFormat, formatList } from "#lib/utils/formatting.js";
   import { before, removeThenFocus } from "./refocus.js";
   import {
     anchorGroupLabel,
@@ -11,7 +11,7 @@
     anchorPhrase,
     scopeWord,
   } from "./vocabulary-words.svelte.js";
-  import type { ReportResult } from "@nocturne/charts/core";
+  import { formatReportFact, type ReportResult } from "@nocturne/charts/core";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
@@ -537,14 +537,15 @@
           {/if}
           <span class="ml-auto flex items-center gap-2">
             {#if fact}
+              {@const figure = formatReportFact(fact, chartFormat())}
               <span class="text-right" data-testid="moment-count">
                 <span class="block text-sm font-medium tabular-nums">
-                  {fact.value}
-                  {fact.unit ?? ""}
+                  {figure.text}
+                  {figure.unit ?? ""}
                 </span>
-                {#if fact.note}
+                {#if figure.note}
                   <span class="block text-xs text-muted-foreground">
-                    {fact.note}
+                    {figure.note}
                   </span>
                 {/if}
               </span>

@@ -225,22 +225,22 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var facts = new List<ReportFact>();
         if (row.GetValueOrDefault(HoursSinceReading) is double since)
-            facts.Add(new ReportFact("Last reading", ReportFacts.Number(since), "h", "ago", [HoursSinceReading]));
+            facts.Add(ReportFacts.Figure("Last reading", since, "h", note: ReportText.Words("ago")).Of(HoursSinceReading));
         if (row.GetValueOrDefault(GlucoseRate) is double rate)
-            facts.Add(new ReportFact(
-                "Glucose rate", ReportFacts.Number(SensorDetailDataset.Rate(rate, useMmol)!.Value, RateFormat), $"{ReportFacts.GlucoseUnit(useMmol)}/min", null, [GlucoseRate]));
+            facts.Add(ReportFacts.Figure(
+                "Glucose rate", SensorDetailDataset.Rate(rate, useMmol), $"{ReportFacts.GlucoseUnit(useMmol)}/min", RateFormat).Of(GlucoseRate));
         if (row.GetValueOrDefault(SensorHoursLeft) is double sensor)
-            facts.Add(new ReportFact("Sensor", ReportFacts.Number(sensor), "h", "left", [SensorHoursLeft]));
+            facts.Add(ReportFacts.Figure("Sensor", sensor, "h", note: ReportText.Words("left")).Of(SensorHoursLeft));
         if (row.GetValueOrDefault(SiteHoursLeft) is double site)
-            facts.Add(new ReportFact("Site", ReportFacts.Number(site), "h", "left", [SiteHoursLeft]));
+            facts.Add(ReportFacts.Figure("Site", site, "h", note: ReportText.Words("left")).Of(SiteHoursLeft));
         if (row.GetValueOrDefault(InsulinOnBoard) is double insulin)
-            facts.Add(new ReportFact("Insulin on board", ReportFacts.Number(insulin, InsulinFormat), "U", null, [InsulinOnBoard]));
+            facts.Add(ReportFacts.Figure("Insulin on board", insulin, "U", InsulinFormat).Of(InsulinOnBoard));
         if (row.GetValueOrDefault(CarbsOnBoard) is double carbs)
-            facts.Add(new ReportFact("Carbs on board", ReportFacts.Number(carbs, CarbsFormat), "g", null, [CarbsOnBoard]));
+            facts.Add(ReportFacts.Figure("Carbs on board", carbs, "g", CarbsFormat).Of(CarbsOnBoard));
         if (row.GetValueOrDefault(HoursSinceFluid) is double sinceFluid)
-            facts.Add(new ReportFact("Last fluid", ReportFacts.Number(sinceFluid), "h", "ago", [HoursSinceFluid]));
+            facts.Add(ReportFacts.Figure("Last fluid", sinceFluid, "h", note: ReportText.Words("ago")).Of(HoursSinceFluid));
         if (row.GetValueOrDefault(FluidToday) is double today)
-            facts.Add(new ReportFact("Fluid today", ReportFacts.Number(today, FluidFormat), "mL", null, [FluidToday]));
+            facts.Add(ReportFacts.Figure("Fluid today", today, "mL", FluidFormat).Of(FluidToday));
         return facts;
     }
 }

@@ -225,7 +225,7 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             Rows = [new Dictionary<string, object?> { ["alertsPerDay"] = perDay }],
             Summary = $"Alerts raised from {window}.\n{sentence}",
             Facts = perDay is { } value
-                ? [new ReportFact("Nocturne alerts per day", ReportFacts.Number(value), null, $"{ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days", ["alertsPerDay"])]
+                ? [ReportFacts.Figure("Nocturne alerts per day", value, note: ReportFacts.InDays(alerts, "alert", days)).Of("alertsPerDay")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(alerts, "alert")} raised.",
@@ -243,7 +243,9 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             .OrderBy(i => i.TriggeredAt).Take(limit)
             .Select(i => new
             {
-                i.TriggeredAt, i.SnoozeCount, Rule = i.AlertExcursion!.AlertRule!.Name,
+                i.TriggeredAt,
+                i.SnoozeCount,
+                Rule = i.AlertExcursion!.AlertRule!.Name,
                 Severity = (AlertRuleSeverity?)i.AlertExcursion.AlertRule.Severity,
             })
             .ToListAsync(cancellationToken);
@@ -402,7 +404,7 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
             Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = perDay }],
             Summary = $"Compression lows from {window}.\n{sentence}",
             Facts = perDay is { } value
-                ? [new ReportFact("Compression lows per day", ReportFacts.Number(value, "0.##"), null, $"{ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days", ["compressionLowsPerDay"])]
+                ? [ReportFacts.Figure("Compression lows per day", value, null, "0.##", ReportFacts.InDays(lows, "compression low", days)).Of("compressionLowsPerDay")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(lows, "compression low")}.",

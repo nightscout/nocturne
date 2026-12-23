@@ -23,7 +23,13 @@
   import StatTiles from "./StatTiles.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
-  import type { ComparisonFigureText, ReportPanel, ReportResult, ReportRow } from "./types.js";
+  import {
+    formatReportFact,
+    type ComparisonFigureText,
+    type ReportPanel,
+    type ReportResult,
+    type ReportRow,
+  } from "./types.js";
 
   interface Props {
     report: ReportResult;
@@ -147,15 +153,16 @@
     data-testid="report-facts"
   >
     {#each panel.facts ?? [] as fact (fact.label)}
+      {@const figure = formatReportFact(fact, zoned)}
       <div class="min-w-0">
         <dt class="truncate text-xs text-muted-foreground">{fact.label}</dt>
         <dd class="mt-0.5 text-base leading-tight font-semibold tabular-nums">
-          {fact.value}{#if fact.unit}
-            <span class="ml-1 text-xs font-normal text-muted-foreground">{fact.unit}</span>
+          {figure.text}{#if figure.unit}
+            <span class="ml-1 text-xs font-normal text-muted-foreground">{figure.unit}</span>
           {/if}
         </dd>
-        {#if fact.note}
-          <dd class="mt-0.5 text-xs text-pretty text-muted-foreground">{fact.note}</dd>
+        {#if figure.note}
+          <dd class="mt-0.5 text-xs text-pretty text-muted-foreground">{figure.note}</dd>
         {/if}
       </div>
     {/each}

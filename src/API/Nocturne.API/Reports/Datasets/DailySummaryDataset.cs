@@ -212,6 +212,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
     /// <summary>The extremes across the days, each with its date as the note.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, bool useMmol, bool treatments)
     {
+        static ReportText? Date(IReadOnlyDictionary<string, object?> row) => ReportText.Words((string?)row["date"]);
         var withData = rows.Where(r => r["readings"] is int n && n > 0).ToList();
         var facts = new List<ReportFact>();
         if (withData.Count > 0)
@@ -220,17 +221,17 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             var worst = withData.MinBy(r => (double)r["timeInRange"]!)!;
             var mostBelow = withData.MaxBy(r => (double)r["timeBelow"]!)!;
             var highest = withData.MaxBy(r => (double)r["mean"]!)!;
-            facts.Add(ReportFacts.Percent("Highest time in range", (double)best["timeInRange"]!, (string?)best["date"]).Of("timeInRange"));
-            facts.Add(ReportFacts.Percent("Lowest time in range", (double)worst["timeInRange"]!, (string?)worst["date"]).Of("timeInRange"));
-            facts.Add(ReportFacts.Percent("Most below range", (double)mostBelow["timeBelow"]!, (double)mostBelow["timeBelow"]! > 0 ? (string?)mostBelow["date"] : "on no day").Of("timeBelow"));
-            facts.Add(new ReportFact("Highest mean", ReportFacts.Number((double)highest["mean"]!, useMmol ? "0.0" : "0"), ReportFacts.GlucoseUnit(useMmol), (string?)highest["date"], ["mean"]));
+            facts.Add(ReportFacts.Percent("Highest time in range", (double)best["timeInRange"]!, Date(best)).Of("timeInRange"));
+            facts.Add(ReportFacts.Percent("Lowest time in range", (double)worst["timeInRange"]!, Date(worst)).Of("timeInRange"));
+            facts.Add(ReportFacts.Percent("Most below range", (double)mostBelow["timeBelow"]!, (double)mostBelow["timeBelow"]! > 0 ? Date(mostBelow) : ReportText.Words("on no day")).Of("timeBelow"));
+            facts.Add(ReportFacts.Figure("Highest mean", (double)highest["mean"]!, ReportFacts.GlucoseUnit(useMmol), ReportFacts.GlucoseFormat(useMmol), Date(highest)).Of("mean"));
         }
         if (treatments && rows.Count > 0)
         {
             var most = rows.MaxBy(r => (double)r["totalInsulin"]!)!;
             var carbs = rows.MaxBy(r => (double)r["totalCarbs"]!)!;
-            facts.Add(new ReportFact("Most insulin", ReportFacts.Number((double)most["totalInsulin"]!), "U", (string?)most["date"], ["totalInsulin"]));
-            facts.Add(new ReportFact("Most carbs", ReportFacts.Number((double)carbs["totalCarbs"]!, "0"), "g", (string?)carbs["date"], ["totalCarbs"]));
+            facts.Add(ReportFacts.Figure("Most insulin", (double)most["totalInsulin"]!, "U", note: Date(most)).Of("totalInsulin"));
+            facts.Add(ReportFacts.Figure("Most carbs", (double)carbs["totalCarbs"]!, "g", "0", Date(carbs)).Of("totalCarbs"));
         }
         return facts;
     }

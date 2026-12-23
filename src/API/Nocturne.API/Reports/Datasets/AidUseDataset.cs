@@ -133,8 +133,8 @@ internal sealed class AidUseDataset : ReportDataset<AidUseParameters>
         return facts;
     }
 
-    private static string? Covering(IReadOnlyDictionary<string, object?> row) =>
-        row[CoverageField] is double covered ? $"over {ReportFacts.Number(covered)}% of the range" : null;
+    private static ReportText? Covering(IReadOnlyDictionary<string, object?> row) =>
+        row[CoverageField] is double covered ? ReportText.Of($"over {new ReportNumber(covered, Percent: true)} of the range") : null;
 
     internal static string Summarise(IReadOnlyDictionary<string, object?> row, DateTimeOffset from, DateTimeOffset to, ReportClock? clock = null)
     {

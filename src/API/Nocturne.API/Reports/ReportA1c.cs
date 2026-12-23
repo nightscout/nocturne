@@ -11,9 +11,18 @@ internal static class ReportA1c
 
     /// <summary>The value in words, without its unit.</summary>
     public static string Text(double percent, bool mmolMol) =>
-        mmolMol ? ReportFacts.Number(A1cDisplayValue.FromPercent(percent).MmolMol, "0.0") : ReportFacts.Number(percent, "0.0#");
+        mmolMol ? ReportFacts.Number(A1cDisplayValue.FromPercent(percent).MmolMol, MmolMolFormat) : ReportFacts.Number(percent, PercentFormat);
 
     /// <summary>The value in words with its unit: <c>6.5%</c> or <c>47.5 mmol/mol</c>.</summary>
+    /// <summary>A fact that is one HbA1c value.</summary>
+    public static ReportFact Fact(string label, double percent, bool mmolMol, ReportText? note = null) =>
+        mmolMol
+            ? ReportFacts.Figure(label, A1cDisplayValue.FromPercent(percent).MmolMol, Unit(true), MmolMolFormat, note)
+            : ReportFacts.Figure(label, percent, Unit(false), PercentFormat, note);
+
+    private const string PercentFormat = "0.0#";
+    private const string MmolMolFormat = "0.0";
+
     public static string WithUnit(double percent, bool mmolMol) =>
         mmolMol ? $"{Text(percent, true)} mmol/mol" : $"{Text(percent, false)}%";
 
