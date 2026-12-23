@@ -174,4 +174,15 @@ public class MemoryCacheServicePatternRemovalTests
             public void Dispose() => owner.Commit(this);
         }
     }
+
+    [Fact]
+    public async Task A_line_break_in_a_key_does_not_keep_it_from_a_pattern()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _cache.SetAsync("tenant-a:full:live:ehba1c:a\nb", "a", TimeSpan.FromMinutes(5), ct);
+
+        await _cache.RemoveByPatternAsync("tenant-a:*:*:ehba1c:*", ct);
+
+        (await _cache.GetAsync<string>("tenant-a:full:live:ehba1c:a\nb", ct)).Should().BeNull();
+    }
 }
