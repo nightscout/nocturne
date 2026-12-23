@@ -158,8 +158,8 @@ public interface ITrackerRepository
 
     /// <summary>
     /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one
-    /// that <paramref name="startTreatmentId"/> started, which a person may since have moved to another
-    /// definition (<see cref="CorrectInstanceAsync"/>).
+    /// that <paramref name="startTreatmentId"/> started, of any definition: a person may since have moved
+    /// it (<see cref="CorrectInstanceAsync"/>).
     /// </summary>
     Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
@@ -190,8 +190,10 @@ public interface ITrackerRepository
 
     /// <summary>
     /// Undoes an end: reopens the runs of <paramref name="definitionId"/> that one of
-    /// <paramref name="completeTreatmentIds"/> completed, except a run a later run of the definition
-    /// has followed, which makes it history, and one whose definition is running already. Call it under the definition's lock
+    /// <paramref name="completeTreatmentIds"/> completed. Not reopened are a run that a later run of the
+    /// definition has followed, which makes it history, also when a person has since moved that later
+    /// run to another definition (<see cref="CorrectInstanceAsync"/>), and a run whose definition has
+    /// another one running. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
     /// <returns>The reopened runs; empty when nothing was reopened.</returns>

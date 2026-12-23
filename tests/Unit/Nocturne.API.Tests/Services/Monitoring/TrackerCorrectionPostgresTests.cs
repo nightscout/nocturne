@@ -265,6 +265,31 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletingAnEvent_LeavesTheRunItEnded_WhenTheRunItStartedIsCompleted(bool moved)
+    {
+        var sensor = await SeedDefinitionAsync("Sensor");
+        var ended = await SeedRunAsync(sensor, completed: true);
+        Guid next;
+        await using (var db = Context())
+        {
+            var repository = new TrackerRepository(db.AsFactory(), TimeProvider.System);
+            next = (await repository.StartInstanceAsync(
+                sensor, "member", startTreatmentId: "completed-by", startedAt: Now.AddHours(-1))).Id;
+            await repository.CompleteInstanceAsync(next, CompletionReason.Completed, completedAt: Now);
+        }
+        if (moved)
+            (await CorrectAsync(next, await SeedDefinitionAsync("Sensor, left arm")))
+                .Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
+
+        await using (var db = Context())
+            await new TrackerRepository(db.AsFactory(), TimeProvider.System).ReopenCompletedByAsync(sensor, ["completed-by"]);
+
+        (await StoredAsync(ended)).CompletedAt.Should().Be(Now);
+    }
+
+    [Theory]
     [InlineData("started-by", true)]
     [InlineData("another", false)]
     public async Task AStartOfferedAgain_CountsAsEnded_WhenTheRunItStartedEndedAndMoved(string startedBy, bool ended)

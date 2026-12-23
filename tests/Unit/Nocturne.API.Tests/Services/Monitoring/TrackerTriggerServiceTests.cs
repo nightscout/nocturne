@@ -738,11 +738,12 @@ public class TrackerTriggerServiceTests
     public async Task Replay_StartsNothingOnATrackerEndedSinceTheEvent()
     {
         var definition = GivenDefinition();
+        var offered = Event(T0);
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, offered.Id.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        await _sut.OnReplayedAsync([Event(T0)]);
+        await _sut.OnReplayedAsync([offered]);
 
         _started.Should().BeEmpty();
     }

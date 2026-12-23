@@ -460,7 +460,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             TrackerCorrectionOutcome.NotCompleted =>
                 this.BadRequestProblem("A running instance has no completion notes"),
             TrackerCorrectionOutcome.ChangedElsewhere =>
-                Problem(detail: "This run was changed while you edited it. Try again.",
+                Problem(detail: "This run changed while you edited it. Close this box and open it again.",
                     statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
             _ => Ok(TrackerInstanceDto.From(correction.Corrected!, UtcNow)),
         };
