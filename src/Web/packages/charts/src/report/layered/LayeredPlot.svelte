@@ -9,7 +9,7 @@
   keyboard.
 -->
 <script lang="ts">
-  import { Axis, getChartContext, Group, Line, Rect, Text } from "layerchart";
+  import { Axis, Circle, getChartContext, Group, Line, Rect, Text } from "layerchart";
   import { scaleLinear, scaleTime } from "d3-scale";
   import { untrack } from "svelte";
   import type { ChartFormat } from "../../format.js";
@@ -18,7 +18,12 @@
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
   import type { LineColorMode } from "../../enums.js";
   import { reportGlucoseStops } from "../glucose-scale.js";
-  import type { ReportLayer, ReportPanel, ReportXKind } from "../types.js";
+  import {
+    formatReportValueWithUnit,
+    type ReportLayer,
+    type ReportPanel,
+    type ReportXKind,
+  } from "../types.js";
   import {
     axisGroups,
     closedDay,
@@ -27,12 +32,15 @@
     groupAt,
     groupSpan,
     isTimeAxis,
+    lineEnds,
     nearestSlot,
     paintOrder,
     slots,
     sideScales,
+    stepValueAt,
     toDomain,
     trackBands,
+    WORD_PIXELS,
     xExtent,
     xFieldOf,
     type ChartHorizon,
@@ -86,6 +94,8 @@
     texture?: (key: TextureKey) => string | undefined;
     /** Time after the data that the axis shows: `now` is marked and the time after it shaded. */
     horizon?: ChartHorizon;
+    /** The host's words around the date a step was reached; the date alone without them. */
+    reachedText?: (date: string) => string;
   }
 
   let {
@@ -103,6 +113,7 @@
     texture,
     onfocus,
     horizon,
+    reachedText,
   }: Props = $props();
 
   const chart = getChartContext();
@@ -307,8 +318,6 @@
    * clear of.
    */
   const NOW_WORDS = 28;
-  /** About the width of one character of the horizon's words, at their size. */
-  const WORD_PIXELS = 6.5;
 
   /**
    * The horizon's named time: where its rule is, or no rule for a time after the axis ends, and
@@ -333,6 +342,61 @@
       anchor: px - nowX < NOW_WORDS * 2 ? ("start" as const) : ("middle" as const),
     };
   });
+
+  /** The horizon's pin: where the step in force meets the named time, when its rule is drawn. */
+  const pin = $derived.by(() => {
+    const given = horizon?.mark?.pin;
+    if (!horizon?.mark || !given || !named || named.rule === null) return null;
+    for (const t of panel.tracks.keys()) {
+      const layer = drawnLayers(panel.tracks[t]).find((l) => l.id === given.layer);
+      const side = layer && groupOf[t] === 0 ? sideOf(t, layer) : null;
+      const value = layer && side ? stepValueAt(layer, horizon.mark.at) : null;
+      if (side && value !== null)
+        return { x: named.rule, y: side.toPixel(value), head: given.head };
+    }
+    return null;
+  });
+
+  /**
+   * The end of each measured line at the horizon's `now`, with its value. The words are beside the
+   * mark, in the time after now, on the side of the line that the step in force is not; before now
+   * where that time is too short for them.
+   */
+  const ends = $derived.by(() => {
+    if (!horizon || nowX === null) return [];
+    const now = horizon.now;
+    const x = nowX;
+    return panel.tracks.flatMap((track, t) => {
+      if (groupOf[t] !== 0) return [];
+      const layers = drawnLayers(track);
+      return layers.flatMap((layer) => {
+        const side = sideOf(t, layer);
+        if (!side) return [];
+        const step = layers
+          .filter((l) => l.mark === "steps" && l.side === layer.side)
+          .map((l) => stepValueAt(l, now))
+          .find((value) => value !== null);
+        return lineEnds(layer, now).map(({ field, value, color }) => {
+          const words = formatReportValueWithUnit(value, field, format);
+          const fits =
+            x + END_GAP + words.length * WORD_PIXELS <= chart.width + chart.padding.right;
+          const under = step != null && value < step;
+          const y = side.toPixel(value);
+          return {
+            key: `${layer.id}-${field.name}`,
+            x,
+            y,
+            color,
+            words,
+            wordsX: fits ? x + END_GAP : x - END_GAP,
+            wordsY: under ? Math.min(y + 14, chart.height - 2) : y - 6,
+            anchor: fits ? ("start" as const) : ("end" as const),
+          };
+        });
+      });
+    });
+  });
+  const END_GAP = 7;
 
   const LIMITS = [
     "color-mix(in srgb, var(--glucose-low) 60%, var(--background))",
@@ -464,6 +528,8 @@
           {paint}
           {text}
           formatDate={(at) => formatTick(at, "day")}
+          {reachedText}
+          limit={nowX !== null && groupOf[t] === 0 ? nowX - 4 : chart.width + chart.padding.right}
         />
       {/if}
     {/if}
@@ -540,6 +606,39 @@
       fontSize={11}
       {...text.strong}
       data-testid="report-horizon-mark-label"
+    />
+  {/if}
+  {#each ends as end (end.key)}
+    <Circle
+      cx={end.x}
+      cy={end.y}
+      r={3.5}
+      fill={paint(end.color)}
+      stroke={paint("var(--background)")}
+      strokeWidth={1.5}
+      data-testid="report-line-end"
+    />
+    <Text
+      x={end.wordsX}
+      y={end.wordsY}
+      value={end.words}
+      textAnchor={end.anchor}
+      fontSize={11}
+      {...text.strong}
+      data-testid="report-line-end-value"
+    />
+  {/each}
+  {#if pin}
+    <Circle
+      cx={pin.x}
+      cy={pin.y}
+      r={5}
+      fill={paint(pin.head === "filled" ? "var(--foreground)" : "var(--background)")}
+      stroke={paint("var(--foreground)")}
+      strokeWidth={2}
+      dashArray={pin.head === "dashed" ? "2.5 2" : undefined}
+      data-testid="report-horizon-pin"
+      data-head={pin.head}
     />
   {/if}
 {/if}
