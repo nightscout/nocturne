@@ -30,7 +30,6 @@ const ALLOWED: Record<string, string> = {
   nightscout: EXAMPLE,
   "openid profile email": CODE,
   readable: CODE,
-  null: CODE,
   notes: "the name of a collection in the realtime store, not shown",
 };
 
