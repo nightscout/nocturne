@@ -31,6 +31,38 @@ public class CarbDecayTests
         Assert.Equal(Math.Min(60, 60 + (20 - minutesAgo) * CarbsPerHour / 60), result.Cob, 9);
     }
 
+    /// <summary>The profile absorbs 30 g/h. Without an absorption time of its own an entry keeps that rate.</summary>
+    [Theory]
+    [InlineData(180, 80, 40)]
+    [InlineData(60, 1, 60)]
+    [InlineData(60, 50, 30)]
+    [InlineData(null, 80, 30)]
+    [InlineData(0, 10, 60)]
+    [InlineData(0, 21, 0)]
+    [InlineData(-60, 80, 30)]
+    public async Task TheCarbsLeft_AreTheTimeLeftAtTheEntrysOwnRate(int? absorptionMinutes, int minutesAgo, double expected)
+    {
+        var result = await CobAsync(Snapshot([(0, 50)], [(0, 10)]), [Carbs(minutesAgo, 60, absorptionMinutes)]);
+
+        Assert.Equal(expected, result.Cob, 9);
+    }
+
+    /// <summary>
+    /// The bolus and the end of the meal are those of <see cref="ActiveInsulin_HoldsBackCarbsThatWouldBeGoneWithoutIt"/>,
+    /// so 10.16 g are held back: 30 minutes at 20 g/h and 14 at 45 g/h, of which 10 have passed.
+    /// </summary>
+    [Theory]
+    [InlineData(90, 20, 20 / 3.0)]
+    [InlineData(40, 4, 3)]
+    public async Task InsulinHoldsBackTheSameGrams_WhateverTheEntrysRate(int absorptionMinutes, int minutesLeft, double expected)
+    {
+        var result = await CobAsync(
+            Snapshot([(0, 50)], [(0, 20)]), [Carbs(absorptionMinutes + 30, 30, absorptionMinutes)], [BolusOf(90, 12)]);
+
+        Assert.Equal(Now + minutesLeft * Minute, result.DecayedBy);
+        Assert.Equal(expected, result.Cob, 9);
+    }
+
     [Fact]
     public async Task ASecondMeal_IsAbsorbedAfterTheFirst_AndDecaysFromTheMomentItIsEaten()
     {
@@ -153,8 +185,9 @@ public class CarbDecayTests
         sensitivity.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value }),
         carbRatio.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value }));
 
-    private static CarbIntake Carbs(int minutesAgo, double grams) => new()
+    private static CarbIntake Carbs(int minutesAgo, double grams, int? absorptionMinutes = null) => new()
     {
+        AbsorptionTime = absorptionMinutes,
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - minutesAgo * Minute).UtcDateTime,
         Carbs = grams,
     };
