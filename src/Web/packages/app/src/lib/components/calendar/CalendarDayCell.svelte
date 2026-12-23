@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { cn } from "#lib/utils/index.js";
   import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
@@ -121,6 +122,7 @@
       totalCarbs: day.totalCarbs ?? 0,
       totalBolus: day.totalBolus ?? 0,
       totalBasal: day.totalBasal ?? 0,
+      basalScheduleMissingHours: day.basalScheduleMissingHours,
       averageGlucose: day.averageGlucose ?? 0,
       entries: (day.entries ?? []).flatMap((e) =>
         e.mills != null && e.mgdl != null ? [{ mills: e.mills, mgdl: e.mgdl }] : []
@@ -317,6 +319,7 @@
               {unitLabel}
             </span>
           </div>
+          <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
           <div class="text-xs text-muted-foreground italic pt-1">
             Select to view full day report
           </div>

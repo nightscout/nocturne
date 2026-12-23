@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
+using Nocturne.API.Models;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
@@ -648,9 +649,8 @@ public class ServicesController : ControllerBase
                 OldestTreatmentTimestamp = oldestTreatmentTimestamp,
                 HasEntries = entryTimestamp.HasValue,
                 HasTreatments = treatmentTimestamp.HasValue,
-                State = connectorStatus?.State ?? "Unknown",
+                Status = connectorStatus?.Status ?? ConnectionStatus.Disabled,
                 StateReason = connectorStatus?.StateReason,
-                IsHealthy = connectorStatus?.IsHealthy ?? false,
                 QueriedAt = DateTime.UtcNow,
             }
         );
@@ -760,20 +760,13 @@ public class ConnectorSyncStatus
     /// </summary>
     public bool HasTreatments { get; set; }
 
-    /// <summary>
-    /// Current connector state (Idle, Syncing, BackingOff, Error)
-    /// </summary>
-    public string State { get; set; } = "Unknown";
+    /// <inheritdoc cref="ConnectorStatusDto.Status"/>
+    public ConnectionStatus Status { get; set; }
 
     /// <summary>
     /// Why the connector's last sync failed, when it did
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
-
-    /// <summary>
-    /// Whether the connector is healthy
-    /// </summary>
-    public bool IsHealthy { get; set; }
 
     /// <summary>
     /// When this status was queried

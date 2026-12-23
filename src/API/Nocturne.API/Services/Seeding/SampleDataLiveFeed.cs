@@ -64,7 +64,8 @@ internal sealed class SampleDataLiveCursor(SampleDataTimeline timeline, IEnumera
 /// <remarks>
 /// Run by <see cref="SampleDataLiveFeedService"/> for the tenants <see cref="SampleDataFeedScope"/> admits: a seeded
 /// tenant only when the key is set, since a test that seeds sample data expects it to stay as seeded. Each demo person is, from
-/// the timeline their seed wrote, shaped by their <see cref="DemoArchetype"/>.
+/// the timeline their seed wrote, shaped by their <see cref="DemoArchetype"/>. A tenant seeded without
+/// a timeline stays as it was until it is seeded again.
 /// </remarks>
 public sealed class SampleDataLiveFeed
 {

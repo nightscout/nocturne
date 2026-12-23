@@ -292,7 +292,7 @@ public class BolusControllerTests
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         captured.Should().NotBeNull();
-        captured!.PatientDeviceId.Should().BeNull();
+        captured!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -336,7 +336,7 @@ public class BolusControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         captured.Should().NotBeNull();
-        captured!.PatientDeviceId.Should().BeNull();
+        captured!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -374,7 +374,7 @@ public class BolusControllerTests
 
         persisted.Should().NotBeNull();
         persisted!.Should().SatisfyRespectively(
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             attributed => attributed.PatientDeviceId.Should().Be(stamped));
     }
 

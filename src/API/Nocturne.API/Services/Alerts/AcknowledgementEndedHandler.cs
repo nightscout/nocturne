@@ -31,7 +31,7 @@ internal sealed class AcknowledgementEndedHandler(
     {
         var sent = await renotifier.RenotifyAsync(
             rule, excursionId, owed.InstanceId, owed.At,
-            async renotifyAt =>
+            async (renotifyAt, _) =>
             {
                 if (renotifyAt is null)
                     await repository.SettleTransitionAsync(

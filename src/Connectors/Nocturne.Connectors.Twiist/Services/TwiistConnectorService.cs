@@ -102,10 +102,11 @@ public class TwiistConnectorService
             {
                 _logger.LogWarning("[{Source}] Twiist returned empty package for PWD {PwdId}",
                     ConnectorSource, pwdId);
-                result.Success = false;
-                result.Errors.Add(
+                RecordFetchFailure(
+                    result,
                     "Connected to Twiist, but no data was returned for the followed patient. " +
-                    "If this persists, confirm the Twiist app is set up and sharing data.");
+                    "If this persists, confirm the Twiist app is set up and sharing data.",
+                    package is null ? RequestFailure : ConnectorSyncReason.FetchFailed);
                 return result;
             }
 
@@ -227,7 +228,7 @@ public class TwiistConnectorService
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, ConnectorSyncReason.FetchFailed,
+            return (null, RequestFailure,
                 "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)
