@@ -1311,7 +1311,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     Insulin = total,
                     BolusType = bolusType,
                     Duration = eb.ExtendedBolusDuration > 0 ? eb.ExtendedBolusDuration : null,
-                    ImmediateInsulin = bolusType is V4BolusType.Dual ? initial : null,
+                    // A total with no room for the extended part Glooko reports beside it does not say how it splits.
+                    ImmediateInsulin = bolusType is V4BolusType.Dual && (extended <= 0 || total > initial) ? initial : null,
                     Automatic = false,
                 });
             }
