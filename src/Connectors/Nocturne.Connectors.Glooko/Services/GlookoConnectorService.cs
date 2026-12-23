@@ -2209,6 +2209,7 @@ public class GlookoConnectorService
     ///     The failure when Glooko could not answer, for the caller to judge whether the run can do without
     ///     the profile. An expired session throws.
     /// </returns>
+    /// <exception cref="GlookoOtherPatientException">The signed-in user is not the current patient.</exception>
     private async Task<ExceptionDispatchInfo?> FetchV3UserProfileAsync(GlookoSyncContext context)
     {
         try
@@ -2219,10 +2220,13 @@ public class GlookoConnectorService
             if (!result.HasValue) return null;
 
             var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(result.Value.GetRawText());
-            if (profile?.CurrentUser != null)
+            if (profile?.PatientIsAnotherPerson == true)
+                throw new GlookoOtherPatientException();
+
+            if (profile?.Account is { } account)
             {
-                context.MeterUnits = profile.CurrentUser.MeterUnits ?? profile.CurrentUser.Preference?.MeterUnits;
-                context.Timezone = profile.CurrentUser.Timezone;
+                context.MeterUnits = account.MeterUnits ?? account.Preference?.MeterUnits;
+                context.Timezone = account.Timezone;
                 _logger.LogInformation("[{ConnectorSource}] User profile loaded. MeterUnits: {Units}, Timezone: {Timezone}",
                     ConnectorSource, context.MeterUnits ?? "(none)", context.Timezone ?? "(none)");
             }
