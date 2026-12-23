@@ -466,7 +466,10 @@ reported. A reported leaf is reported whatever the root's truth. A leaf that is 
 reports nothing, and a body with no such true leaf has no `met_by` member. While the excursion is
 open a margined leaf reads its widened limit (§3, clear margin), and so does its `met_by`; the
 evaluation that opens an excursion reads the plain limit, and only an opening's `met_by` reaches an
-alert's payload, so an alert never names a point that met only the widened limit. It is reported whether or not the leaf log is
+alert's payload, so an alert never names a point that met only the widened limit. The backend stores
+the opening's `met_by` with the alert's instance (`alert_instances.met_by`) as it raises it, and every
+send of the alert, a late or repeated one included, and the web app's alert lists read it from there. An
+evaluation that dies before it raised the instance stores none, and its late dispatch says none. It is reported whether or not the leaf log is
 requested, so a host that asks for no leaves (`include_leaves: false`) still has it.
 
 **The loop's determination.** `eventual_glucose` and `carbs_required` read the newest
@@ -2548,7 +2551,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   root path and records each leaf's first observation and every flip, unknown included
   (`LeafTransitionPoint(atMs, value)`, unix ms, with `unknown` beside `value`).
 - **Events** are the tracker's transitions: `opened` is `superseded` when it was silent (§6.5.6),
-  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; `hysteresis_started`; `hysteresis_resumed`; a close by
+  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; each opening carries its evaluation's `met_by` (§3) when it has one; `hysteresis_started`; `hysteresis_resumed`; a close by
   hysteresis is `closed`; a close by auto-resolve is `auto_resolved`. `continues` and `none` are
   no event.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
@@ -2610,9 +2613,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **The rules as they were.** Replay evaluates the rules as they are now, not as they were
   stored over the window, and reads no `enabled_at` (above).
 - **Clock anomalies** (§5.4) are not reported.
-- **What a true leaf met** (`met_by`, §3) is not in the replay output; the leaf log reports truth
-  only. The forecast curves and the determination are read at each tick through the same
-  enrichment as live, so replay evaluates the same selections.
+- **What met a hysteresis or a close.** Only an opening's event carries `met_by` (§3). The forecast
+  curves and the determination are read at each tick through the same enrichment as live, so replay
+  evaluates the same selections.
 
 **Where replay differs from live.** Replay steps the ideal host of §5.3. The backend differs in
 these, each by at most its 30 s sweep:

@@ -69,8 +69,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     /// <summary>
     /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/>, <see cref="RuleTrees.WaitsForNextChange"/>
-    /// and <see cref="RuleTrees.FollowsTargetRange"/> per enabled rule, kept while the rule's body and auto-resolve configuration are unchanged, so a
-    /// rule is asked about, and a failure reported, once per version rather than every run.
+    /// and <see cref="RuleTrees.FollowsTargetRange"/> per enabled rule, kept while the rule's body and
+    /// auto-resolve configuration are unchanged, so a rule is asked about, and a failure reported, once per
+    /// version rather than every run.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<Guid, WallClockVerdict>> _wallClock = new();
 

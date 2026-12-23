@@ -173,6 +173,8 @@ something that is neither, is only held back by Do not disturb for everything.
 
 **Alerts > History** lists every alert that has fired: which rule, how serious
 it was, when it started and ended, how long it lasted, and whether someone
-acknowledged it. Test alerts are not listed.
+acknowledged it. For a forecast, eventual glucose or carbs needed condition, or a
+condition that compares with a target, it also shows the value that started the
+alert. Test alerts are not listed.
 
 <Screenshot id="alerts-history" />

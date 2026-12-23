@@ -156,6 +156,29 @@ public class AlertSweepJobWallClockTests
         fixture.Evaluations.Should().Be(2, "it was evaluated past the boundary");
     }
 
+    /// <summary>
+    /// An evaluation whose facts were read just before the boundary and decided just after it judged the
+    /// old range, so the rule is still due.
+    /// </summary>
+    [NativeFact]
+    public async Task A_boundary_that_falls_between_an_evaluations_read_and_its_decision_is_made_good()
+    {
+        var boundary = T0.AddMinutes(2);
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget)
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = boundary,
+        };
+        fixture.FactsReadAt = boundary.AddMilliseconds(-20);
+        await fixture.ReadingAt(boundary.AddMilliseconds(30));
+        fixture.FactsReadAt = null;
+        fixture.InstancesCreated.Should().Be(0, "the range read was the old one");
+
+        await fixture.SweepAt(boundary.AddSeconds(20));
+
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
     [NativeFact]
     public async Task A_boundary_that_passed_while_no_sweep_ran_is_made_good_by_the_first_one()
     {
@@ -1197,7 +1220,10 @@ public class AlertSweepJobWallClockTests
 
         public Mock<ITargetRangeResolver> TargetRanges { get; } = new();
 
-        private DateTime Now => Time.GetUtcNow().UtcDateTime;
+        /// <summary>When set, the instant the enricher reads the facts at, in place of the clock.</summary>
+        public DateTime? FactsReadAt { get; set; }
+
+        private DateTime Now => FactsReadAt ?? Time.GetUtcNow().UtcDateTime;
 
         public Mock<IClockAnomalyNotice> ClockNotice { get; } = new();
 

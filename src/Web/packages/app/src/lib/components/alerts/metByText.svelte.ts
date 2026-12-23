@@ -42,7 +42,10 @@ function forecastLabel(): string {
   return "Forecast";
 }
 
-/** The number compared with first, then the fact it came from; a limit the rule gives as a number is not said. */
+/**
+ * The number compared with first, then the fact it came from; a limit the rule gives as a number is
+ * not said.
+ */
 function withLimit(met: string, point: AlertMetPoint): string {
   if (!point.limitFact || point.limit === undefined) return met;
   const source = factLimitPhrase(point.limitFact, point.limitOffset ?? 0);

@@ -238,7 +238,10 @@
       </p>
     {/if}
     {#if notification.type === InAppNotificationType.AlertFiring}
-      <AlertMetBy points={metPointsOf(notification.metadata?.["metBy"])} class="mt-0.5 opacity-75" />
+      <AlertMetBy
+        points={metPointsOf(notification.metadata?.["metBy"])}
+        class="mt-0.5 opacity-75"
+      />
     {/if}
     {#if (staffWaiting || staffJoined) && staffTeamId}
       <Button

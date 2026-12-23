@@ -14,8 +14,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <summary>
 /// Replays the tenant's enabled rule set over a historical glucose window. This service builds a
 /// tick at each reading and, in a gap between readings, a sample of the other facts every
-/// <see cref="SampleInterval"/> and where the target range can move, each with its context as of that instant, through the same
-/// <see cref="ISensorContextEnricher"/> the live engine uses
+/// <see cref="SampleInterval"/> and where the target range can move, each with its context as of that
+/// instant, through the same <see cref="ISensorContextEnricher"/> the live engine uses
 /// (<see cref="ISensorContextEnricher.EnrichAsOfAsync"/>), resolves Do Not Disturb per tick, and
 /// captures the fact timelines. The <see cref="IAlertReplayEngine"/> steps the rules over those
 /// ticks and the instants between them (docs/alerts/engine-semantics.md §8).

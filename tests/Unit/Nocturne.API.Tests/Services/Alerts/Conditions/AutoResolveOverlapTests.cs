@@ -13,7 +13,7 @@ public class AutoResolveOverlapTests
         $$$"""{"type":"threshold","threshold":{"operator":"{{{op}}}","value":{{{value}}}}}""";
 
     private static string FromTarget(string op, string fact, int offset = 0) =>
-        $$$"""{"type":"threshold","threshold":{"operator":"{{{op}}}","value_from":{"fact":"{{{fact}}}","offset":{{{offset}}}}}}""";
+        $$$$"""{"type":"threshold","threshold":{"operator":"{{{{op}}}}","value_from":{"fact":"{{{{fact}}}}","offset":{{{{offset}}}}}}}""";
 
     private static string Group(string child) =>
         $$$"""{"type":"composite","composite":{"operator":"and","conditions":[{{{child}}}]}}""";

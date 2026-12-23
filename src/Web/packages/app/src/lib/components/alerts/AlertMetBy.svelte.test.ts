@@ -9,7 +9,11 @@ import {
 } from "@nocturne/api-client";
 import AlertMetBy from "./AlertMetBy.svelte";
 
-const lines = () => page.getByRole("listitem").elements().map((line) => line.textContent);
+const lines = () =>
+  page
+    .getByRole("listitem")
+    .elements()
+    .map((line) => line.textContent);
 
 describe("AlertMetBy", () => {
   it("names the curve, the value and the time ahead, and the loop's values", async () => {
