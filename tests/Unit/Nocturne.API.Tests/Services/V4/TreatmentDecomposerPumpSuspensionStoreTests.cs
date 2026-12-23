@@ -1749,7 +1749,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     /// <summary>How often the stored event <paramref name="id"/>, not of the upload, was read by its id.</summary>
     private int OpenerReads(string id) =>
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetByLegacyIdsAsync)
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetByLegacyIdsPastClampAsync)
             && c.Args![0] is IEnumerable<string> ids && ids.Contains(id));
 
     /// <summary>

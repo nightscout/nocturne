@@ -248,6 +248,18 @@ internal interface ILegacyTreatmentTable
 internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
 {
     LegacyKeyedRecords Records { get; }
+
+    /// <summary>
+    /// <see cref="ILegacyTreatmentTable.LiveByCorrelationAsync"/>, only the records before <paramref name="before"/> and,
+    /// when it is given, not before <paramref name="from"/>.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
+        CancellationToken ct
+    );
 }
 
 /// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
@@ -499,6 +511,31 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         var ids = correlationIds.Select(id => (Guid?)id).ToList();
         return await LiveAsync(
             context, e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))), ct);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
+        CancellationToken ct
+    )
+    {
+        var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        return context.LookUpPlannedForAsync<IReadOnlyList<FetchedRecord>>(
+            ids.Count,
+            async token =>
+            [
+                .. (await Table(context)
+                    .AsNoTracking()
+                    .ExcludeDuplicates()
+                    .InWindow(from, null)
+                    .Where(e => e.Timestamp < before
+                        && ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .ToListAsync(token)).Select(Fetch),
+            ],
+            ct);
     }
 
     /// <inheritdoc />
@@ -1021,6 +1058,16 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 
     /// <inheritdoc />
+    /// <remarks>An activation is never a meal's partner.</remarks>
+    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
         NocturneDbContext context,
         IReadOnlyCollection<string> treatmentKeys,
@@ -1243,6 +1290,14 @@ internal static class LegacyTreatmentTables
         return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
     }
 
+    /// <summary>The spans with an end that <see cref="OpenStateSpansFromSource"/> leaves out.</summary>
+    internal static IQueryable<StateSpanEntity> ClosedStateSpansFromSource(
+        NocturneDbContext context, string source, DateTime now)
+    {
+        var open = OpenStateSpansFromSource(context, source, now).Select(s => s.Id);
+        return ServedStateSpansFromSource(context, source).Where(s => s.EndTimestamp != null && !open.Contains(s.Id));
+    }
+
     internal const string TrioExerciseJson = $$"""{"{{UploadedEventTypeKey}}":"{{TreatmentTypes.Exercise}}"}""";
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
@@ -1392,6 +1447,18 @@ internal static class LegacyTreatmentTables
             .Distinct();
 
         return await carbs.LongCountAsync(ct) - await pairedMeals.LongCountAsync(ct);
+    }
+
+    /// <summary>
+    /// The times of the newest <paramref name="count"/> boluses and temp basals reads show in the window, bounds
+    /// inclusive, newest first.
+    /// </summary>
+    internal static IQueryable<DateTime> NewestDoseTimes(NocturneDbContext context, DateTime? from, DateTime? to, int count)
+    {
+        return Newest(context.Boluses).Concat(Newest(context.TempBasals)).OrderByDescending(at => at).Take(count);
+
+        IQueryable<DateTime> Newest<TEntity>(IQueryable<TEntity> rows) where TEntity : class, IObservationTimestamped, IDuplicateFlagged =>
+            rows.AsNoTracking().ExcludeDuplicates().InWindow(from, to).Select(e => e.Timestamp).OrderByDescending(at => at).Take(count);
     }
 
     private static IQueryable<TEntity> VisibleInWindow<TEntity>(IQueryable<TEntity> rows, DateTime? from, DateTime? to)

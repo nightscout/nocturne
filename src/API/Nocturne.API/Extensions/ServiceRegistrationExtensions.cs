@@ -1321,8 +1321,10 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();
+        services.AddScoped<IAlertSupersessionReader, AlertSupersessionReader>();
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
+        services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IAcknowledgementEndedHandler, AcknowledgementEndedHandler>();

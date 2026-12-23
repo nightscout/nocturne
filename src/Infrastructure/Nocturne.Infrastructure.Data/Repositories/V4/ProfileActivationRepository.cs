@@ -32,6 +32,8 @@ public class ProfileActivationRepository
 
     protected override ProfileActivation ToDomain(ProfileActivationEntity entity) => ProfileActivationMapper.ToDomainModel(entity);
 
+    protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
+
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
         ProfileActivationMapper.UpdateEntity(target, source);
 
@@ -165,14 +167,17 @@ public class ProfileActivationRepository
         return await ctx.SetPatientDeviceIdsAsync<ProfileActivationEntity>(patientDeviceIdByRecordId, ct);
     }
 
-    /// <summary>Saves only the rows whose values moved, so an unchanged end writes no row version.</summary>
+    /// <summary>
+    /// Saves only the rows whose values moved, so an unchanged end writes no row version. The rows were found under the
+    /// caller's history clamp, which is lifted for the save, since one may now end before the window.
+    /// </summary>
     private async Task<int> SaveChangedAsync(
         NocturneDbContext ctx, List<ProfileActivationEntity> entities, CancellationToken ct)
     {
         var changed = entities.Count(e => ctx.Entry(e).State == EntityState.Modified);
         if (changed > 0)
         {
-            await ctx.SaveChangesAsync(ct);
+            await ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
             await ReportWrittenAsync();
         }
         return changed;

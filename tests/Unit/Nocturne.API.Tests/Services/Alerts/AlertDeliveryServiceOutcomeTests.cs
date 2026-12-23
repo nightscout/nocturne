@@ -44,7 +44,8 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         foreach (var provider in _providers) provider.Dispose();
     }
 
-    private AlertDeliveryService CreateService(ILogger<AlertDeliveryService>? logger = null)
+    private AlertDeliveryService CreateService(
+        ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(_broadcast.Object);
@@ -63,6 +64,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             SettableTenantAccessor.Resolved(Tenant),
             providers: provider,
             broadcast: _broadcast.Object,
+            alarmRelay: alarmRelay,
             logger: logger);
     }
 
@@ -354,6 +356,33 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_device_action_channel_naming_no_known_device_kind_is_recorded_failed()
+    {
+        var delivery = await DispatchOneAsync(Channel(ChannelType.DeviceAction, "no-such-kind"));
+
+        delivery.Status.Should().Be("failed");
+        delivery.LastError.Should().Be("Unknown device_action target kind 'no-such-kind'");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_opening_dispatched_again_after_it_went_out_sounds_nothing_more(bool hasChannel)
+    {
+        AlertRuleChannelSnapshot[] channels = hasChannel ? [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)] : [];
+        var alarmRelay = new Mock<IEngineAlarmRelay>();
+        var instanceId = await SeedInstanceAsync();
+        var service = CreateService(alarmRelay: alarmRelay.Object);
+
+        await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
+        await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
+
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once);
+        alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
+        (await SingleDeliveryAsync()).Status.Should().Be(hasChannel ? "delivered" : "failed");
+    }
+
+    [Fact]
     public async Task A_rule_with_no_channels_leaves_an_anchor_that_does_not_claim_delivery()
     {
         var instanceId = await SeedInstanceAsync();
@@ -459,7 +488,9 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             [Channel(ChannelType.WebPush, string.Empty), Channel(ChannelType.DiscordDm, "1234567890123456789")],
             Payload(Guid.Empty), CancellationToken.None);
 
-        notSent.Should().Equal(new AlertChannelNotSent(1, ChannelType.DiscordDm, AlertChannelState.NoRecipient));
+        notSent.Should().Equal(
+            new AlertChannelNotSent(0, ChannelType.WebPush, AlertChannelState.NoRecipient),
+            new AlertChannelNotSent(1, ChannelType.DiscordDm, AlertChannelState.NoRecipient));
         await using var db = await _factory.CreateDbContextAsync();
         (await db.AlertDeliveries.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
@@ -475,9 +506,9 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         };
 
         var fired = await CreateService().TestFireAsync(
-            Guid.NewGuid(), [Channel(ChannelType.InApp, Member.ToString()), stopped], Payload(Guid.Empty), CancellationToken.None);
+            Guid.NewGuid(), [stopped, Channel(ChannelType.InApp, Member.ToString())], Payload(Guid.Empty), CancellationToken.None);
 
-        fired.NotSent.Should().Equal(new AlertChannelNotSent(1, ChannelType.DiscordChannel, AlertChannelState.Stopped));
+        fired.NotSent.Should().Equal(new AlertChannelNotSent(0, ChannelType.DiscordChannel, AlertChannelState.Stopped));
         await using var db = await _factory.CreateDbContextAsync();
         var rows = await db.AlertDeliveries.IgnoreQueryFilters().Where(d => d.AlertInstanceId == fired.InstanceId).ToListAsync();
         rows.Single(d => d.ChannelType == ChannelType.InApp).Status.Should().Be("delivered");
@@ -507,7 +538,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var fired = await CreateService().TestFireAsync(Guid.NewGuid(), channels, Payload(Guid.Empty), CancellationToken.None);
         var dryRun = await CreateService().TestFireDryRunAsync(channels, Payload(Guid.Empty), CancellationToken.None);
 
-        fired.NotSent.Should().Equal(dryRun).And.ContainSingle();
+        fired.NotSent.Should().Equal(dryRun).And.HaveCount(2);
     }
 
     [Theory]
@@ -570,16 +601,35 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids()
+    public async Task A_failure_of_a_sent_message_marks_only_its_own_delivery_and_outlasts_the_report_that_it_was_sent()
+    {
+        var other = await SeedWhatsAppDeliveryAsync("delivered", "wamid.0");
+        var failed = await SeedWhatsAppDeliveryAsync("pending", null);
+        var service = CreateService();
+
+        await service.MarkSentMessageFailedAsync(failed, "wamid.1", "the window is closed", CancellationToken.None);
+        await service.MarkDeliveredAsync(failed, "wamid.1", null, CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var rows = await read.AlertDeliveries.ToDictionaryAsync(d => d.Id);
+        (rows[failed].Status, rows[failed].LastError).Should().Be(("failed", "the window is closed"));
+        (rows[other].Status, rows[other].PlatformMessageId).Should().Be(("delivered", "wamid.0"));
+    }
+
+    [Theory]
+    [InlineData("wamid.9", "thread-9")]
+    [InlineData(null, null)]
+    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids_it_names(
+        string? messageId, string? threadId)
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync("failed", null);
 
-        await CreateService().MarkDeliveredAsync(deliveryId, "wamid.9", "thread-9", CancellationToken.None);
+        await CreateService().MarkDeliveredAsync(deliveryId, messageId, threadId, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
         (row.Status, row.PlatformMessageId, row.PlatformThreadId, row.LastError)
-            .Should().Be(("delivered", "wamid.9", "thread-9", null));
+            .Should().Be(("delivered", messageId, threadId, null));
         row.DeliveredAt.Should().NotBeNull();
     }
 

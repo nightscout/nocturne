@@ -52,6 +52,10 @@ public class AlertRepeatCheckTests
                 It.IsAny<RepeatCandidate>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(QuietEnd.EndedHoldingOpening);
+        StoredRule();
+    }
+
+    private void StoredRule(bool enabled = true, AlertRuleUnreadableValues unreadable = AlertRuleUnreadableValues.None) =>
         _repository
             .Setup(r => r.GetRuleAsync(Rule, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertRuleRecord(
@@ -59,8 +63,7 @@ public class AlertRepeatCheckTests
                     Rule, Tenant, "Low", AlertConditionType.Threshold,
                     """{"schema_version":2,"operator":"<","value":70}""",
                     AlertRuleSeverity.Warning, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null),
-                null, true, null, null, []));
-    }
+                null, enabled, null, null, [], unreadable));
 
     private AlertRepeatCheck Check() => new(
         _repository.Object,
@@ -200,6 +203,22 @@ public class AlertRepeatCheckTests
             .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
                 ctx with { ActiveDndScopes = new HashSet<DndScope> { DndScope.All } });
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        VerifyNotRecorded();
+        VerifyNoSend();
+    }
+
+    /// <summary>A rule this build cannot read has a stand-in severity, so its repeat would be sent as a guess.</summary>
+    [NativeTheory]
+    [InlineData(false, AlertRuleUnreadableValues.None)]
+    [InlineData(true, AlertRuleUnreadableValues.Severity)]
+    public async Task An_alert_of_a_rule_that_is_off_or_unreadable_is_not_repeated(
+        bool enabled, AlertRuleUnreadableValues unreadable)
+    {
+        Candidate(renotifyFrom: Now.AddMinutes(-15));
+        StoredRule(enabled, unreadable);
 
         await Check().CheckAsync(CancellationToken.None);
 
