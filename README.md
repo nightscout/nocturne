@@ -317,3 +317,6 @@ Nocturne is a labor of love built by volunteers. If you find it useful, please c
 
 - Built on the shoulders of the [Nightscout Project](https://github.com/nightscout/cgm-remote-monitor)
 - Powered by [.NET 11](https://dotnet.microsoft.com/) and [Aspire](https://learn.microsoft.com/en-us/dotnet/aspire/)
+
+Throwaway line.
+x
