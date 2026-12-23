@@ -51,9 +51,18 @@ public class OrefProfile
     [JsonPropertyName("curve")]
     public string? Curve { get; set; }
 
-    /// <summary>Insulin peak time (minutes)</summary>
+    /// <summary>
+    /// Insulin peak time (minutes); null for the peak of <see cref="Curve"/>. oref reads this key for the insulin
+    /// activity behind COB, and <see cref="InsulinPeakTime"/> with <see cref="UseCustomPeakTime"/> for IOB.
+    /// </summary>
     [JsonPropertyName("peak")]
     public int? Peak { get; set; }
+
+    [JsonPropertyName("insulinPeakTime")]
+    public int? InsulinPeakTime => Peak;
+
+    [JsonPropertyName("useCustomPeakTime")]
+    public bool UseCustomPeakTime => Peak is not null;
 
     [JsonPropertyName("carbAbsorptionRate")]
     public double? CarbAbsorptionRate { get; set; }
