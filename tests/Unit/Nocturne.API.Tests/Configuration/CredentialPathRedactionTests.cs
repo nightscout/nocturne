@@ -273,8 +273,7 @@ public partial class CredentialPathRedactionTests
     }
 
     /// <summary>
-    /// An outbound span, such as the compatibility proxy forwarding the token exchange upstream,
-    /// records the absolute URL rather than a path.
+    /// An outbound span records the absolute URL rather than a path.
     /// </summary>
     [Fact]
     public void ClientSpan_AbsoluteUrl_HasItsCredentialPathRedacted()

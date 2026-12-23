@@ -10,9 +10,9 @@ namespace Nocturne.Connectors.Core.Utilities;
 /// </summary>
 /// <remarks>
 ///     User info and fragment are dropped. Everything after the origin may be the credential, so only
-///     <see cref="Origin"/> and the shown form (<see cref="Shown"/>) are free
-///     of credentials and may be logged, stored or shown. <see cref="Base"/>, <see cref="Path"/>,
-///     <see cref="Query"/> and <see cref="BaseUri"/> may each carry one: the path, the query, or both.
+///     <see cref="Origin"/> and the shown form (<see cref="Shown"/>) are free of credentials and
+///     may be logged, stored or shown. <see cref="Base"/>, <see cref="Path"/>, <see cref="Query"/> and
+///     <see cref="BaseUri"/> may each carry one: the path, the query, or both.
 /// </remarks>
 public sealed class ConnectorAddress
 {

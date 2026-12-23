@@ -11,9 +11,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// Opens after consecutive failures and stays open for a recovery period
 /// to avoid hammering an unavailable Nightscout instance. Failures are counted per tenant, so one
 /// tenant's dead upstream never stops another tenant's write-back. It also holds the tenants whose
-/// write-back the upstream refused with a 401: a refusal that waiting cannot clear. A pause holds only for the
-/// secret that was refused, so a changed secret writes at once, and a save of the connector's
-/// configuration ends it.
+/// write-back the upstream refused with a 401: a refusal that waiting cannot clear. A pause holds
+/// only for the secret that was refused, so a changed secret writes at once, and a save of the
+/// connector's configuration ends it.
 /// Registered as singleton — all fields must be thread-safe.
 /// </summary>
 public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWriteBackPauses, IConnectorWriteBackBreaker

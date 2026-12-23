@@ -58,8 +58,6 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/api/shell-session.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/support.remote.ts": [SERVER_SENTENCES, 4],
   "lib/api/wrapped-links.remote.ts": [SERVER_SENTENCES, 8],
-  "routes/(authenticated)/compatibility/data.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/compatibility/test/data.remote.ts": [SERVER_SENTENCES, 1],
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
   "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],

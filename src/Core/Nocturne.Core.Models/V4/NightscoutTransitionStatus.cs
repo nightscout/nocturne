@@ -5,7 +5,7 @@ namespace Nocturne.Core.Models.V4;
 /// <summary>
 /// Aggregated status of the transition from the legacy Nightscout v1/v3 API to V4.
 /// Returned by the admin transition-status endpoint to help operators decide when it is safe
-/// to disconnect the legacy write-back proxy.
+/// to disconnect the legacy Nightscout site.
 /// </summary>
 /// <seealso cref="MigrationStatusInfo"/>
 /// <seealso cref="WriteBackHealthInfo"/>
@@ -23,7 +23,7 @@ public class NightscoutTransitionStatus
     public WriteBackHealthInfo WriteBack { get; set; } = new();
 
     /// <summary>
-    /// Operator recommendation for whether it is safe to disable the legacy proxy.
+    /// Operator recommendation for whether it is safe to disconnect the legacy Nightscout site.
     /// </summary>
     public DisconnectRecommendation Recommendation { get; set; } = new();
 }
