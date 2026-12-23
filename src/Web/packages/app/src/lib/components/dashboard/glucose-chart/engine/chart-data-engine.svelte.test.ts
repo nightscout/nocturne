@@ -115,22 +115,57 @@ describe("chart data engine — realtime merge window", () => {
     expect(sgvs).toEqual([110, 120, 130, 140]);
   });
 
-  it("reads its window through the page where the page gives a read", async () => {
-    vi.mocked(getChartData).mockClear();
-    const readChartData = vi.fn(async () => served);
+  describe("whose page gives its read", () => {
+    const dateRange = { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) };
 
-    await glucoseOf({
-      dateRange: { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) },
-      enablePredictions: false,
-      readChartData,
+    function engineReading(query: ReturnType<typeof remoteQuery<typeof served>>) {
+      vi.mocked(getChartData).mockClear();
+      const readChartData = vi.fn(() => query);
+      let engine!: ChartDataView;
+      render(Harness, {
+        props: {
+          entries,
+          options: { dateRange, enablePredictions: false, readChartData },
+          onengine: (e: ChartDataView) => (engine = e),
+        },
+      });
+      return { engine, readChartData };
+    }
+
+    it("reads its window through it", async () => {
+      const { engine, readChartData } = engineReading(remoteQuery(() => served));
+
+      await vi.waitFor(() => expect(engine.serverChartData).toEqual(served));
+      expect(readChartData).toHaveBeenCalledExactlyOnceWith({
+        startTime: 5 * MINUTE,
+        endTime: 65 * MINUTE,
+        intervalMinutes: 5,
+      });
+      expect(getChartData).not.toHaveBeenCalled();
     });
 
-    expect(readChartData).toHaveBeenCalledExactlyOnceWith({
-      startTime: 5 * MINUTE,
-      endTime: 65 * MINUTE,
-      intervalMinutes: 5,
+    it("draws what a refresh of it brings", async () => {
+      let answer = served;
+      const query = remoteQuery(() => answer, {
+        refresh: () => {
+          answer = { ...served, maxIob: 7 };
+        },
+      });
+      const { engine } = engineReading(query);
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(0));
+
+      await query.refresh();
+
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(7));
     });
-    expect(getChartData).not.toHaveBeenCalled();
+
+    it("says why it could not be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { engine } = engineReading(remoteQueryError(new Error("down")));
+
+      await vi.waitFor(() => expect(engine.chartDataError).not.toBeNull());
+      expect(engine.serverChartData).toBeNull();
+    });
   });
 
   it("includes a reading sitting exactly on either bound", async () => {

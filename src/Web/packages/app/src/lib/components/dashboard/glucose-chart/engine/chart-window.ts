@@ -1,4 +1,4 @@
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
+export const FIVE_MINUTES_MS = 5 * 60 * 1000;
 
 /** What the chart asks for to draw `from` to `to`: whole five-minute steps that cover it. */
 export function chartWindow({ from, to }: { from: Date; to: Date }) {

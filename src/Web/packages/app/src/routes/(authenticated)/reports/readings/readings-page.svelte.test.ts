@@ -5,6 +5,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const hoisted = vi.hoisted(() => ({
   asked: [] as unknown[],
+  charts: {} as Record<number, unknown>,
   served: {} as { startDate: string; endDate: string; reachesToday: boolean },
 }));
 
@@ -16,7 +17,9 @@ vi.mock("#lib/api/reports.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: () => remoteQuery(() => "asked"),
+  // One query for one window, as the framework caches it.
+  getChartData: ({ endTime }: { endTime: number }) =>
+    (hoisted.charts[endTime] ??= remoteQuery(() => "asked")),
 }));
 
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
@@ -37,6 +40,7 @@ import ReadingsPage from "./+page.svelte";
 describe("readings report", () => {
   beforeEach(() => {
     hoisted.asked = [];
+    hoisted.charts = {};
     hoisted.served = {
       startDate: "2025-05-31T23:00:00.000Z",
       endDate: "2025-06-14T22:59:59.999Z",
@@ -79,7 +83,6 @@ describe("readings report", () => {
   describe("whose document brought the first two windows", () => {
     const hours = (n: number) => ({ startTime: 0, endTime: n * 3_600_000, intervalMinutes: 5 });
     const read = () => page.getByTestId("chart-read");
-    const next = () => page.getByRole("button", { name: "Next window" });
 
     beforeEach(() => {
       appPage.data.opening = {
@@ -96,20 +99,9 @@ describe("readings report", () => {
 
     it("draws the one it opens on, and asks for a window it comes to later", async () => {
       render(ReadingsPage);
-
-      await next().click();
       await expect.element(read()).toHaveTextContent("sent 1");
-      await next().click();
 
-      await expect.element(read()).toHaveTextContent("asked");
-    });
-
-    it("asks for the one it opened on when it comes back to it", async () => {
-      render(ReadingsPage);
-
-      await next().click();
-      await next().click();
-      await page.getByRole("button", { name: "Previous window" }).click();
+      await page.getByRole("button", { name: "Next window" }).click();
 
       await expect.element(read()).toHaveTextContent("asked");
     });

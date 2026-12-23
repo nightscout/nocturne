@@ -16,7 +16,7 @@ const brings = (answer: Promise<unknown>, change: Partial<PageOpening> = {}): Pa
   ...change,
 });
 
-async function open(opening: PageOpening | null, arg: object = ARG) {
+async function open(opening: PageOpening | null, arg: object | null = ARG) {
   appPage.data.opening = opening;
   // One query for one argument, as the framework caches it.
   const cached = remoteQuery(asked, { refresh: () => {} });
@@ -76,6 +76,16 @@ describe("the answers a document brings", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     await expect.element(shown()).toMatchTextContent("asked");
+  });
+
+  it("are not used by a page that first asks long after it opened", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const view = await open(brings(Promise.resolve("sent")), null);
+
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await view.rerender({ arg: ARG });
+
+    await expect.element(shown()).toHaveTextContent("asked");
   });
 
   it.each<[string, () => PageOpening | null, object?]>([

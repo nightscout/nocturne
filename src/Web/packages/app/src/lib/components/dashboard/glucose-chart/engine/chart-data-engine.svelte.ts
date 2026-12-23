@@ -19,7 +19,7 @@ import { resolveChartThresholds } from "@nocturne/charts/core";
 import { replaceWindow } from "#lib/utils/chart-data-merge.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { stableBy } from "#lib/utils/stable-by.js";
-import { chartWindow } from "./chart-window";
+import { chartWindow, FIVE_MINUTES_MS } from "./chart-window";
 import { mergeRealtimeGlucose } from "./merge-glucose";
 import {
   createChartDataView,
@@ -27,6 +27,7 @@ import {
   type PredictionAvailability,
 } from "@nocturne/charts";
 import { fresh } from "#lib/api/fresh-query.js";
+import type { Read } from "#lib/hooks/report-range-read.js";
 
 // ===== Options & Interfaces =====
 
@@ -40,8 +41,8 @@ export interface ChartDataEngineOptions {
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
   initialChartData?: TransformedChartData | null;
-  /** Reads a window in place of `getChartData`, for a page that may hold its answer already. */
-  readChartData?: (window: ReturnType<typeof chartWindow>) => Promise<TransformedChartData>;
+  /** Reads a window in place of `getChartData`, for a page whose document may bring its answer. */
+  readChartData?: (window: ReturnType<typeof chartWindow>) => Read<TransformedChartData>;
   /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
   initialDataPending?: boolean;
   /** Where `initialChartData`'s window starts, in ms; adopting a reload replaces from here. */
@@ -77,7 +78,6 @@ export interface ChartDataEngineOptions {
   onSettled?: () => void;
 }
 
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const RECENT_REFRESH_HOURS = 6;
 const RECENT_REFRESH_DEBOUNCE_MS = 2000;
 const RECENT_REFRESH_FALLBACK_MS = FIVE_MINUTES_MS;
@@ -277,6 +277,11 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     liveWindow && ownReadHours !== null && ownReadHours >= lookbackHours
   );
 
+  // Held here, not made in the effect: a query nothing holds is dropped, and no refresh reaches it.
+  const pageRead = $derived(
+    stableFetchRange ? options.readChartData?.({ ...stableFetchRange, intervalMinutes: 5 }) : null
+  );
+
   // Skip if we already have initial data from SSR, or our own read, which the refresh below
   // keeps current. Until a read lands, the moving range retries it every five minutes.
   $effect(() => {
@@ -291,28 +296,30 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     // Once it lands, this read holds every change up to now, so only a later one asks for a refresh.
     const readState = untrack(storeState);
 
-    const readChartData = untrack(() => options.readChartData) ?? getChartData;
-    readChartData({
-      startTime: range.startTime,
-      endTime: range.endTime,
-      intervalMinutes: 5,
-    })
-      .then((data) => {
-        if (cancelled) return;
-        serverChartData = data;
-        chartDataError = null;
-        ownReadHours = hours;
-        refreshedAt = Date.now();
-        if (readState !== null) seenFingerprint = heldFingerprint = readState;
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error("Failed to fetch chart data:", err);
-          serverChartData = null;
-          chartDataError = chartReadError(err);
-          ownReadHours = null;
-        }
-      });
+    const land = (data: TransformedChartData) => {
+      if (cancelled) return;
+      serverChartData = data;
+      chartDataError = null;
+      ownReadHours = hours;
+      refreshedAt = Date.now();
+      if (readState !== null) seenFingerprint = heldFingerprint = readState;
+    };
+    const fail = (err: unknown) => {
+      if (cancelled) return;
+      console.error("Failed to fetch chart data:", err);
+      serverChartData = null;
+      chartDataError = chartReadError(err);
+      ownReadHours = null;
+    };
+
+    if (pageRead) {
+      if (pageRead.error) fail(pageRead.error);
+      else if (!pageRead.loading && pageRead.current) land(pageRead.current);
+    } else {
+      getChartData({ ...range, intervalMinutes: 5 })
+        .then(land)
+        .catch(fail);
+    }
 
     return () => {
       cancelled = true;

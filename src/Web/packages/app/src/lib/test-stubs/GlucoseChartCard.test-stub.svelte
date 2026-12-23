@@ -14,21 +14,15 @@
     dateRange?: { from: Date | string; to: Date | string };
     initialChartData?: { glucoseData: unknown[] } | null;
     initialDataPending?: boolean;
-    readChartData?: (window: {
-      startTime: number;
-      endTime: number;
-      intervalMinutes: number;
-    }) => Promise<unknown>;
+    readChartData?: (window: { startTime: number; endTime: number; intervalMinutes: number }) => {
+      current: unknown;
+    };
   } = $props();
 
-  const HOUR_MS = 3_600_000;
-  let hour = $state(0);
-  let read = $state("");
-  async function readHour(at: number) {
-    hour = at;
-    const window = { startTime: 0, endTime: at * HOUR_MS, intervalMinutes: 5 };
-    read = JSON.stringify(await readChartData?.(window));
-  }
+  let hours = $state(1);
+  const read = $derived(
+    readChartData?.({ startTime: 0, endTime: hours * 3_600_000, intervalMinutes: 5 })
+  );
 </script>
 
 <div
@@ -41,9 +35,8 @@
   data-to={dateRange?.to}
 >
   glucose chart
-  {#if readChartData}
-    <Button onclick={() => readHour(hour + 1)}>Next window</Button>
-    <Button onclick={() => readHour(hour - 1)}>Previous window</Button>
-    <output data-testid="chart-read">{read}</output>
+  {#if read}
+    <Button onclick={() => hours++}>Next window</Button>
+    <output data-testid="chart-read">{read.current}</output>
   {/if}
 </div>

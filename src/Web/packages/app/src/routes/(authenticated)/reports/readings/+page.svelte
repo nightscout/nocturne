@@ -12,16 +12,7 @@
 
   const sent = documentAnswers();
   const readRange = sent.over("getReportRange", getReportRange);
-
-  let opening = true;
-  async function readChartData(window: Parameters<typeof getChartData>[0]) {
-    const answer = opening
-      ? sent.take<Awaited<ReturnType<typeof getChartData>>>("getChartData", window)
-      : null;
-    // A window the page comes to later is read again: what the document brought can be out of date.
-    opening = false;
-    return (await answer) ?? getChartData(window);
-  }
+  const readChartData = sent.over("getChartData", getChartData);
 
   // GlucoseChartCard self-fetches its own data; this page only supplies the range,
   // read in the patient's zone by the server.
