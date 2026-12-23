@@ -315,7 +315,9 @@ describe("therapy timeline stage", () => {
 
     stage.dispatchEvent(new PointerEvent("pointerleave"));
     await expect
-      .element(screen.getByText("Point at the lanes, or select a time in them, to read the values."))
+      .element(
+        screen.getByText("Point at the lanes, or select a time in them, to read the values.")
+      )
       .toBeInTheDocument();
   });
 
