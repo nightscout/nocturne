@@ -1,0 +1,119 @@
+---
+title: Pebble watchface
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import inRange from '#lib/assets/pebble/emery_in-range.png';
+  import high from '#lib/assets/pebble/emery_high.png';
+  import low from '#lib/assets/pebble/emery_low.png';
+</script>
+
+# Nocturne for Pebble
+
+The Nocturne watchface shows the time and your current glucose on a Pebble watch. It works
+with a hosted site and with a site you host yourself.
+
+<div class="not-prose my-6 flex flex-wrap gap-4">
+  <img src={inRange} width="200" height="228" class="rounded-lg" alt="The watchface with a glucose of 117 in range, a flat trend arrow, a graph, and insulin and carbs on board" />
+  <img src={high} width="200" height="228" class="rounded-lg" alt="The watchface with a high glucose of 11.8 on a blue background and a rising trend arrow" />
+  <img src={low} width="200" height="228" class="rounded-lg" alt="The watchface with a low glucose of 66 on a red background and a falling trend arrow" />
+</div>
+
+<Callout type="warning" title="The watchface does not send glucose alerts">
+
+  When it reads from your Nocturne site, the watch does not vibrate for a low or a high
+  glucose. Do not use the watchface as an alarm, and keep your usual alarms on.
+
+</Callout>
+
+## What it shows
+
+- **The glucose** with its trend arrow. When the glucose is out of range, the value has a
+  background, and the watch shows the word **LOW**, **HIGH**, **URGENT LOW** or **URGENT HIGH**.
+- **The change** from the previous reading, and the age of the reading.
+- **A graph** of the last 3 hours, with your target range. Pebble Time Round does not have
+  space for the graph.
+- **Insulin on board and carbs on board**, from your site.
+
+When a reading is too old, the watchface shows **Stale** and the age of the reading, and it
+removes the trend arrow. If the watch has no connection to the phone, it continues to show
+the last reading with its age.
+
+## Requirements
+
+You need:
+
+- A Pebble watch. The watchface has a version for each Pebble model.
+- The Pebble app on your phone, connected to the watch
+- A Nocturne account on a site that you can sign in to
+
+## Install
+
+The watchface is not in the Pebble store yet. Developers can build it from the
+[source code](#source-code).
+
+## Connect your site
+
+You approve the sign-in in your browser. You do not type a password into the Pebble app.
+
+1. Make Nocturne the active watchface on the watch.
+2. In the Pebble app, open the settings of the Nocturne watchface.
+3. In **Nocturne server**, type the address of your site (for example
+   `nocturne.example.com`), and select **Sign in**.
+4. If the Pebble app shows a request to connect to your site, allow it.
+5. When the Pebble app shows a request to open your site in the browser, allow it. If the
+   site shows its sign-in page, sign in.
+6. Make sure that the code on the site is the same as the code in the Pebble app, and
+   approve the sign-in.
+7. Go back to the Pebble app. The settings show **Signed in to** and the address of your
+   site.
+
+The watchface gets these permissions on your site:
+
+| Permission        | What the watchface uses it for      |
+| ----------------- | ----------------------------------- |
+| `glucose.read`    | The current glucose and the graph   |
+| `treatments.read` | Insulin on board and carbs on board |
+
+The watchface cannot change your data.
+
+## Units
+
+The watchface uses the units of your site. To use different units on the watch, change
+**Glucose units** in the watchface settings and select **Save**.
+
+## Disconnect
+
+In the watchface settings, set **Sign out when I save** to on, and select **Save**. The
+watchface cancels its sign-in on your site and removes the reading from the watch. It then
+starts a new sign-in, which you can ignore.
+
+You can also remove the access from your site, under **Site settings > Connectors & apps**.
+
+## Troubleshooting
+
+**The settings show "Connecting to" and nothing happens.**
+Select the shield icon at the top of the settings page, and allow the connection to your
+site. The sign-in then continues.
+
+**The settings do not have a Sign in button.**
+Your version of the Pebble app is too old for the button. Update the Pebble app. If you
+cannot update it, select **Save** and open the settings again. They then show an address and
+a code to enter in your browser.
+
+**The watch shows "Stale".**
+Make sure that the watch is connected to the phone and that the phone has an internet
+connection. Then open your Nocturne site. If the reading on the site is also old, examine
+your glucose uploader.
+
+## Privacy
+
+The watchface sends data only to the Nocturne site that you connect. See the
+[privacy policy](/docs/pebble-privacy).
+
+## Source code
+
+The source code is in
+[src/Pebble](https://github.com/nightscout/nocturne/tree/main/src/Pebble). Its README tells
+developers how to build the watchface and install it on a watch.
