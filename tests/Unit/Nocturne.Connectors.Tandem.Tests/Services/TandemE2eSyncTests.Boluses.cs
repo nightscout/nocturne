@@ -139,8 +139,9 @@ public partial class TandemE2eSyncTests
         await RunAtAsync(store, "2026-05-16T00:10:00", log);
 
         await RunAtAsync(store, "2026-05-16T00:20:00", log, leavesUnanswered: "startDate=2026-05-15");
-        await RunAtAsync(store, "2026-05-16T00:30:00", log.Skip(3), first: "2026-05-16T00:00:00");
+        var withoutTheDay = await RunAtAsync(store, "2026-05-16T00:30:00", log.Skip(3), first: "2026-05-16T00:00:00");
 
+        PumpLogReads(withoutTheDay).Should().ContainSingle("the pump holds nothing of the day before");
         ShouldBeTheAutomaticBolus(store);
     }
 

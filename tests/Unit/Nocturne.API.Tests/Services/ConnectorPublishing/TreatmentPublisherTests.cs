@@ -1757,4 +1757,19 @@ public class TreatmentPublisherTests
 
         stored.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["glooko_food_a"] = held.Id });
     }
+
+    [Fact]
+    public async Task GetStoredBolusesAsync_AnswersTheBolusesTheSourceItselfStored()
+    {
+        var own = new Bolus { LegacyId = "tandem_bolus_1", DataSource = "tconnectsync-connector", PumpRecordId = "3,1,2" };
+        var foreign = new Bolus { LegacyId = "tandem_bolus_2", DataSource = "another" };
+        _mockBolusRepository
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([own, foreign]);
+
+        var stored = await _publisher.GetStoredBolusesAsync(
+            "tconnectsync-connector", ["tandem_bolus_1", "tandem_bolus_2", "tandem_bolus_3"], CancellationToken.None);
+
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, Bolus>("tandem_bolus_1", own));
+    }
 }
