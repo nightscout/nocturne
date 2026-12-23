@@ -280,6 +280,42 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertPullsBackAsEchoAsync();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APumpMealDeletedHalfByHalf_LeavesNoCarbsOfItsCalculationUpstream(bool bolusFirst)
+    {
+        await StorePumpMealAsync();
+        var bolus = await OneV4Async(Boluses);
+        var carbs = await OneV4Async(Carbs);
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus["id"]}", BolusOf(3, Guid.Parse((string)bolus["correlationId"]!)));
+        Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(20);
+
+        string[] halves = [$"/api/v4/{Boluses}/{bolus["id"]}", $"/api/v4/{Carbs}/{carbs["id"]}"];
+        foreach (var half in bolusFirst ? halves : halves.Reverse())
+            await DeleteAsync(half);
+
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AWizardWhoseBolusMovesToAnotherGroup_KeepsItsInsulinUpstream()
+    {
+        var wizard = And(Dated(_at), d =>
+        {
+            d["eventType"] = "Bolus Wizard";
+            d["insulin"] = 2;
+            d["CR"] = 9;
+        });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(wizard));
+        var moved = await OneV4Async(Boluses);
+        await V4Async(HttpMethod.Post, Boluses, And(BolusOf(5, Guid.Parse((string)moved["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddMinutes(1))));
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{moved["id"]}", BolusOf(3, Guid.CreateVersion7()));
+
+        (await TreatmentsUpstreamAsync()).Select(d => Number(d, "insulin")).Should().BeEquivalentTo(new double?[] { 3, 5 });
+    }
+
     [Fact]
     public async Task AnEditOfABolusWhoseCarbsKeepADocument_KeepsItsCalculationUpstream()
     {

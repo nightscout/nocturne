@@ -22,8 +22,9 @@ namespace Nocturne.API.Services.Treatments;
 /// Nocturne inferred stays here, as does a profile switch recorded through V4, which v1 and v3 do not serve either.
 /// <para>
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
-/// which the meal's absorbs, as a dose's absorbs that of a calculation sent while it was served apart, and as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
-/// document another client created keep it, and the bolus goes without them. Records under one legacy id share the
+/// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
+/// document another client created keep it, and the bolus goes without them. A calculation sent while it was served
+/// apart held one too, which its dose's absorbs. Records under one legacy id share the
 /// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
 /// of them joined another meal.
 /// </para>
@@ -253,10 +254,14 @@ internal sealed class V4TreatmentWrites(
         var sent = await sentRecords.GetSentRowsAsync([.. outgoing.SelectMany(o => o.Rows).Select(r => r.Id).Distinct()], ct);
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
 
-        foreach (var dose in outgoing.Where(o => o.Rows.Any(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake))))
+        var heldByOthers = outgoing.Select(o => o.Key)
+            .Concat(outgoing.SelectMany(o => o.Rows).Where(r => r.Model != typeof(BolusCalculation)).Select(r => r.Key))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var dose in outgoing.Where(HoldsADose))
         {
             dose.Absorbs.UnionWith(dose.Rows
-                .Where(r => r.Model == typeof(BolusCalculation) && r.Key != dose.Key && sent.Contains(r.Id)).Select(r => r.Key));
+                .Where(r => r.Model == typeof(BolusCalculation) && sent.Contains(r.Id) && !heldByOthers.Contains(r.Key))
+                .Select(r => r.Key));
         }
 
         // The groups a row left whose document carried the other half of their meal.
@@ -271,9 +276,12 @@ internal sealed class V4TreatmentWrites(
         [
             .. outgoing.Where(o => o.Rows.Any(r =>
                 changes.Written.ContainsKey(r.Id) || sent.Contains(r.Id)
-                || left.Any(l => r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
+                || left.Any(l => HoldsADose(o) && r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
                 || (DataSources.IsNightscoutConnector(r.DataSource) && changes.Deleted.Values.Any(d => d.Key == r.Key)))),
         ];
+
+        static bool HoldsADose(Outgoing document) =>
+            document.Rows.Any(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake));
 
         bool WasServedWithTheOtherHalf(Row row, Guid group) =>
             row.Record is IV4Record half

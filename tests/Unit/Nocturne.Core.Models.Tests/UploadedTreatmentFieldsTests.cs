@@ -56,6 +56,19 @@ public class UploadedTreatmentFieldsTests
     }
 
     [Fact]
+    public void A_boluscalc_an_edit_takes_away_does_not_come_back_from_the_document_it_replaces()
+    {
+        var sent = new Treatment { Insulin = 1, BolusCalc = new() { ["cob"] = 4 } };
+        var edit = new Treatment { Insulin = 1 };
+        UploadedBolusCalc.Restore(edit, UploadedBolusCalc.AddTo(null, sent));
+        edit.BolusCalc.Should().NotBeNull();
+
+        edit.BolusCalc = null;
+
+        UploadedRest.LostBy(edit, sent).Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_bolus_that_disowns_its_duration_serves_it_whole()
     {
         var bolus = new Bolus

@@ -1603,7 +1603,7 @@ internal static class LegacyTreatmentTables
 
             var treatment = row.Table.Project(row.Record, foods);
             if (row.Record is IV4Record record)
-                treatment.BolusCalc = UploadedBolusCalc.Of(record.AdditionalProperties);
+                UploadedBolusCalc.Restore(treatment, record.AdditionalProperties);
             if (row.Record is Bolus or CarbIntake)
                 WithCalculation(treatment, (IV4Record)row.Record, calculated);
             if (row.Record is not DeviceEvent)
@@ -1698,7 +1698,7 @@ internal static class LegacyTreatmentTables
             treatment.EventType = uploaded;
         else if (dose is Bolus bolus && bolus.BolusCalculationId == calculation.Id && IsSameUpload(calculation, dose))
             treatment.EventType = TreatmentTypes.BolusWizard;
-        treatment.BolusCalc = UploadedBolusCalc.Of(calculation.AdditionalProperties) ?? treatment.BolusCalc;
+        UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
     }
 
@@ -1759,8 +1759,8 @@ internal static class LegacyTreatmentTables
             paired.Add(carb.Record);
 
             var meal = ProjectMealBolus(bolus.Record, carb.Record, foods.For(carb.Record.Id));
-            meal.BolusCalc = UploadedBolusCalc.Of(bolus.Record.AdditionalProperties)
-                ?? UploadedBolusCalc.Of(carb.Record.AdditionalProperties);
+            UploadedBolusCalc.Restore(meal, carb.Record.AdditionalProperties);
+            UploadedBolusCalc.Restore(meal, bolus.Record.AdditionalProperties);
             WithCalculation(meal, carb.Record, calculated);
             WithCalculation(meal, bolus.Record, calculated);
 
