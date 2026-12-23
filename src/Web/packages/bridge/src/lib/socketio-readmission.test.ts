@@ -327,7 +327,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
 
   it.each([
     ['/storage', 'handleStorageSubscribe', { ok: true, status: 200 }],
-    ['/alarm', 'handleAlarmSubscribe', admission({ tenantRelay: true })],
+    ['/alarm', 'handleAlarmSubscribe', admission({ tenantRelay: true, categories: ['treatments'], historyClamped: false })],
   ] as const)('keeps a %s socket whose old token is refused while it subscribes with a new one', async (_nsp, subscribe, ok) => {
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal('fetch', fetchMock);
@@ -342,7 +342,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     refuseOld(refused);
     await recheck;
 
-    expect(socket.leave.mock.calls.filter(([room]) => room !== 'alarm:rhys:treatments')).toEqual([]);
+    expect(socket.leave).not.toHaveBeenCalled();
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
@@ -436,7 +436,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it('still waits for a new /alarm credential after a re-check that only the old one passed', async () => {
-    const ok = admission({ tenantRelay: true });
+    const ok = admission({ tenantRelay: true, categories: ['treatments'], historyClamped: false });
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal('fetch', fetchMock);
     const server = makeServer();
@@ -449,7 +449,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockImplementation(byToken({ old: refused, new: ok }));
     await server.readmit(socket as never);
 
-    expect(socket.leave).not.toHaveBeenCalledWith('alarm:rhys');
+    expect(socket.leave).not.toHaveBeenCalled();
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
