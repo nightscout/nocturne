@@ -265,7 +265,8 @@
         </div>
         {#if detectionResult}
           <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+            {detectionResult.nightsProcessed}
             night(s)
           </p>
         {/if}

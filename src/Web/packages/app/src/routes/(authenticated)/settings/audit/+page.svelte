@@ -293,10 +293,9 @@
         </Card.Content>
         {#if mutationsTotal > mutations.length}
           <Card.Footer variant="muted" class="border-t pt-4">
-            Showing the {mutations.length} most recent of {plural(mutationsTotal, [
-              "# entry",
-              "# entries",
-            ])} in this range. Narrow the dates to see the rest.
+            Showing the {mutations.length} most recent of
+            {plural(mutationsTotal, ["# entry", "# entries"])} in this range. Narrow the dates to
+            see the rest.
           </Card.Footer>
         {/if}
       </Card.Root>
@@ -311,9 +310,11 @@
           art="clock"
           variant="card"
           title="Read audit is not enabled"
-          body={canManageAudit
-            ? "Enable read access logging to track who views patient data."
-            : "Contact your admin to enable read audit logging."}
+          body={
+            canManageAudit
+              ? "Enable read access logging to track who views patient data."
+              : "Contact your admin to enable read audit logging."
+          }
           action={canManageAudit ? enableReadAuditAction : undefined}
         />
         {#snippet enableReadAuditAction()}
@@ -372,10 +373,9 @@
           </Card.Content>
           {#if readsTotal > reads.length}
             <Card.Footer variant="muted" class="border-t pt-4">
-              Showing the {reads.length} most recent of {plural(readsTotal, [
-                "# entry",
-                "# entries",
-              ])} in this range. Narrow the dates to see the rest.
+              Showing the {reads.length} most recent of
+              {plural(readsTotal, ["# entry", "# entries"])} in this range. Narrow the dates to see
+              the rest.
             </Card.Footer>
           {/if}
         </Card.Root>

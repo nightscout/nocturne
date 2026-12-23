@@ -29,6 +29,13 @@ public enum AlertTimelineEntryKind
     [EnumMember(Value = "muted"), JsonStringEnumMemberName("muted")]
     Muted,
 
+    /// <summary>
+    /// A long gap in the data ended its acknowledgement and its mutes, with the alarm still firing
+    /// (docs/alerts/engine-semantics.md §6.5.8).
+    /// </summary>
+    [EnumMember(Value = "acknowledgement_ended"), JsonStringEnumMemberName("acknowledgement_ended")]
+    AcknowledgementEnded,
+
     /// <summary>Someone recorded that they saw it (a receipt). It changes nothing about the alarm.</summary>
     [EnumMember(Value = "seen"), JsonStringEnumMemberName("seen")]
     Seen,

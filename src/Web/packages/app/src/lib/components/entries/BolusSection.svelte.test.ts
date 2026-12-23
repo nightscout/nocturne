@@ -6,20 +6,20 @@ import { BolusType } from "@nocturne/api-client";
 
 describe("BolusSection", () => {
   it("renders section heading with icon", async () => {
-    render(BolusSection, { bolus: {} });
+    await render(BolusSection, { bolus: {} });
 
     await expect.element(page.getByText("Bolus", { exact: true })).toBeVisible();
   });
 
   it("renders insulin and bolus type inputs", async () => {
-    render(BolusSection, { bolus: {} });
+    await render(BolusSection, { bolus: {} });
 
     await expect.element(page.getByText("Insulin (U)")).toBeVisible();
     await expect.element(page.getByText("Bolus type")).toBeVisible();
   });
 
   it("does not show remove button when onRemove is not provided", async () => {
-    render(BolusSection, { bolus: {} });
+    await render(BolusSection, { bolus: {} });
 
     // No X button should be visible at the section level
     // The section header should just show "Bolus" without remove
@@ -28,14 +28,14 @@ describe("BolusSection", () => {
 
   it("shows remove button when onRemove is provided", async () => {
     const on_remove = vi.fn();
-    render(BolusSection, { bolus: {}, onRemove: on_remove });
+    await render(BolusSection, { bolus: {}, onRemove: on_remove });
 
     // There should be a remove button
     await expect.element(page.getByText("Bolus", { exact: true })).toBeVisible();
   });
 
   it("hides duration fields for Normal bolus type", async () => {
-    render(BolusSection, {
+    await render(BolusSection, {
       bolus: { bolusType: BolusType.Normal },
     });
 
@@ -44,7 +44,7 @@ describe("BolusSection", () => {
   });
 
   it("shows duration fields for Square bolus type", async () => {
-    render(BolusSection, {
+    await render(BolusSection, {
       bolus: { bolusType: BolusType.Square },
     });
 
@@ -53,7 +53,7 @@ describe("BolusSection", () => {
   });
 
   it("shows duration fields for Dual bolus type", async () => {
-    render(BolusSection, {
+    await render(BolusSection, {
       bolus: { bolusType: BolusType.Dual },
     });
 
@@ -62,13 +62,13 @@ describe("BolusSection", () => {
   });
 
   it("renders the Advanced collapsible section", async () => {
-    render(BolusSection, { bolus: {} });
+    await render(BolusSection, { bolus: {} });
 
     await expect.element(page.getByText("Advanced")).toBeVisible();
   });
 
   it("shows advanced fields when expanded", async () => {
-    render(BolusSection, { bolus: {} });
+    await render(BolusSection, { bolus: {} });
 
     await page.getByText("Advanced").click();
 

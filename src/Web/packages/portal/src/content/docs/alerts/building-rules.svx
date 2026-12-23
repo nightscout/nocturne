@@ -181,6 +181,8 @@ which tells why:
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
 - `release`: an alert that replaced it stopped.
+- `gap`: someone acknowledged the alert, then there was no data for more than 30
+  minutes, and the condition is still true.
 
 ## Repeat
 

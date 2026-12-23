@@ -104,9 +104,7 @@
             <div class="flex items-center justify-between rounded-md border p-3">
               <div class="space-y-0.5">
                 <div class="text-sm font-medium">{food.displayName}</div>
-                <div class="text-xs text-muted-foreground">
-                  {food.displayCarbs}g carbs
-                </div>
+                <div class="text-xs text-muted-foreground">{food.displayCarbs}g carbs</div>
               </div>
               <Button
                 type="button"
@@ -122,12 +120,8 @@
 
         {#if (carbIntake.carbs ?? 0) > 0}
           <div class="flex flex-wrap gap-2 text-xs">
-            <Badge variant="secondary">
-              Attributed {pendingTotalCarbs}g
-            </Badge>
-            <Badge variant="outline">
-              Unspecified {unspecifiedCarbs}g
-            </Badge>
+            <Badge variant="secondary">Attributed {pendingTotalCarbs}g</Badge>
+            <Badge variant="outline">Unspecified {unspecifiedCarbs}g</Badge>
           </div>
         {/if}
 

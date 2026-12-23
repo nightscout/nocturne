@@ -118,15 +118,15 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     public async Task<ActionResult<IReadOnlyList<TimelineConnector>>> GetConnectors(CancellationToken cancellationToken)
     {
         var readers = await ListedAsync(DateTime.UtcNow, cancellationToken);
-        return Ok(readers.Select(r => new TimelineConnector(r.ConnectorId, r.DisplayName)).ToList());
+        return Ok(readers.Select(r => new TimelineConnector(r.ConnectorId, r.DisplayName, r.LeavesDataBefore)).ToList());
     }
 
     /// <summary>
     /// Re-correct already-imported data after a timeline change by re-pulling the affected window from
     /// each connector <see cref="GetConnectors"/> lists, one after another. Records re-flow the normal
     /// publish path, and the stored rows of every type that path would skip take the times the source now
-    /// reads, so timestamps move without duplicating. A connector already running is its own outcome and
-    /// the others still run.
+    /// reads, so timestamps move without duplicating. MyFitnessPal moves only the entries already stored: it
+    /// adds and withdraws none. A connector already running is its own outcome and the others still run.
     /// </summary>
     /// <param name="request">Optional UTC lower bound for every connector. When null, each starts from its own re-correction start.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -150,7 +150,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
 
             var result = await _syncService.TriggerSyncAsync(
                 reader.ConnectorId, SyncRequest.Recorrection(from, now), cancellationToken);
-            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result)));
+            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result), result.UnreadBefore));
         }
 
         return Ok(outcomes);
@@ -166,6 +166,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
             { AlreadyRunning: true } => RecorrectOutcomeKind.AlreadyRunning,
             { Success: true } => RecorrectOutcomeKind.Resynced,
             { Reason: ConnectorSyncReason.NotSetUp } => RecorrectOutcomeKind.NotSetUp,
+            { Reason: ConnectorSyncReason.ReimportCutShort } => RecorrectOutcomeKind.CutShort,
             _ => RecorrectOutcomeKind.Failed,
         };
 
@@ -206,12 +207,20 @@ public record RecorrectRequest(DateTime? From);
 /// <summary>A connector that reads local clock time through the timeline.</summary>
 /// <param name="ConnectorId">The connector's id.</param>
 /// <param name="DisplayName">The connector's brand name.</param>
-public record TimelineConnector(string ConnectorId, string DisplayName);
+/// <param name="LeavesDataBefore">
+/// About where a re-correction of its data starts (<see cref="ConnectorTimelineReader.LeavesDataBefore"/>).
+/// Null when a re-correction covers all its stored data.
+/// </param>
+public record TimelineConnector(string ConnectorId, string DisplayName, DateTime? LeavesDataBefore = null);
 
 /// <summary>What a re-correction did for one connector.</summary>
 /// <param name="ConnectorId">The connector's id.</param>
 /// <param name="Outcome">How its re-sync ended.</param>
-public record RecorrectOutcome(string ConnectorId, RecorrectOutcomeKind Outcome);
+/// <param name="UnreadBefore">
+/// With <see cref="RecorrectOutcomeKind.CutShort"/>, the time before which the stored records it did not reach
+/// were last changed at the source, or null when the source did not say.
+/// </param>
+public record RecorrectOutcome(string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null);
 
 /// <summary>How one connector's re-correction re-sync ended.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RecorrectOutcomeKind>))]
@@ -228,4 +237,10 @@ public enum RecorrectOutcomeKind
 
     /// <summary>The connector has no credentials or other required setting, so no re-sync ran.</summary>
     NotSetUp,
+
+    /// <summary>
+    /// The re-sync stopped before it reached every stored record. It reads the records changed most recently
+    /// at the source first, and corrected those of them that are stored.
+    /// </summary>
+    CutShort,
 }

@@ -206,10 +206,11 @@
         x={staleBasalData.start.getTime()}
         y={basalScale(maxBasalRate)}
         label={ctx.labels.lastPumpSync}
-        labelPlacement={chartCtx.width - chartCtx.xScale(staleBasalData.start) <
-        LAST_SYNC_LABEL_ROOM
-          ? "bottom-left"
-          : "bottom-right"}
+        labelPlacement={
+          chartCtx.width - chartCtx.xScale(staleBasalData.start) < LAST_SYNC_LABEL_ROOM
+            ? "bottom-left"
+            : "bottom-right"
+        }
         fill="var(--warning)"
         class="hover:bg-background hover:text-foreground"
       />
@@ -312,9 +313,9 @@
         return basalScale(nearest.rate);
       }}
       points={{ class: "fill-iob-basal" }}
-      onPointClick={effectiveOnPointClick
-        ? (_e, { data }) => effectiveOnPointClick(data.time)
-        : undefined}
+      onPointClick={
+        effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+      }
     />
   </ChartClipPath>
 {/if}

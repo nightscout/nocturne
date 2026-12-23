@@ -3,9 +3,8 @@ name: Films
 # Bundles the report films and the feature films (src/Web/packages/video). A render needs a browser
 # and a running stack, so this only bundles, which is where an alias or an import breaks.
 #
-# A workflow of its own, not a job of tests.yml, because it waits until a pull request is ready:
-# `ready_for_review` on tests.yml would run every test again, or make a second run of skipped jobs
-# whose `tests-passed` is green over the first one's red.
+# A workflow of its own, not a job of tests.yml, so that main builds the films only for a push that
+# touches them.
 on:
   push:
     branches: [main]
@@ -26,7 +25,7 @@ on:
       - 'src/Web/vendor/water-ui/**'
       - 'src/Web/pnpm-lock.yaml'
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -34,10 +33,9 @@ on:
 permissions:
   contents: read
 
-# A pull request's new push cancels its previous run. On main a run that has started always
-# finishes, and a newer push replaces the one that waits (see tests.yml).
+# Drafts, pushes and main's runs share groups as in tests.yml, which explains them.
 concurrency:
-  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
+  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

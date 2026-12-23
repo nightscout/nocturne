@@ -115,8 +115,9 @@
       "# records could not be stored. They are listed under",
     ])}
 
-    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">Rejected uploads</a
-    >
+    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">
+      Rejected uploads
+    </a>
 
     .
   </p>

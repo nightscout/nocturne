@@ -202,9 +202,11 @@
             label={basalLabel}
             value={activeBasal.rate}
             format="decimal"
-            color={isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
-              ? "var(--insulin-temp-basal)"
-              : "var(--insulin-basal)"}
+            color={
+              isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
+                ? "var(--insulin-temp-basal)"
+                : "var(--insulin-basal)"
+            }
             class={cn(
               staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
@@ -234,9 +236,11 @@
             label={basalLabel}
             value={activeBasalDelivery.rate ?? 0}
             format="decimal"
-            color={isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
-              ? "var(--insulin-temp-basal)"
-              : "var(--insulin-basal)"}
+            color={
+              isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
+                ? "var(--insulin-temp-basal)"
+                : "var(--insulin-basal)"
+            }
             class={cn(
               staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
@@ -269,9 +273,9 @@
         {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
         <Tooltip.Item
           label={labels.temporaryTarget}
-          value={activeTemporaryTarget.reason
-            ? `${value} · ${activeTemporaryTarget.reason}`
-            : value}
+          value={
+            activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value
+          }
           color="var(--foreground)"
           class="font-medium"
         />
@@ -294,9 +298,11 @@
       {#if showActivitySpans}
         {#each activeActivities as activity (activity.id)}
           <Tooltip.Item
-            label={activity.kind === ChartSpanKind.Sleep
-              ? labels.sleep
-              : activity.category && labels.spanCategory(activity.category)}
+            label={
+              activity.kind === ChartSpanKind.Sleep
+                ? labels.sleep
+                : activity.category && labels.spanCategory(activity.category)
+            }
             value={activity.state && labels.spanState(activity.state)}
             color={activity.color}
             class="font-medium"

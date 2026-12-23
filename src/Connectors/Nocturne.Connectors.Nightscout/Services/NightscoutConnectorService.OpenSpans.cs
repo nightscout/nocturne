@@ -217,15 +217,35 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Whether <paramref name="treatment"/> is the document a span stored under
-    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, its uploader's <c>id</c>, or the
+    ///     Whether <paramref name="document"/> is the one a row stored under
+    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, a treatment's uploader <c>id</c>, or the
     ///     <c>identifier</c> write-back gave it (<see cref="TreatmentExistsUpstreamAsync"/>).
     /// </summary>
-    private static bool Names(Treatment treatment, string legacyId) =>
-        LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
-        || LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
-        || (treatment.UpstreamIdentifier is { Length: > 0 } identifier
+    private static bool Names(ProcessableDocumentBase document, string legacyId) =>
+        LegacyIdCase.NamesUpstream(document.Id, legacyId)
+        || (document is Treatment treatment && LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId))
+        || (document.UpstreamIdentifier is { Length: > 0 } identifier
             && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
+
+    /// <summary>
+    ///     Whether <paramref name="treatment"/> names <paramref name="legacyId"/> only by a form of it that the store
+    ///     cannot turn back without the time of the row: the hash of an id that is neither an ObjectId nor a uuid, or a
+    ///     uuid prefix that is not <see cref="MongoObjectId.IsGuidPrefixShaped"/>.
+    /// </summary>
+    private static bool NamesByHash(Treatment treatment, string legacyId) =>
+        treatment.UpstreamIdentifier is { Length: > 0 } identifier
+        && identifier == MongoObjectId.Coerce(legacyId)
+        && !LegacyIdCase.NamesUpstream(identifier, legacyId)
+        && !LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
+        && !LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
+        && !(LegacyIdCase.IsUuidShaped(legacyId) && MongoObjectId.IsGuidPrefixShaped(identifier));
+
+    /// <summary>
+    ///     <see cref="Names"/>, or an <c>_id</c> that differs from <paramref name="legacyId"/> in case alone. Such a
+    ///     document shows the source holds the record, but published it would be stored beside the row.
+    /// </summary>
+    private static bool NamesInAnyCase(ProcessableDocumentBase document, string legacyId) =>
+        Names(document, legacyId) || string.Equals(document.Id, legacyId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     The documents behind <paramref name="open"/> that a find by <c>_id</c> returns: first all in
@@ -248,7 +268,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         take(await FetchDocumentsAsync<Treatment>(url, "FetchOpenSpans", cancellationToken));
 
         foreach (var span in open.Where(span => MongoObjectId.IsObjectIdAnyCase(span.LegacyId) && !found(span)))
-            take(await FindTreatmentByObjectIdAsync(span.LegacyId, span.At, cancellationToken));
+            take(await FindTreatmentByObjectIdAsync(span.LegacyId, cancellationToken));
     }
 
     /// <summary>
@@ -270,8 +290,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             "ConfirmTreatmentGone", cancellationToken, unreadable.Take))
         {
             if (legacyId is not null)
-                copies.AddRange(page.Where(t =>
-                    Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
+                copies.AddRange(page.Where(t => NamesInAnyCase(t, legacyId)));
             trio?.AddRange(page.Where(t => t.Id is { Length: > 0 } && t.IsValid != false
                 && t.IsTrioExercise() && TreatmentTime(t) == at));
         }

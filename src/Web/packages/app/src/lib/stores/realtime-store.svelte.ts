@@ -254,8 +254,8 @@ export class RealtimeStore {
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
   /**
-   * True once every starting read is applied, not only the current reading
-   * ({@link currentReadingLoaded}).
+   * True once every starting read is applied, not only the current reading ({@link
+   * currentReadingLoaded}).
    */
   isReady = $state(false);
 

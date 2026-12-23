@@ -82,6 +82,8 @@ export function timelineEntryText(
       return `Acknowledged by ${actor}`;
     case AlertTimelineEntryKind.Muted:
       return `Muted by ${actor}, for that person only`;
+    case AlertTimelineEntryKind.AcknowledgementEnded:
+      return "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended.";
     default:
       return `Seen by ${actor}`;
   }

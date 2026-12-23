@@ -126,9 +126,9 @@
     </Card.Content>
 
     <Card.Footer class="justify-center">
-      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline"
-        >Sign in with your own recovery code instead</a
-      >
+      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline">
+        Sign in with your own recovery code instead
+      </a>
     </Card.Footer>
   </Card.Root>
 

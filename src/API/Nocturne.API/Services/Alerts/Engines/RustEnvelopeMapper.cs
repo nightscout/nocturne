@@ -108,6 +108,10 @@ internal static class RustEnvelopeMapper
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
                 RenotifyFrom = Utc(state.RenotifyFrom),
+                AcknowledgedAt = Utc(state.Answer?.At),
+                WatchedUntil = Utc(state.Answer?.WatchedUntil),
+                SnoozedUntil = Utc(state.Answer?.SnoozedUntil),
+                SilencedSince = Utc(state.Answer?.SilencedSince),
             };
 
     public static JsonElement ParseJson(string json)
@@ -238,7 +242,8 @@ internal static class RustEnvelopeMapper
                 ? null
                 : ctx.ActiveAlerts
                     .Select(kv => new WireActiveAlert(
-                        kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt)))
+                        kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt),
+                        Utc(kv.Value.UnacknowledgedSince)))
                     .ToList(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -246,6 +251,7 @@ internal static class RustEnvelopeMapper
             ActiveTempBasal = ctx.ActiveTempBasal is { } tbasal
                 ? new WireTempBasal(tbasal.Rate, tbasal.ScheduledRate, Utc(tbasal.StartedAt)!.Value)
                 : null,
+            ActiveTempBasalUnknown = ctx.ActiveTempBasalUnknown ? true : null,
             UploaderBatteryPercent = ctx.UploaderBatteryPercent,
             TransmitterVoltageA = ctx.TransmitterVoltageA,
             TransmitterVoltageB = ctx.TransmitterVoltageB,
@@ -444,6 +450,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
         [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
         [JsonPropertyName("active_temp_basal")] public WireTempBasal? ActiveTempBasal { get; init; }
+        [JsonPropertyName("active_temp_basal_unknown")] public bool? ActiveTempBasalUnknown { get; init; }
         [JsonPropertyName("uploader_battery_percent")] public decimal? UploaderBatteryPercent { get; init; }
         [JsonPropertyName("transmitter_voltage_a")] public decimal? TransmitterVoltageA { get; init; }
         [JsonPropertyName("transmitter_voltage_b")] public decimal? TransmitterVoltageB { get; init; }
@@ -498,7 +505,8 @@ internal static class RustEnvelopeMapper
         [property: JsonPropertyName("alert_id")] Guid AlertId,
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
-        [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt);
+        [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
+        [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince);
 
     private sealed record WireTempBasal(
         [property: JsonPropertyName("rate")] decimal Rate,

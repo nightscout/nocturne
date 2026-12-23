@@ -352,11 +352,14 @@
                 placement="bottom"
                 ticks={nightscout ? 6 : 4}
                 format={(v) =>
-                  nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)}
+                  nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)
+                }
                 tickOcclusion={nightscout}
-                tickLabelProps={nightscout
-                  ? { class: styles.axisLabel(), fontSize: 16 }
-                  : { class: styles.axisLabel() }}
+                tickLabelProps={
+                  nightscout
+                    ? { class: styles.axisLabel(), fontSize: 16 }
+                    : { class: styles.axisLabel() }
+                }
               />
             </Svg>
 
@@ -379,8 +382,8 @@
                   <div
                     class="absolute text-2xs font-medium text-primary bg-background/90 px-1 py-0.5 rounded shadow-sm border border-border whitespace-nowrap pointer-events-none z-20 left-(--label-left) top-(--label-top) -translate-x-1/2"
                     style:--label-left="clamp({RANGE_LABEL_HALF_WIDTH}px, {padding.left +
-                      bc.range.x +
-                      bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
+                    bc.range.x +
+                    bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
                     style:--label-top="{padding.top + bc.range.y - 18}px"
                   >
                     {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(new Date(bc.x[1]))}
@@ -403,7 +406,8 @@
           {formatDateTime(selectedXDomain[0])} - {formatDateTime(selectedXDomain[1])}
         </span>
         <span class="text-muted-foreground/70">
-          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))} min)
+          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))}
+          min)
         </span>
       </div>
     {/if}

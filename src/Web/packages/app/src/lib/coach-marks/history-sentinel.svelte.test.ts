@@ -55,7 +55,7 @@ afterEach(() => {
 describe("coach mark history entry", () => {
   it("holds one entry over a whole tour and lets back dismiss it without a second pop", async () => {
     const browser = shallowRouter();
-    render(Harness, { props: { router: browser.router } });
+    await render(Harness, { props: { router: browser.router } });
 
     await expect.element(page.getByText("First stop.")).toBeVisible();
     await page.getByRole("button", { name: "Done", exact: true }).click();
@@ -73,7 +73,7 @@ describe("coach mark history entry", () => {
 
   it("pops its entry once when the overlay is closed with Escape", async () => {
     const browser = shallowRouter();
-    render(Harness, { props: { router: browser.router } });
+    await render(Harness, { props: { router: browser.router } });
 
     await expect.element(page.getByText("First stop.")).toBeVisible();
     await userEvent.keyboard("{Escape}");

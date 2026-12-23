@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// Refresh tokens for session continuity
-/// Stored in database for revocation support - access tokens are short-lived JWTs validated statelessly
+/// Stored in database for revocation support - access tokens are short-lived JWTs validated statelessly.
+/// Expired rows are pruned by <c>RefreshTokenCleanupJob</c>.
 /// </summary>
 [Table("refresh_tokens")]
 public class RefreshTokenEntity : IEntityTimestamped

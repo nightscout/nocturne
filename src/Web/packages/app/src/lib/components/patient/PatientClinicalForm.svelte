@@ -5,7 +5,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import { FormField } from "#lib/forms/index.js";
   import { DiabetesType } from "#lib/api/index.js";
-  import { diabetesTypeLabels, biologicalSexLabels } from "./labels";
+  import { diabetesTypeLabels, biologicalSexLabels } from "./labels.svelte";
   import { ClinicalState } from "./state.svelte";
   import TimezoneCombobox from "./TimezoneCombobox.svelte";
 
@@ -63,12 +63,12 @@
             aria-describedby={field["aria-describedby"]}
           >
             {clinical.diabetesType
-              ? (labelFor(diabetesTypeLabels, clinical.diabetesType) ?? clinical.diabetesType)
+              ? (labelFor(diabetesTypeLabels(), clinical.diabetesType) ?? clinical.diabetesType)
               : "Select type"}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="" label="Not set" />
-            {#each Object.entries(diabetesTypeLabels) as [value, label] (value)}
+            {#each Object.entries(diabetesTypeLabels()) as [value, label] (value)}
               <Select.Item {value} {label} />
             {/each}
           </Select.Content>
@@ -126,12 +126,12 @@
         >
           <Select.Trigger {...field}>
             {clinical.sex
-              ? (labelFor(biologicalSexLabels, clinical.sex) ?? clinical.sex)
+              ? (labelFor(biologicalSexLabels(), clinical.sex) ?? clinical.sex)
               : "Select sex"}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="" label="Prefer not to say" />
-            {#each Object.entries(biologicalSexLabels) as [value, label] (value)}
+            {#each Object.entries(biologicalSexLabels()) as [value, label] (value)}
               <Select.Item {value} {label} />
             {/each}
           </Select.Content>

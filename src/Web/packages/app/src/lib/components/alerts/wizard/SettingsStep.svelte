@@ -85,9 +85,11 @@
       {@const payload = leaf.threshold}
       <NumberField
         id="alert-level"
-        label={payload.operator === ">" || payload.operator === ">="
-          ? "Alert when glucose is above"
-          : "Alert when glucose is below"}
+        label={
+          payload.operator === ">" || payload.operator === ">="
+            ? "Alert when glucose is above"
+            : "Alert when glucose is below"
+        }
         suffix={bgLabel()}
         step={valueStep("threshold")}
         value={payload.value ?? 0}
@@ -99,14 +101,17 @@
       {@const payload = leaf.rate_of_change}
       <NumberField
         id="alert-level"
-        label={isFallRate(payload)
-          ? "Alert when glucose decreases faster than this"
-          : "Alert when glucose increases faster than this"}
+        label={
+          isFallRate(payload)
+            ? "Alert when glucose decreases faster than this"
+            : "Alert when glucose increases faster than this"
+        }
         suffix={`${bgLabel()} per minute`}
         step={valueStep("rate_of_change")}
         value={payload.value ?? 0}
         toDisplay={() =>
-          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
+          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))
+        }
         fromDisplay={(shown) => signedRate(payload, fromRate(shown))}
         onChange={(v) => (payload.value = v)}
       />

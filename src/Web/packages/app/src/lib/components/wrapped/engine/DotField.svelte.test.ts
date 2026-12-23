@@ -29,7 +29,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function field(registry: Registry, slide: object) {
+async function field(registry: Registry, slide: object) {
   return render(DotField, { slide, dots, days: 2, rangeLowMgdl: 70, rangeHighMgdl: 180, registry });
 }
 
@@ -41,7 +41,7 @@ describe("DotField", () => {
     const buildFirst = vi.fn<Build>(() => []);
     const buildSecond = vi.fn<Build>(() => []);
     const leaving = plot(box(), { slide: first, build: buildFirst }, registry);
-    const view = field(registry, first);
+    const view = await field(registry, first);
     await vi.waitFor(() => expect(buildFirst).toHaveBeenCalled());
 
     plot(box(), { slide: second, build: buildSecond }, registry);
@@ -59,7 +59,7 @@ describe("DotField", () => {
     const before = vi.fn<Build>(() => []);
     const after = vi.fn<Build>(() => []);
     const action = plot(box(), { slide, build: before }, registry);
-    field(registry, slide);
+    await field(registry, slide);
     await vi.waitFor(() => expect(before).toHaveBeenCalledTimes(1));
 
     action.update({ slide, build: after });
@@ -70,7 +70,7 @@ describe("DotField", () => {
     const slide = {};
     const before: Build = () => [];
     const after: Build = () => [];
-    const view = render(PlotOnScreen, { slide, build: before });
+    const view = await render(PlotOnScreen, { slide, build: before });
     expect(shared.for(slide)?.build).toBe(before);
 
     await view.rerender({ build: after });
@@ -85,7 +85,7 @@ describe("DotField", () => {
     const plain = {};
     plot(box(), { slide: card, build: () => [], over: true }, registry);
     plot(box(), { slide: plain, build: () => [] }, registry);
-    const view = field(registry, card);
+    const view = await field(registry, card);
     const canvas = () => document.querySelector("canvas")!;
     await vi.waitFor(() => expect(getComputedStyle(canvas()).zIndex).toBe("3"));
 

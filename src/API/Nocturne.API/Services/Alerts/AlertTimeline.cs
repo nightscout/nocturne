@@ -46,8 +46,7 @@ public static class AlertTimeline
 
         return excursionIds
             .SelectMany(id => Merge(
-                    events[id].Select(e => new AlertTimelineEntry(
-                        KindOf(e.Kind), e.OccurredAt, e.ActorKind, e.ActorId, e.ActorName, e.SnoozedUntil)),
+                    events[id].SelectMany(EntriesOf),
                     receipts[id])
                 .Select(entry => (Id: id, Entry: entry)))
             .ToLookup(x => x.Id, x => x.Entry);
@@ -75,6 +74,18 @@ public static class AlertTimeline
                 AlertTimelineEntryKind.Seen, r.SeenAt, r.ActorKind, r.ActorId, r.ActorLabel, null));
 
         return distinct.Concat(seen).OrderBy(e => e.At);
+    }
+
+    /// <summary>
+    /// The event's entry, and when a long gap ended what it records, Nocturne's entry that says so.
+    /// </summary>
+    internal static IEnumerable<AlertTimelineEntry> EntriesOf(AlertExcursionEvent e)
+    {
+        yield return new AlertTimelineEntry(
+            KindOf(e.Kind), e.OccurredAt, e.ActorKind, e.ActorId, e.ActorName, e.SnoozedUntil);
+        if (e.EndedAt is { } endedAt)
+            yield return new AlertTimelineEntry(
+                AlertTimelineEntryKind.AcknowledgementEnded, endedAt, AlertActorKind.System, null, null, null);
     }
 
     private static AlertTimelineEntryKind KindOf(AlertExcursionEventKind kind) => kind switch

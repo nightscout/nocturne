@@ -55,12 +55,12 @@ describe("DataMaintenanceCard", () => {
       isPlatformAdmin: false,
       limitTo24Hours: true,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     await expect
       .element(browser.getByTestId("deduplication-unavailable"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
       );
     expect(document.body.textContent).not.toContain("Run deduplication");
@@ -74,7 +74,7 @@ describe("DataMaintenanceCard", () => {
       isPlatformAdmin: false,
       limitTo24Hours: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByText("Run deduplication")).toBeVisible();
     expect(deduplication.requested).toHaveBeenCalled();
@@ -86,7 +86,7 @@ describe("DataMaintenanceCard", () => {
     async (state) => {
       page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
       deduplication.held.value = { run: { state } };
-      render(DataMaintenanceCard);
+      await render(DataMaintenanceCard);
 
       await expect.element(browser.getByText("Deduplication running...")).toBeVisible();
       expect(document.body.textContent).not.toContain("Run deduplication");
@@ -98,7 +98,7 @@ describe("DataMaintenanceCard", () => {
     async (run) => {
       page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
       deduplication.held.value = { run };
-      render(DataMaintenanceCard);
+      await render(DataMaintenanceCard);
 
       await expect.element(browser.getByText("Run deduplication")).toBeVisible();
       expect(document.body.textContent).not.toContain("Deduplication running...");
@@ -112,7 +112,7 @@ describe("DataMaintenanceCard", () => {
       effectivePermissions: ["glucose.read"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
     expect(document.body.textContent).not.toContain("Remove demo data");
@@ -120,7 +120,7 @@ describe("DataMaintenanceCard", () => {
 
   it("offers both tools to an owner holding the wildcard scope", async () => {
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     expect(document.body.textContent).toContain("Remove demo data");
@@ -133,7 +133,7 @@ describe("DataMaintenanceCard", () => {
       effectivePermissions: ["tenant.settings"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
     expect(document.body.textContent).toContain("Remove demo data");
@@ -142,7 +142,7 @@ describe("DataMaintenanceCard", () => {
   it("offers no demo data deletion when the tenant holds no demo data", async () => {
     presence.held.value = { hasDemoData: false };
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     expect(document.body.textContent).not.toContain("Remove demo data");
@@ -154,7 +154,7 @@ describe("DataMaintenanceCard", () => {
       effectivePermissions: ["tenant.settings"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     presence.held.value = { hasDemoData: false };
     await tick();

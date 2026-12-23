@@ -178,6 +178,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
     [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
     [JsonPropertyName("active_temp_basal")] public ScenarioTempBasal? ActiveTempBasal { get; init; }
+    [JsonPropertyName("active_temp_basal_unknown")] public bool? ActiveTempBasalUnknown { get; init; }
     [JsonPropertyName("uploader_battery_percent")] public decimal? UploaderBatteryPercent { get; init; }
     [JsonPropertyName("transmitter_voltage_a")] public decimal? TransmitterVoltageA { get; init; }
     [JsonPropertyName("transmitter_voltage_b")] public decimal? TransmitterVoltageB { get; init; }
@@ -234,7 +235,8 @@ public sealed record ScenarioActiveAlert(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
-    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt);
+    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
+    [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince = null);
 
 public sealed record ScenarioTempBasal(
     [property: JsonPropertyName("rate")] decimal Rate,

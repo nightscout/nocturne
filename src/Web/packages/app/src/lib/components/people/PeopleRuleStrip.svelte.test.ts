@@ -85,9 +85,9 @@ async function unfold() {
   await page.getByRole("button", { name: /^\d+ flag rules?$/ }).click();
 }
 
-function show(teams: (typeof ward)[], filters: PeopleFilter[] = []) {
+async function show(teams: (typeof ward)[], filters: PeopleFilter[] = []) {
   const onFilter = vi.fn<(filters: PeopleFilter[]) => void>();
-  render(PeopleRuleStrip, { props: { teams, filters, onFilter } });
+  await render(PeopleRuleStrip, { props: { teams, filters, onFilter } });
   return onFilter;
 }
 
@@ -111,7 +111,7 @@ describe("PeopleRuleStrip", () => {
       summary(),
       summary({ dataset: "current_status", field: "hoursSinceReading", days: undefined, value: 2 }),
     ];
-    show([ward]);
+    await show([ward]);
 
     await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
     expect(state.teamReads).toEqual([ward.id]);
@@ -135,7 +135,7 @@ describe("PeopleRuleStrip", () => {
   it("states a rule's sentence and owner in a tooltip on hover and on focus, and never in a title", async () => {
     state.ofTeams[ward.id] = [summary()];
     state.personal = [summary({ field: "mean", value: 200 })];
-    show([ward]);
+    await show([ward]);
     await unfold();
     await expect.element(chips().first()).toBeVisible();
     for (const chip of chips().elements()) expect(chip.hasAttribute("title")).toBe(false);
@@ -145,11 +145,11 @@ describe("PeopleRuleStrip", () => {
     await expect.element(tooltip).toBeVisible();
     await expect
       .element(tooltip)
-      .toHaveTextContent("Time below consensus range in the last 14 days is above 4%");
-    await expect.element(tooltip).toHaveTextContent("Team: Ward 4");
+      .toMatchTextContent("Time below consensus range in the last 14 days is above 4%");
+    await expect.element(tooltip).toMatchTextContent("Team: Ward 4");
     await expect
       .element(tooltip)
-      .toHaveTextContent("Shows all the people in this list that match this condition.");
+      .toMatchTextContent("Shows all the people in this list that match this condition.");
     expect(
       page.getByRole("list", { name: "Filter the list by the condition of a flag rule" }).elements()
     ).toHaveLength(1);
@@ -162,8 +162,8 @@ describe("PeopleRuleStrip", () => {
     await expect.element(tooltip).toBeVisible();
     await expect
       .element(tooltip)
-      .toHaveTextContent("Mean glucose in the last 14 days is above 200 mg/dL");
-    await expect.element(tooltip).toHaveTextContent("Your rule");
+      .toMatchTextContent("Mean glucose in the last 14 days is above 200 mg/dL");
+    await expect.element(tooltip).toMatchTextContent("Your rule");
     expect(tooltip.element().textContent).not.toContain("Shows all the people");
   });
 
@@ -173,7 +173,7 @@ describe("PeopleRuleStrip", () => {
       summary({ field: "mean", value: 200 }, 3),
       summary({ field: "mean", value: 250 }),
     ];
-    show([ward]);
+    await show([ward]);
 
     await unfold();
     await expect.element(chips().first()).toBeVisible();
@@ -198,14 +198,14 @@ describe("PeopleRuleStrip", () => {
     await chips().first().hover();
     await expect
       .element(page.getByTestId("people-rule-tooltip"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Cannot be checked for 2 of the people this team follows that you can see."
       );
   });
 
   it("adds the rule's own condition as a data filter on a press, after the filters the list has", async () => {
     state.ofTeams[ward.id] = [summary()];
-    const onFilter = show([ward], [FLAGGED]);
+    const onFilter = await show([ward], [FLAGGED]);
     await unfold();
 
     await expect.element(chips().first()).toHaveAttribute("aria-pressed", "false");
@@ -216,7 +216,7 @@ describe("PeopleRuleStrip", () => {
 
   it("shows a chip as pressed when an equal data filter is active, and removes that filter on a press", async () => {
     state.ofTeams[ward.id] = [summary(), summary({ field: "mean", value: 180 })];
-    const onFilter = show([ward], [FLAGGED, { ...BELOW }]);
+    const onFilter = await show([ward], [FLAGGED, { ...BELOW }]);
     await unfold();
 
     await expect.element(chips().first()).toHaveAttribute("aria-pressed", "true");
@@ -230,7 +230,7 @@ describe("PeopleRuleStrip", () => {
 
   it("takes no press at the most filters, and says why, but still removes a pressed rule's filter", async () => {
     state.ofTeams[ward.id] = [summary(), summary({ field: "mean", value: 180 })];
-    const onFilter = show([ward], [BELOW, ...Array<PeopleFilter>(9).fill(FLAGGED)]);
+    const onFilter = await show([ward], [BELOW, ...Array<PeopleFilter>(9).fill(FLAGGED)]);
     await unfold();
 
     const [pressed, blocked] = chips().elements();
@@ -247,7 +247,7 @@ describe("PeopleRuleStrip", () => {
   });
 
   it("links to the viewer's rules from an icon with a name, as a change where they may change them", async () => {
-    show([]);
+    await show([]);
 
     const link = page.getByRole("link", { name: "Edit flag rules" });
     await expect.element(link).toBeVisible();
@@ -257,22 +257,22 @@ describe("PeopleRuleStrip", () => {
   it("links to the viewer's rules to see them in the demo, which refuses a change", async () => {
     pageState.data.refusedAsDemoSubject = true;
     pageState.data.refusedStaffWritesAsDemoSubject = true;
-    show([]);
+    await show([]);
 
     await expect.element(page.getByRole("link", { name: "See flag rules" })).toBeVisible();
   });
 
   it("says when no rule applies", async () => {
-    show([]);
+    await show([]);
 
     await expect
       .element(page.getByTestId("people-rule-strip-empty"))
-      .toHaveTextContent("No flag rules.");
+      .toMatchTextContent("No flag rules.");
   });
 
   it("folds the chips behind a count on a narrow screen, and opens them on a press", async () => {
     state.personal = [summary(), summary({ field: "mean", value: 200 })];
-    show([]);
+    await show([]);
 
     const toggle = page.getByRole("button", { name: "2 flag rules" });
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
@@ -286,7 +286,7 @@ describe("PeopleRuleStrip", () => {
 
   it("holds its line while the rules load, so the list below does not move", async () => {
     state.pending = true;
-    const { container } = render(PeopleRuleStrip, {
+    const { container } = await render(PeopleRuleStrip, {
       props: { teams: [], filters: [], onFilter: () => {} },
     });
 
@@ -298,7 +298,7 @@ describe("PeopleRuleStrip", () => {
     state.ofTeams[ward.id] = [summary({}, 1)];
     state.ofTeams[clinic.id] = [summary()];
     state.personal = [summary()];
-    show([ward, clinic]);
+    await show([ward, clinic]);
 
     await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
     expect(chipTexts()).toEqual(["Below range > 4% · 14 days"]);
@@ -314,11 +314,11 @@ describe("PeopleRuleStrip", () => {
     state.failedTeams = [clinic.id];
     state.ofTeams[ward.id] = [summary()];
     state.personal = [summary({ field: "mean", value: 200 })];
-    show([ward, clinic]);
+    await show([ward, clinic]);
 
     await expect
       .element(page.getByTestId("people-rule-group-failed"))
-      .toHaveTextContent("The rules of Clinic did not load.");
+      .toMatchTextContent("The rules of Clinic did not load.");
     expect(chipTexts()).toEqual([
       "Below range > 4% · 14 days",
       "Mean glucose > 200 mg/dL · 14 days Yours",
@@ -328,7 +328,7 @@ describe("PeopleRuleStrip", () => {
 
   it("names the team whose rules did not load when no other rule applies", async () => {
     state.failedTeams = [clinic.id];
-    show([clinic]);
+    await show([clinic]);
 
     await expect.element(page.getByTestId("people-rule-group-failed")).toBeVisible();
     expect(chips().elements()).toHaveLength(0);
@@ -337,7 +337,7 @@ describe("PeopleRuleStrip", () => {
 
   it("says the rules did not load and still links to them", async () => {
     state.failed = true;
-    show([ward]);
+    await show([ward]);
 
     await expect.element(page.getByText("The flag rules did not load.")).toBeVisible();
     await expect.element(page.getByRole("link", { name: "See flag rules" })).toBeVisible();

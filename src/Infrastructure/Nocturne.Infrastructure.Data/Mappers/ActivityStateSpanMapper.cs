@@ -190,7 +190,7 @@ public static class ActivityStateSpanMapper
                     : null)
                 ?? activity.Type ?? category.ToString().ToLowerInvariant(),
             StartTimestamp = activity.Mills.ToUtcDateTime(),
-            EndTimestamp = CalculateEndTimestamp(activity),
+            EndTimestamp = CalculateEndTimestamp(activity, category),
             // The source scopes a resume watermark and decides who may claim the span. EnteredBy is
             // a name anyone may type, so it is kept in the metadata only.
             Source = activity.DataSource,
@@ -251,31 +251,28 @@ public static class ActivityStateSpanMapper
     }
 
     /// <summary>
-    /// Calculates the end timestamp based on duration
+    /// The start plus the duration. An exercise sent with no duration ends at its start, as an exercise
+    /// treatment does: the record says when it was, not that it goes on. An illness, a trip or a motion state
+    /// sent with none goes on until it is ended. The store decides when one is written over a running exercise
+    /// (<see cref="Nocturne.Infrastructure.Data.Repositories.StateSpanRepository"/>).
     /// </summary>
-    private static DateTime? CalculateEndTimestamp(Activity activity)
+    private static DateTime? CalculateEndTimestamp(Activity activity, StateSpanCategory category)
     {
-        if (activity.Duration.HasValue && activity.Duration.Value > 0)
-        {
-            var start = activity.Mills.ToUtcDateTime();
+        var start = activity.Mills.ToUtcDateTime();
+        if (activity.Duration is > 0)
             return start.AddMinutes(activity.Duration.Value);
-        }
 
-        return null;
+        return category == StateSpanCategory.Exercise ? start : null;
     }
 
     /// <summary>
-    /// Calculates the duration in minutes from start and end timestamps
+    /// The minutes from start to end, or null for a span with no length, which was sent with no duration
+    /// (<see cref="CalculateEndTimestamp"/>).
     /// </summary>
-    private static double? CalculateDuration(StateSpan stateSpan)
-    {
-        if (stateSpan.EndTimestamp.HasValue)
-        {
-            return (stateSpan.EndTimestamp.Value - stateSpan.StartTimestamp).TotalMinutes;
-        }
-
-        return null;
-    }
+    private static double? CalculateDuration(StateSpan stateSpan) =>
+        stateSpan.EndTimestamp is { } end && end > stateSpan.StartTimestamp
+            ? (end - stateSpan.StartTimestamp).TotalMinutes
+            : null;
 
     /// <summary>
     /// Builds the metadata dictionary from activity properties

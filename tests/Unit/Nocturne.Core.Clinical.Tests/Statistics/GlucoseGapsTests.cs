@@ -30,6 +30,28 @@ public class GlucoseGapsTests
     }
 
     [Fact]
+    public void TheShortestLimitIsThatOfTheFastestStretch()
+    {
+        double[] minutes = [.. Steps(0, 5, 12), .. Steps(56, 1, 30), .. Steps(90, 5, 12)];
+
+        var runs = GlucoseGaps.Mark(Series(minutes));
+
+        runs.LimitMinutes.Should().Be(15);
+        runs.ShortestLimitMinutes.Should().Be(3);
+        GlucoseGaps.Mark(Series(Steps(0, 5, 12))).ShortestLimitMinutes.Should().Be(15);
+    }
+
+    [Fact]
+    public void TheShortestLimitIsOnlyOfIntervalsInTheSeries()
+    {
+        GlucoseGaps.Mark(Series(0)).ShortestLimitMinutes.Should().BeNull();
+
+        var two = GlucoseGaps.Mark(Series(0, 1));
+        two.LimitMinutes.Should().Be(3);
+        two.ShortestLimitMinutes.Should().Be(15);
+    }
+
+    [Fact]
     public void AGapOfMoreThanThreeCadencesStartsARun()
     {
         var readings = Series(0, 5, 10, 15, 20, 35.5, 40, 45);

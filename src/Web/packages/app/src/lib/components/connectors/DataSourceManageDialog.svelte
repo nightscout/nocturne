@@ -76,9 +76,7 @@
         </div>
 
         <div class="space-y-2">
-          <p class="text-muted-foreground">
-            Records in the last {windowDays} days
-          </p>
+          <p class="text-muted-foreground">Records in the last {windowDays} days</p>
           {#if recordCounts.length > 0}
             <RecordTypeCounts counts={recordCounts} />
           {:else}

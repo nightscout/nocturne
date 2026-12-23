@@ -82,7 +82,7 @@ public static class ScenarioConversions
                 ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
-                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt)))
+                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
                 ?? new Dictionary<Guid, ActiveAlertSnapshot>(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -90,6 +90,7 @@ public static class ScenarioConversions
             ActiveTempBasal = ctx.ActiveTempBasal is { } tb
                 ? new TempBasalSnapshot(tb.Rate, tb.ScheduledRate, Utc(tb.StartedAt)!.Value)
                 : null,
+            ActiveTempBasalUnknown = ctx.ActiveTempBasalUnknown ?? false,
             UploaderBatteryPercent = ctx.UploaderBatteryPercent,
             TransmitterVoltageA = ctx.TransmitterVoltageA,
             TransmitterVoltageB = ctx.TransmitterVoltageB,

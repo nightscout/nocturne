@@ -45,7 +45,7 @@ describe("settings/admin/connector-cursors", () => {
     connectorsResult = {
       connectors: [{ connectorName: "GoogleHealth", isHealthy: true }],
     };
-    render(ConnectorCursorsPage, {});
+    await render(ConnectorCursorsPage, {});
 
     await page.getByText("Select a tenant", { exact: true }).click();
     await page.getByRole("option", { name: "Example (example)" }).click();
@@ -73,7 +73,7 @@ describe("settings/admin/connector-cursors", () => {
     connectorsResult = {
       connectors: [{ connectorName: "GoogleHealth", isHealthy: true }],
     };
-    render(ConnectorCursorsPage, {});
+    await render(ConnectorCursorsPage, {});
 
     await page.getByText("Select a tenant", { exact: true }).click();
     await page.getByRole("option", { name: "Example (example)" }).click();
@@ -98,7 +98,7 @@ describe("settings/admin/connector-cursors", () => {
   it("shows the server's reason when the tenant list cannot load", async () => {
     tenantsImpl = () => rejection(503, "Tenant directory is locked while a restore runs.");
 
-    render(ConnectorCursorsPage, {});
+    await render(ConnectorCursorsPage, {});
 
     await expect
       .element(page.getByText("Tenant directory is locked while a restore runs."))
@@ -108,7 +108,7 @@ describe("settings/admin/connector-cursors", () => {
   it("keeps its own sentence when the client wrote the reason", async () => {
     tenantsImpl = () => rejection(500, "Failed to execute remote function");
 
-    render(ConnectorCursorsPage, {});
+    await render(ConnectorCursorsPage, {});
 
     await expect.element(page.getByText("Failed to load tenants.")).toBeVisible();
   });

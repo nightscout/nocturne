@@ -20,7 +20,7 @@ describe("LastUpdatedWidget", () => {
   });
 
   it("shows an unknown time, not the current one, with no reading", async () => {
-    render(LastUpdatedWidget);
+    await render(LastUpdatedWidget);
 
     await expect.element(page.getByText("Unknown")).toBeVisible();
     await expect.element(page.getByText(time(null), { exact: true })).toBeVisible();
@@ -28,7 +28,7 @@ describe("LastUpdatedWidget", () => {
 
   it("shows the time of the reading", async () => {
     store.lastUpdated = Date.now() - 5 * 60_000;
-    render(LastUpdatedWidget);
+    await render(LastUpdatedWidget);
 
     await expect.element(page.getByText(time(store.lastUpdated), { exact: true })).toBeVisible();
     expect(page.getByText("Unknown").elements()).toHaveLength(0);

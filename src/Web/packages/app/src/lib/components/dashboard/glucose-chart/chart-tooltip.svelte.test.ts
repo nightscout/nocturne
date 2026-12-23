@@ -91,7 +91,7 @@ describe("the chart tooltip's labels", () => {
     ["a pump mode", { pumpModeSpans: [{ ...span, state: "EaseOff" }] }, "Ease off", "EaseOff"],
     ["an override", { overrideSpans: [{ ...span, state: "EaseOff" }] }, "Ease off", "EaseOff"],
   ])("words %s in the app's language, not as its enum value", async (_, data, label, raw) => {
-    const { container } = render(GlucoseChart, {
+    const { container } = await render(GlucoseChart, {
       ...shared(),
       legend: everySpanShown(),
       xDomain: range,
@@ -105,7 +105,7 @@ describe("the chart tooltip's labels", () => {
   });
 
   it("asks for the name of an activity and of its state", async () => {
-    render(GlucoseChart, {
+    await render(GlucoseChart, {
       ...shared(),
       labels: {
         ...glucoseChartLabels(),
@@ -163,7 +163,7 @@ describe("the glucose chart while the thresholds are not known", () => {
   ] as const)(
     "names no range in the plot, the legend or the tooltip, with a %s line and a %s area",
     async (lineColorMode, areaMode, gradients) => {
-      const { container } = render(GlucoseChartView, {
+      const { container } = await render(GlucoseChartView, {
         ...shared(),
         view: unknownView(),
         appearance: { lineColorMode, pointColorMode: lineColorMode, areaMode },

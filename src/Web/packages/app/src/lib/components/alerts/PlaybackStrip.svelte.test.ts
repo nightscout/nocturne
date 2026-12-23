@@ -28,14 +28,14 @@ function defaultProps() {
 
 describe("PlaybackStrip", () => {
   it("renders one tick per event", async () => {
-    render(PlaybackStrip, { props: defaultProps() });
+    await render(PlaybackStrip, { props: defaultProps() });
     const ticks = document.querySelectorAll('[data-testid="event-tick"]');
     expect(ticks.length).toBe(3);
   });
 
   it("dims ticks past the playhead", async () => {
     // Push playhead to 0 → all ticks should be dimmed.
-    render(PlaybackStrip, { props: { ...defaultProps(), playPct: 0 } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playPct: 0 } });
     const ticks = Array.from(
       document.querySelectorAll<SVGLineElement>('[data-testid="event-tick"]')
     );
@@ -47,7 +47,7 @@ describe("PlaybackStrip", () => {
 
   it("calls onSeek when the strip is clicked", async () => {
     const onSeek = vi.fn();
-    render(PlaybackStrip, { props: { ...defaultProps(), onSeek } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), onSeek } });
 
     const strip = document.querySelector<SVGSVGElement>('[data-testid="playback-tick-strip"]');
     expect(strip).not.toBeNull();
@@ -65,12 +65,12 @@ describe("PlaybackStrip", () => {
   });
 
   it("renders the play button label by playing state", async () => {
-    render(PlaybackStrip, { props: { ...defaultProps(), playing: false } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playing: false } });
     await expect.element(page.getByLabelText("Play", { exact: true })).toBeVisible();
   });
 
   it("renders the pause label while playing", async () => {
-    render(PlaybackStrip, { props: { ...defaultProps(), playing: true } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playing: true } });
     await expect.element(page.getByLabelText("Pause", { exact: true })).toBeVisible();
   });
 });

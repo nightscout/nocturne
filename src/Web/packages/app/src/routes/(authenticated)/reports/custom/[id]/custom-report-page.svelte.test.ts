@@ -130,13 +130,13 @@ describe("saved custom report page", () => {
   it("says in the page's words why an image was refused", async () => {
     runResult = chartResult;
     image.refuse = "busy";
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await page.getByRole("button", { name: "Download PNG" }).click();
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The image renderer is busy. Try again.");
+      .toMatchTextContent("The image renderer is busy. Try again.");
   });
 
   it("saves a chart panel as the PNG the image renderer draws, sending the spec to run again and the panel's id", async () => {
@@ -154,7 +154,7 @@ describe("saved custom report page", () => {
       clicked.push(this.download);
     });
     try {
-      render(CustomReportPage, {});
+      await render(CustomReportPage, {});
 
       const download = page.getByRole("button", { name: "Download PNG" });
       await expect.element(download).toBeVisible();
@@ -172,7 +172,7 @@ describe("saved custom report page", () => {
   });
 
   it("runs the saved spec as saved, with Edit and one menu of the other actions", async () => {
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await expect.element(page.getByText("Readings: 4025.")).toBeVisible();
     expect(calls.runs).toEqual([{ spec: normalisedSpec }]);
@@ -187,7 +187,7 @@ describe("saved custom report page", () => {
     // As the API stores a report of 14 days: the report's range, and each panel's written out.
     const spec = { ...normalisedSpec, range: { hours: 336 } };
     saved = { ...saved, spec };
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
     await vi.waitFor(() => expect(calls.runs).toHaveLength(1));
 
     await page.getByRole("radio", { name: "7 days" }).click();
@@ -202,12 +202,12 @@ describe("saved custom report page", () => {
     });
     await expect
       .element(page.getByTestId("range-note"))
-      .toHaveTextContent("Nothing in the saved report changes.");
+      .toMatchTextContent("Nothing in the saved report changes.");
     expect(calls.updates).toEqual([]);
   });
 
   it("runs the report over two dates the reader picks, without changing what is saved", async () => {
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
     await vi.waitFor(() => expect(calls.runs).toHaveLength(1));
 
     await page.getByRole("button", { name: /^Dates to show/ }).click();
@@ -230,7 +230,7 @@ describe("saved custom report page", () => {
   });
 
   it("renames, copies the link and deletes after the reader confirms", async () => {
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await page.getByTestId("report-actions").click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -254,7 +254,7 @@ describe("saved custom report page", () => {
 
   it("offers no Rename or Delete when the API says the reader cannot change the report", async () => {
     saved = { ...saved, canEdit: false };
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await page.getByTestId("report-actions").click();
     await expect.element(page.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
@@ -265,7 +265,7 @@ describe("saved custom report page", () => {
 
   it("on a handed-off session runs the report and offers a sign-in in place of Edit, Rename and Delete", async () => {
     pageState.data = { ...MEMBER, isHandedOffSession: true };
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await expect
       .element(page.getByText("Sign in again to change, copy, or delete this report."))
@@ -286,7 +286,7 @@ describe("saved custom report page", () => {
       errors: [{ path: "version", message: "0 is not a supported version. Send the number 1." }],
       canEdit: true,
     };
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await expect
       .element(page.getByText("0 is not a supported version. Send the number 1."))
@@ -313,7 +313,7 @@ describe("saved custom report page", () => {
         state: { title: "x" },
       })
     );
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await renameTo("Lunches");
 
@@ -333,19 +333,19 @@ describe("saved custom report page", () => {
   it("says a rename was refused when the report changed elsewhere, and renames it after a confirm", async () => {
     saved = { ...saved, updatedAt: "2026-11-16T01:00:00Z" };
     savedElsewhere = { ...saved, name: "Their name", updatedAt: "2026-11-16T02:00:00Z" };
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await renameTo("Lunches");
 
     await expect
       .element(page.getByTestId("rename-conflict"))
-      .toHaveTextContent('Its name is now "Their name"');
+      .toMatchTextContent('Its name is now "Their name"');
     await expect.element(page.getByLabelText("Name")).toHaveValue("Lunches");
     await page.getByRole("button", { name: "Rename it" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect
       .element(dialog)
-      .toHaveTextContent('The name "Lunches" replaces the name "Their name"');
+      .toMatchTextContent('The name "Lunches" replaces the name "Their name"');
     await dialog.getByRole("button", { name: "Replace", exact: true }).click();
 
     await vi.waitFor(() => expect(calls.updates).toHaveLength(2));
@@ -356,14 +356,14 @@ describe("saved custom report page", () => {
   it("clears the draft of a report that no longer exists", async () => {
     deleted = true;
     localStorage.setItem(DRAFT_KEY, "{}");
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
 
     await vi.waitFor(() => expect(localStorage.getItem(DRAFT_KEY)).toBeNull());
   });
 
   it("does not run two dates while the patient's zone loads", async () => {
     zone = () => createQueryResource(() => new Promise(() => {}));
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
     await vi.waitFor(() => expect(calls.runs).toHaveLength(1));
 
     await pickDates();
@@ -374,14 +374,14 @@ describe("saved custom report page", () => {
 
   it("says it could not read the patient's zone, and runs the saved range rather than the dates in UTC", async () => {
     zone = () => remoteQueryError({ status: 500, body: { message: "down" } });
-    render(CustomReportPage, {});
+    await render(CustomReportPage, {});
     await vi.waitFor(() => expect(calls.runs).toHaveLength(1));
 
     await pickDates();
 
     await expect
       .element(page.getByTestId("zone-failed"))
-      .toHaveTextContent("could not read the patient's time zone");
+      .toMatchTextContent("could not read the patient's time zone");
     expect(
       calls.runs.every((r) => !("from" in ((r as { spec: { range?: object } }).spec.range ?? {})))
     ).toBe(true);

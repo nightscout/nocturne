@@ -17,7 +17,7 @@ function carbGlyphs(container: HTMLElement): SVGPolygonElement[] {
 describe("IobCobTrack IOB area", () => {
   it("draws a negative IOB series below the zero line", async () => {
     const iobData = [0, 30, 60, 90, 120, 150, 180].map((m) => ({ time: minutes(m), value: -1 }));
-    const { container } = render(Harness, { iobData, minIob: -2, maxIob: 2 });
+    const { container } = await render(Harness, { iobData, minIob: -2, maxIob: 2 });
 
     // The IOB track is the bottom 18% of the 300px chart, so its zero line sits halfway down it.
     const trackTop = 300 * (1 - 0.18);
@@ -40,7 +40,7 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   const bolus = { time: minutes(60), insulin: 2, treatmentId: "bolus1" };
 
   it("draws the bolus and carb markers and no IOB or COB path when the COB range is empty too", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       minIob: 0,
       maxIob: 0,
       maxCob: 0,
@@ -57,7 +57,7 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   });
 
   it("draws the COB path and no IOB path when only the COB range is not empty", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       minIob: 0,
       maxIob: 0,
       maxCob: 30,
@@ -70,7 +70,7 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   });
 
   it("draws COB above the IOB maximum inside the lane", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       minIob: 0,
       maxIob: 1,
       maxCob: 60,
@@ -87,7 +87,7 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   });
 
   it("draws no lane when there are no markers and both ranges are empty", async () => {
-    const { container } = render(Harness, { minIob: 0, maxIob: 0, maxCob: 0 });
+    const { container } = await render(Harness, { minIob: 0, maxIob: 0, maxCob: 0 });
 
     await new Promise((r) => setTimeout(r, 50));
     expect(container.textContent).not.toContain("IOB/COB");
@@ -97,14 +97,14 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
 
 describe("IobCobTrack carb markers", () => {
   it("renders a meal and its offset marker that share one treatmentId", async () => {
-    const { container } = render(Harness, { carbMarkers: [meal, offset] });
+    const { container } = await render(Harness, { carbMarkers: [meal, offset] });
 
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(2));
   });
 
   it("opens the parent meal when the offset marker is clicked", async () => {
     const onMarkerClick = vi.fn();
-    const { container } = render(Harness, { carbMarkers: [meal, offset], onMarkerClick });
+    const { container } = await render(Harness, { carbMarkers: [meal, offset], onMarkerClick });
 
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(2));
     carbGlyphs(container)[1].parentElement!.dispatchEvent(
@@ -115,7 +115,7 @@ describe("IobCobTrack carb markers", () => {
   });
 
   it("renders every carb marker that has no treatmentId", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       carbMarkers: [
         { time: minutes(60), carbs: 10 },
         { time: minutes(60), carbs: 20 },
@@ -133,7 +133,7 @@ describe("IobCobTrack meal names", () => {
       .filter((t) => t && !/^\d+g$/.test(t));
 
   it("words a marker's meal period when it has no food name", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       carbMarkers: [{ ...meal, mealPeriod: MealPeriod.LateNight }],
     });
 
@@ -141,7 +141,7 @@ describe("IobCobTrack meal names", () => {
   });
 
   it("draws the food name in place of the meal period", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       carbMarkers: [{ ...meal, label: "Porridge", mealPeriod: MealPeriod.Breakfast }],
     });
 
@@ -150,7 +150,7 @@ describe("IobCobTrack meal names", () => {
   });
 
   it("draws no name for a marker with neither", async () => {
-    const { container } = render(Harness, { carbMarkers: [meal] });
+    const { container } = await render(Harness, { carbMarkers: [meal] });
 
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(1));
     expect(names(container).filter((t) => !/^\d+(\.\d+)?$|^IOB\/COB$/.test(t!))).toEqual([]);
@@ -171,7 +171,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
     Array.from(container.querySelectorAll("text")).map((t) => t.textContent?.trim());
 
   it("draws a meal's carbs and bolus as the two halves of one pie", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
       carbMarkers: [{ time: minutes(60), carbs: 40, treatmentId: "meal1" }],
@@ -192,7 +192,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
   });
 
   it("outlines the missing half of an entry with only one of the two", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
       carbMarkers: [{ time: minutes(30), carbs: 12, treatmentId: "snack" }],
@@ -207,7 +207,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
   });
 
   it("pins an entry to the reading nearest its time", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
       carbMarkers: [{ time: minutes(64), carbs: 20, treatmentId: "meal2" }],
@@ -222,7 +222,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
 
   it("opens the entry when its pie is clicked", async () => {
     const onMarkerClick = vi.fn();
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
       bolusMarkers: [{ time: minutes(120), insulin: 1, treatmentId: "bolus1" }],
@@ -238,7 +238,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
   });
 
   it("draws no IOB/COB track", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
       iobData: [0, 60, 120].map((m) => ({ time: minutes(m), value: 1 })),

@@ -21,14 +21,14 @@ const add = () => page.getByText(/add a place such as Telegram, WhatsApp\s+or\s+
 
 describe("OpenOnlyWarning", () => {
   it("tells a reader who can change the rule what to add", async () => {
-    render(OpenOnlyWarning, { channels, canEdit: true });
+    await render(OpenOnlyWarning, { channels, canEdit: true });
 
     await expect.element(warning()).toBeVisible();
     await expect.element(add()).toBeVisible();
   });
 
   it("tells a reader who cannot change the rule only what is wrong", async () => {
-    render(OpenOnlyWarning, { channels, canEdit: false });
+    await render(OpenOnlyWarning, { channels, canEdit: false });
 
     await expect.element(warning()).toBeVisible();
     expect(add().elements()).toHaveLength(0);

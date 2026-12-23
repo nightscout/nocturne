@@ -112,6 +112,11 @@ public enum ConnectorSyncReason
     /// <summary>The requested date range is not valid.</summary>
     InvalidRange,
 
+    /// <summary>
+    /// A re-import corrected the stored records it read, but it stopped before it reached all of them.
+    /// </summary>
+    ReimportCutShort,
+
     /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
     GlookoInsulinHeld,
 

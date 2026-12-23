@@ -256,6 +256,23 @@ public class MetadataPublisherTests
     }
 
     [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenOneWouldBeADataExclusionWithNoEnd()
+    {
+        var open = new StateSpan { OriginalId = "open", Category = StateSpanCategory.DataExclusion };
+        var next = new StateSpan { OriginalId = "next" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(open, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DataExclusionWithoutEndException());
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([open, next], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue("a failed publish would hold the resume point at a span that is never stored");
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(next, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenARowOfAnotherSourceHoldsOne()
     {
         var held = new StateSpan { OriginalId = "held" };

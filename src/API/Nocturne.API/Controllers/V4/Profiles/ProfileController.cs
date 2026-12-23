@@ -114,12 +114,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSummary), StatusCodes.Status200OK)]
     public async Task<ActionResult<ProfileSummary>> GetProfileSummary(
+        [FromServices] IActiveProfileResolver activeProfiles,
+        [FromServices] TimeProvider time,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
         CancellationToken ct = default
     )
     {
-        var therapySettings = await _therapyRepo.GetAsync(
+        var therapySettings = (await _therapyRepo.GetAsync(
             null,
             null,
             null,
@@ -128,7 +130,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             0,
             true,
             ct
-        );
+        )).ToList();
         var basalSchedules = await _basalRepo.GetAsync(null, null, null, null, 1000, 0, true, ct);
         var carbRatioSchedules = await _carbRatioRepo.GetAsync(
             null,
@@ -163,6 +165,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
 
         var summary = new ProfileSummary
         {
+            // The resolver names an implicit "Default" when nothing is stored.
+            DefaultProfileName = therapySettings.Count == 0
+                ? null
+                : await activeProfiles.GetDefaultProfileNameAsync(time.GetUtcNow().ToUnixTimeMilliseconds(), ct),
             TherapySettings = therapySettings,
             BasalSchedules = basalSchedules,
             CarbRatioSchedules = carbRatioSchedules,

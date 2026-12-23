@@ -8,7 +8,7 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
 import {
   LoopStatus,
   type BasalPillData,
@@ -65,7 +65,7 @@ function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
     case undefined:
       return "APS";
     default:
-      return aidAlgorithmLabels[algorithm];
+      return aidAlgorithmLabels()[algorithm];
   }
 }
 

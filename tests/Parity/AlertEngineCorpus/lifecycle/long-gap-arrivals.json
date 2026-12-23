@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-arrivals",
+  "description": "a batch after 45 minutes offline fills the gap with the readings received within 30 minutes of being taken; after five hours the recent ones leave the start of the gap open; a hole between readings is a gap whatever comes after it",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:50:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:50:00Z",
+        "last_reading_at": "2026-01-05T12:50:00Z"
+      },
+      "arrivals": [
+        {
+          "at": "2026-01-05T12:45:00Z",
+          "received_at": "2026-01-05T12:50:00Z"
+        },
+        {
+          "at": "2026-01-05T12:10:00Z",
+          "received_at": "2026-01-05T12:50:00Z"
+        },
+        {
+          "at": "2026-01-05T12:20:00Z",
+          "received_at": "2026-01-05T12:50:00Z"
+        },
+        {
+          "at": "2026-01-05T12:35:00Z",
+          "received_at": "2026-01-05T12:50:00Z"
+        }
+      ]
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:50:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:50:00Z",
+        "last_reading_at": "2026-01-05T17:50:00Z"
+      },
+      "arrivals": [
+        {
+          "at": "2026-01-05T13:30:00Z",
+          "received_at": "2026-01-05T17:50:00Z"
+        },
+        {
+          "at": "2026-01-05T15:00:00Z",
+          "received_at": "2026-01-05T17:50:00Z"
+        },
+        {
+          "at": "2026-01-05T17:25:00Z",
+          "received_at": "2026-01-05T17:50:00Z"
+        },
+        {
+          "at": "2026-01-05T17:40:00Z",
+          "received_at": "2026-01-05T17:50:00Z"
+        }
+      ]
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T17:51:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:55:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:55:00Z",
+        "last_reading_at": "2026-01-05T17:55:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T18:50:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T18:50:00Z",
+        "last_reading_at": "2026-01-05T18:50:00Z"
+      },
+      "arrivals": [
+        {
+          "at": "2026-01-05T18:00:00Z",
+          "received_at": "2026-01-05T18:00:00Z"
+        },
+        {
+          "at": "2026-01-05T18:31:00Z",
+          "received_at": "2026-01-05T18:50:00Z"
+        },
+        {
+          "at": "2026-01-05T18:40:00Z",
+          "received_at": "2026-01-05T18:50:00Z"
+        }
+      ]
+    }
+  ]
+}

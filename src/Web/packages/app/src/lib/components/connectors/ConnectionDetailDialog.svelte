@@ -300,20 +300,29 @@
             </span>
           {/if}
         </div>
-        {#if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Stopped}
+        {#if
+          connection.direction === ConnectionDirection.Sends &&
+          connection.status === ConnectionStatus.Stopped
+        }
           <p class="text-sm text-muted-foreground">
-            No record arrived in the last {activeWithinMinutes} minutes. This connection sends glucose
-            or device status all the time. It is possible that it stopped.
+            No record arrived in the last {activeWithinMinutes} minutes. This connection sends
+            glucose or device status all the time. It is possible that it stopped.
           </p>
-        {:else if connection.direction === ConnectionDirection.Fetches && connection.status === ConnectionStatus.Stopped}
+        {:else if
+          connection.direction === ConnectionDirection.Fetches &&
+          connection.status === ConnectionStatus.Stopped
+        }
           <p class="text-sm text-muted-foreground">
             The sync works, but the source sends no glucose readings. Make sure that sharing is on
             in the app for your sensor.
           </p>
-        {:else if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Quiet}
+        {:else if
+          connection.direction === ConnectionDirection.Sends &&
+          connection.status === ConnectionStatus.Quiet
+        }
           <p class="text-sm text-muted-foreground">
-            No record arrived in the last {activeWithinMinutes} minutes. This connection sends only records
-            that come from time to time, such as treatments. This is normal.
+            No record arrived in the last {activeWithinMinutes} minutes. This connection sends only
+            records that come from time to time, such as treatments. This is normal.
           </p>
         {/if}
       </Dialog.Header>
@@ -461,9 +470,11 @@
                   {#if canRevoke(credential)}
                     {@const grantId = credential.grantId!}
                     <ConfirmDialog
-                      title={connection.kind === ConnectionKind.App
-                        ? "Revoke access"
-                        : "Revoke API token"}
+                      title={
+                        connection.kind === ConnectionKind.App
+                          ? "Revoke access"
+                          : "Revoke API token"
+                      }
                       confirmLabel="Revoke"
                       destructive
                       onConfirm={() => handleRevoke(grantId)}
@@ -485,8 +496,8 @@
                       {/snippet}
                       {#snippet description()}
                         {#if connection.kind === ConnectionKind.App}
-                          Revoke the access of {name} to your data? To give access again, authorize the
-                          app again.
+                          Revoke the access of {name} to your data? To give access again, authorize
+                          the app again.
                           {#if (credential.deviceCount ?? 0) > 0}
                             {plural(credential.deviceCount ?? 0, [
                               "Nocturne also removes its # paired device, and the device stops receiving alerts.",
@@ -508,9 +519,7 @@
 
         {#if connection.direction !== ConnectionDirection.NoRecords}
           <section class="space-y-2">
-            <h3 class="text-sm font-semibold">
-              Records in the last {windowDays} days
-            </h3>
+            <h3 class="text-sm font-semibold">Records in the last {windowDays} days</h3>
             {#if recordCounts.length === 0}
               <p class="text-sm text-muted-foreground">No records</p>
             {:else}
@@ -531,7 +540,9 @@
                 </Collapsible.Trigger>
                 <Collapsible.Content>
                   <ul class="mt-2 divide-y border-y">
-                    {#each streams as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)}
+                    {#each
+                      streams as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
+                    }
                       {@const streamName = connectionStreamName(stream)}
                       <li class="flex items-start gap-3 py-3">
                         <div class="min-w-0 flex-1 space-y-0.5">
@@ -593,7 +604,12 @@
                 Configure
               </Button>
             {/if}
-            {#if canSetUp && supportsManualSync && connection.direction === ConnectionDirection.Fetches && connection.status !== ConnectionStatus.Disabled}
+            {#if
+              canSetUp &&
+              supportsManualSync &&
+              connection.direction === ConnectionDirection.Fetches &&
+              connection.status !== ConnectionStatus.Disabled
+            }
               <Button
                 variant="outline"
                 size="sm"

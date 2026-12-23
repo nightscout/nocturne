@@ -6,7 +6,7 @@ on:
   # Without a branch filter: when a stacked pull request's base is merged, GitHub retargets it to main
   # and starts no run, so it would never get the checks.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -14,9 +14,10 @@ on:
 
 # A pull request's new push cancels its previous run. On main a run that has started always
 # finishes, since in a burst of merges cancelling would let none finish, and a newer push replaces
-# the one that waits. The weekly run has its own group, so no push replaces it.
+# the one that waits. The weekly run has its own group, so no push replaces it. A draft's group is
+# explained in tests.yml.
 concurrency:
-  group: codeql-${{ github.event_name }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}
+  group: codeql-${{ github.event_name }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}

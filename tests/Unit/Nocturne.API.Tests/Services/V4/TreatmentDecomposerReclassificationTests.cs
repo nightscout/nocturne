@@ -647,7 +647,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             batch.Add(RetypedNote("new-note"));
 
         using (NightscoutPull.Begin())
-        using (EchoedTreatments.Open(leftOut ? ["meal-keyed"] : []))
+        using (LeftOutTreatments.Open(leftOut ? [InsulinAlone("meal-keyed")] : [], unchanged: [], unwritten: []))
             await decomposer.DecomposeBatchAsync(batch, WriteOrigin.Live);
 
         calls.Names.Count(n => n == nameof(ICarbIntakeRepository.GetGroupCarbsAsync)).Should().Be(retypesCopy ? 1 : 0);
@@ -656,6 +656,79 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.ChangeTracker.Clear();
         (await _context.CarbIntakes.AsNoTracking().Select(c => c.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(retypesCopy ? ["meal-keyed-carbs"] : new[] { "meal-keyed-carbs", "retyped" });
+    }
+
+    /// <summary>
+    /// A treatment left out of the batch keeps the records it still describes, and no more: one re-typed to what stores
+    /// nothing of the dose, or invalidated, says nothing of it. One the source has not changed keeps the record whole,
+    /// since an edit made in Nocturne may have made it what the treatment does not describe.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Correction Bolus", null, true)]
+    [InlineData(false, "Correction Bolus", false, false)]
+    [InlineData(false, "Unknown Event", null, false)]
+    [InlineData(true, "Unknown Event", null, true)]
+    [InlineData(true, "Correction Bolus", false, false)]
+    public async Task A_treatment_left_out_keeps_only_the_dose_it_still_describes(
+        bool unchanged, string eventType, bool? isValid, bool stays)
+    {
+        await DecomposeAsync(Dose("retyped", "aaps"));
+        await DecomposeAsync(Dose("other", "loop"));
+        var other = await BolusIdAsync("other");
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), other);
+        var leftOut = Dose("other", "loop");
+        (leftOut.EventType, leftOut.IsValid) = (eventType, isValid);
+        if (eventType == "Unknown Event")
+            leftOut.Insulin = null;
+
+        using (LeftOutTreatments.Open(echoes: [], unchanged ? [leftOut] : [], unchanged ? [] : [leftOut]))
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().Select(b => b.Id).ToListAsync()).Should().Equal(stays ? new[] { other } : []);
+    }
+
+    /// <summary>
+    /// Another source's carbs, stored apart from their bolus, are not written again, so their document may say they are
+    /// gone while they are stored.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(25, true)]
+    public async Task Meal_carbs_keyed_apart_stay_only_when_their_document_left_out_still_has_carbs(double served, bool stay)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        using (LeftOutTreatments.Open(echoes: [], unchanged: [], [Carbs("meal-keyed-carbs", "import", grams: served)]))
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(stay ? 1 : 0);
+    }
+
+    /// <summary>What a pull left out is read from the tables the batch deletes from, once each, however much it is.</summary>
+    [Fact]
+    public async Task What_was_left_out_costs_one_read_of_each_table_the_batch_deletes_from()
+    {
+        await RetypeStatementsAsync("first", leftOut: 0);
+        var none = await RetypeStatementsAsync("none", leftOut: 0);
+        var one = await RetypeStatementsAsync("one", leftOut: 1);
+        var many = await RetypeStatementsAsync("many", leftOut: 30);
+
+        one.Should().Be(none + 1);
+        many.Should().Be(one);
+    }
+
+    private async Task<int> RetypeStatementsAsync(string id, int leftOut)
+    {
+        await DecomposeAsync(Dose(id, "aaps"));
+        _context.ChangeTracker.Clear();
+        _statements.Clear();
+
+        using (LeftOutTreatments.Open(echoes: [], unchanged: [], Enumerable.Range(0, leftOut).Select(i => Dose($"left-out-{i}", "loop"))))
+            await Decomposer().DecomposeBatchAsync([RetypedNote(id)], WriteOrigin.Live);
+
+        return _statements.All.Count;
     }
 
     /// <summary>

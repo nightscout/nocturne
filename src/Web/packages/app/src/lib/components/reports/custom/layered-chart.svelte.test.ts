@@ -89,7 +89,7 @@ const goalStepsPanel = {
 
 describe("a layered chart on the page", () => {
   it("draws a goal as dashed steps, and a reached step as a filled mark with its date", async () => {
-    render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
+    await render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
 
     const svg = page.getByTestId("report-layered-chart").element();
     await expect
@@ -103,7 +103,7 @@ describe("a layered chart on the page", () => {
 
   it("with a horizon, runs the axis on past the range, marks now, shades the time after it and runs the open step on", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -139,7 +139,7 @@ describe("a layered chart on the page", () => {
 
   it("names a time before now inside the range, with its words clear of the word at now", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -169,7 +169,7 @@ describe("a layered chart on the page", () => {
 
   it("names a time just after now with its words clear of the word at now", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -194,7 +194,7 @@ describe("a layered chart on the page", () => {
 
   it("starts the words of a time near the left edge at its rule, so they are not cut off", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -222,7 +222,11 @@ describe("a layered chart on the page", () => {
   it("draws a layer the host names in the colour the host gives, or in the chart's ink, and leaves the others", async () => {
     const both = structuredClone(goalStepsPanel);
     both.tracks[0].layers.push({ ...structuredClone(both.tracks[0].layers[0]), id: "l2" });
-    const view = render(LayeredChart, { panel: panelOf(both), format, layerColors: { l1: null } });
+    const view = await render(LayeredChart, {
+      panel: panelOf(both),
+      format,
+      layerColors: { l1: null },
+    });
 
     const strokes = () =>
       [
@@ -246,7 +250,7 @@ describe("a layered chart on the page", () => {
 
   it("names a time after the end of the axis at the axis's end, with no rule", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -271,7 +275,7 @@ describe("a layered chart on the page", () => {
 
   it("names no time before the axis starts", async () => {
     const now = goalFrom + 30 * day;
-    render(LayeredChart, {
+    await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
       format,
       horizon: {
@@ -289,7 +293,7 @@ describe("a layered chart on the page", () => {
   });
 
   it("draws no horizon without one", async () => {
-    render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
+    await render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
 
     const svg = page.getByTestId("report-layered-chart").element();
     await expect
@@ -299,7 +303,7 @@ describe("a layered chart on the page", () => {
   });
 
   it("draws every track, the marks of each layer and the axes of both sides, with a key of the layers", async () => {
-    render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
+    await render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
 
     const chart = page.getByTestId("report-layered-chart");
     await expect.element(chart).toHaveAttribute("data-tracks", "4");
@@ -311,11 +315,11 @@ describe("a layered chart on the page", () => {
     expect(svg.querySelectorAll('[data-testid="report-layer-band"]').length).toBe(1);
     expect(svg.querySelectorAll('[data-testid="report-layer-span"]').length).toBe(2);
     expect(svg.textContent).toContain("40");
-    await expect.element(page.getByTestId("report-legend")).toHaveTextContent("COB (g)");
+    await expect.element(page.getByTestId("report-legend")).toMatchTextContent("COB (g)");
   });
 
   it("marks a glucose axis at the glucose limits only, and the other axes at even steps", async () => {
-    render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
+    await render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
 
     const svg = page.getByTestId("report-layered-chart").element();
     await expect
@@ -334,7 +338,7 @@ describe("a layered chart on the page", () => {
   });
 
   it("marks the glucose limits on a band side whose edges are not glucose-scaled, as the AGP's is", async () => {
-    render(LayeredChart, { panel: panelOf(bandsPanel), format });
+    await render(LayeredChart, { panel: panelOf(bandsPanel), format });
 
     const svg = page.getByTestId("report-layered-chart").element();
     await expect
@@ -380,7 +384,7 @@ describe("a layered chart on the page", () => {
         },
       ],
     };
-    render(LayeredChart, { panel: panelOf(withChange), format });
+    await render(LayeredChart, { panel: panelOf(withChange), format });
 
     const svg = page.getByTestId("report-layered-chart").element();
     await expect
@@ -393,7 +397,7 @@ describe("a layered chart on the page", () => {
   });
 
   it("lists each layer's row at the slot under the pointer in one tooltip", async () => {
-    render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
+    await render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
     const chart = page.getByTestId("report-layered-chart");
     await expect.element(chart).toBeVisible();
 
@@ -420,9 +424,9 @@ describe("a layered chart on the page", () => {
   });
 
   it("names the axis of a scatter under it", async () => {
-    render(LayeredChart, { panel: panelOf(scatterPanel), format });
+    await render(LayeredChart, { panel: panelOf(scatterPanel), format });
 
-    await expect.element(page.getByTestId("report-x-caption")).toHaveTextContent("IOB (U)");
+    await expect.element(page.getByTestId("report-x-caption")).toMatchTextContent("IOB (U)");
     await expect
       .poll(
         () =>
@@ -436,7 +440,7 @@ describe("a layered chart on the page", () => {
 
   it("takes the arrow keys as an application, and ends the reading on Escape without closing what holds it", async () => {
     const keysHint = "Use the left and right arrow keys to read the values.";
-    render(LayeredChart, { panel: panelOf(glucoseChartPanel), format, keysHint });
+    await render(LayeredChart, { panel: panelOf(glucoseChartPanel), format, keysHint });
     const chart = page.getByRole("application");
     await expect.element(chart).toHaveAccessibleDescription(keysHint);
 

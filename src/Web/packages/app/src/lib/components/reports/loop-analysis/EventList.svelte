@@ -93,9 +93,11 @@
     <Button variant="ghost" size="xs" onclick={() => sortBy(key)}>
       {label}
       {#if sortKey === key}
-        {#if descending}<ArrowDown class="size-3 print:hidden" />{:else}<ArrowUp
-            class="size-3 print:hidden"
-          />{/if}
+        {#if descending}
+          <ArrowDown class="size-3 print:hidden" />
+        {:else}
+          <ArrowUp class="size-3 print:hidden" />
+        {/if}
       {/if}
     </Button>
   </th>
@@ -115,8 +117,9 @@
         {#each columns as metric (metric.key)}
           {@render header(metric.key, metric.label, "text-right")}
         {/each}
-        {#if showBelowRange}<th scope="col" class="px-2 py-2 text-right font-medium">Below range</th
-          >{/if}
+        {#if showBelowRange}
+          <th scope="col" class="px-2 py-2 text-right font-medium">Below range</th>
+        {/if}
         <th scope="col" class="px-2 py-2"><span class="sr-only">Open in day in review</span></th>
       </tr>
     </thead>
@@ -139,9 +142,9 @@
             <td class="px-2 py-1.5 text-right">{event.grams != null ? `${event.grams} g` : "–"}</td>
           {/if}
           {#each columns as metric (metric.key)}
-            <td class="px-2 py-1.5 text-right"
-              >{formatMetric(metric.kind, event.metrics?.[metric.key])}</td
-            >
+            <td class="px-2 py-1.5 text-right">
+              {formatMetric(metric.kind, event.metrics?.[metric.key])}
+            </td>
           {/each}
           {#if showBelowRange}
             {@const below = event.metrics?.wentBelowRange}
@@ -164,7 +167,7 @@
   </table>
 </div>
 {#if sorted.length > shown}
-  <Button variant="outline" size="sm" class="print:hidden" onclick={() => (shown = sorted.length)}
-    >Show all {plural(sorted.length, ["# event", "# events"])}</Button
-  >
+  <Button variant="outline" size="sm" class="print:hidden" onclick={() => (shown = sorted.length)}>
+    Show all {plural(sorted.length, ["# event", "# events"])}
+  </Button>
 {/if}

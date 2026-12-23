@@ -206,7 +206,7 @@
           <div class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4">
             <div class="flex items-center gap-2 text-success">
               <CheckCircle class="h-5 w-5" />
-              <span class="font-medium"> Configuration deleted successfully </span>
+              <span class="font-medium">Configuration deleted successfully</span>
             </div>
             <p class="text-sm text-success mt-1">Redirecting...</p>
           </div>
@@ -263,9 +263,7 @@
               <li>{dataTypeCount(key, count)}</li>
             {/each}
           </ul>
-          <p class="text-sm font-medium mt-2">
-            Total: {formatNumber(dataSummary.total)} records
-          </p>
+          <p class="text-sm font-medium mt-2">Total: {formatNumber(dataSummary.total)} records</p>
         </div>
       {/if}
     {/snippet}

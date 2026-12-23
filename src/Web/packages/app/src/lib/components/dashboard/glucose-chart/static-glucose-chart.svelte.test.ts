@@ -35,7 +35,7 @@ describe("@nocturne/charts GlucoseChart", () => {
       carbMarkers: [{ time: start + 2 * HOUR, carbs: 40, treatmentId: "c1" }],
     });
 
-    const { container } = render(GlucoseChart, {
+    const { container } = await render(GlucoseChart, {
       data,
       xDomain: { from: new Date(start), to: new Date(start + 3 * HOUR) },
       glucoseUnits: "mg/dl",
@@ -54,7 +54,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   it("leaves the legend out when showLegend is false", async () => {
-    render(GlucoseChart, {
+    await render(GlucoseChart, {
       data: transformChartData({
         maxBasalRate: 0,
         maxIob: 0,
@@ -76,7 +76,7 @@ describe("@nocturne/charts GlucoseChart", () => {
 
   it("reports where a reading draws, inside the plot's padding", async () => {
     let toPixel: ((time: Date, mgdl: number) => { x: number; y: number }) | undefined;
-    render(GlucoseChart, {
+    await render(GlucoseChart, {
       data: transformChartData({
         maxBasalRate: 0,
         maxIob: 0,
@@ -103,7 +103,7 @@ describe("@nocturne/charts GlucoseChart", () => {
     sgv: 100 + i * 5,
   }));
 
-  function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>) {
+  async function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>) {
     const data = transformChartData({
       maxBasalRate: 0,
       maxIob: 0,
@@ -132,7 +132,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   const highestTick = (container: HTMLElement) => Math.max(...glucoseTicks(container));
 
   it("draws the plot and its axis for a window with no readings", async () => {
-    const { container } = drawn({
+    const { container } = await drawn({
       glucoseData: [],
       carbMarkers: [{ time: start + HOUR / 2, carbs: 40, treatmentId: "c1" }],
     });
@@ -161,7 +161,7 @@ describe("@nocturne/charts GlucoseChart", () => {
       format: { locale: "en-US", hour12: true },
       heightClass: "h-[400px] w-[600px]",
     };
-    const { container, rerender } = render(GlucoseChart, props);
+    const { container, rerender } = await render(GlucoseChart, props);
     await expect.poll(() => highestTick(container)).toBe(250);
 
     await rerender({ brushDomain: [at(-270), at(-210)] });
@@ -202,7 +202,7 @@ describe("@nocturne/charts GlucoseChart", () => {
       predictionData,
       predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Main },
     };
-    const { container, rerender } = render(GlucoseChart, props);
+    const { container, rerender } = await render(GlucoseChart, props);
     const forecastLines = () => container.querySelectorAll("path.stroke-pred-main");
     await expect.poll(() => highestTick(container)).toBe(400);
     await expect.poll(forecastLines).toHaveLength(1);
@@ -221,7 +221,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   it("leaves out the part of a longer curve that the cone does not reach", async () => {
     const points = (...values: number[]) =>
       values.map((value, i) => ({ timestamp: start + HOUR / 2 + i * 5 * 60 * 1000, value }));
-    const { container } = render(GlucoseChart, {
+    const { container } = await render(GlucoseChart, {
       data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, glucoseData }),
       xDomain: { from: new Date(start), to: new Date(start + HOUR) },
       glucoseUnits: "mg/dl",
@@ -252,7 +252,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   it("draws the glucose lane from the readings alone", async () => {
-    const { container } = drawn({});
+    const { container } = await drawn({});
 
     await expect
       .poll(() => container.querySelector('[data-testid="glucose-plot"] svg'))
@@ -265,7 +265,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   };
 
   it("draws no basal or IOB lane for the empty ranges a reader without treatments.read is sent", async () => {
-    const { container } = drawn(lanes);
+    const { container } = await drawn(lanes);
 
     await expect
       .poll(() => container.querySelector('[data-testid="glucose-plot"] svg'))
@@ -276,7 +276,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   it("draws the basal and IOB lanes for ranges the server sent", async () => {
-    const { container } = drawn({
+    const { container } = await drawn({
       ...lanes,
       maxBasalRate: 1.5,
       maxIob: 2,

@@ -42,8 +42,8 @@ const FALLBACKS = [
 const checkbox = (name: string) => page.getByRole("checkbox", { name });
 const submit = () => page.getByRole("button", { name: "Create trackers" });
 
-function open(initialKind?: LegacyConsumableKind, onCreated = vi.fn()) {
-  render(CreateTrackersFromLegacyDialog, {
+async function open(initialKind?: LegacyConsumableKind, onCreated = vi.fn()) {
+  await render(CreateTrackersFromLegacyDialog, {
     open: true,
     fallbacks: FALLBACKS,
     initialKind,
@@ -59,7 +59,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
   });
 
   it("lists every uncovered kind with the clicked one selected", async () => {
-    open(LegacyConsumableKind.Site);
+    await open(LegacyConsumableKind.Site);
 
     await expect.element(checkbox("Infusion site")).toBeChecked();
     await expect.element(checkbox("Sensor")).not.toBeChecked();
@@ -76,7 +76,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
       instances: [],
       failedKinds: [],
     });
-    const onCreated = open(LegacyConsumableKind.Site);
+    const onCreated = await open(LegacyConsumableKind.Site);
 
     await checkbox("Sensor").click();
     await submit().click();
@@ -96,7 +96,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
       instances: [],
       failedKinds: [LegacyConsumableKind.PumpBattery],
     });
-    open(LegacyConsumableKind.Site);
+    await open(LegacyConsumableKind.Site);
 
     await checkbox("Pump battery").click();
     await submit().click();
@@ -111,7 +111,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
       status: 403,
       body: { message: "Creating trackers needs alerts.readwrite." },
     });
-    const onCreated = open(LegacyConsumableKind.Site);
+    const onCreated = await open(LegacyConsumableKind.Site);
 
     await submit().click();
 
@@ -121,7 +121,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
   });
 
   it("does not submit with nothing selected", async () => {
-    open();
+    await open();
 
     await expect.element(submit()).toBeDisabled();
   });
@@ -132,7 +132,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
       instances: [],
       failedKinds: [],
     });
-    open(LegacyConsumableKind.Site);
+    await open(LegacyConsumableKind.Site);
 
     await submit().click();
     await page.getByRole("button", { name: "Done" }).click();
@@ -146,7 +146,7 @@ describe("CreateTrackersFromLegacyDialog", () => {
       instances: [],
       failedKinds: [LegacyConsumableKind.Site],
     });
-    open(LegacyConsumableKind.Site);
+    await open(LegacyConsumableKind.Site);
 
     await submit().click();
     await page.getByRole("button", { name: "Done" }).click();

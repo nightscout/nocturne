@@ -25,6 +25,9 @@ pub struct ActiveAlertSnapshot {
     pub state: String,
     pub triggered_at: DateTime<Utc>,
     pub acknowledged_at: Option<DateTime<Utc>>,
+    /// When a long gap ended its last acknowledgement (engine-semantics.md
+    /// §6.5.8); absent when none did.
+    pub unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +126,9 @@ pub struct SensorContext {
     pub last_aps_enacted_at: Option<DateTime<Utc>>,
     pub pump_battery_percent: Option<Decimal>,
     pub active_temp_basal: Option<TempBasalSnapshot>,
+    /// With no `active_temp_basal`: the host does not know what runs, so its
+    /// absence is no answer.
+    pub active_temp_basal_unknown: bool,
     pub uploader_battery_percent: Option<Decimal>,
     /// The CGM transmitter's latest reported readings, unscaled; each `None`
     /// until an uploader reports it.
@@ -308,6 +314,8 @@ struct WireContext {
     #[serde(default)]
     active_temp_basal: Option<WireTempBasal>,
     #[serde(default)]
+    active_temp_basal_unknown: Option<bool>,
+    #[serde(default)]
     uploader_battery_percent: Option<Number>,
     #[serde(default)]
     transmitter_voltage_a: Option<Number>,
@@ -445,6 +453,8 @@ struct WireAlert {
     triggered_at: DateTime<Utc>,
     #[serde(default)]
     acknowledged_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -566,6 +576,10 @@ impl SensorContext {
                     state: a.state,
                     triggered_at: check_timestamp(a.triggered_at, "active_alerts.triggered_at")?,
                     acknowledged_at: opt_ts(a.acknowledged_at, "active_alerts.acknowledged_at")?,
+                    unacknowledged_since: opt_ts(
+                        a.unacknowledged_since,
+                        "active_alerts.unacknowledged_since",
+                    )?,
                 },
             );
         }
@@ -646,6 +660,7 @@ impl SensorContext {
                     })
                 })
                 .transpose()?,
+            active_temp_basal_unknown: w.active_temp_basal_unknown.unwrap_or(false),
             uploader_battery_percent: opt_dec(
                 w.uploader_battery_percent.as_ref(),
                 "uploader_battery_percent",

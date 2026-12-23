@@ -58,7 +58,12 @@
   import "../../styles/coach-theme-overrides.css";
   import { createCoachMarkAdapter } from "#lib/coach-marks/adapter.js";
   import { createCoachRouter } from "#lib/coach-marks/router.js";
-  import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
+  import {
+    GLUCOSE_READ_GATE,
+    ONBOARDING_CORE_GATE,
+    coachAudience,
+    sequences,
+  } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
@@ -285,7 +290,10 @@
   labels={coachLabels()}
   {sequences}
   {audience}
-  gates={{ [ONBOARDING_CORE_GATE]: data.onboardingComplete }}
+  gates={{
+    [ONBOARDING_CORE_GATE]: data.onboardingComplete,
+    [GLUCOSE_READ_GATE]: satisfiesScope(data.effectivePermissions, "glucose.read"),
+  }}
   router={coachRouter}
 >
   <CoachParamHandler />
@@ -393,7 +401,8 @@
                 <p class="text-destructive">{message}</p>
                 {#if stack}
                   <pre
-                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground"
+                    >{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

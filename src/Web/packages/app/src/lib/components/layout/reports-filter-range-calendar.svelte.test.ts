@@ -13,7 +13,7 @@ describe("reports filter RangeCalendar", () => {
   it("mounts with a selected range without throwing 'Unknown date type'", async () => {
     const end = today(getLocalTimeZone());
     const start = end.subtract({ days: 6 });
-    render(RangeCalendar, { value: { start, end } });
+    await render(RangeCalendar, { value: { start, end } });
     await expect.element(page.getByRole("grid").first()).toBeVisible();
   });
 });

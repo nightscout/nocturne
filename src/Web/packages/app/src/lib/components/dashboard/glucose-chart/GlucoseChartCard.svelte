@@ -34,6 +34,7 @@
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
   import ZoomIndicator from "./ZoomIndicator.svelte";
+  import type { ChartDataEngineOptions } from "./engine/chart-data-engine.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
@@ -54,6 +55,8 @@
     /** Whether `initialChartData` is still on its way behind the page. */
     initialDataPending?: boolean;
     initialWindowStart?: number;
+    /** Reads the chart's window, for a page that may hold its answer already. */
+    readChartData?: ChartDataEngineOptions["readChartData"];
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -83,6 +86,7 @@
     initialChartData,
     initialDataPending = false,
     initialWindowStart,
+    readChartData,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -173,6 +177,9 @@
     },
     get initialWindowStart() {
       return initialWindowStart;
+    },
+    get readChartData() {
+      return readChartData;
     },
     get externalPredictionData() {
       return externalPredictionData;
@@ -473,8 +480,9 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalRate != null}
-      hasTreatmentContext={inspection.context.nearbyBolus != null ||
-        inspection.context.nearbyCarbs != null}
+      hasTreatmentContext={
+        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
+      }
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -501,8 +509,9 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasTreatmentContext={inspection.context.nearbyBolus != null ||
-        inspection.context.nearbyCarbs != null}
+      hasTreatmentContext={
+        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
+      }
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}

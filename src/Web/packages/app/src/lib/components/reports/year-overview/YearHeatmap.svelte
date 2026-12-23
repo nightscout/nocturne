@@ -166,9 +166,9 @@
     <h2 class="text-xl font-bold tabular-nums">{year}</h2>
     {#if failed}
       <span class="text-sm text-destructive">Some year data could not be loaded.</span>
-      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}
-        >Retry {year}</Button
-      >
+      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}>
+        Retry {year}
+      </Button>
     {/if}
     {#if isYearLoading}
       <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
@@ -354,9 +354,7 @@
                           >
                             {bgText(d.averageGlucoseMgdl, units)}
                           </span>
-                          <span class="text-muted-foreground">
-                            avg {unitLabel}
-                          </span>
+                          <span class="text-muted-foreground">avg {unitLabel}</span>
                         </div>
                       {/if}
 
@@ -366,13 +364,13 @@
                           {#if d.totalDailyDose != null}
                             <div class="text-2xs font-medium text-muted-foreground">Insulin</div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground"> Bolus </span>
+                              <span class="text-muted-foreground">Bolus</span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBolusUnits)}
                               </span>
                             </div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground"> Basal </span>
+                              <span class="text-muted-foreground">Basal</span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBasalUnits)}
                               </span>
@@ -380,7 +378,7 @@
                             <div
                               class="flex justify-between gap-4 border-t border-border/30 pt-0.5"
                             >
-                              <span class="text-muted-foreground"> TDD </span>
+                              <span class="text-muted-foreground">TDD</span>
                               <span class="font-semibold tabular-nums">
                                 {formatUnits(d.totalDailyDose)}
                               </span>
@@ -392,7 +390,7 @@
                                 ? 'border-t border-border/30 pt-0.5'
                                 : ''}"
                             >
-                              <span class="text-muted-foreground"> Carbs </span>
+                              <span class="text-muted-foreground">Carbs</span>
                               <span class="font-medium tabular-nums">
                                 {d.totalCarbs.toFixed(0)}g
                               </span>

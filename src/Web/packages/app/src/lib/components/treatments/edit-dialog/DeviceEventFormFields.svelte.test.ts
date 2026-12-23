@@ -6,7 +6,7 @@ import DeviceEventFormFields from "./DeviceEventFormFields.svelte";
 
 describe("DeviceEventFormFields", () => {
   it("says why an event of an unknown type cannot change, and locks its fields", async () => {
-    render(DeviceEventFormFields, {
+    await render(DeviceEventFormFields, {
       form: { eventType: DeviceEventType.Unknown, notes: "kept" },
     });
 
@@ -22,7 +22,7 @@ describe("DeviceEventFormFields", () => {
   });
 
   it("leaves an event of a known type editable", async () => {
-    render(DeviceEventFormFields, {
+    await render(DeviceEventFormFields, {
       form: { eventType: DeviceEventType.SiteChange, notes: "" },
     });
 

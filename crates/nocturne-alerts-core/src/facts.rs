@@ -655,6 +655,7 @@ mod tests {
                 scheduled_rate: Some(Decimal::ONE),
                 started_at: ago(30),
             }),
+            active_temp_basal_unknown: insulin,
             cob_grams: carbs.then(|| Decimal::from(20)),
             last_carb_at: carbs.then(|| ago(30)),
             last_fluid_at: has(F::Fluid).then(|| ago(30)),
@@ -710,6 +711,7 @@ mod tests {
                         state: "firing".into(),
                         triggered_at: ago(30),
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 )])
             } else {

@@ -58,10 +58,8 @@ internal sealed class ExcursionOpenedHandler(
     ILogger<ExcursionOpenedHandler> logger)
     : IExcursionOpenedHandler
 {
-    /// <summary>
-    /// Who acknowledged an info alert that was acknowledged as it was sent. No person answered it.
-    /// </summary>
-    internal const string AutoAcknowledgedBy = "system:auto-ack-on-trigger";
+    /// <inheritdoc cref="AlertExcursion.AutoAcknowledgedBy"/>
+    internal const string AutoAcknowledgedBy = AlertExcursion.AutoAcknowledgedBy;
 
     public async Task HandleOpenedAsync(
         AlertRuleSnapshot rule, Guid excursionId, DateTime owedAt, SensorContext context, Guid tenantId, bool late,

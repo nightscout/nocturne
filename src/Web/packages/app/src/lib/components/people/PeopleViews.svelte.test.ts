@@ -262,7 +262,7 @@ function flagged(slug: string): TenantOverviewItem {
 
 const PEOPLE = ["amy", "bo", "cy", "di", "ed", "fay"];
 
-function openAt(search: string) {
+async function openAt(search: string) {
   pageState.url = new URL(`http://localhost/people${search}`);
   nav.address = new URL(pageState.url.href);
   return render(PeoplePage);
@@ -387,7 +387,7 @@ afterEach(() => {
 
 describe("the tab strip and the filter control", () => {
   it("lists Everyone and the groups as tabs that each control the list, and the views in the filter menu in their order", async () => {
-    openAt("");
+    await openAt("");
 
     await expect.element(page.getByRole("tablist", { name: "Lists of people" })).toBeVisible();
     expect(itemNames("tab")).toEqual(["Everyone", "Birch cabin"]);
@@ -408,7 +408,7 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("puts the saved views, then the kinds of filter, then save and manage in the one menu", async () => {
-    openAt("");
+    await openAt("");
     await openFilterMenu();
 
     const order = page
@@ -445,7 +445,7 @@ describe("the tab strip and the filter control", () => {
       birch,
       { id: OAK, name: "Low in the last day", teamName: "Camp Wren", sharesName: false },
     ];
-    openAt("");
+    await openAt("");
     await expect.element(tab("Low in the last day")).toBeVisible();
 
     const boxes = page
@@ -464,7 +464,7 @@ describe("the tab strip and the filter control", () => {
       { id: OAK, name: "Paediatrics", teamName: "Camp Wren", sharesName: false },
       { id: PINE, name: "Low in the last day", teamName: "Camp Wren", sharesName: false },
     ];
-    openAt("");
+    await openAt("");
 
     const list = page.getByRole("button", { name: /^List:/ });
     await expect.element(list).toHaveAccessibleName("List: Everyone");
@@ -489,7 +489,7 @@ describe("the tab strip and the filter control", () => {
     await chooseView("Lows");
     await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
     await expect.element(list).toHaveAccessibleName("List: Lows");
-    await expect.element(openViewName()).toHaveTextContent("Lows");
+    await expect.element(openViewName()).toMatchTextContent("Lows");
 
     await list.click();
     await page.getByRole("option", { name: "Everyone" }).click();
@@ -502,9 +502,9 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("selects no tab while a view is open, leads the filters' line with its name, and keeps one tab in the tab order", async () => {
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
 
-    await expect.element(openViewName()).toHaveTextContent("View: Lows");
+    await expect.element(openViewName()).toMatchTextContent("View: Lows");
     const line = page.getByTestId("people-filter-line").element();
     expect(line.firstElementChild).toBe(openViewName().element());
     expect(line.textContent?.replace(/\s+/g, " ").trim()).toBe("View: Lows Flagged only");
@@ -522,11 +522,11 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("opens a view from the menu, and Everyone again from its tab", async () => {
-    openAt("");
+    await openAt("");
     await chooseView("Lows");
 
     await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
-    await expect.element(openViewName()).toHaveTextContent("Lows");
+    await expect.element(openViewName()).toMatchTextContent("Lows");
     await tab("Everyone").click();
     await expect.poll(() => nav.address.search).toBe("");
     expect(openViewName().elements()).toHaveLength(0);
@@ -534,7 +534,7 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("keeps the open view and its changes while the keyboard moves through the tabs and back", async () => {
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
     const before = page.getByRole("link", { name: "Wall display" });
     before.element().focus();
@@ -559,7 +559,7 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("opens a tab the keyboard reaches while a view is open only on Enter", async () => {
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
     tab("Everyone").element().focus();
     await userEvent.keyboard("{ArrowRight}");
@@ -572,8 +572,8 @@ describe("the tab strip and the filter control", () => {
 
   it("offers Everyone as a tab to a viewer with views and no groups, who returns to it from a view", async () => {
     state.groups = [];
-    openAt(`?view=${LOWS}`);
-    await expect.element(openViewName()).toHaveTextContent("Lows");
+    await openAt(`?view=${LOWS}`);
+    await expect.element(openViewName()).toMatchTextContent("Lows");
     expect(itemNames("tab")).toEqual(["Everyone"]);
 
     await tab("Everyone").click();
@@ -586,7 +586,7 @@ describe("the tab strip and the filter control", () => {
   it("shows no tabs to a viewer with no groups and no views", async () => {
     state.groups = [];
     state.views = [];
-    openAt("");
+    await openAt("");
     await expect.element(filterMenu()).toBeVisible();
     expect(page.getByRole("tablist").elements()).toHaveLength(0);
     expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
@@ -594,14 +594,14 @@ describe("the tab strip and the filter control", () => {
 
   it("says in the menu that the viewer has no views, and offers Manage views, which makes one", async () => {
     state.views = [];
-    openAt("");
+    await openAt("");
     await openFilterMenu();
-    await expect.element(page.getByRole("menu")).toHaveTextContent("You have no views.");
+    await expect.element(page.getByRole("menu")).toMatchTextContent("You have no views.");
     expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
     await menuItem(/^Manage views/).click();
     await expect
       .element(page.getByTestId("people-views-manager"))
-      .toHaveTextContent("You have no views.");
+      .toMatchTextContent("You have no views.");
     expect(
       page.getByRole("button", { name: "New view" }).element().hasAttribute("aria-disabled")
     ).toBe(false);
@@ -609,49 +609,49 @@ describe("the tab strip and the filter control", () => {
 
   it("says in a view's name that its group is gone, and why it matches no one", async () => {
     state.views = [lows, stale];
-    openAt("");
+    await openAt("");
 
     await openFilterMenu();
     await expect
       .element(viewItem("Old cabin Group gone"))
-      .toHaveTextContent(/Old cabin\s*·\s*Group gone/);
+      .toMatchTextContent(/Old cabin\s*·\s*Group gone/);
     expect(viewItem("Old cabin Group gone").element().hasAttribute("aria-label")).toBe(false);
     await viewItem("Old cabin Group gone").click();
     await expect
       .element(page.getByTestId("people-view-group-gone"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         'This view has an "In a group" filter for a group you are no longer in. That filter matches no one.'
       );
   });
 
   it("says, for a view whose team the viewer follows no one through, only that, not that the viewer left it", async () => {
     state.views = [{ ...lows, teamGone: true }];
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
 
     await expect
       .element(page.getByTestId("people-view-team-gone"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         'This view has a "Followed through a team" filter. You follow no one through that team, so that filter matches no one.'
       );
     expect(page.getByText(/no longer in|not yours/).elements()).toHaveLength(0);
     await openFilterMenu();
     await expect
       .element(viewItem("Lows No one through team"))
-      .toHaveTextContent(/Lows\s*·\s*No one through team/);
+      .toMatchTextContent(/Lows\s*·\s*No one through team/);
   });
 
   it("says when a view's group is gone and its team follows no one", async () => {
     state.views = [{ ...stale, teamGone: true }];
-    openAt("");
+    await openAt("");
     await openFilterMenu();
     await expect
       .element(viewItem("Old cabin Group gone, no one through team"))
-      .toHaveTextContent(/Old cabin\s*·\s*Group gone, no one through team/);
+      .toMatchTextContent(/Old cabin\s*·\s*Group gone, no one through team/);
   });
 
   it("falls back to everyone for a view the viewer does not have, without the groups", async () => {
     state.groups = undefined;
-    openAt("?view=0193b6a0-0000-7000-8000-0000000000ee");
+    await openAt("?view=0193b6a0-0000-7000-8000-0000000000ee");
 
     await expect
       .element(
@@ -665,7 +665,7 @@ describe("the tab strip and the filter control", () => {
 
   it("offers no Manage views, and says why, while the views are read and when they did not load", async () => {
     state.views = undefined;
-    openAt("");
+    await openAt("");
     await openFilterMenu();
     await expect.element(menuItem(/^Manage views/)).toHaveAttribute("aria-disabled", "true");
     await expect
@@ -673,7 +673,7 @@ describe("the tab strip and the filter control", () => {
       .toHaveAccessibleDescription("Loading your views…");
     await expect
       .element(page.getByTestId("people-views-none"))
-      .toHaveTextContent("Loading your views…");
+      .toMatchTextContent("Loading your views…");
     await menuItem(/^Manage views/).click({ force: true });
     expect(page.getByTestId("people-views-manager").elements()).toHaveLength(0);
 
@@ -683,14 +683,14 @@ describe("the tab strip and the filter control", () => {
       .toHaveAccessibleDescription("Your views did not load.");
     await expect
       .element(page.getByTestId("people-views-none"))
-      .toHaveTextContent("Your views did not load.");
+      .toMatchTextContent("Your views did not load.");
     expect(page.getByText(/You have 0 views/).elements()).toHaveLength(0);
   });
 
   it("falls back to everyone when the views do not load", async () => {
     state.views = undefined;
     state.viewsError = new Error("down");
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
 
     await expect
       .element(page.getByText("Your views did not load. The list shows everyone you follow."))
@@ -698,7 +698,7 @@ describe("the tab strip and the filter control", () => {
   });
 
   it("reads the views again before it refuses a view a navigation names", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(filterMenu()).toBeVisible();
     const created = { ...lows, view: { ...lows.view, id: CREATED, name: "New one", position: 2 } };
     server.views = [lows, fortnight, created];
@@ -706,7 +706,7 @@ describe("the tab strip and the filter control", () => {
     pageState.url = new URL(`http://localhost/people?view=${CREATED}`);
     nav.afterNavigate();
 
-    await expect.element(openViewName()).toHaveTextContent("New one");
+    await expect.element(openViewName()).toMatchTextContent("New one");
     expect(calls.viewReads).toBe(1);
     expect(page.getByText(/You have no view with that link/).elements()).toHaveLength(0);
   });
@@ -714,7 +714,7 @@ describe("the tab strip and the filter control", () => {
 
 describe("the reads", () => {
   it("reads Everyone and a group with every rule and no query, and a view with its own query and no group", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     expect(lastOverview()).toEqual({ rules: OverviewRuleSet.All });
 
@@ -732,7 +732,7 @@ describe("the reads", () => {
   });
 
   it("reads a view with the address's unsaved changes over its own query", async () => {
-    openAt(`?view=${LOWS}&q=bo&sort=none`);
+    await openAt(`?view=${LOWS}&q=bo&sort=none`);
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     expect(lastOverview()).toEqual({
@@ -744,7 +744,7 @@ describe("the reads", () => {
 
   it("opens a Review view in its period and reads the review with every rule and its query", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(`?view=${FORTNIGHT}`);
+    await openAt(`?view=${FORTNIGHT}`);
 
     await expect
       .poll(lastReview)
@@ -757,7 +757,7 @@ describe("the reads", () => {
   });
 
   it("reads a group with the filters its address holds", async () => {
-    openAt(`?group=${BIRCH}&filters=flagged,age-at-least.18`);
+    await openAt(`?group=${BIRCH}&filters=flagged,age-at-least.18`);
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     expect(lastOverview()).toEqual({
@@ -778,16 +778,16 @@ describe("the reads", () => {
       ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
       peopleWithRulesPending: 1,
     };
-    openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
+    await openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
 
     await expect
       .element(page.getByTestId("people-still-checking"))
-      .toHaveTextContent("Still checking 3 people. The list may grow.");
+      .toMatchTextContent("Still checking 3 people. The list may grow.");
 
     await page.getByRole("radio", { name: "Review" }).click();
     await expect
       .element(page.getByTestId("people-still-checking"))
-      .toHaveTextContent("Still checking 1 person. The list may grow.");
+      .toMatchTextContent("Still checking 1 person. The list may grow.");
   });
 
   it("reads the review again sooner while the review says people are still being checked", async () => {
@@ -796,7 +796,7 @@ describe("the reads", () => {
       ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
       peopleWithRulesPending: 2,
     };
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
     flushSync();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
@@ -808,7 +808,7 @@ describe("the reads", () => {
   it("does not read the review again sooner once no one is pending", async () => {
     vi.useFakeTimers();
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
     flushSync();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS * 4);
@@ -817,21 +817,21 @@ describe("the reads", () => {
 
   it("says nothing of people being checked when the query has no data filter", async () => {
     state.pending = 3;
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
     await expect.element(page.getByText("Amy")).toBeVisible();
     expect(page.getByTestId("people-still-checking").elements()).toHaveLength(0);
   });
 
   it("says no one matches when a query leaves no one", async () => {
     state.tenants = [];
-    openAt("?q=zed");
+    await openAt("?q=zed");
     await expect.element(page.getByRole("heading", { name: "No people match" })).toBeVisible();
   });
 });
 
 describe("the search", () => {
   it("reads the list for the search once the typing stops, not on every key", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     await userEvent.type(page.getByTestId("people-search"), "bo");
@@ -850,17 +850,17 @@ describe("the search", () => {
 
 describe("the filters", () => {
   it("says filters combine with AND", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Age at least");
     await expect
       .element(page.getByTestId("people-filter-editor"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Filters combine with AND: the list shows a person only if the person matches all the filters."
       );
   });
 
   it("puts the control on the search's line, and opens the editor of the kind picked, with the focus in it", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(filterMenu()).toBeVisible();
     const search = page.getByTestId("people-search").element().getBoundingClientRect();
     const button = filterMenu().element().getBoundingClientRect();
@@ -882,14 +882,14 @@ describe("the filters", () => {
   });
 
   it("adds an age bound as a chip, reads it and writes it in the address, and removes it", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Age at least");
     await page.getByRole("spinbutton", { name: "Age in years" }).fill("18");
     await page.getByRole("button", { name: "Add filter" }).click();
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Age is at least 18 years");
+      .toMatchTextContent("Age is at least 18 years");
     await expect
       .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
       .toEqual([{ kind: PeopleFilterKind.AgeAtLeast, years: 18 }]);
@@ -901,17 +901,17 @@ describe("the filters", () => {
   });
 
   it("adds an age upper bound", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Age at most");
     await page.getByRole("spinbutton", { name: "Age in years" }).fill("12");
     await page.getByRole("button", { name: "Add filter" }).click();
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Age is at most 12 years");
+      .toMatchTextContent("Age is at most 12 years");
   });
 
   it("adds therapy types, any of them", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Therapy type");
     await expect.element(page.getByRole("button", { name: "Add filter" })).toBeDisabled();
     await page.getByRole("checkbox", { name: "Injections" }).click();
@@ -920,16 +920,16 @@ describe("the filters", () => {
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Therapy type: Pump or Injections");
+      .toMatchTextContent("Therapy type: Pump or Injections");
     await expect
       .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
       .toEqual([{ kind: PeopleFilterKind.Therapy, therapyTypes: ["Pump", "Injections"] }]);
   });
 
   it("adds flagged only, followed directly, a team and a group", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Flagged only");
-    await expect.element(page.getByTestId("people-filter")).toHaveTextContent("Flagged only");
+    await expect.element(page.getByTestId("people-filter")).toMatchTextContent("Flagged only");
     expect(page.getByTestId("people-filter-editor").elements()).toHaveLength(0);
     await chooseFilter("Followed directly");
     await chooseFilter("Followed through a team");
@@ -967,7 +967,7 @@ describe("the filters", () => {
   });
 
   it("offers a kind that takes no value only once, and says why it is not offered again", async () => {
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
     await openFilterMenu();
 
     const flaggedOnly = menuItem(/^Flagged only/);
@@ -993,18 +993,18 @@ describe("the filters", () => {
   });
 
   it("closes an open editor when a kind that takes no value is picked", async () => {
-    openAt("");
+    await openAt("");
     await chooseFilter("Age at least");
     await expect.element(page.getByTestId("people-filter-editor")).toBeVisible();
 
     await chooseFilter("Followed directly");
-    await expect.element(page.getByTestId("people-filter")).toHaveTextContent("Followed directly");
+    await expect.element(page.getByTestId("people-filter")).toMatchTextContent("Followed directly");
     expect(page.getByTestId("people-filter-editor").elements()).toHaveLength(0);
   });
 
   it("names a group whose name another group shares with its team, on the option and the chip", async () => {
     state.groups = [{ ...birch, sharesName: true }];
-    openAt("");
+    await openAt("");
     await chooseFilter("In a group");
     await page.getByLabelText("Group", { exact: true }).click();
     await expect.element(page.getByRole("option", { name: "Birch cabin Camp Wren" })).toBeVisible();
@@ -1013,7 +1013,7 @@ describe("the filters", () => {
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent(/In the group Birch cabin\s*·\s*Camp Wren/);
+      .toMatchTextContent(/In the group Birch cabin\s*·\s*Camp Wren/);
     await expect
       .element(
         page.getByRole("button", { name: "Remove the filter: In the group Birch cabin, Camp Wren" })
@@ -1024,21 +1024,21 @@ describe("the filters", () => {
   it("states no value on a data filter's chip while the facts load, and offers to read them again when they fail", async () => {
     glucoseUnits.current = "mmol";
     state.facts = "loading";
-    openAt(`?filters=${MEAN_FILTER}`);
+    await openAt(`?filters=${MEAN_FILTER}`);
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Loading the data filter…");
+      .toMatchTextContent("Loading the data filter…");
     expect(page.getByTestId("people-filter").element().textContent).not.toMatch(/\d/);
 
     state.facts = "failed";
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("A filter by a figure of their data");
+      .toMatchTextContent("A filter by a figure of their data");
     expect(page.getByTestId("people-filter").element().textContent).not.toMatch(/\d/);
     await expect
       .element(page.getByTestId("people-filter-facts-failed"))
-      .toHaveTextContent("The list of figures did not load. The data filters show no values.");
+      .toMatchTextContent("The list of figures did not load. The data filters show no values.");
 
     await page
       .getByTestId("people-filter-facts-failed")
@@ -1046,13 +1046,13 @@ describe("the filters", () => {
       .click();
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
+      .toMatchTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
     expect(page.getByTestId("people-filter-facts-failed").elements()).toHaveLength(0);
   });
 
   it("adds a data filter from the rule's fact picker, with no level, a glucose value in mmol/L sent in mg/dL", async () => {
     glucoseUnits.current = "mmol";
-    openAt("");
+    await openAt("");
     await chooseFilter("A figure of their data");
 
     await expect.element(page.getByText("Suggested filters")).toBeVisible();
@@ -1065,7 +1065,7 @@ describe("the filters", () => {
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
+      .toMatchTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
     const [filter] = (lastOverview()?.query as { filters: Record<string, unknown>[] }).filters;
     expect(filter.kind).toBe(PeopleFilterKind.Fact);
     expect(filter.field).toBe("mean");
@@ -1076,11 +1076,11 @@ describe("the filters", () => {
   });
 
   it("takes no more filters than the API allows, and says why", async () => {
-    openAt(`?filters=${Array(10).fill("flagged").join(",")}`);
+    await openAt(`?filters=${Array(10).fill("flagged").join(",")}`);
 
     await expect
       .element(page.getByTestId("people-filters-limit"))
-      .toHaveTextContent("You have 10 filters, the maximum. Remove a filter to add a new filter.");
+      .toMatchTextContent("You have 10 filters, the maximum. Remove a filter to add a new filter.");
     await openFilterMenu();
     const add = menuItem(/^Add a filter/);
     await expect.element(add).toHaveAttribute("aria-disabled", "true");
@@ -1103,7 +1103,7 @@ describe("the flag rule chips", () => {
   });
 
   it("filters the list by a rule's own condition on a press, in the address, and takes the filter off on the next", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(chip()).toHaveAttribute("aria-pressed", "false");
     await chip().click();
 
@@ -1111,7 +1111,7 @@ describe("the flag rule chips", () => {
     expect(nav.address.searchParams.get("filters")).toBe(BELOW_FILTER);
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Time below consensus range in the last 14 days is above 4%");
+      .toMatchTextContent("Time below consensus range in the last 14 days is above 4%");
     await expect
       .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
       .toEqual([
@@ -1133,7 +1133,7 @@ describe("the flag rule chips", () => {
   });
 
   it("shows a chip as pressed for an equal filter the viewer added by hand, and not once it is removed", async () => {
-    openAt(`?filters=flagged,${BELOW_FILTER}`);
+    await openAt(`?filters=flagged,${BELOW_FILTER}`);
     await expect.element(chip()).toHaveAttribute("aria-pressed", "true");
 
     await page
@@ -1147,7 +1147,7 @@ describe("the flag rule chips", () => {
 
   it("keeps the chips in reach when a rule's filter leaves no one, and shows none to a viewer who follows no one", async () => {
     state.tenants = [];
-    openAt(`?filters=${BELOW_FILTER}`);
+    await openAt(`?filters=${BELOW_FILTER}`);
     await expect.element(page.getByRole("heading", { name: "No people match" })).toBeVisible();
     await expect.element(chip()).toHaveAttribute("aria-pressed", "true");
 
@@ -1179,7 +1179,7 @@ describe("the flag rule chips", () => {
         },
       },
     ];
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
 
     await expect.element(chip()).toHaveAttribute("aria-pressed", "true");
     await chip().click();
@@ -1194,7 +1194,7 @@ describe("the sort", () => {
       flagged("fay"),
       ...["ed", "amy", "di", "bo"].map((slug) => makePerson({ slug })),
     ];
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     const glucose = page.getByRole("button", { name: "Glucose, mg/dL" });
     const header = () => glucose.element().closest("[role='columnheader']");
@@ -1219,18 +1219,18 @@ describe("the sort", () => {
   });
 
   it("keeps the sort menu in step with a heading through its three presses, and marks the heading of a sort from the menu", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     const menu = page.getByTestId("people-sort");
     const glucose = page.getByRole("button", { name: "Glucose, mg/dL" });
-    await expect.element(menu).toHaveTextContent("Flagged first, then by name");
+    await expect.element(menu).toMatchTextContent("Flagged first, then by name");
 
     await glucose.click();
-    await expect.element(menu).toHaveTextContent("Glucose, lowest first");
+    await expect.element(menu).toMatchTextContent("Glucose, lowest first");
     await glucose.click();
-    await expect.element(menu).toHaveTextContent("Glucose, highest first");
+    await expect.element(menu).toMatchTextContent("Glucose, highest first");
     await glucose.click();
-    await expect.element(menu).toHaveTextContent("Flagged first, then by name");
+    await expect.element(menu).toMatchTextContent("Flagged first, then by name");
 
     await menu.click();
     await page.getByRole("option", { name: "Reservoir, highest first" }).click();
@@ -1239,13 +1239,13 @@ describe("the sort", () => {
     expect(nav.address.searchParams.get("sort")).toBe("reservoir.desc");
 
     await glucose.click();
-    await expect.element(menu).toHaveTextContent("Glucose, lowest first");
+    await expect.element(menu).toMatchTextContent("Glucose, lowest first");
     await expect.poll(() => sortedHeadings()).toEqual(["Glucose, mg/dL"]);
   });
 
   it("shows the sort menu in the toolbar at a narrow and a wide width", async () => {
     await page.viewport(375, 900);
-    const view = openAt("");
+    const view = await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     const toolbarMenu = page.getByTestId("people-query").getByTestId("people-sort");
     await expect.element(toolbarMenu).toBeVisible();
@@ -1253,7 +1253,7 @@ describe("the sort", () => {
     view.unmount();
 
     await page.viewport(1100, 900);
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     await expect.element(toolbarMenu).toBeVisible();
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
@@ -1261,9 +1261,9 @@ describe("the sort", () => {
   });
 
   it("shows a saved view's sort as the chosen item in the menu", async () => {
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
     const menu = page.getByTestId("people-sort");
-    await expect.element(menu).toHaveTextContent("Glucose, highest first");
+    await expect.element(menu).toMatchTextContent("Glucose, highest first");
 
     await menu.click();
     await expect
@@ -1283,7 +1283,7 @@ describe("the sort", () => {
 
   async function openSortMenuCase(address: string) {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(address);
+    await openAt(address);
     await expect.element(page.getByText("Amy")).toBeVisible();
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     const menu = page.getByTestId("people-sort");
@@ -1345,7 +1345,7 @@ describe("the sort", () => {
 
   it("offers a below band in the menu with the Time below column hidden, and marks the Time in ranges heading", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals");
+    await openAt("?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals");
     await expect.element(page.getByText("Amy")).toBeVisible();
     const menu = page.getByTestId("people-sort");
 
@@ -1360,7 +1360,7 @@ describe("the sort", () => {
 
   it("names the GMI and CV sorts in the menu of the Review lens", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     const offered = await sortOptions();
@@ -1375,7 +1375,7 @@ describe("the sort", () => {
   });
 
   it("keeps the list and the header's focus while each sort is read, and says the kept list is being updated", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     await expect.element(page.getByText("6 people.")).toBeVisible();
     const glucose = page.getByRole("button", { name: "Glucose, mg/dL" });
@@ -1387,7 +1387,7 @@ describe("the sort", () => {
       await expect.poll(() => list().getAttribute("aria-busy")).toBe("true");
       await expect
         .element(page.getByTestId("people-updating"))
-        .toHaveTextContent("Updating the list…");
+        .toMatchTextContent("Updating the list…");
       expect(page.getByText(/^\d+ (people|person)\.$/).elements()).toHaveLength(0);
       expect(rows().classList.contains("opacity-60")).toBe(true);
       expect(names()).toEqual(order);
@@ -1432,11 +1432,11 @@ describe("the sort", () => {
   it("shows no pending line and no empty state of an earlier query while a data filter's new read runs", async () => {
     state.pending = 3;
     state.tenants = [];
-    openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
+    await openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
     await expect.element(page.getByRole("heading", { name: "No people match" })).toBeVisible();
     await expect
       .element(page.getByTestId("people-still-checking"))
-      .toHaveTextContent("Still checking 3 people. The list may grow.");
+      .toMatchTextContent("Still checking 3 people. The list may grow.");
 
     state.unanswered = (args) => (args.query as { search?: string } | undefined)?.search === "a";
     await userEvent.type(page.getByTestId("people-search"), "a");
@@ -1446,7 +1446,7 @@ describe("the sort", () => {
       .toBe("true");
     await expect
       .element(page.getByTestId("people-updating"))
-      .toHaveTextContent("Updating the list…");
+      .toMatchTextContent("Updating the list…");
     expect(page.getByTestId("people-still-checking").elements()).toHaveLength(0);
     expect(page.getByRole("heading", { name: "No people match" }).elements()).toHaveLength(0);
     expect(page.getByText(/^\d+ (people|person)\.$/).elements()).toHaveLength(0);
@@ -1455,7 +1455,7 @@ describe("the sort", () => {
     await expect.element(page.getByRole("heading", { name: "No people match" })).toBeVisible();
     await expect
       .element(page.getByTestId("people-still-checking"))
-      .toHaveTextContent("Still checking 3 people. The list may grow.");
+      .toMatchTextContent("Still checking 3 people. The list may grow.");
     expect(page.getByTestId("people-list").element().hasAttribute("aria-busy")).toBe(false);
   });
 
@@ -1463,7 +1463,7 @@ describe("the sort", () => {
     state.review = makeReview(
       ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) => makeReviewEntry(makePerson({ slug })))
     );
-    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await openAt("?lens=review&days=14&sort=time-in-range.desc");
     await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
 
     state.unanswered = (args) =>
@@ -1504,7 +1504,7 @@ describe("the sort", () => {
         ? people("cy", "di")
         : people("amy", "bo");
     state.review = makeReview(["amy", "bo"].map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
     await expect.poll(names).toEqual(["Amy", "Bo"]);
 
     state.unanswered = (args) =>
@@ -1519,7 +1519,7 @@ describe("the sort", () => {
     state.review = makeReview(
       ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) => makeReviewEntry(makePerson({ slug })))
     );
-    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await openAt("?lens=review&days=14&sort=time-in-range.desc");
     await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
 
     state.unanswered = (args) => args.days === 30;
@@ -1540,14 +1540,14 @@ describe("the sort", () => {
 
   it("says Loading only for the first read", async () => {
     state.unanswered = () => true;
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Loading…")).toBeVisible();
     expect(page.getByTestId("person-row").elements()).toHaveLength(0);
   });
 
   it("shows no sort the Review lens does not show, from an address or a Now view opened in Review", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?lens=review&days=14&sort=glucose.asc");
+    await openAt("?lens=review&days=14&sort=glucose.asc");
 
     await expect.poll(lastReview).toEqual({ rules: OverviewRuleSet.All, days: 14 });
     await expect.element(page.getByText("Amy")).toBeVisible();
@@ -1556,7 +1556,7 @@ describe("the sort", () => {
 
   it("saves a Now view opened in Review without the sort Review does not show", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(`?view=${LOWS}&lens=review`);
+    await openAt(`?view=${LOWS}&lens=review`);
 
     await expect.poll(lastReview).toEqual({
       rules: OverviewRuleSet.All,
@@ -1581,7 +1581,7 @@ describe("the sort", () => {
     state.review = makeReview(
       ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) => makeReviewEntry(makePerson({ slug })))
     );
-    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await openAt("?lens=review&days=14&sort=time-in-range.desc");
 
     await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
     expect((lastReview()?.query as { sort?: unknown }).sort).toEqual({
@@ -1594,7 +1594,7 @@ describe("the sort", () => {
     state.review = makeReview(
       ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) => makeReviewEntry(makePerson({ slug })))
     );
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
 
     await expect.poll(names).toEqual(["Amy", "Bo", "Cy", "Di", "Ed", "Fay"]);
     expect(lastReview()).toEqual({ rules: OverviewRuleSet.All, days: 14 });
@@ -1602,7 +1602,7 @@ describe("the sort", () => {
 
   it("drops a sort the Review lens does not show when the lens changes", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?sort=glucose.asc");
+    await openAt("?sort=glucose.asc");
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
@@ -1614,7 +1614,7 @@ describe("the sort", () => {
 
 describe("saving", () => {
   it("lets the arrow keys reach a disabled item, which is described by its reason and does nothing", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     await openFilterMenu();
     const save = menuItem(/^Save as new view/);
@@ -1635,13 +1635,13 @@ describe("saving", () => {
   });
 
   it("disables Save as new view, and says why, until there is something to keep", async () => {
-    openAt("");
+    await openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
     await openFilterMenu();
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(menuItem(/^Save as new view/))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "First add a search, a filter or a sort, select Review, or change the columns."
       );
     await userEvent.keyboard("{Escape}");
@@ -1670,12 +1670,12 @@ describe("saving", () => {
       state.views = [lows, fortnight, created];
       return created.view;
     });
-    openAt(`?filters=flagged&q=a&sort=glucose.desc`);
+    await openAt(`?filters=flagged&q=a&sort=glucose.desc`);
     await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill(" Ward lows ");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
-    await expect.element(openViewName()).toHaveTextContent("Ward lows");
+    await expect.element(openViewName()).toMatchTextContent("Ward lows");
     const request = calls.create.mock.calls[0][0];
     expect(request).toEqual({
       name: "Ward lows",
@@ -1691,25 +1691,25 @@ describe("saving", () => {
   });
 
   it("says, saving from a group, that a view starts from everyone", async () => {
-    openAt(`?group=${BIRCH}&filters=flagged`);
+    await openAt(`?group=${BIRCH}&filters=flagged`);
     await startSaveAsNew();
     await expect
       .element(page.getByTestId("people-view-from-group"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         'A view starts from everyone you follow, not only this group. To keep to this group, add the filter "In a group".'
       );
   });
 
   it("shows the API's reason in place when the name is taken", async () => {
     calls.create.mockRejectedValue(rejection(409, "people_view_name_taken"));
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
     await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill("Lows");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
     await expect
       .element(page.getByRole("dialog").getByRole("alert"))
-      .toHaveTextContent("You have a view with this name. Use a different name.");
+      .toMatchTextContent("You have a view with this name. Use a different name.");
     await expect
       .element(page.getByRole("textbox", { name: "Name" }))
       .toHaveAttribute("aria-invalid", "true");
@@ -1717,14 +1717,14 @@ describe("saving", () => {
 
   it("never calls a failure of the server a taken name", async () => {
     calls.create.mockRejectedValue(rejection(500));
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
     await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill("Lows");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
     await expect
       .element(page.getByRole("dialog").getByRole("alert"))
-      .toHaveTextContent("Could not save the view. Try again.");
+      .toMatchTextContent("Could not save the view. Try again.");
     expect(page.getByRole("textbox", { name: "Name" }).element().hasAttribute("aria-invalid")).toBe(
       false
     );
@@ -1732,13 +1732,13 @@ describe("saving", () => {
 
   it("disables Save as new view at the limit, and says why", async () => {
     state.limit = 2;
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
 
     await openFilterMenu();
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(page.getByRole("menu").getByText(/You (have|cannot)|First add/))
-      .toHaveTextContent("You have 2 views, the maximum. Delete a view to save a new view.");
+      .toMatchTextContent("You have 2 views, the maximum. Delete a view to save a new view.");
     expect(getComputedStyle(menuItem(/^Save as new view/).element()).opacity).toBe("1");
   });
 
@@ -1748,7 +1748,7 @@ describe("saving", () => {
       state.views = [{ ...lows, view: { ...lows.view, query: request.query } }, fortnight];
       return {};
     });
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
     await expect.element(page.getByText("Amy")).toBeVisible();
     expect(page.getByRole("button", { name: "Save changes", exact: true }).elements()).toHaveLength(
       0
@@ -1761,7 +1761,7 @@ describe("saving", () => {
     await userEvent.type(page.getByTestId("people-search"), "bo");
     await expect
       .element(page.getByTestId("people-view-unsaved"))
-      .toHaveTextContent("Changes not saved");
+      .toMatchTextContent("Changes not saved");
     const line = page.getByTestId("people-filter-line").element();
     expect(line.textContent?.replace(/\s+/g, " ").trim()).toBe(
       "View: Lows Flagged only Changes not saved Save changes Discard changes"
@@ -1782,7 +1782,7 @@ describe("saving", () => {
   });
 
   it("saves the changes from the menu too, beside Save as new view", async () => {
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
     await openFilterMenu();
     await expect.element(menuItem(/^Save as new view/)).toBeVisible();
@@ -1794,17 +1794,17 @@ describe("saving", () => {
 
   it("says in place when the changes to a view do not save", async () => {
     calls.update.mockRejectedValue(rejection(500));
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not save the view. Try again.");
+      .toMatchTextContent("Could not save the view. Try again.");
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
   });
 
   it("discards the changes to a view, back to the view as saved", async () => {
-    openAt(`?view=${FORTNIGHT}&q=bo&days=90`);
+    await openAt(`?view=${FORTNIGHT}&q=bo&days=90`);
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
     await page.getByRole("button", { name: "Discard changes" }).click();
 
@@ -1829,7 +1829,7 @@ describe("saving", () => {
           };
         })
     );
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
     await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect.poll(() => calls.update.mock.calls.length).toBe(1);
@@ -1853,7 +1853,7 @@ describe("saving", () => {
         })
     );
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(`?view=${FORTNIGHT}&q=bo`);
+    await openAt(`?view=${FORTNIGHT}&q=bo`);
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect.poll(() => calls.update.mock.calls.length).toBe(1);
 
@@ -1867,7 +1867,7 @@ describe("saving", () => {
 
   it("saves a Review view's lens and period", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(`?view=${FORTNIGHT}`);
+    await openAt(`?view=${FORTNIGHT}`);
     await page.getByRole("radio", { name: "90 days" }).click();
     await expect.poll(() => nav.address.search).toBe(`?view=${FORTNIGHT}&lens=review&days=90`);
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -1892,7 +1892,7 @@ describe("a demo subject", () => {
 
   it("keeps and manages views as the clinic persona, which the demo lets write them", async () => {
     pageState.data = clinic;
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
 
     await openFilterMenu();
     expect(
@@ -1915,14 +1915,14 @@ describe("a demo subject", () => {
 
   it("disables saving and managing views, and says why, where the demo refuses the staff writes", async () => {
     pageState.data = { ...clinic, refusedStaffWritesAsDemoSubject: true };
-    openAt(`?view=${LOWS}&q=bo`);
+    await openAt(`?view=${LOWS}&q=bo`);
 
     await expect
       .element(page.getByRole("button", { name: "Save changes", exact: true }))
       .toBeDisabled();
     await expect
       .element(page.getByTestId("people-views-demo"))
-      .toHaveTextContent("You cannot save views in the demo.");
+      .toMatchTextContent("You cannot save views in the demo.");
     await expect.element(page.getByRole("button", { name: "Discard changes" })).toBeEnabled();
     await openFilterMenu();
     await expect.element(menuItem(/^Save changes/)).toHaveAttribute("aria-disabled", "true");
@@ -1932,11 +1932,11 @@ describe("a demo subject", () => {
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(menuItem(/^Save as new view/))
-      .toHaveTextContent("You cannot save views in the demo.");
+      .toMatchTextContent("You cannot save views in the demo.");
     await expect.element(menuItem(/^Manage views/)).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(menuItem(/^Manage views/))
-      .toHaveTextContent("You cannot change views in the demo.");
+      .toMatchTextContent("You cannot change views in the demo.");
   });
 
   it("disables saving views for the personal persona", async () => {
@@ -1946,7 +1946,7 @@ describe("a demo subject", () => {
       refusedStaffWritesAsDemoSubject: true,
       demoPersona: null,
     };
-    openAt("?filters=flagged");
+    await openAt("?filters=flagged");
 
     await openFilterMenu();
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
@@ -1971,7 +1971,7 @@ describe("managing views", () => {
 
   it("offers in the editor's Sort what the toolbar menu offers", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
     await expect.element(page.getByText("Amy")).toBeVisible();
     const inToolbar = await sortOptions();
 
@@ -1987,7 +1987,7 @@ describe("managing views", () => {
 
   it("lists in the editor a sort its columns no longer offer, as the toolbar menu does", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-    openAt(
+    await openAt(
       "?lens=review&days=14&sort=gmi.desc&cols=time-in-ranges.time-below.time-in-range-change.hourly-profile.cv.wear"
     );
     await expect.element(page.getByText("Amy")).toBeVisible();
@@ -2007,7 +2007,7 @@ describe("managing views", () => {
       .not.toBeInTheDocument();
 
     const sort = dialog().getByLabelText("Sort");
-    await expect.element(sort).toHaveTextContent("GMI, highest first");
+    await expect.element(sort).toMatchTextContent("GMI, highest first");
     await sort.click();
     await expect.element(page.getByRole("option").first()).toBeVisible();
     expect(itemNames("option")).toEqual(inToolbar);
@@ -2025,12 +2025,12 @@ describe("managing views", () => {
       state.views = [lows, fortnight, created];
       return created.view;
     });
-    openAt("");
+    await openAt("");
     await startNewView();
     await expect.element(dialog().getByRole("heading", { name: "New view" })).toBeVisible();
     await expect
       .element(page.getByTestId("people-view-draft-empty"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "First add a search, a filter or a sort, select Review, or change the columns."
       );
     const save = dialog().getByRole("button", { name: "Save view" });
@@ -2047,14 +2047,14 @@ describe("managing views", () => {
     await dialog().getByRole("button", { name: "Add filter" }).click();
     await expect
       .element(dialog().getByTestId("people-filter"))
-      .toHaveTextContent("Age is at least 18 years");
+      .toMatchTextContent("Age is at least 18 years");
 
     await dialog().getByLabelText("Sort").click();
     await page.getByRole("option", { name: "Glucose, lowest first" }).click();
     await dialog().getByRole("radio", { name: "Review" }).click();
     await expect
       .element(dialog().getByLabelText("Sort"))
-      .toHaveTextContent("Flagged first, then by name");
+      .toMatchTextContent("Flagged first, then by name");
     await dialog().getByRole("radio", { name: "30 days" }).click();
     await dialog().getByLabelText("Sort").click();
     await page.getByRole("option", { name: "Time in range, lowest first" }).click();
@@ -2080,7 +2080,7 @@ describe("managing views", () => {
   });
 
   it("leaves a new view unmade on Cancel, and starts the next one empty", async () => {
-    openAt("");
+    await openAt("");
     await startNewView();
     await dialog().getByRole("textbox", { name: "Name" }).fill("Draft");
     await dialog().getByRole("radio", { name: "Review" }).click();
@@ -2098,7 +2098,7 @@ describe("managing views", () => {
 
   it("shows the API's reason at the name of a new view when the name is taken, and keeps the draft", async () => {
     calls.create.mockRejectedValue(rejection(409, "people_view_name_taken"));
-    openAt("");
+    await openAt("");
     await startNewView();
     await dialog().getByRole("textbox", { name: "Name" }).fill("Lows");
     await dialog().getByRole("radio", { name: "Review" }).click();
@@ -2114,7 +2114,7 @@ describe("managing views", () => {
 
   it("disables New view at the most views, and says why beside it", async () => {
     state.limit = 2;
-    openAt("");
+    await openAt("");
     await manage();
 
     const create = page.getByRole("button", { name: "New view" });
@@ -2126,14 +2126,14 @@ describe("managing views", () => {
       );
     await expect
       .element(page.getByTestId("people-views-limit"))
-      .toHaveTextContent("You have 2 views, the maximum. Delete a view to save a new view.");
+      .toMatchTextContent("You have 2 views, the maximum. Delete a view to save a new view.");
     create.element().focus();
     await userEvent.keyboard("{Enter}");
     expect(page.getByTestId("people-view-draft").elements()).toHaveLength(0);
   });
 
   it("renames a view, keeping its query and lens", async () => {
-    openAt("");
+    await openAt("");
     await manage();
     await page.getByRole("button", { name: "Rename Lows" }).click();
     await page.getByRole("textbox", { name: "Name of the view" }).fill("Lows now");
@@ -2150,7 +2150,7 @@ describe("managing views", () => {
 
   it("shows the API's reason in place when a new name is taken", async () => {
     calls.update.mockRejectedValue(rejection(409, "people_view_name_taken"));
-    openAt("");
+    await openAt("");
     await manage();
     await page.getByRole("button", { name: "Rename Lows" }).click();
     await page.getByRole("textbox", { name: "Name of the view" }).fill("Fortnight");
@@ -2167,7 +2167,7 @@ describe("managing views", () => {
   });
 
   it("moves a view up and down, the first not up and the last not down", async () => {
-    openAt("");
+    await openAt("");
     await manage();
 
     await expect.element(page.getByRole("button", { name: "Move Lows up" })).toBeDisabled();
@@ -2185,7 +2185,7 @@ describe("managing views", () => {
       state.views = [fortnight];
       return {};
     });
-    openAt(`?view=${LOWS}`);
+    await openAt(`?view=${LOWS}`);
     await manage();
     await page.getByRole("button", { name: "Delete Lows" }).click();
     expect(calls.remove).not.toHaveBeenCalled();

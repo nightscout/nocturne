@@ -40,16 +40,16 @@ function progress(container: HTMLElement): string | undefined {
 
 describe("TrackerPill", () => {
   it("ages on the clock it is given", async () => {
-    const screen = render(TrackerPill, { instance: run(30), definition: DEFINITION, now });
-    await expect.element(pill()).toHaveTextContent("1d 6h");
+    const screen = await render(TrackerPill, { instance: run(30), definition: DEFINITION, now });
+    await expect.element(pill()).toMatchTextContent("1d 6h");
 
     await screen.rerender({ instance: run(30), definition: DEFINITION, now: now + 4 * HOUR });
 
-    await expect.element(pill()).toHaveTextContent("1d 10h");
+    await expect.element(pill()).toMatchTextContent("1d 10h");
   });
 
   it("moves the time remaining and the progress bar with the clock", async () => {
-    const screen = render(TrackerPill, { instance: run(36), definition: DEFINITION, now });
+    const screen = await render(TrackerPill, { instance: run(36), definition: DEFINITION, now });
     expect(progress(screen.container)).toBe("0.5");
 
     await screen.rerender({ instance: run(36), definition: DEFINITION, now: now + 18 * HOUR });
@@ -60,7 +60,7 @@ describe("TrackerPill", () => {
   });
 
   it("caps the progress bar and shows overdue past the lifespan", async () => {
-    const screen = render(TrackerPill, { instance: run(80), definition: DEFINITION, now });
+    const screen = await render(TrackerPill, { instance: run(80), definition: DEFINITION, now });
 
     await pill().click();
 
@@ -69,7 +69,7 @@ describe("TrackerPill", () => {
   });
 
   it("counts an age of zero as an age", async () => {
-    render(TrackerPill, { instance: run(0), definition: DEFINITION, now });
+    await render(TrackerPill, { instance: run(0), definition: DEFINITION, now });
 
     await pill().click();
 

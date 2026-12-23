@@ -242,9 +242,9 @@
           onclick={() => toggle(e, key)}
           data-signal={id}
         >
-          <span class="pt-1.5"
-            ><Swatch swatch={{ kind: "solid", color: vocab.signalColor(id) }} /></span
-          >
+          <span class="pt-1.5">
+            <Swatch swatch={{ kind: "solid", color: vocab.signalColor(id) }} />
+          </span>
           <span class="min-w-0 flex-1 space-y-0.5">
             <span class="flex flex-wrap items-baseline gap-x-2">
               <span id="{key}-name" class="text-sm font-medium">{signalLabel(id)}</span>
@@ -253,12 +253,13 @@
             <span id="{key}-about" class="block text-xs text-muted-foreground">
               <span class="block">{signalDescription(id)}</span>
               <span class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                <span
-                  >Views: {formatList(
+                <span>
+                  Views:
+                  {formatList(
                     lenses.map((l) => lensLabel(l)),
                     "unit"
-                  )}</span
-                >
+                  )}
+                </span>
                 {#if e.upTo !== null}<span>Up to {wholeDaysText(e.upTo)}</span>{/if}
                 {#if presence.get(id) === "none"}<span>No data in this range</span>{/if}
                 {#if e.accessReason}<span>{e.accessReason}</span>{/if}
@@ -324,8 +325,8 @@
           </div>
           {#if e.otherLenses.length > 0 && source.placeInRange(id, e.otherLenses[0]) !== null}
             <p class="text-xs text-muted-foreground">
-              The view shows at most {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with
-              this signal.
+              The view shows at most
+              {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with this signal.
             </p>
           {/if}
           {#if e.reason}<p class="text-xs text-muted-foreground">{e.reason}</p>{/if}
