@@ -83,6 +83,24 @@ public sealed class RelayPushedTokenTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASocketClosedForAnEndedPlanStaysClosedWhileThePushedTokenIsStillChecked()
+    {
+        await OpenAsync();
+        await PushHeldAsync(RelayEntitlementState.Ended);
+        (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().Be(RelayProtocol.CloseCodes.EntitlementEnded);
+
+        // The tick fetches a token of its own, whose check waits for the same keys.
+        var tick = _rig.Worker.TickAsync(CancellationToken.None);
+        await ReleaseAsync();
+        await tick.WaitAsync(Wait);
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
+
+        StoredState().Should().Be(RelayEntitlementState.Ended);
+        _rig.Worker.SessionTask.Should().BeNull();
+        _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ASecondTokenWaitsForTheFirstAndIsStoredAfterIt()
     {
         await OpenAsync();
@@ -137,9 +155,14 @@ public sealed class RelayPushedTokenTests : IAsyncLifetime
         await PushHeldAsync(RelayEntitlementState.PastDue);
 
         var stopping = await StopToTheHeldCheckAsync();
-        _rig.Time.Advance(RelayWorker.CloseWait);
 
-        await stopping.WaitAsync(Wait);
+        // The stop may not have begun its wait yet, and one that begins after the clock moved ends later.
+        await RelayRig.Until(() =>
+        {
+            _rig.Time.Advance(RelayWorker.CloseWait);
+            return stopping.IsCompleted;
+        });
+        await stopping;
         StoredState().Should().Be(RelayEntitlementState.Active);
         _rig.WorkerLog.Errors.Should().BeEmpty();
     }

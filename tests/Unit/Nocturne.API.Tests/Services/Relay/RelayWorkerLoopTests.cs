@@ -43,7 +43,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [MemberData(nameof(Closes))]
     public async Task AfterASessionEndsTheNextSocketOpensWhenItIsDue(int code, TimeSpan due)
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         var peer = await StartOpenAsync();
 
         await ParkedForAsync(due, () => _ = peer.CloseAsync(code));
@@ -56,7 +56,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [InlineData(HttpStatusCode.ServiceUnavailable)]
     public async Task AfterARefusedHandshakeTheNextSocketOpensWhenItIsDue(HttpStatusCode refusal)
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         _rig.Relay.HandshakeRefusals.Enqueue(refusal);
 
         await ParkedForAsync(FirstBackoff, Start);
@@ -67,7 +67,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [Fact]
     public async Task AfterAHandshakeForAStaleTokenTheNextSocketOpensAtOnceWithAFreshOne()
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         _rig.Relay.RotateSigningKey();
         _rig.Relay.RotateSigningKey();
         _rig.Time.Advance(TimeSpan.FromMinutes(2));
@@ -80,7 +80,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [Fact]
     public async Task ATokenRefusedAgainAfterItWasFetchedBacksOff()
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         _rig.Relay.HandshakeRefusals.Enqueue(HttpStatusCode.Unauthorized);
         _rig.Relay.HandshakeRefusals.Enqueue(HttpStatusCode.Unauthorized);
 
@@ -93,7 +93,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [Fact]
     public async Task TheBackoffGrowsWithEachFailureAndIsNotCutShortByTheTicksInIt()
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         _rig.Relay.Unreachable = true;
 
         await ParkedForAsync(FirstBackoff, Start);
@@ -118,7 +118,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     public async Task AWaitThatIsNoWholeMillisecondIsRoundedUpSoItsTickIsNotEarly()
     {
         _rig.Worker.Jitter = () => 0.5001;
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         _rig.Relay.HandshakeRefusals.Enqueue(HttpStatusCode.TooManyRequests);
 
         await ParkedForAsync(TimeSpan.FromMilliseconds(751), Start);
@@ -143,7 +143,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [InlineData(Hold.DatabaseDown)]
     public async Task WithNoReconnectDueTheLoopTicksAtItsOwnInterval(Hold hold)
     {
-        var instanceId = await _rig.ConnectAsync();
+        var instanceId = await ConnectAsync();
         var peer = await StartOpenAsync();
         await ParkedForAsync(FirstBackoff, () => _ = peer.CloseAsync(1000));
         await peer.Closed.Task.WaitAsync(Wait);
@@ -159,7 +159,7 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
     [Fact]
     public async Task WithTheSocketOpenAgainTheLoopWaitsForItsOwnInterval()
     {
-        await _rig.ConnectAsync();
+        await ConnectAsync();
         var peer = await StartOpenAsync();
         await ParkedForAsync(FirstBackoff, () => _ = peer.CloseAsync(1000));
         await peer.Closed.Task.WaitAsync(Wait);
@@ -193,6 +193,17 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
                 _rig.Store.FailLeaseRenewals(int.MaxValue);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Connects, and takes up the wake the connect left behind: it would make the loop tick a second time at once,
+    /// whatever it had decided to wait.
+    /// </summary>
+    private async Task<string> ConnectAsync()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await _rig.Wakeup.WaitAsync(TimeSpan.Zero, _rig.Time, CancellationToken.None);
+        return instanceId;
     }
 
     private void Start() => _ = _rig.Worker.StartAsync(CancellationToken.None);

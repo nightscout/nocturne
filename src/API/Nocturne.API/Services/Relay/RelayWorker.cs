@@ -472,6 +472,12 @@ public sealed class RelayWorker(
         logger.LogInformation("Opened the relay socket");
         var task = RunSessionAsync(session, socket, cts.Token);
         _session = new Session(task, session, cts, key.Thumbprint, entitlement, time.GetUtcNow());
+
+        // Only once the task has completed: a tick that a wake from inside it started would find the session
+        // still running, and wait its whole interval.
+        _ = task.ContinueWith(
+            static (_, woken) => ((RelayWakeup)woken!).Wake(),
+            wakeup, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     private async Task<int?> RunSessionAsync(RelaySocketSession session, System.Net.WebSockets.WebSocket socket, CancellationToken ct)
@@ -483,7 +489,6 @@ public sealed class RelayWorker(
         finally
         {
             socket.Dispose();
-            wakeup.Wake();
         }
     }
 
