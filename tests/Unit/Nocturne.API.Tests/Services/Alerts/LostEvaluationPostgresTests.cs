@@ -82,11 +82,11 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     {
         public Task<AlertPassOutcome> EvaluateRulesAsync(
             IReadOnlyList<AlertRuleSnapshot> rules, IReadOnlySet<Guid> enabledRuleIds, SensorContext context,
-            long? readAt, CancellationToken ct)
+            long readAt, bool runsAgain, CancellationToken ct)
         {
             lock (tenant.Passes)
                 tenant.Passes.Add(context.LatestTimestamp);
-            return inner.EvaluateRulesAsync(rules, enabledRuleIds, context, readAt, ct);
+            return inner.EvaluateRulesAsync(rules, enabledRuleIds, context, readAt, runsAgain, ct);
         }
     }
 
@@ -134,6 +134,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
                 .Setup(c => c.GetLatestAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime notAfter, CancellationToken _) =>
                     Readings.Where(r => r.Timestamp <= notAfter).MaxBy(r => r.Timestamp));
+            Canonical.LooksBackOver(() => Readings);
             Canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime since, CancellationToken _) =>

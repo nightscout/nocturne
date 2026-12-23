@@ -91,7 +91,7 @@ public sealed class AlertOrchestratorSupersessionTests
             CanonicalAlertEvaluator.ContextFor(new SensorGlucose { Timestamp = At, CreatedAt = At, Mgdl = 50 }, default)
                 with
             { ActiveDndScopes = dnd },
-            null, CancellationToken.None);
+            readAt: 1, runsAgain: false, CancellationToken.None);
 
     [Theory]
     [InlineData(true)]
