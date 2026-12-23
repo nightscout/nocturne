@@ -46,11 +46,14 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
 
     /// <param name="ownSchedules">Whether the switch carries schedules and a timezone of its own, or runs the stored ones.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EveryReader_AppliesThePercentageTimeshiftAndTimezoneOfASwitch_AsTheLookupAtOneTimeDoes(bool ownSchedules)
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(true, 12)]
+    [InlineData(false, -12)]
+    public async Task EveryReader_AppliesThePercentageTimeshiftAndTimezoneOfASwitch_AsTheLookupAtOneTimeDoes(
+        bool ownSchedules, int timeshiftHours)
     {
-        SwitchTo(new CircadianAdjustment(150, 2 * Hour), ownSchedules ? OwnSchedules() : null);
+        SwitchTo(new CircadianAdjustment(150, timeshiftHours * Hour), ownSchedules ? OwnSchedules() : null);
         var point = new BasalRateResolver(
             _basal.Object, _settings.Object, _patient, _active.Object, _versions, NullLogger<BasalRateResolver>.Instance);
         var sensitivity = new SensitivityResolver(
@@ -128,6 +131,6 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         Timezone = "America/New_York",
     };
 
-    private static List<ScheduleEntry> Schedule(double fromMidnight, double fromSix) =>
-        [new ScheduleEntry { TimeAsSeconds = 0, Value = fromMidnight }, new ScheduleEntry { TimeAsSeconds = 6 * 3600, Value = fromSix }];
+    private static List<ScheduleEntry> Schedule(double fromMidnight, double fromEvening) =>
+        [new ScheduleEntry { TimeAsSeconds = 0, Value = fromMidnight }, new ScheduleEntry { TimeAsSeconds = 18 * 3600, Value = fromEvening }];
 }
