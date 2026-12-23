@@ -95,8 +95,9 @@ the stack never came up). A crash in the API writes a minidump and a JSON crash 
 thread's stack to `e2e/crash-dumps/`, which CI uploads with the logs. Playwright keeps traces,
 screenshots and video for failed tests only.
 
-**The dev-only endpoints.** Specs seed tenants and mint sessions through
-`/api/v4/dev-only/admin/seed-tenant` and `/api/v4/dev-only/auth/login`. They exist in
+**The dev-only endpoints.** Specs seed tenants, add members to them and mint sessions
+through `/api/v4/dev-only/admin/seed-tenant`, `/api/v4/dev-only/admin/tenants/{id}/members` and
+`/api/v4/dev-only/auth/login`. They exist in
 Development, or when `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS` is exactly `true`
 (`DevOnlyEndpoints`); the API logs a warning at startup when it is. `DevOnlyEndpointsTests`
 asserts the default is off and that no appsettings file, compose bundle, Portainer stack or Helm
