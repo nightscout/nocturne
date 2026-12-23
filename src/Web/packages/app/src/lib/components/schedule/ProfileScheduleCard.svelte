@@ -19,6 +19,7 @@
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { onDestroy } from "svelte";
   import type { Icon } from "@lucide/svelte";
   import ScheduleView from "./ScheduleView.svelte";
   import ScheduleEditor from "./ScheduleEditor.svelte";
@@ -151,6 +152,11 @@
         )
       : undefined
   );
+
+  // The card goes away with its editor open when another profile is selected.
+  onDestroy(() => {
+    if (editing) onediting?.(false);
+  });
 
   let refusal = $state<string | null>(null);
 

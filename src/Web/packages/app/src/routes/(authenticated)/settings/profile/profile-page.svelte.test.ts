@@ -200,6 +200,7 @@ describe("settings/profile editing", () => {
       .element(page.getByTestId("profile-read-only"))
       .toMatchTextContent(/Managed by Loop/);
     await expect.element(page.getByTestId("profile-values-entered-here")).toBeVisible();
+    expect(page.getByText(/Manual/).elements()).toHaveLength(0);
   });
 
   it("sends an owner with no profile to enter one", async () => {

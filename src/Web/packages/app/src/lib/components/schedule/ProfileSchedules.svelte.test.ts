@@ -22,4 +22,16 @@ describe("ProfileSchedules", () => {
     for (const name of [...others, "Set the basal rates"])
       await expect.element(page.getByRole("button", { name })).toBeEnabled();
   });
+
+  it("unlocks when the person leaves the profile with an editor open and comes back", async () => {
+    const view = await render(ProfileSchedules, { profileName: "Mine", versionId: "v1" });
+    await page.getByRole("button", { name: "Set the basal rates" }).click();
+
+    await view.rerender({ profileName: "Weekend", versionId: "w1" });
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+    await view.rerender({ profileName: "Mine", versionId: "v1" });
+
+    await expect.element(page.getByRole("button", { name: "Set the basal rates" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+  });
 });

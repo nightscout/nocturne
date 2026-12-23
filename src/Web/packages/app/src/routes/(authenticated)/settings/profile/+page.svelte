@@ -392,7 +392,7 @@
               </p>
               {#if origin?.valuesEnteredHere}
                 <p data-testid="profile-values-entered-here">
-                  The values below are not the values of the app. You entered them in Nocturne, and
+                  The values below are not the values of the app. They were entered in Nocturne.
                   Nocturne calculates with them because the app sent a version with an earlier date.
                 </p>
               {/if}
@@ -434,7 +434,7 @@
                     {#if showEnteredBy}
                       · Entered by {therapy.enteredBy}
                     {/if}
-                    {#if sourceName && readOnly}
+                    {#if sourceName && readOnly && !origin?.valuesEnteredHere}
                       · Synced from {sourceName}
                     {/if}
                   </CardDescription>
@@ -499,17 +499,15 @@
           </CardContent>
         </Card>
 
-        {#key selectedProfileName}
-          <ProfileSchedules
-            profileName={selectedProfileName}
-            {basal}
-            {carbRatio}
-            {sensitivity}
-            {targetRange}
-            versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
-            wrongUnitRules={data.wrongUnitRules}
-          />
-        {/key}
+        <ProfileSchedules
+          profileName={selectedProfileName}
+          {basal}
+          {carbRatio}
+          {sensitivity}
+          {targetRange}
+          versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
+          wrongUnitRules={data.wrongUnitRules}
+        />
 
         <ConfirmDialog
           open={confirmingDelete}

@@ -44,7 +44,7 @@
 </script>
 
 <div class="grid gap-4 @3xl:grid-cols-2">
-  {#each cards as { kind, entries } (kind)}
+  {#each cards as { kind, entries } (`${profileName}:${kind}`)}
     <ProfileScheduleCard
       {kind}
       {profileName}
