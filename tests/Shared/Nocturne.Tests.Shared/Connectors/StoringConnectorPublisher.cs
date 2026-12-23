@@ -265,7 +265,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, false));
-        var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>());
+        var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>(), new HashSet<string>());
         await Keep(settled.Write);
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;

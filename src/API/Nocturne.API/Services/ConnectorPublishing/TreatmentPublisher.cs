@@ -149,13 +149,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 list,
                 entries,
                 stored.ToDictionary(row => row.Key, row => Held(row.Value)),
-                await DeletedByPersonAsync(ids, list, source, cancellationToken));
+                await DeletedByPersonAsync(ids, list, source, cancellationToken),
+                await _repositories.CarbIntakes.GetDeletedLegacyIdsAsync(ids, cancellationToken));
 
             if (!await PublishCarbIntakesAsync(settled.Write, source, origin, cancellationToken))
                 return false;
 
+            // Read again, for what a person changed since.
+            var surplus = (await StoredRedate.ReadAsync(_repositories.CarbIntakes, settled.Delete, source, cancellationToken))
+                .Where(row => !Held(row.Value).Edited).Select(row => row.Key).ToList();
             using (PushSystemAudit())
-                await _repositories.CarbIntakes.DeleteFromSourceAsync(source, settled.Delete, origin, cancellationToken);
+                await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

@@ -434,4 +434,47 @@ public sealed class MyLifeMealCarbsTests : IDisposable
         (await _store.Context.Boluses.CountAsync()).Should().Be(0);
         (await CarbsAsync()).Should().Equal(30);
     }
+
+    [Theory]
+    [InlineData(0, 1, 0.5, 60)]
+    [InlineData(1, 0, -60, 0.5)]
+    public async Task A_deleted_bolus_outside_the_range_still_holds_the_carbs(double bolusAt, double entryAt, double from, double to)
+    {
+        var bolus = Bolus(bolusAt, InsulinAndCarbs);
+        await SyncAsync(bolus, Carbs(entryAt, 30));
+        bolus.Deleted = true;
+        (_from, _to) = (Nine.AddMinutes(from), Nine.AddMinutes(to));
+
+        await SyncAsync();
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
+
+    [Fact]
+    public async Task A_deleted_entry_outside_the_range_still_holds_the_carbs()
+    {
+        var entry = Carbs(0, 30);
+        await SyncAsync(entry);
+        await SyncAsync(Bolus(1, InsulinAndCarbs));
+        entry.Deleted = true;
+        _from = Nine.AddMinutes(0.5);
+
+        await SyncAsync();
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
+
+    [Fact]
+    public async Task Carbs_added_to_a_bolus_after_its_entry_went_stay_whatever_their_amount()
+    {
+        var entry = Carbs(0, 30);
+        await SyncAsync(entry, Bolus(1, Insulin));
+        entry.Deleted = true;
+        await SyncAsync();
+        await AddAsync(await BolusIdAsync(), 30);
+
+        await SyncAsync();
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
 }

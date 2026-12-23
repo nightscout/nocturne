@@ -13,6 +13,7 @@ public class MealCarbsTests
 
     private readonly Dictionary<string, HeldCarbs> _live = [];
     private readonly Dictionary<string, HeldCarbs> _deletedByPerson = [];
+    private readonly HashSet<string> _deletedBefore = [];
     private readonly List<CarbIntake> _records = [];
     private readonly List<MealEntry> _entries = [];
 
@@ -29,7 +30,7 @@ public class MealCarbsTests
 
     private void Expect(string write, string delete)
     {
-        var settled = MealCarbs.Settle(_records, _entries, _live, _deletedByPerson);
+        var settled = MealCarbs.Settle(_records, _entries, _live, _deletedByPerson, _deletedBefore);
         string.Join(' ', settled.Write.Select(record => record.LegacyId)).Should().Be(write);
         string.Join(' ', settled.Delete.Order()).Should().Be(delete);
     }
@@ -191,7 +192,7 @@ public class MealCarbsTests
     public void Carbs_a_person_deleted_there_cover_the_bolus_that_names_them()
     {
         Entry("e1", 30, Named, Plain);
-        NamedCarbs(40);
+        NamedCarbs(30);
         _deletedByPerson["b"] = new HeldCarbs(30, false);
         Expect("", "");
     }
@@ -202,5 +203,33 @@ public class MealCarbsTests
         GoneEntry("e1", 30, Plain, Plain with { LegacyId = "b2" });
         _live["e1"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
         Expect("", "b");
+    }
+
+    [Fact]
+    public void An_entry_a_person_deleted_does_not_hide_a_bolus_of_another_amount()
+    {
+        Entry("e1", 5, Named);
+        NamedCarbs(80);
+        _deletedByPerson["e1"] = new HeldCarbs(5, false);
+        Expect("n", "");
+    }
+
+    [Fact]
+    public void Carbs_added_to_a_bolus_after_its_entry_went_stay()
+    {
+        GoneEntry("e1", 30, Plain);
+        _deletedBefore.Add("e1");
+        _live["b"] = new HeldCarbs(30, false);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void An_entry_that_is_not_written_does_not_count_towards_the_sum()
+    {
+        Entry("e1", 20, Named);
+        _entries.Add(new MealEntry("e2", 10, Deleted: false, [Named]));
+        NamedCarbs(30);
+        _live["e1"] = new HeldCarbs(20, false);
+        Expect("n", "e1");
     }
 }

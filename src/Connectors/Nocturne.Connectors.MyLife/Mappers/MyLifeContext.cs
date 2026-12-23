@@ -51,12 +51,17 @@ public sealed class MyLifeContext
     /// <param name="earlier">Events from before these.</param>
     /// <param name="later">Events from after these. They decide which bolus a carb entry belongs to, and nothing of the basals.</param>
     /// <param name="lastTicks"><inheritdoc cref="LastTicks" path="/summary"/></param>
+    /// <param name="deletes">
+    /// Whether this sync deletes the records of a deleted event, every one by default. Those of another stay stored, and
+    /// so still hold the carbs of their meal.
+    /// </param>
     public static MyLifeContext Create(
         IReadOnlyCollection<MyLifeEvent> events,
         bool enableMealCarbConsolidation,
         IReadOnlyCollection<MyLifeEvent>? earlier = null,
         IReadOnlyCollection<MyLifeEvent>? later = null,
-        long lastTicks = long.MaxValue
+        long lastTicks = long.MaxValue,
+        Func<MyLifeEvent, bool>? deletes = null
     )
     {
         List<MyLifeEvent> all = [.. earlier ?? [], .. events];
@@ -68,7 +73,7 @@ public sealed class MyLifeContext
             LastTicks = lastTicks,
         };
 
-        context.JoinCarbsToBoluses([.. all, .. later ?? []], enableMealCarbConsolidation);
+        context.JoinCarbsToBoluses([.. all, .. later ?? []], enableMealCarbConsolidation, ev => ev.Deleted && deletes?.Invoke(ev) != false);
         return context;
     }
 
@@ -76,7 +81,7 @@ public sealed class MyLifeContext
     /// A bolus takes the closest entry, but not when its amount cannot be read. Carbs that the bolus event names itself
     /// are stored whatever its amount, and stand for all the entries beside it.
     /// </remarks>
-    private void JoinCarbsToBoluses(IReadOnlyCollection<MyLifeEvent> events, bool enabled)
+    private void JoinCarbsToBoluses(IReadOnlyCollection<MyLifeEvent> events, bool enabled, Func<MyLifeEvent, bool> isGone)
     {
         // By time and key, so that every sync joins the same events the same way, in whatever order mylife sends them.
         var entries = new List<CarbEntry>();
@@ -134,12 +139,12 @@ public sealed class MyLifeContext
                     .Where(bolus => AreBeside(entry, bolus) && CanHold(bolus, entry, joined))
                     .OrderByDescending(bolus => bolus.Event == joined)
                     .ThenBy(bolus => Math.Abs(entry.Time - bolus.Time))
-                    .Select(bolus => new MealBolus(MyLifeFactory.TreatmentId(bolus.Key), bolus.NamesCarbs, bolus.Event.Deleted))
+                    .Select(bolus => new MealBolus(MyLifeFactory.TreatmentId(bolus.Key), bolus.NamesCarbs, isGone(bolus.Event)))
                     .Distinct(),
             ];
             if (holders.Count > 0)
                 MealEntries[entry.Event] = new MealEntry(
-                    MyLifeFactory.TreatmentId(entry.Key), entry.Carbs, entry.Event.Deleted, holders);
+                    MyLifeFactory.TreatmentId(entry.Key), entry.Carbs, isGone(entry.Event), holders);
         }
 
         // An entry repeats the carbs of one bolus. One that is deleted no longer says of which.

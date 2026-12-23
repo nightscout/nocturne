@@ -8,13 +8,13 @@ namespace Nocturne.Connectors.Core.Models;
 ///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. For any other bolus only
 ///     an earlier release stored an entry there, one at most.
 /// </param>
-/// <param name="Deleted">Whether the source has deleted the bolus.</param>
+/// <param name="Deleted">Whether the source has deleted the bolus, and this sync deletes its records.</param>
 public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted);
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
 /// <param name="Carbs">Its carbs in grams.</param>
-/// <param name="Deleted">Whether the source has deleted the entry.</param>
+/// <param name="Deleted">Whether the source has deleted the entry, and this sync deletes its record.</param>
 /// <param name="Boluses">The boluses that can hold its carbs, the most likely first.</param>
 public sealed record MealEntry(string LegacyId, double Carbs, bool Deleted, IReadOnlyList<MealBolus> Boluses);
 
@@ -28,9 +28,9 @@ public readonly record struct HeldCarbs(double? Carbs, bool Edited);
 ///     and on the bolus, and can give the two in two reads.
 /// </summary>
 /// <remarks>
-///     What a person changed or deleted stands, and covers the other place too. Otherwise the carbs that a bolus names
-///     stand for its entries, whichever was read first. Entries of the same sum stay when they are stored already, since a
-///     person can have linked foods to them. When both places are live and a person changed one, both stay: what they
+///     What a person changed stands, and covers the other place too. Otherwise the carbs that a bolus names stand for its
+///     entries, whichever was read first. Entries of the same sum stay when they are stored already, since a person can
+///     have linked foods to them, and one a person deleted then stays deleted in both places. When both places are live and a person changed one, both stay: what they
 ///     entered took the other into account.
 /// </remarks>
 /// <param name="Write">The records to write.</param>
@@ -41,11 +41,16 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
     /// <param name="entries">Every entry of these meals.</param>
     /// <param name="live">What is stored, by legacy id.</param>
     /// <param name="deletedByPerson">What a person deleted, by legacy id.</param>
+    /// <param name="deletedBefore">
+    ///     The legacy ids that a deleted record had. An entry among them was stored under its own id, so carbs of its amount
+    ///     under a bolus are not its own.
+    /// </param>
     public static MealCarbs Settle(
         IReadOnlyList<CarbIntake> records,
         IReadOnlyList<MealEntry> entries,
         IReadOnlyDictionary<string, HeldCarbs> live,
-        IReadOnlyDictionary<string, HeldCarbs> deletedByPerson)
+        IReadOnlyDictionary<string, HeldCarbs> deletedByPerson,
+        IReadOnlySet<string> deletedBefore)
     {
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
         var delete = new HashSet<string>(StringComparer.Ordinal);
@@ -92,7 +97,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                     delete.Add(twice.LegacyId);
                     places[twice.LegacyId] = new Place((bolus.LegacyId, false), false);
                 }
-                else if (fitting.Find(entry => entry.Deleted) is { } gone)
+                else if (fitting.Find(entry => entry.Deleted && !deletedBefore.Contains(entry.LegacyId)) is { } gone)
                 {
                     matched.Add(gone.LegacyId);
                     delete.Add(bolus.LegacyId);
@@ -125,9 +130,13 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             if (records.FirstOrDefault(record => record.LegacyId == bolus.LegacyId) is not { } named)
                 return;
 
-            if (beside.Any(entry => places[entry.LegacyId].DeletedByPerson)
-                || rows.Any(row => row.Edited)
-                || (rows.Count > 0 && Math.Abs(present.Sum(entry => entry.Carbs) - named.Carbs) < 0.01))
+            // Only what is stored, was, or will be: an entry this sync does not write leaves the meal short.
+            var counted = beside.Where(entry =>
+                places[entry.LegacyId].DeletedByPerson
+                || (!entry.Deleted && (places[entry.LegacyId].Row is not null || records.Any(record => record.LegacyId == entry.LegacyId))));
+            if (rows.Any(row => row.Edited)
+                || ((rows.Count > 0 || beside.Any(entry => places[entry.LegacyId].DeletedByPerson))
+                    && Math.Abs(counted.Sum(entry => entry.Carbs) - named.Carbs) < 0.01))
             {
                 leftOut.Add(bolus.LegacyId);
                 return;

@@ -185,7 +185,8 @@ public class MyLifeConnectorService(
                         config.EnableMealCarbConsolidation,
                         earlier,
                         later,
-                        endTicks);
+                        endTicks,
+                        ev => Deletes(ev, treatmentSinceTicks));
 
                     // Treatment records
                     if (needRecords)

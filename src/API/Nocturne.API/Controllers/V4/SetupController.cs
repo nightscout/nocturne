@@ -535,8 +535,7 @@ public partial class SetupController : ControllerBase
         // False means the subject is already a member, which a retry wants; any other failed add throws.
         _ = await _members.AddMemberAsync(
             new NewTenantMember(
-                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member)
-            { How = MembershipJoinHow.Setup, By = null },
+                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member) { How = MembershipJoinHow.Setup, By = null },
             ct);
 
         // Set per-tenant username on the membership
