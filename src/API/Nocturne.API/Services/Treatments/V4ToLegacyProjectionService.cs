@@ -65,6 +65,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
 
+        if (await PageStartAsync(db, range, ct) is { } start
+            && await PageFromAsync(db, range, start, ct) is { } page)
+            return page;
+
         var rows = await FetchAsync(table => table.InRangeAsync(_repositories, db, range, ct));
         var treatments = await AssembleAsync(db, rows, ct);
 
@@ -72,6 +76,72 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 ? treatments.OrderByDescending(t => t.Mills)
                 : treatments.OrderBy(t => t.Mills))
             .Take(range.Limit);
+    }
+
+    /// <summary>
+    /// The page sizes read from a start (<see cref="PageStartAsync"/>). Below it each table's own limit reads little
+    /// that the page leaves out, and above it so much of the tables is read that the start saves little.
+    /// </summary>
+    private const int MinLimitReadFromAStart = 200, MaxLimitReadFromAStart = 10_000;
+
+    /// <summary>
+    /// A time by which the newest <c>Limit</c> treatments of <paramref name="range"/> have probably all happened,
+    /// or null when there are too few to say. Without it, each table is read to the full limit, and a table with few
+    /// rows is read months further back than the page reaches.
+    /// </summary>
+    /// <remarks>
+    /// Counted over the boluses and temp basals, each a treatment of its own, with a tenth to spare for one that is
+    /// not served. It is only an estimate: <see cref="PageFromAsync"/> checks the page it gives.
+    /// </remarks>
+    private static async Task<DateTime?> PageStartAsync(NocturneDbContext db, LegacyTreatmentRange range, CancellationToken ct)
+    {
+        if (!range.Descending || range.IncludeDeleted
+            || range.Limit is < MinLimitReadFromAStart or > MaxLimitReadFromAStart)
+            return null;
+
+        var count = range.Limit + range.Limit / 10;
+        var start = await LegacyTreatmentTables.NewestDoseTimes(db, range.From, range.To, count)
+            .Skip(count - 1)
+            .Select(t => (DateTime?)t)
+            .FirstOrDefaultAsync(ct);
+        return start?.ToMills().ToUtcDateTime();
+    }
+
+    /// <summary>
+    /// The page of <paramref name="range"/> read back to <paramref name="start"/> only, or null when that does not
+    /// hold a full page.
+    /// </summary>
+    /// <remarks>
+    /// A meal has its bolus's time and may have carbs from before <paramref name="start"/>, or carbs from after it whose
+    /// bolus is from before it, so the other half of each is read by its correlation, unless <paramref name="range"/>
+    /// leaves it out. The full read serves a meal in two when its other half is past the row limit of its table; this
+    /// one serves it whole. When the treatments from <paramref name="start"/> on fill the page, no older one is on it.
+    /// </remarks>
+    private async Task<IReadOnlyList<Treatment>?> PageFromAsync(
+        NocturneDbContext db, LegacyTreatmentRange range, DateTime start, CancellationToken ct)
+    {
+        var rows = await FetchAsync(table => table.InRangeAsync(_repositories, db, range with { From = start }, ct));
+        var correlations = rows
+            .Where(r => r.Record is Bolus or CarbIntake)
+            .Select(r => ((IV4Record)r.Record).CorrelationId)
+            .OfType<Guid>()
+            .ToHashSet();
+        if (correlations.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.MealTables)
+            {
+                rows.AddRange(await LegacyTreatmentTables.GuardedAsync(
+                    table, _logger, () => table.LiveByCorrelationBeforeAsync(db, correlations, range.From, start, ct), []));
+            }
+        }
+
+        var startMills = start.ToMills();
+        var page = (await AssembleAsync(db, rows, ct))
+            .Where(t => t.Mills >= startMills)
+            .OrderByDescending(t => t.Mills)
+            .Take(range.Limit)
+            .ToList();
+        return page.Count == range.Limit ? page : null;
     }
 
     /// <summary>The records of one table <see cref="GetProjectedTreatmentsAtAsync"/> reads at each instant.</summary>

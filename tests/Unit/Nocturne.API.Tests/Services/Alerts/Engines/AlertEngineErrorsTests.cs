@@ -85,6 +85,21 @@ public class AlertEngineErrorsTests
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Healthy);
     }
 
+    /// <summary>Old successful calls would otherwise hide that the engine fails now.</summary>
+    [Fact]
+    public void The_window_counts_only_its_own_calls_when_a_minute_comes_round_again()
+    {
+        using var factory = new TestMeterFactory();
+        var errors = new AlertEngineErrors(factory, _time);
+        for (var i = 0; i < 20; i++) errors.Track("evaluate", () => 1);
+        errors.Record("evaluate");
+        _time.Advance(AlertEngineErrors.WindowLength);
+
+        errors.Record("evaluate");
+
+        errors.Window().Should().Be((1L, 1L));
+    }
+
     [Fact]
     public async Task Fewer_failures_than_the_minimum_are_only_degraded()
     {

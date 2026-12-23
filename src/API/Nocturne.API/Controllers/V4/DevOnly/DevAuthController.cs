@@ -185,10 +185,7 @@ public class DevAuthController : ControllerBase
         TenantMemberRecord? member;
         if (!string.IsNullOrWhiteSpace(username))
         {
-            member = candidates.FirstOrDefault(m =>
-                string.Equals(m.Username, username, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(m.SubjectUsername, username, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(m.SubjectName, username, StringComparison.OrdinalIgnoreCase));
+            member = DevTenantMemberSelection.FindByUsername(candidates, username);
             if (member == null)
                 return (NotFound(new
                 {

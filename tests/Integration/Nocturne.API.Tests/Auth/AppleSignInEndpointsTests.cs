@@ -33,7 +33,7 @@ public class AppleSignInEndpointsTests(ApiIntegrationTestFixture fixture, ITestO
             new Dictionary<string, string> { ["code"] = "c", ["state"] = "forged", ["user"] = "{}" }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        response.Headers.Location!.ToString().Should().StartWith("/auth/error?error=invalid_state");
+        response.Headers.Location!.ToString().Should().Be("/auth/error?error=invalid_state");
     }
 
     [Fact]

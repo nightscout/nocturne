@@ -10,6 +10,10 @@ public class TwiistGlucoseMapperTests
     [Theory]
     [InlineData("Flat", GlucoseDirection.Flat)]
     [InlineData("SingleUp", GlucoseDirection.SingleUp)]
+    [InlineData("SingleDown", GlucoseDirection.SingleDown)]
+    [InlineData("DoubleUp", GlucoseDirection.DoubleUp)]
+    [InlineData("DoubleDown", GlucoseDirection.DoubleDown)]
+    [InlineData("FortyFiveUp", GlucoseDirection.FortyFiveUp)]
     [InlineData("FortyFiveDown", GlucoseDirection.FortyFiveDown)]
     [InlineData("RateOutOfRange", GlucoseDirection.RateOutOfRange)]
     public void ParseTrend_ReadsTheSummaryTrendNames(string trend, GlucoseDirection expected)
@@ -21,6 +25,8 @@ public class TwiistGlucoseMapperTests
     [InlineData("UP", GlucoseDirection.SingleUp)]
     [InlineData("DOWN", GlucoseDirection.SingleDown)]
     [InlineData("DOUBLE_UP", GlucoseDirection.DoubleUp)]
+    [InlineData("DOUBLE_DOWN", GlucoseDirection.DoubleDown)]
+    [InlineData("FORTY_FIVE_UP", GlucoseDirection.FortyFiveUp)]
     [InlineData("FORTY_FIVE_DOWN", GlucoseDirection.FortyFiveDown)]
     public void ParseTrend_ReadsTheArrowNames(string trend, GlucoseDirection expected)
     {

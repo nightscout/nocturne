@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import {
   WrappedChapter,
@@ -6,8 +6,6 @@ import {
   WrappedSlideKind,
   WrappedUnit,
 } from "@nocturne/api-client";
-
-vi.mock("water-ui", () => ({ mountPlayer: () => () => {}, AvatarWash: () => {} }));
 
 const { default: Page } = await import("./+page.svelte");
 
