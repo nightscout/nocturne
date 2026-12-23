@@ -654,6 +654,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>A person's item as the run judged it.</summary>
+    /// <param name="Item">The item as the overview returns it.</param>
     /// <param name="MatchesFilters">Whether every fact filter of the run matched for them (<see cref="ViewerJudgement.MatchesFilters"/>).</param>
     private readonly record struct BuiltItem(TenantOverviewItem Item, bool MatchesFilters);
 
@@ -849,7 +850,8 @@ public partial class TenantOverviewService : ITenantOverviewService
             ThinToBuckets(reads.Recent),
             reads.Therapy, reads.Devices, reads.Trackers,
             attention,
-            FirstGroupId: null) { Goals = goals }, matchesFilters);
+            FirstGroupId: null)
+        { Goals = goals }, matchesFilters);
     }
 
     /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>

@@ -413,6 +413,28 @@ public record UpdateOidcProviderRequest(
     AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
+/// <param name="Id">The provider's ID.</param>
+/// <param name="Name">The name people see for the provider.</param>
+/// <param name="IssuerUrl">
+/// For OpenID Connect, the base URL of the discovery document. For plain OAuth2, the URL that names the provider in the
+/// identities it signs in.
+/// </param>
+/// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
+/// <param name="HasSecret">Whether a client secret is stored. The secret itself is never returned.</param>
+/// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for.</param>
+/// <param name="ClaimMappings">Kept with the provider; a sign-in does not read them.</param>
+/// <param name="DefaultRoles">The roles a new user from this provider gets.</param>
+/// <param name="IsEnabled">Whether people can sign in through the provider.</param>
+/// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first.</param>
+/// <param name="Icon">An icon URL or CSS class for the sign-in button.</param>
+/// <param name="ButtonColor">The color of the sign-in button.</param>
+/// <param name="ProviderType">The protocol the provider speaks.</param>
+/// <param name="OAuth2">The endpoints and claims of a plain OAuth2 provider.</param>
+/// <param name="Apple">The Apple Developer account values a Sign in with Apple provider signs its secret with.</param>
+/// <param name="TrustEmailForAccountMatching">
+/// Whether a verified email address the provider sends may find an existing account, which is then offered to add the
+/// sign-in.
+/// </param>
 /// <param name="ClientSecretUnreadable">
 /// The stored client secret cannot be decrypted, so nobody can sign in with this provider until it is
 /// entered again. <paramref name="HasSecret"/> stays true: a secret is stored.
