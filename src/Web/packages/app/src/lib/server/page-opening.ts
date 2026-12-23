@@ -76,6 +76,8 @@ interface ReportReads {
     days: DayRangeStrings,
     search: URLSearchParams
   ) => void;
+  /** Whether the page names its default window when it asks for the range. */
+  namesDefault?: boolean;
   /** The reads over the instants the range spans. */
   window?: (send: Send, window: ReportWindow) => void;
 }
@@ -132,6 +134,7 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
   },
   "/(authenticated)/reports/idp": {
     defaultDays: 14,
+    namesDefault: true,
     window: (send, window) => {
       const between = { from: window.startDate, to: window.endDate };
       send("getSensorGlucose", getSensorGlucose, {
@@ -270,8 +273,9 @@ async function openReport(report: ReportReads, search: URLSearchParams, send: Se
   report.range?.(send, input, days, search);
   if (!report.window) return true;
 
-  send("getReportRange", getReportRange, input);
-  const range = await orNull(getReportRange(input));
+  const asked = report.namesDefault ? { ...input, defaultDays: report.defaultDays } : input;
+  send("getReportRange", getReportRange, asked);
+  const range = await orNull(getReportRange(asked));
   if (range) report.window(send, { startDate: range.startDate, endDate: range.endDate });
   return true;
 }

@@ -125,7 +125,7 @@ describe("the reads a page opens with", () => {
       "idp",
       "",
       {
-        getReportRange: { days: 14, ...FORTNIGHT },
+        getReportRange: { days: 14, ...FORTNIGHT, defaultDays: 14 },
         getSensorGlucose: { ...BETWEEN, limit: 1, offset: 0, includeTotal: true },
         getHourlyInsulinDelivery: WINDOW,
         getInsulinDeliveryStatistics: WINDOW,
