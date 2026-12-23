@@ -4,16 +4,11 @@
   and the canvas's own gradient in an image; a step field is drawn as steps.
 -->
 <script lang="ts">
-  import { Circle, LinearGradient, Path } from "layerchart";
+  import { LinearGradient, Path } from "layerchart";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
-  import {
-    bandSets,
-    fieldColor,
-    glucoseColoured,
-    linePath,
-    loneRunMarks,
-  } from "../layered/layered-layout.js";
-  import { boundFields, type ReportField, type ReportLayer } from "../types.js";
+  import { bandSets, fieldColor, glucoseColoured, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
+  import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
     layer: ReportLayer;
@@ -33,12 +28,6 @@
   const sets = $derived(layer.bindings.series ? bandSets(layer) : null);
 </script>
 
-{#snippet loneDots(field: ReportField, ink: string)}
-  {#each loneRunMarks(layer, field, x, y) as dot (dot.key)}
-    <Circle cx={dot.cx} cy={dot.cy} r={2} fill={ink} data-testid="report-lone-reading" />
-  {/each}
-{/snippet}
-
 {#if sets}
   {#each sets as set (set.key)}
     {#each fields as field (field.name)}
@@ -48,6 +37,7 @@
         strokeWidth={set.comparison ? 1.5 : 2}
         fill="none"
       />
+      <LoneRunDots rows={set.rows} {xName} {field} {x} {y} ink={paint(set.line)} />
     {/each}
   {/each}
 {:else}
@@ -61,7 +51,7 @@
             plotHeight
           ) ?? paint("var(--glucose-in-range)")}
         <Path pathData={path} stroke={ink} strokeWidth={2} fill="none" />
-        {@render loneDots(field, ink)}
+        <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} {ink} />
       {:else}
         <LinearGradient
           stops={glucoseStops}
@@ -78,7 +68,7 @@
               fill="none"
               data-testid="report-layer-line"
             />
-            {@render loneDots(field, stroke)}
+            <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} ink={stroke} />
           {/snippet}
         </LinearGradient>
       {/if}
@@ -90,7 +80,14 @@
         fill="none"
         data-testid="report-layer-line"
       />
-      {@render loneDots(field, paint(fieldColor(layer, field)))}
+      <LoneRunDots
+        rows={layer.rows}
+        {xName}
+        {field}
+        {x}
+        {y}
+        ink={paint(fieldColor(layer, field))}
+      />
     {/if}
   {/each}
 {/if}

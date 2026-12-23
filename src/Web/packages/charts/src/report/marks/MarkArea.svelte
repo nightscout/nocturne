@@ -2,15 +2,10 @@
   An area layer: each bound field as a line with a fill from zero to it, in the field's colour.
 -->
 <script lang="ts">
-  import { Circle, Path } from "layerchart";
+  import { Path } from "layerchart";
   import type { TextureKey } from "../../print/patterns.js";
-  import {
-    areaPath,
-    fieldColor,
-    fieldTexture,
-    linePath,
-    loneRunMarks,
-  } from "../layered/layered-layout.js";
+  import { areaPath, fieldColor, fieldTexture, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -52,7 +47,5 @@
     strokeWidth={1.5}
     fill="none"
   />
-  {#each loneRunMarks(layer, field, x, y) as dot (dot.key)}
-    <Circle cx={dot.cx} cy={dot.cy} r={1.5} fill={paint(color)} data-testid="report-lone-reading" />
-  {/each}
+  <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} ink={paint(color)} />
 {/each}

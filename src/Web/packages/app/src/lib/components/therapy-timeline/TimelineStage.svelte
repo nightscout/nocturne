@@ -30,9 +30,8 @@
   } from "#lib/utils/formatting.js";
   import {
     glucoseAxisMax,
+    glucoseMarks,
     highestGlucose,
-    loneRunPoints,
-    withRunBreaks,
     type GlucoseThresholds,
     type RunPoint,
   } from "@nocturne/charts/core";
@@ -161,6 +160,7 @@
       startsRun: p.startsRun,
     }))
   );
+  const loopMarks = $derived(glucoseMarks(sensitivityLoop, false));
   const sensitivityDomain = $derived(
     domain(
       [...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v),
@@ -191,7 +191,7 @@
   );
 
   const trace = $derived(tracePoints(glucose?.points ?? null));
-  const drawnTrace = $derived(withRunBreaks(trace));
+  const traceMarks = $derived(glucoseMarks(trace, false));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -264,16 +264,19 @@
     return { at: at >= from && at <= to ? at : null, msPerPixel };
   }
 
-  const hovers = (event: PointerEvent) =>
-    event.pointerType !== "touch" && event.pointerType !== "pen";
+  /** Whether the pointer reads by pressing: a finger, or a pen, which can also hover. */
+  const taps = (event: PointerEvent) =>
+    event.pointerType === "touch" || event.pointerType === "pen";
 
   function onPointerMove(event: PointerEvent) {
-    if (!plot || !hovers(event)) return;
+    const hovering = event.pointerType !== "touch" && !(taps(event) && event.buttons > 0);
+    if (!plot || !hovering) return;
     const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
     dotReachMs = DOT_RADIUS * msPerPixel;
     pointedAt = at;
   }
 
+  let readoutBox = $state<HTMLDivElement | null>(null);
   let pressed: { x: number; y: number } | null = null;
 
   function onPointerDown(event: PointerEvent) {
@@ -285,7 +288,8 @@
    * pointerup, and one at the end of the page lifts away from where it began.
    */
   function onPointerUp(event: PointerEvent) {
-    if (!plot || !pressed || hovers(event)) return;
+    if (!plot || !pressed || !taps(event)) return;
+    if (event.target instanceof Node && readoutBox?.contains(event.target)) return;
     if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > TAP_SLOP) return;
     const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
     dotReachMs = DOT_RADIUS * msPerPixel;
@@ -294,7 +298,7 @@
   }
 
   function onPointerLeave(event: PointerEvent) {
-    if (hovers(event)) pointedAt = null;
+    if (!taps(event)) pointedAt = null;
   }
 
   /** The points of the lane under the pointer that can be drawn as dots. */
@@ -408,7 +412,12 @@
 >
   <!-- Every slot is three single lines in a column whose width follows the stage, never the
        values, so neither the lanes nor the slots move while the pointer reads across them. -->
-  <div class="relative pb-2 text-xs" aria-live="off" data-testid="timeline-readout">
+  <div
+    bind:this={readoutBox}
+    class="relative pb-2 text-xs"
+    aria-live="off"
+    data-testid="timeline-readout"
+  >
     <dl class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1 tabular-nums">
       <div class="min-w-0">
         <dt class="h-4 truncate leading-4 text-muted-foreground">
@@ -479,8 +488,8 @@
           lines={[
             {
               key: "loop",
-              points: withRunBreaks(sensitivityLoop),
-              dots: { points: loneRunPoints(sensitivityLoop), class: "fill-insulin" },
+              points: loopMarks.line,
+              dots: { points: loopMarks.dots, class: "fill-insulin" },
               class: "stroke-insulin stroke-1",
             },
             {
@@ -556,16 +565,16 @@
               : []),
             {
               key: "spread",
-              points: drawnTrace,
+              points: traceMarks.line,
               class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
           ]}
           lines={[
             {
               key: "average",
-              points: drawnTrace,
+              points: traceMarks.line,
               dots: {
-                points: loneRunPoints(trace),
+                points: traceMarks.dots,
                 class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
               },
               class: thresholds

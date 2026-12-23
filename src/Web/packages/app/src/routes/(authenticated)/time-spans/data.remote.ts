@@ -11,7 +11,6 @@ import {
   type StateSpan,
 } from "#lib/api/index.js";
 import { readable } from "#lib/server/patient-timezone.js";
-import { overrideName } from "@nocturne/charts/core";
 
 const windowSchema = z.object({
   from: z.number(),
@@ -110,7 +109,13 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
         )
       : null,
     overrides: overrides
-      ? clip(overrides.data, from, to, () => "var(--chart-2)", overrideName)
+      ? clip(
+          overrides.data,
+          from,
+          to,
+          () => "var(--chart-2)",
+          (s) => s.givenName ?? s.state
+        )
       : null,
     activities: activities
       ? clip(

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { overrideName, transformChartData } from "./transform";
+import { transformChartData } from "./transform";
 import {
   BasalDeliveryOrigin,
   DeviceEventType,
@@ -190,27 +190,4 @@ describe("transformChartData", () => {
       expect(data).not.toHaveProperty("defaultBasalRate");
     }
   );
-});
-
-describe("an override's name", () => {
-  const span = (metadata?: Record<string, unknown>) => ({ state: "Custom", metadata });
-
-  it.each([
-    ["the name a device status gives", { name: "Running", reason: "other" }, "Running"],
-    ["what a treatment displays", { reasonDisplay: "Soccer", reason: "soccer" }, "Soccer"],
-    ["a treatment's reason", { reason: "Hike" }, "Hike"],
-    ["its state when the names are blank", { name: " ", reasonDisplay: "" }, "Custom"],
-    ["its state when the names are not words", { name: 3, reason: { a: 1 } }, "Custom"],
-    ["its state without metadata", undefined, "Custom"],
-  ])("is %s", (_, metadata, name) => {
-    expect(overrideName(span(metadata))).toBe(name);
-
-    const { overrideSpans, pumpModeSpans } = transformChartData({
-      ...noLimits,
-      overrideSpans: [span(metadata)],
-      pumpModeSpans: [span(metadata)],
-    });
-    expect(overrideSpans[0].state).toBe(name);
-    expect(pumpModeSpans[0].state).toBe("Custom");
-  });
 });

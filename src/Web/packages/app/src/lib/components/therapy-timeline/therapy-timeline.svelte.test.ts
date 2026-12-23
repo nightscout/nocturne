@@ -408,6 +408,34 @@ describe("therapy timeline stage", () => {
       expect(readout()).toContain(HINT);
     });
 
+    it("keeps the time when a finger taps the readout itself", async () => {
+      const { screen, tap, lane, readout, timeOf } = await stage();
+      tap(lane("glucose"), 5);
+      await expect.poll(readout).toContain(timeOf(5));
+
+      tap(screen.getByTestId("timeline-readout").element(), 9);
+
+      await tick();
+      expect(readout()).toContain(timeOf(5));
+    });
+
+    it("shows the values under a pen that hovers", async () => {
+      const { screen, readout, timeOf } = await stage();
+      const plot = screen.container.querySelector(".pointer-events-none.absolute")!;
+      const { left, width } = plot.getBoundingClientRect();
+
+      screen.container.querySelector('[role="group"]')!.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "pen",
+          buttons: 0,
+          clientX: left + (width * 6) / 24,
+        })
+      );
+
+      await expect.poll(readout).toContain(timeOf(6));
+    });
+
     it("drops the time when the window moves away from it", async () => {
       const { screen, tap, lane, readout } = await stage();
       tap(lane("glucose"), 1);

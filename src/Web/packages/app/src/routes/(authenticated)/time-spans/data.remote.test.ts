@@ -38,7 +38,7 @@ const apiClient = {
           category: StateSpanCategory.Override,
           state: "Custom",
           startMills: from,
-          metadata: { name: "Running" },
+          givenName: "Running",
         },
       ],
     })),

@@ -216,7 +216,7 @@
                   </span>
                 </div>
                 <div class="flex flex-col">
-                  <span class="text-glucose-very-low font-medium print:text-foreground">Low</span>
+                  <span class="text-glucose-low font-medium print:text-foreground">Low</span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.low ?? 0)}
                   </span>

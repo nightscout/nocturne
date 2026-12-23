@@ -469,6 +469,35 @@ public class DtoMappingStageTests
         result.OverrideSpans.Should().ContainSingle().Which.Color.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("Running", "Running")]
+    [InlineData(null, "Custom")]
+    public async Task ExecuteAsync_OnlyAnOverrideIsCalledByTheNameItWasGiven(string? name, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(StateSpanCategory category, string state) => new()
+        {
+            Id = category.ToString(),
+            Category = category,
+            State = state,
+            StartTimestamp = start.AddHours(1),
+            EndTimestamp = start.AddHours(2),
+            Metadata = name is null ? null : new() { ["name"] = name },
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.Override] = [Span(StateSpanCategory.Override, "Custom")],
+            [StateSpanCategory.PumpMode] = [Span(StateSpanCategory.PumpMode, "Automatic")],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.OverrideSpans.Should().ContainSingle().Which.State.Should().Be(expected);
+        result.PumpModeSpans.Should().ContainSingle().Which.State.Should().Be("Automatic");
+    }
+
     [Fact]
     public async Task ExecuteAsync_CarbMarkerLabelsCutToTwentyCharactersNeverEndOnHalfASurrogatePair()
     {

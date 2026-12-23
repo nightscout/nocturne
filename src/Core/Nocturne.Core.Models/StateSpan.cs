@@ -90,6 +90,10 @@ public class StateSpan
     [JsonPropertyName("metadata")]
     public Dictionary<string, object>? Metadata { get; set; }
 
+    /// <inheritdoc cref="StateSpanMetadataExtensions.GivenName"/>
+    [JsonPropertyName("givenName")]
+    public string? GivenName => Metadata.GivenName();
+
     /// <summary>
     /// Original ID from source system for deduplication
     /// </summary>

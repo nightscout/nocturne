@@ -350,6 +350,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   let refreshedAt = Date.now();
   // svelte-ignore state_referenced_locally
   let seenInitialData = options.initialChartData;
+  // The last page data there was; a reload that brings none leaves it.
+  let lastPageData = seenInitialData;
 
   // Null until the store's own initial load, which rewrites the arrays, is done. It is done once.
   function storeState() {
@@ -389,7 +391,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
 
     const hours = refreshHours();
     const { startTime, endTime } = refreshWindow(hours);
-    const pageData = seenInitialData;
+    const pageData = lastPageData;
     const readState = storeState();
     const seq = ++refreshSeq;
     fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
@@ -397,7 +399,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         if (seq !== refreshSeq) return;
         refreshedAt = Date.now();
         heldFingerprint = readState;
-        const adopted = seenInitialData !== pageData ? seenInitialData : null;
+        const adopted = lastPageData !== pageData ? lastPageData : null;
         // Page data adopted meanwhile and read later holds the change this refresh was for.
         if (adopted && adopted.readAt > recent.readAt) return;
         // Page data can widen what is held, and this refresh was sent for the narrower window.
@@ -417,6 +419,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     seenInitialData = next;
     const current = untrack(() => serverChartData);
     if (next) {
+      lastPageData = next;
       chartDataError = null;
       heldHours = GLUCOSE_CHART_FETCH_HOURS;
       if (!current || next.readAt >= current.readAt) {

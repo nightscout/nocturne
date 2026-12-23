@@ -782,6 +782,24 @@ describe("chart data engine: refresh of a live window", () => {
       });
     });
 
+    it("keeps page data over an older refresh that lands after a reload that brought none", async () => {
+      const options = reactiveOptions({ ...noData(), readAt: 0 });
+      const { engine, store } = await mount(undefined, undefined, options);
+      const slow = deferredQuery<Served>();
+      vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
+      store.noteTreatmentWrite();
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      options.initialChartData = { ...pageData(7), readAt: 100 };
+      flushSync();
+      options.initialChartData = null;
+      flushSync();
+      slow.settle({ ...pageData(99), readAt: 90 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(insulinOf(engine)).toEqual([7]);
+    });
+
     it("keeps a refresh over page data that was read earlier and lands later, and reads again", async () => {
       const options = reactiveOptions({ ...noData(), readAt: 0 });
       const { engine, store } = await mount(undefined, undefined, options);

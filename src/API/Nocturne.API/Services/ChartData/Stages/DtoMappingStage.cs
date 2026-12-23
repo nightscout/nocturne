@@ -152,7 +152,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             {
                 Id = span.Id ?? "",
                 Category = category,
-                State = span.State ?? "Unknown",
+                State = (category == StateSpanCategory.Override ? span.GivenName : null) ?? span.State ?? "Unknown",
                 StartMills = span.StartMills,
                 EndMills = endOf is null ? span.EndMills : endOf(span),
                 Color = category switch

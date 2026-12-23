@@ -1240,8 +1240,9 @@ describe("a field whose rows say where a run starts", () => {
   });
 
   it("draws a dot for the run too short for a line", () => {
-    const drawn = layer({ fields: [time, field], rows });
-    expect(loneRunMarks(drawn, field, px, y)).toEqual([{ key: 7_200_000, cx: 120, cy: 100 }]);
-    expect(loneRunMarks(drawn, glucose, px, y)).toEqual([]);
+    expect(loneRunMarks(rows, "time", field, px, y)).toEqual([
+      { key: 7_200_000, cx: 120, cy: 100 },
+    ]);
+    expect(loneRunMarks(rows, "time", glucose, px, y)).toEqual([]);
   });
 });

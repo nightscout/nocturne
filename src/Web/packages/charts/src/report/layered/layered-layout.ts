@@ -556,16 +556,16 @@ function runRows(
   return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
 }
 
-/** Where a line layer draws a dot: the rows of a field whose run is too short for a line. */
+/** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
 export function loneRunMarks(
-  layer: ReportLayer,
+  rows: readonly ReportRow[],
+  xName: string,
   field: ReportField,
   x: XPixel,
   y: YPixel
 ): { key: number; cx: number; cy: number }[] {
   if (!field.runField) return [];
-  const xName = layer.bindings.x ?? "";
-  const points = sortedBy(layer.rows, xName).flatMap((row) => {
+  const points = sortedBy(rows, xName).flatMap((row) => {
     const at = num(row, xName);
     const value = num(row, field.name);
     return at === null || value === null
