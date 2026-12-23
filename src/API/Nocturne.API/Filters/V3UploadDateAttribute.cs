@@ -1,20 +1,21 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Net.Http.Headers;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Filters;
 
 /// <summary>
 /// Reads the time forms of Nightscout 15.0.9's v3 create and replace that model binding does not
 /// (<see cref="V3UploadTime"/>): <c>date</c> becomes Unix milliseconds, with a missing <c>utcOffset</c> taken from
-/// its text, and a <c>created_at</c> that is a number becomes ISO 8601 text.
+/// its text, and a <c>created_at</c> that is a number becomes the ISO 8601 text of <c>date</c>, or of its own
+/// time when <c>date</c> gives none.
 /// </summary>
 /// <remarks>
 /// A body with nothing to change reaches the action as it was sent, as does an array, which Nightscout does not
-/// take. Which of a <c>date</c> and a <c>created_at</c> that differ wins is left to the bound type.
+/// take. Which of a <c>date</c> and a text <c>created_at</c> that differ wins is left to the bound type.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
@@ -107,8 +108,8 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
         document.TryGetProperty("created_at", out var createdAt)
         && (createdAt.ValueKind == JsonValueKind.Number
             || (createdAt.ValueKind == JsonValueKind.String && V3UploadTime.IsNumber(createdAt.GetString()!)))
-        && Storable(createdAt) is { } time
-            ? DateTimeOffset.FromUnixTimeMilliseconds(time.Mills).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+        && ((document.TryGetProperty("date", out var date) ? Storable(date) : null) ?? Storable(createdAt)) is { } time
+            ? IsoTimestamp.FromUnixMilliseconds(time.Mills)
             : null;
 
     private static (long Mills, int Offset)? Storable(JsonElement value) =>

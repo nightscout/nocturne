@@ -107,6 +107,23 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    public async Task A_date_wins_over_a_created_at_that_is_a_number(string collection)
+    {
+        var time = NewTime();
+        var document = Document(collection, time.ToUnixTimeMilliseconds());
+        document["created_at"] = time.AddDays(-3).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var id = await CreateAsync(collection, document);
+        (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+
+        var replaced = await SendAsync(HttpMethod.Put, $"/api/v3/{collection}/{id}", document);
+
+        replaced.StatusCode.Should().Be(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
+        (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+    }
+
     [Fact]
     public async Task A_text_json_body_has_its_date_read_too()
     {
