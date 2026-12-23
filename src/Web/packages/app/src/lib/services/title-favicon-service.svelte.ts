@@ -138,7 +138,6 @@ export class TitleFaviconService {
     // Update title
     if (settings.showBgValue || settings.showDirection || settings.showDelta) {
       this.currentTitle = this.buildTitle(
-        bg,
         direction,
         delta,
         settings,
@@ -265,7 +264,6 @@ export class TitleFaviconService {
 
   /** Build the browser title string */
   private buildTitle(
-    bg: number,
     direction: string,
     delta: number | null,
     settings: TitleFaviconSettings,
