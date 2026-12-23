@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { ChartLegend } from "@nocturne/charts";
+import { resolveChartThresholds } from "@nocturne/charts/core";
 import { LegacyConsumableKind, SystemEventType } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -14,10 +15,7 @@ function createDefaultProps(
     locale: "en-US",
     labels: glucoseChartLabels(),
     glucoseData: [],
-    highThreshold: 180,
-    lowThreshold: 70,
-    veryHighThreshold: 250,
-    veryLowThreshold: 54,
+    thresholds: resolveChartThresholds(),
     showBasal: true,
     showIob: true,
     showCob: true,
@@ -209,8 +207,14 @@ describe("ChartLegend", () => {
       createDefaultProps({
         glucoseUnits: "mmol",
         locale: "de-DE",
-        targetLow: 90,
-        targetHigh: 126,
+        thresholds: {
+          veryLow: 54,
+          low: 70,
+          high: 180,
+          veryHigh: 250,
+          targetLow: 90,
+          targetHigh: 126,
+        },
       })
     );
 
@@ -231,5 +235,38 @@ describe("ChartLegend", () => {
     for (const bounds of [">10,0", "<3,9", "Range limits 3,9 / 10,0"]) {
       await expect.element(page.getByText(bounds, { exact: true })).toBeInTheDocument();
     }
+  });
+
+  it("names no range, no limit and no target while the thresholds are not known", async () => {
+    render(
+      ChartLegend,
+      createDefaultProps({
+        thresholds: null,
+        glucoseData: [{ sgv: 300 }, { sgv: 200 }, { sgv: 60 }, { sgv: 40 }],
+      })
+    );
+
+    await expect.element(page.getByText("Bolus")).toBeVisible();
+    for (const name of [/range/i, /high/i, /low/i, /target/i])
+      expect(page.getByText(name).elements()).toHaveLength(0);
+  });
+
+  it("words the pump modes, current, listed and printed", async () => {
+    const { container } = render(
+      ChartLegend,
+      createDefaultProps({
+        labels: { ...glucoseChartLabels(), spanState: (state: string) => `(${state})` },
+        currentPumpMode: "EaseOff",
+        uniquePumpModes: ["EaseOff", "Limited"],
+        pumpModeSpans: [{ state: "EaseOff" }, { state: "Limited" }],
+        expandedPumpModes: true,
+      })
+    );
+
+    await expect.element(page.getByText("(EaseOff)").first()).toBeVisible();
+    const worded = [...container.querySelectorAll("span")]
+      .map((span) => span.textContent.trim())
+      .filter((text) => /EaseOff|Limited/.test(text));
+    expect(worded).toEqual(["(EaseOff)", "(EaseOff)", "(Limited)", "(Limited)"]);
   });
 });

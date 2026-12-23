@@ -441,11 +441,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsTempBasal)
         {
-            var temp = await _deps.TempBasals.GetActiveAtAsync(now, ct);
-            if (temp is { Rate: { } rate })
+            var running = await ReadRunningTempBasalAsync(now, ct);
+            enriched = enriched with
             {
-                enriched = enriched with { ActiveTempBasal = ProjectTempBasal(temp, rate) };
-            }
+                ActiveTempBasal = running.Piece is { } piece && piece.DeliveredRate() is { } rate
+                    ? ProjectTempBasal(piece, rate)
+                    : null,
+                ActiveTempBasalUnknown = running.IsUnknown,
+            };
         }
 
         if (needs.NeedsUploaderStatus)
@@ -527,11 +530,24 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             : context;
     }
 
+    private async Task<RunningTempBasal> ReadRunningTempBasalAsync(DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            return await _deps.CurrentBasal.ReadRunningAsync(now, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Failed to read the running temp basal for alert evaluation; it will read as unknown");
+            return new RunningTempBasal(null, IsUnknown: true);
+        }
+    }
+
     private static TempBasalSnapshot ProjectTempBasal(TempBasal t, double rate) =>
         new(
             Rate: rate.ToDecimal(),
             ScheduledRate: t.ScheduledRate?.ToDecimal(),
-            StartedAt: t.StartTimestamp);
+            StartedAt: t.RecordStartMills.ToUtcDateTime());
 
     /// <summary>
     /// Fetches treatments within the IOB/COB lookback window ending at <paramref name="now"/>.

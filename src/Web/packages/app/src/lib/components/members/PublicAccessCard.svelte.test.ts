@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tick } from "svelte";
+import { error } from "@sveltejs/kit";
 import { page } from "$app/state";
 import {
   createQueryResource,
@@ -32,9 +33,11 @@ interface ShareState {
   fullHistory: boolean;
   scopes: string[];
   shareableScopes: string[];
+  newLinkScopes: string[];
   lastAccessedAt: string | null;
   callerAccessEndsAt: string | null;
   callerMayNotAddScopes?: boolean;
+  callerMayNotShareScopes?: string[];
 }
 
 const SHAREABLE_SCOPES = [
@@ -56,6 +59,7 @@ const enabledShare: ShareState = {
   fullHistory: false,
   scopes: ["glucose.read"],
   shareableScopes: SHAREABLE_SCOPES,
+  newLinkScopes: ["glucose.read"],
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -67,6 +71,7 @@ const disabledShare: ShareState = {
   fullHistory: false,
   scopes: [],
   shareableScopes: SHAREABLE_SCOPES,
+  newLinkScopes: ["glucose.read"],
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -81,8 +86,20 @@ function registerShareQuery() {
   });
   if (readState === "loading") return createQueryResource(() => new Promise<ShareState>(() => {}));
   if (readState === "failed") return remoteQueryError<ShareState>(new Error("unreachable"));
-  return remoteQuery(() => share);
+  return remoteQuery(() => share, {
+    refresh: () => {
+      if (turnedOffElsewhere) share = disabledShare;
+    },
+  });
 }
+
+/** The link was turned off in another tab, which this card learns when it reads the link again. */
+let turnedOffElsewhere = false;
+const refuseWhenOff = async () => {
+  if (turnedOffElsewhere) error(409, "Refused.", { code: "share_link_off" });
+};
+const setShareLinkFullHistory = vi.fn(refuseWhenOff);
+const setShareLinkScopes = vi.fn(refuseWhenOff);
 
 let disableCall: Promise<unknown> | null = null;
 
@@ -104,8 +121,8 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   disableShareLink: () => disableShareLink(),
   revealShareLink: () => revealShareLink(),
   rotateShareLink: vi.fn(),
-  setShareLinkFullHistory: vi.fn(),
-  setShareLinkScopes: vi.fn(),
+  setShareLinkFullHistory: () => setShareLinkFullHistory(),
+  setShareLinkScopes: () => setShareLinkScopes(),
 }));
 
 import PublicAccessCard from "./PublicAccessCard.svelte";
@@ -115,6 +132,7 @@ describe("PublicAccessCard", () => {
     vi.clearAllMocks();
     registered = 0;
     disableCall = null;
+    turnedOffElsewhere = false;
     share = enabledShare;
     readState = "answered";
     revealResult = { ...enabledShare, url: PLAIN_URL, canReveal: true };
@@ -135,6 +153,78 @@ describe("PublicAccessCard", () => {
 
     expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
     expect(document.body.textContent).toContain("Public access is off.");
+  });
+
+  it("says what a new link shares, as the API answers it, before public access is turned on", async () => {
+    share = { ...disabledShare, newLinkScopes: ["glucose.read", "heartrate.read"] };
+    render(PublicAccessCard);
+
+    await expect
+      .element(browser.getByTestId("public-access-new-link"))
+      .toHaveTextContent(
+        "A new link shares data from the last 24 hours: Blood glucose and Heart rate."
+      );
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
+  });
+
+  it("offers no category and no time window while the link is off", async () => {
+    share = disabledShare;
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+    expect(browser.getByRole("switch").elements()).toHaveLength(1);
+    expect(browser.getByRole("radio").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["a category", "switch", "Treatments", setShareLinkScopes],
+    ["the time window", "radio", "All history", setShareLinkFullHistory],
+  ] as const)(
+    "says that a change to %s was not saved when the link is off, and shows it as off",
+    async (_name, role, name, command) => {
+      turnedOffElsewhere = true;
+      render(PublicAccessCard);
+
+      await browser.getByRole(role, { name }).click();
+
+      await expect
+        .element(browser.getByText("Public access is off, so your change was not saved."))
+        .toBeVisible();
+      await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+      await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+      expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
+      expect(command).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("describes a new link with 24 hours while a change to the time window still runs", async () => {
+    turnedOffElsewhere = true;
+    let refuseCategory!: () => void;
+    setShareLinkScopes.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseCategory = resolve)).then(refuseWhenOff)
+    );
+    let refuseWindow!: () => void;
+    setShareLinkFullHistory.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseWindow = resolve)).then(refuseWhenOff)
+    );
+    render(PublicAccessCard);
+
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.poll(() => setShareLinkFullHistory.mock.calls.length).toBe(1);
+    refuseCategory();
+
+    await expect
+      .element(browser.getByTestId("public-access-new-link"))
+      .toHaveTextContent("A new link shares data from the last 24 hours");
+    refuseWindow();
+  });
+
+  it("does not describe a new link while one is on", async () => {
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
+    expect(document.querySelector('[data-testid="public-access-new-link"]')).toBeNull();
   });
 
   it("names each category the link can share, with what it holds", async () => {
@@ -323,10 +413,71 @@ describe("PublicAccessCard", () => {
     await expect
       .element(
         browser.getByText(
-          "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+          "You can see the last 24 hours only. This link shares all history, so you cannot show the link, replace it, or add a category."
         )
       )
       .toBeVisible();
+    for (const name of ["Show the link", "Copy", "Regenerate"]) {
+      const control = browser.getByRole("button", { name });
+      await expect.element(control).toBeDisabled();
+      await expect
+        .element(control)
+        .toHaveAttribute("aria-describedby", "public-access-adding-locked");
+    }
+  });
+
+  describe("for a caller whose access does not include every category", () => {
+    const callerMayNotShareScopes = SHAREABLE_SCOPES.filter((s) => s !== "glucose.read");
+
+    it("disables what hands out a link with such a category, and says why", async () => {
+      share = {
+        ...enabledShare,
+        scopes: ["glucose.read", "treatments.read"],
+        callerMayNotShareScopes,
+      };
+      render(PublicAccessCard);
+
+      await expect
+        .element(browser.getByTestId("public-access-withheld"))
+        .toHaveTextContent(
+          "This link shares Treatments, which your own access does not include. You cannot show the link, replace it, or share all history."
+        );
+      for (const name of ["Show the link", "Copy", "Regenerate"])
+        await expect.element(browser.getByRole("button", { name })).toBeDisabled();
+      await expect.element(browser.getByRole("radio", { name: "All history" })).toBeDisabled();
+      await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
+      await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeEnabled();
+      const glucose = browser.getByRole("switch", { name: "Blood glucose" });
+      await expect.element(glucose).toBeDisabled();
+      await expect
+        .element(glucose)
+        .toHaveAttribute("aria-describedby", "public-access-not-shareable");
+    });
+
+    it("leaves a link to categories they hold open to them, and locks only the others", async () => {
+      share = { ...enabledShare, callerMayNotShareScopes };
+      render(PublicAccessCard);
+
+      await expect.element(browser.getByRole("switch", { name: "Blood glucose" })).toBeEnabled();
+      await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeDisabled();
+      for (const name of ["Show the link", "Copy", "Regenerate"])
+        await expect.element(browser.getByRole("button", { name })).toBeEnabled();
+      expect(document.querySelector('[data-testid="public-access-withheld"]')).toBeNull();
+    });
+
+    it("disables the main switch when a new link would share a category they do not hold", async () => {
+      share = { ...disabledShare, callerMayNotShareScopes: ["glucose.read"] };
+      render(PublicAccessCard);
+
+      await expect
+        .element(browser.getByTestId("public-access-withheld"))
+        .toHaveTextContent(
+          "A new link shares Blood glucose, which your own access does not include. You cannot turn on public access."
+        );
+      const toggle = browser.getByTestId("public-access-toggle");
+      await expect.element(toggle).toBeDisabled();
+      await expect.element(toggle).toHaveAttribute("aria-describedby", "public-access-withheld");
+    });
   });
 
   describe.each([

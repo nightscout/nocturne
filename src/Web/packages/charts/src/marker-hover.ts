@@ -1,5 +1,7 @@
 import type { GlucoseChartContext } from "./context.svelte.js";
-import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
+import type { ChartDataView, GlucosePoint } from "./view/chart-data-view.svelte.js";
+import { drawnSegmentEnd } from "./view/glucose-runs.js";
+import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
 /** What the tooltip is given for a marker: its time and no reading, so its glucose row is left out. */
 export function markerHoverPoint(time: Date): GlucosePoint {
@@ -7,11 +9,29 @@ export function markerHoverPoint(time: Date): GlucosePoint {
 }
 
 /**
- * Whether a tooltip datum carries a glucose reading, as the plot's own hover does and a marker's
- * hover does not.
+ * Whether a tooltip datum carries a glucose reading. A marker's hover does not, nor does a row of
+ * another series, which has no `sgv` at all.
  */
 export function hasReading(point: GlucosePoint | null | undefined): point is GlucosePoint {
-  return point != null && point.sgv !== 0;
+  return point != null && Number.isFinite(point.sgv) && point.sgv !== 0;
+}
+
+/**
+ * The time a row answers the plot's pointer search at, or undefined to be passed over. The search
+ * covers the rows of every mark, so an IOB or COB row would hide the reading beside it. One is
+ * passed over wherever the glucose line is drawn, and elsewhere within the proximity window of a
+ * reading; the rest still open the tooltip.
+ */
+export function plotHoverTime(
+  view: Pick<ChartDataView, "glucoseData" | "hoverGlucoseData" | "finders">,
+  row: { time: Date; sgv?: number }
+): Date | undefined {
+  if (row.time === undefined || row.sgv !== undefined) return row.time;
+  if (drawnSegmentEnd(view.glucoseData, row.time.getTime()) !== null) return undefined;
+  const nearest = view.finders.findSeriesValue(view.hoverGlucoseData, row.time);
+  if (!nearest) return row.time;
+  const gap = Math.abs(nearest.time.getTime() - row.time.getTime());
+  return gap < TREATMENT_PROXIMITY_MS ? undefined : row.time;
 }
 
 /**

@@ -44,7 +44,7 @@ cd src/Web/packages/app && pnpm run check
 cd src/Web && pnpm --recursive --no-bail run lint:ci
 ```
 
-Aspire orchestrates everything. The API build regenerates the NSwag client when it is missing or older than the API's public surface (controllers, DTOs, attributes); `dotnet watch` rebuilds skip it. Force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`.
+Aspire orchestrates everything. The API build regenerates the NSwag client and all that is generated from it when the client is missing or older than the API's public surface (controllers, DTOs, attributes), `nswag.json` or `Directory.Packages.props` (which pins NSwag), and only the step concerned when the generator, config or version pin of a later step changed or a file it wrote is missing (`CLAUDE.md` lists them); `dotnet watch` rebuilds skip it. Force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`.
 
 ## Architecture
 

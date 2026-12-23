@@ -34,13 +34,13 @@
         <div class="text-2xl font-bold">
           {monthSummary?.avgDailyCarbs != null
             ? `${monthSummary.avgDailyCarbs.toFixed(0)}g`
-            : "n/a"}
+            : /* @wc-include */ "n/a"}
         </div>
         <div class="text-sm text-muted-foreground">Avg daily carbs</div>
       </div>
       <div class="text-center">
         <div class="text-2xl font-bold">
-          {monthSummary?.tdd != null ? `${monthSummary.tdd.toFixed(1)}U` : "n/a"}
+          {monthSummary?.tdd != null ? `${monthSummary.tdd.toFixed(1)}U` : /* @wc-include */ "n/a"}
         </div>
         <div class="text-sm text-muted-foreground">Avg TDD</div>
       </div>

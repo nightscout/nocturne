@@ -483,8 +483,17 @@ public class CareLinkConnectorService
     {
         try
         {
-            await PublishRecordTypeAsync(result, activeTypes,
-                CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs), config, cancellationToken);
+            var withoutAmount = new List<DateTime>();
+            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, withoutAmount);
+            if (withoutAmount.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
+            {
+                result.DosesUnreadable += withoutAmount.Count;
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
+                    ConnectorSource, withoutAmount.Count);
+            }
+
+            await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
 
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkTreatmentMapper.MapCarbIntakes(data, pumpOffsetMs), config, cancellationToken);

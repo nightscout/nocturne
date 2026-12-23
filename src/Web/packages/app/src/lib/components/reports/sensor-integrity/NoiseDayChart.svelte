@@ -18,8 +18,11 @@
 
   interface Props {
     bucket: DayBucket;
-    /** Glucose reference thresholds (mg/dL). */
-    thresholds?: { low: number; high: number };
+    /**
+     * Glucose reference thresholds (mg/dL); while neither these nor the tenant's are known, no
+     * line.
+     */
+    thresholds?: { low: number; high: number } | null;
     /** Shared y-axis max so rows are comparable; the day's own when absent. */
     yMax?: number | null;
     /** Expanded view: taller, with reading points and an hour axis. */
@@ -83,7 +86,7 @@
         {/each}
 
         <!-- Low/high reference lines -->
-        {#each [thresholds.low, thresholds.high] as level (level)}
+        {#each thresholds ? [thresholds.low, thresholds.high] : [] as level (level)}
           <Line
             x1={0}
             x2={context.width}

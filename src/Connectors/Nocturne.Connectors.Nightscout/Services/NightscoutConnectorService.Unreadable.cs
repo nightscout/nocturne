@@ -19,7 +19,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     private readonly HashSet<(Type Collection, string Document)> _unreadable = [];
 
-    /// <summary>The treatments this sync crawled that hold a dose it could not read, each once, by <c>_id</c>.</summary>
+    /// <summary>The treatments this sync read that hold a dose it could not read, each once, by <c>_id</c>.</summary>
     private readonly HashSet<string> _unreadDoses = new(StringComparer.Ordinal);
 
     /// <summary>What one request served: the documents read, and those the source holds that could not be.</summary>
@@ -35,10 +35,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     private async Task<Served<T>> FetchDocumentsAsync<T>(
-        string url, string operation, CancellationToken cancellationToken, NightscoutDocumentReader<T>? reader = null)
+        string url, string operation, CancellationToken cancellationToken, NightscoutDocumentReader<T>? reader = null,
+        int? maxAttempts = null)
         where T : class =>
         ReadServed(
-            await FetchDataAsync<JsonElement[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation),
+            await FetchDataAsync<JsonElement[]>(url, operation, cancellationToken, maxAttempts) ?? throw FetchFailed(operation),
             operation, reader ?? new NightscoutDocumentReader<T>());
 
     private Served<T> ReadServed<T>(IReadOnlyList<JsonElement> documents, string operation, NightscoutDocumentReader<T> reader)
@@ -74,7 +75,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Counts for <see cref="SyncResult.DosesUnreadable"/> the crawled treatments that were read all but a dose.
+    ///     Counts for <see cref="SyncResult.DosesUnreadable"/> the treatments that were read all but a dose.
     ///     The rest of each is published, and the store keeps what it holds of that dose.
     /// </summary>
     private void CountUnreadDoses(IReadOnlyList<Treatment> treatments, string operation)

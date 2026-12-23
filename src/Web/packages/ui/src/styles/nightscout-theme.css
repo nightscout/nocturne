@@ -204,7 +204,7 @@
   color: #ff0000;
 }
 
-/* "Flipped" pills (timeago, delta, battery): value first, then label. */
+/* "Flipped" pills (delta, battery): value first, then label. */
 :root.nightscout-theme [data-pill-flip] [data-pill-value] {
   order: -1;
 }

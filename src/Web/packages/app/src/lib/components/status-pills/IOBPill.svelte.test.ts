@@ -95,3 +95,20 @@ describe("IOBPill with no insulin action time", () => {
     await expect.element(page.getByText("1.25U")).toBeVisible();
   });
 });
+
+describe("IOBPill while the boluses have a gap", () => {
+  const NOTICE = "Could not load all data.";
+
+  it("says so in place of the last bolus, until a read covers the gap", async () => {
+    const view = render(IOBPill, { data: iobPill({ lastBolus: null }) });
+
+    await page.getByRole("button").click();
+    await expect.element(page.getByText("Last bolus")).toBeVisible();
+    await expect.element(page.getByText(NOTICE)).toBeVisible();
+
+    await view.rerender({ data: iobPill({ lastBolus: { mills: Date.now(), insulin: 1.5 } }) });
+
+    await expect.element(page.getByText(/1\.5/)).toBeVisible();
+    expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+  });
+});

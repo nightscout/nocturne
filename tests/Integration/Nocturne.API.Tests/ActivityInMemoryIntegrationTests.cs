@@ -5,7 +5,10 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -164,6 +167,41 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task GetActivity_ThatOnlyNamesWhoEnteredIt_ServesTheNameAndNoDataSource()
+    {
+        var created = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/activity", new { type = "exercise", duration = 25, enteredBy = "xdrip" });
+        created.EnsureSuccessStatusCode();
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())![0]!["_id"]!.GetValue<string>();
+
+        var v1 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/activity"))![0]!.AsObject();
+        var v4 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/activity/{id}"))!.AsObject();
+
+        v1["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v1.ContainsKey("data_source").Should().BeFalse();
+        v4["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v4["data_source"].Should().BeNull();
+    }
+
+    /// <summary>The longest name <c>UpsertActivityRequestValidator</c> accepts fits every table an activity can go to.</summary>
+    [Theory]
+    [InlineData("""{"type":"exercise","duration":25""")]
+    [InlineData("""{"type":"sleep","duration":480""")]
+    [InlineData("""{"type":"hr-bpm","bpm":70""")]
+    [InlineData("""{"type":"steps-total","metric":100""")]
+    public async Task CreateActivities_WithTheLongestNameAccepted_StoresItWhateverTheActivityBecomes(string fields)
+    {
+        var name = new string('n', RecordColumnLengths.HealthSampleLabel);
+        var at = DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds();
+
+        var created = await PostJsonAsync($$"""[{{fields}},"mills":{{at}},"timeStamp":{{at}},"enteredBy":"{{name}}"}]""");
+        created.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/activity"))!.AsArray();
+        served.Should().ContainSingle().Which!["enteredBy"]!.GetValue<string>().Should().Be(name);
+    }
+
+    [Fact]
     public async Task GetActivity_WithNonExistentId_ShouldReturnNotFound()
     {
         // Arrange
@@ -269,6 +307,33 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
         var stored = await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v1/activity/{id}");
         stored!.Description.Should().Be("After");
         stored.Duration.Should().Be(45);
+    }
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v4")]
+    public async Task UpdateActivity_NewNotesAndNoDuration_LeaveARunningPumpExerciseRunning(string version)
+    {
+        var mills = DateTimeOffset.UtcNow.AddMinutes(-30).ToUnixTimeMilliseconds();
+        const string id = "usermode-running";
+        await WithTenantScopeAsync(services => services.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
+            new StateSpan
+            {
+                OriginalId = id,
+                Category = StateSpanCategory.Exercise,
+                State = "Exercise",
+                StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
+                Source = DataSources.TConnectSyncConnector,
+            },
+            WriteOrigin.Live));
+
+        var put = await AuthenticatedClient.PutAsJsonAsync(
+            $"/api/{version}/activity/{id}", new { type = "Exercise", mills, notes = "edited" });
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v4/activity/{id}"))!.Notes.Should().Be("edited");
+        (await GetStateSpansAsync("Exercise")).Should().ContainSingle(s => s.OriginalId == id)
+            .Which.EndMills.Should().BeNull();
     }
 
     /// <summary>The v1 save dates an activity that names no time by its receipt, as Nightscout does.</summary>

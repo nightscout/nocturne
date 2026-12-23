@@ -196,6 +196,9 @@ public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixtu
     [InlineData("sleep/sessions/bulk", "Sleep session")]
     [InlineData("patient-record/devices/reorder", "Device rank")]
     [InlineData("state-spans/restore", "State span id")]
+    [InlineData("statistics/averaged-stats", "Sensor glucose")]
+    [InlineData("statistics/overall-averages", "Daily data point")]
+    [InlineData("statistics/clean/treatments", "Treatment")]
     public async Task ANullItemInABulkBody_IsRefusedByItsPlace(string route, string subject)
     {
         using var client = CreateAuthenticatedClient();

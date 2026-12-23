@@ -190,7 +190,6 @@ public class RetrospectiveController : ControllerBase
     /// <response code="400">If parameters are invalid</response>
     /// <response code="500">If there was an internal server error</response>
     [HttpGet("timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(RetrospectiveTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -271,7 +270,6 @@ public class RetrospectiveController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Basal rate timeline for the day</returns>
     [HttpGet("basal-timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(BasalTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -425,15 +423,15 @@ public class RetrospectiveController : ControllerBase
 
     /// <summary>
     /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;
-    /// null when neither gives a rate.
+    /// null when neither gives a rate, or when the rate of that temp basal is unknown.
     /// </summary>
     private static BasalData? GetBasalRateAtTime(
         List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt)
     {
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
-            if (targetTime >= tb.StartMills && targetTime < tb.EndMills && tb.Rate is { } rate)
-                return new BasalData { Rate = rate, IsTemp = true };
+            if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
+                return tb.Rate is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }

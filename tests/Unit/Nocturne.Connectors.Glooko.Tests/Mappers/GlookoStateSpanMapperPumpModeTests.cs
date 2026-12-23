@@ -136,6 +136,23 @@ public class GlookoStateSpanMapperPumpModeTests
             because: "a null or zero duration means the span has no known end");
     }
 
+    [Theory]
+    [InlineData("PumpCamapsNoPumpConnectivityMode")]
+    [InlineData("PumpCamapsBluetoothTurnedOffMode")]
+    public void TransformV3PumpModeToStateSpans_ConnectivityOfNoLength_EndsAtItsStart(string series)
+    {
+        var span = _mapper.TransformV3PumpModeToStateSpans(BuildResponse(series, "connectivity", 0)).Should().ContainSingle().Subject;
+
+        span.EndTimestamp.Should().Be(span.StartTimestamp);
+    }
+
+    [Fact]
+    public void TransformV3PumpModeToStateSpans_ConnectivityWithNoDuration_StaysOpen()
+    {
+        _mapper.TransformV3PumpModeToStateSpans(BuildResponse("PumpCamapsNoPumpConnectivityMode", "connectivity", null))
+            .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+    }
+
     private static GlookoV3GraphResponse BuildResponse(string seriesProperty, string type, int? duration)
     {
         var series = new GlookoV3Series();

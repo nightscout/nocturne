@@ -66,7 +66,10 @@
     {#if isSwitch(change)}
       <p class="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
         <span>{before}</span>
-        <ArrowRight class="size-3.5 text-muted-foreground" aria-label="changed to" />
+        <ArrowRight
+          class="size-3.5 text-muted-foreground"
+          aria-label={/* @wc-include */ "changed to"}
+        />
         <span class="font-medium">{after}</span>
       </p>
     {:else}

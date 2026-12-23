@@ -1,3 +1,5 @@
+import { bisector } from "d3";
+
 /** A glucose reading as far as the line's runs go: the server marks the readings that start one. */
 export interface RunPoint {
   time: Date;
@@ -8,6 +10,18 @@ export interface RunPoint {
 export type BreakablePoint<T extends RunPoint> = T & { isBreak?: true };
 
 const MS_PER_MINUTE = 60_000;
+
+const byTime = bisector((point: RunPoint) => point.time.getTime());
+
+/**
+ * The index of the point that ends the stretch of line drawn over `mills` through `points`, oldest
+ * first, or null where none is drawn: before the first point, after the last, and between two
+ * runs.
+ */
+export function drawnSegmentEnd(points: readonly RunPoint[], mills: number): number | null {
+  const next = byTime.left(points, mills);
+  return next === 0 || next === points.length || points[next].startsRun ? null : next;
+}
 
 /**
  * `points`, oldest first, with `startsRun` also set on every reading whose previous one is more
@@ -37,15 +51,16 @@ export function withRunBreaks<T extends RunPoint>(points: T[]): BreakablePoint<T
 }
 
 /**
- * The readings that are a run of their own, which a line and an area leave undrawn: a reading that
- * starts a run (or begins the series) and is followed by another run's start, or by nothing.
+ * The reading to show as a dot for each run a line and an area leave undrawn: the last reading of a
+ * run that spans less than a minute, such as one reading alone or one sent twice.
  */
 export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
-  return points.filter(
-    (point, i) =>
-      (i === 0 || point.startsRun === true) &&
-      (i === points.length - 1 || points[i + 1].startsRun === true)
-  );
+  let start = 0;
+  return points.filter((point, i) => {
+    if (point.startsRun) start = i;
+    const endsRun = i === points.length - 1 || points[i + 1].startsRun === true;
+    return endsRun && point.time.getTime() - points[start].time.getTime() < MS_PER_MINUTE;
+  });
 }
 
 /** The `defined` accessor of a line or area drawn over `withRunBreaks`. */

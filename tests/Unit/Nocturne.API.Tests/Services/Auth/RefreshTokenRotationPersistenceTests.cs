@@ -151,6 +151,22 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
         (await service.ValidateRefreshTokenAsync(successor!)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("session-a")]
+    [InlineData(null)]
+    public async Task Ending_a_rotated_tokens_session_ends_its_successor_and_no_other_session(string? sessionId)
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, sessionId);
+        var other = await service.CreateRefreshTokenAsync(_subjectId, "session-b");
+        var successor = await service.RotateRefreshTokenAsync(presented);
+
+        (await service.RevokeRefreshTokenAsync(presented, "Subject inactive")).Should().BeTrue();
+
+        (await service.ValidateRefreshTokenAsync(successor!)).Should().BeNull();
+        (await service.ValidateRefreshTokenAsync(other)).Should().NotBeNull();
+    }
+
     [Fact]
     public async Task A_grace_replay_of_an_expired_successor_is_refused()
     {

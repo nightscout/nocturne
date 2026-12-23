@@ -16,12 +16,7 @@ import { PUMP_SYNC_STALE_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
 import { lineHeightAt } from "./line-height.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
-import {
-  glucoseAxisMaxOrFloor,
-  highestGlucose,
-  resolveChartThresholds,
-  type ChartThresholds,
-} from "../thresholds.js";
+import { glucoseAxisMaxOrFloor, highestGlucose, type ChartThresholds } from "../thresholds.js";
 import { bisector } from "d3";
 // ===== Data Point Types =====
 
@@ -282,7 +277,8 @@ export interface ChartDataView {
   readonly cobMissingSettings: readonly MissingTherapySetting[];
 
   // Thresholds
-  readonly thresholds: ChartThresholds;
+  /** Null while the person's are not known; see `resolveChartThresholds`. */
+  readonly thresholds: ChartThresholds | null;
   /**
    * The top of the glucose axis in mg/dL (`glucoseAxisMaxOrFloor`) for a chart whose time axis
    * spans `window`: over every value on the glucose scale inside it, which is the readings, the
@@ -355,11 +351,12 @@ function processSpans<T extends { startTime: Date; endTime?: Date | null }>(
 
 /**
  * What the fetch, realtime and prediction layers hand the pure derivations. `thresholdsOverride`
- * stands in for the server payload's thresholds when set. `dataLoaded` is for a source that draws
- * readings without a server payload: whether its readings have been read.
+ * stands in for the server payload's thresholds unless undefined; null is "not known", as is having
+ * no server payload. `dataLoaded` is for a source that draws readings without a server payload:
+ * whether its readings have been read.
  */
 export type ChartDataViewSource = {
-  readonly thresholdsOverride?: ChartThresholds;
+  readonly thresholdsOverride?: ChartThresholds | null;
   readonly dataLoaded?: boolean;
 } & Pick<
   ChartDataView,
@@ -451,7 +448,9 @@ export function createChartDataView(
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
-    source.thresholdsOverride ?? resolveChartThresholds(serverChartData?.thresholds)
+    source.thresholdsOverride !== undefined
+      ? source.thresholdsOverride
+      : (serverChartData?.thresholds ?? null)
   );
 
   function glucoseAxisMaxOver(

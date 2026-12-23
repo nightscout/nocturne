@@ -68,25 +68,29 @@ public class ModelConventionTests
     }
 
     /// <summary>
-    /// The family is read off the model's timestamped tables, not off the registry it is derived from,
-    /// so a timestamped table the registry lacks is reported here rather than left without its index.
+    /// Read off the model's timestamped tables, not off the registry the lists are derived from, so a
+    /// timestamped table the registry lacks is reported here rather than left without an index.
     /// </summary>
     [Fact]
-    public void TheTimestampIndexedRecords_AreEveryTimestampedRecordButTheTwoSpanTables()
+    public void EveryTimestampedTable_IsIndexedByTimeWithItsTenantOrAlone_NeverBoth()
     {
-        var timestamped = Marked<IObservationTimestamped>(Model().GetEntityTypes().Select(e => e.ClrType));
+        var model = Model();
+        var alone = new List<Type>();
+        var withTenant = new List<Type>();
+        foreach (var type in Marked<IObservationTimestamped>(model.GetEntityTypes().Select(e => e.ClrType)))
+        {
+            var indexes = model.FindEntityType(type)!.GetIndexes().Select(i => Columns(i).ToArray()).ToList();
+            if (indexes.Any(c => c[0] == nameof(IObservationTimestamped.Timestamp)))
+                alone.Add(type);
+            if (indexes.Any(c => c is [nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp), ..]))
+                withTenant.Add(type);
+            else
+                alone.Should().Contain(type, "a timestamped table needs an index its time ranges are read off");
+        }
 
-        NocturneDbContext.TimestampIndexedEntities.Should().BeEquivalentTo(
-            timestamped.Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)]),
-            "a timestamped record table gets its timestamp index by its marker, and only a span table is left without it");
-
-        NocturneDbContext.TimestampIndexedEntities.Should().Contain(
-            [typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity), typeof(SensorGlucoseEntity)],
-            "the health series are timestamped records outside the V4 marker, and the profile tables are not event series");
-
-        NocturneDbContext.TimestampIndexedEntities.Should().NotContain(
-            [typeof(TempBasalEntity), typeof(ProfileActivationEntity), typeof(StateSpanEntity), typeof(BodyWeightEntity)],
-            "a span table is indexed on its start, and a table with no observation timestamp has no such column");
+        alone.Should().BeEquivalentTo(NocturneDbContext.TimestampIndexedEntities);
+        alone.Should().NotIntersectWith(
+            withTenant, "the planner can take the timestamp-only index and walk other tenants' rows");
     }
 
     [Fact]

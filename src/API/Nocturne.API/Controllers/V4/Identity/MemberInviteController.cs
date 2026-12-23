@@ -679,7 +679,8 @@ public class MemberInviteController : ControllerBase
         var change = ChangeFrom(direct, request);
         var judge = new ChangeJudge<MemberChangeBasis>(basis => ChangeRefusal(basis, request, change, ceiling));
         var addedPermissions = await _members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, ct);
-        if (!judge.Allows(new MemberChangeBasis(member, addedPermissions, at ?? DateTime.UtcNow)))
+        var judged = await _members.WithLimitOfLinkAsync(member, ct);
+        if (!judge.Allows(new MemberChangeBasis(judged, addedPermissions, at ?? DateTime.UtcNow)))
             return judge.Refusal!;
 
         OwnerGuardedChange changed;
@@ -923,7 +924,8 @@ public class MemberInviteController : ControllerBase
     /// <summary>
     /// The 403 for a change to the roles or direct permissions of a member who reads full history by a
     /// caller who can give only the last 24 hours, or null when the caller may go on: what the member gains
-    /// or loses reads history the caller could not give. It covers the Public member too.
+    /// or loses reads history the caller could not give. It covers the Public member too, with the limit of its link
+    /// (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
     /// </summary>
     private ObjectResult? HistoryAboveCallerRefusal(TenantMemberRecord member, GrantCeiling ceiling) =>
         ceiling.HistoryClamped && member.HeldAccess.ReadsFullHistory
@@ -975,7 +977,7 @@ public class MemberInviteController : ControllerBase
 
         return (change.DirectPermissions is { } edit ? PermissionsRefusal(member, held, edit, ceiling) : null)
             ?? (request.ChangesGrant ? ExemptionRefusal(member, given, ceiling) : null)
-            ?? (request.LimitTo24Hours is { } limit ? LimitRefusal(member, given, limit, ceiling) : null)
+            ?? (request.LimitTo24Hours is { } limit ? LimitRefusal(member, given, permissions, limit, ceiling) : null)
             ?? (change.AccessEnd is { } end && AccessEndRequest.Refusal(HttpContext, end.EndsAt, basis.Now) is (var status, var detail)
                 ? Problem(detail: detail, statusCode: status)
                 : null);
@@ -1001,7 +1003,8 @@ public class MemberInviteController : ControllerBase
     /// The Public system subject serves the anonymous share viewer, so the granter's own permissions are the wrong
     /// bound: an owner holding "*" would otherwise be able to give an unauthenticated reader everything.
     /// <c>ShareLinkService.SetScopesAsync</c> bounds the same rows to <see cref="Scope.PublicShareScopes"/>; both
-    /// writers have to agree or the narrower one is decorative.
+    /// writers have to agree or the narrower one is decorative. What the edit adds is also within what the caller may
+    /// share. What it takes away is judged as for every other member.
     /// </remarks>
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
@@ -1009,13 +1012,16 @@ public class MemberInviteController : ControllerBase
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
-            return outsideShareVocabulary.Count > 0
-                ? this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.")
-                : null;
-        }
+            if (outsideShareVocabulary.Count > 0)
+                return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-        if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+                return sharingRefusal;
+        }
+        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        {
             return GrantProblem(violation);
+        }
 
         return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)
@@ -1024,11 +1030,21 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// The refusal of a 24-hour limit on a member whose direct reason, giving <paramref name="given"/> after the
-    /// change, is exempt from it, or of lifting one by a caller who is limited; null when the caller may go on.
+    /// change, is exempt from it, or of lifting one by a caller who is limited; null when the caller may go on. Lifting
+    /// the Public member's limit gives anyone with the link all history of every category it then shares, so the caller
+    /// must be able to share each of them.
     /// </summary>
+    /// <param name="directPermissions">The direct permissions after the change, which <paramref name="given"/> includes.</param>
     private ObjectResult? LimitRefusal(
-        TenantMemberRecord member, IEnumerable<string> given, bool limitTo24Hours, GrantCeiling ceiling)
+        TenantMemberRecord member,
+        IReadOnlyCollection<string> given,
+        IReadOnlyList<string> directPermissions,
+        bool limitTo24Hours,
+        GrantCeiling ceiling)
     {
+        if (!limitTo24Hours && member.IsPublicSubject() && member.LimitTo24Hours)
+            return this.SharingRefusal(Scope.PublicShareOf(given, directPermissions), fullHistory: true);
+
         if (!limitTo24Hours)
             return ceiling.HistoryClamped ? Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403) : null;
 

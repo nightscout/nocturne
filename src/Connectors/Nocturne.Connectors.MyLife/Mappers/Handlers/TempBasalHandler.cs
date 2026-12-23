@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -21,8 +22,9 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
-        // Try to get the rate - this event type can have either percentage or absolute rate
-        double rate = 0;
+        // A program can be set as a percentage with no absolute rate. What the percentage is relative to is not
+        // known, so only 0 % gives a rate, and only when the event names no rate: one that cannot be read is unknown.
+        double? rate = null;
         if (
             MyLifeMapperHelpers.TryGetInfoDouble(
                 info,
@@ -30,7 +32,17 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
                 out var absoluteRate
             )
         )
-            rate = absoluteRate;
+            rate = ReportedBasalRate.Known(absoluteRate);
+        else if (
+            !MyLifeMapperHelpers.HoldsText(info, MyLifeJsonKeys.ValueInUperH)
+            && MyLifeMapperHelpers.TryGetInfoDouble(
+                info,
+                MyLifeJsonKeys.Percentage,
+                out var percentage
+            )
+            && percentage == 0
+        )
+            rate = 0;
 
         // TempBasal events (event ID 4) are user-initiated temporary basal programs, so the origin is
         // Manual whatever the rate. A 0 U/h or 0 % program is still a temp basal the user set, not a
@@ -54,4 +66,10 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
 
         return [tempBasal];
     }
+
+    /// <summary>Whether the program gives a rate in U/h that can be read. A 0 % program gives none.</summary>
+    internal static bool NamesARate(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoDouble(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.ValueInUperH, out var rate)
+        && ReportedBasalRate.Known(rate) is not null;
 }

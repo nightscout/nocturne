@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -1213,8 +1214,10 @@ public class SubjectRepository : ISubjectRepository
             return false;
 
         const string adopted = "Adopted as the setup owner";
-        var committed = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var committing = false;
+        var committed = await db.Database.CreateExecutionStrategy().ExecuteAsync((object?)null, async (_, _, _) =>
         {
+            committing = false;
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             // The membership it adds names the holder and the holder's sessions end, so the holder's row
@@ -1279,9 +1282,22 @@ public class SubjectRepository : ISubjectRepository
             AuthAuditRows.StageSubjectDeleted(db, createdId, actorId: holderId);
             await db.SaveChangesAsync(ct);
 
+            committing = true;
             await tx.CommitAsync(ct);
             return true;
-        });
+        },
+        async (_, _, _) =>
+        {
+            // A commit that reported failure but landed: a replay would find the created subject gone and
+            // refuse. The holder was a member of no tenant, so with that subject gone a membership here is
+            // the adoption's.
+            var landed = committing
+                && !await db.Subjects.AnyAsync(s => s.Id == createdId, ct)
+                && await db.TenantMembers.AnyAsync(
+                    m => m.SubjectId == holderId && m.Tenant!.Slug == tenantSlug, ct);
+            return new ExecutionResult<bool>(landed, landed);
+        },
+        ct);
 
         // Ends a sign-in the adoption's snapshot missed (MembershipLock). If this fails, the adoption stands,
         // and a retry of setup is refused as already complete and does not come back here.
@@ -1308,24 +1324,21 @@ public class SubjectRepository : ISubjectRepository
         if (db.HistoryClamped || db.IsShareContext)
             return null;
 
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await db.ExecuteInTransactionJudgedByCommitAsync<Guid?>(async token =>
         {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-
             var identity = await db.SubjectOidcIdentities.AsNoTracking()
-                .FirstOrDefaultAsync(o => o.Id == identityId && o.SubjectId != subjectId, ct);
+                .FirstOrDefaultAsync(o => o.Id == identityId && o.SubjectId != subjectId, token);
             if (identity is null)
-                return (Guid?)null;
+                return null;
 
             var holder = await Unclaimed(db, identityId, ownerOf: null)
-                .FirstOrDefaultAsync(s => s.Id == identity.SubjectId, ct);
-            if (holder is null || await NamedByTenantRowsAsync(db, holder.Id, ct))
+                .FirstOrDefaultAsync(s => s.Id == identity.SubjectId, token);
+            if (holder is null || await NamedByTenantRowsAsync(db, holder.Id, token))
                 return null;
 
             db.Subjects.Remove(holder);
             AuthAuditRows.StageSubjectDeleted(db, holder.Id, actorId: subjectId);
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(token);
 
             var takenId = StageOidcIdentity(
                 db,
@@ -1334,11 +1347,12 @@ public class SubjectRepository : ISubjectRepository
                     UpstreamProvider: identity.UpstreamProvider),
                 identity.ClientId,
                 audit);
-            await db.SaveChangesAsync(ct);
-
-            await tx.CommitAsync(ct);
+            await db.SaveChangesAsync(token);
             return takenId;
-        });
+        },
+        standsWithoutCheck: taken => taken is null,
+        isolationLevel: IsolationLevel.Serializable,
+        ct: ct);
     }
 
     /// <summary>

@@ -25,4 +25,28 @@ public class SharesWithPublicTests
         Scope.PublicShareScopes.Where(s => s != Scope.AlertsRead)
             .Should().OnlyContain(s => Scope.SharesWithPublic(s, null));
     }
+
+    [Theory]
+    [InlineData(Scope.TreatmentsRead)]
+    [InlineData(Scope.TreatmentsReadWrite)]
+    [InlineData("api:treatments:read")]
+    public void PublicShareOf_CountsEveryGrantThatCoversACategory(string held)
+    {
+        Scope.PublicShareOf([held], null).Should().Equal(Scope.TreatmentsRead);
+    }
+
+    [Fact]
+    public void PublicShareOf_FullAccess_IsEveryCategoryButAlerts()
+    {
+        Scope.PublicShareOf([Scope.FullAccess], null)
+            .Should().BeEquivalentTo(Scope.PublicShareScopes.Where(s => s != Scope.AlertsRead));
+    }
+
+    [Fact]
+    public void PublicShareOf_LeavesOutWhatNoLinkShares()
+    {
+        Scope.PublicShareOf([Scope.GlucoseRead, Scope.TherapyRead, Scope.MembersManage], null)
+            .Should().Equal(Scope.GlucoseRead);
+        Scope.PublicShareOf([], null).Should().BeEmpty();
+    }
 }

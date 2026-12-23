@@ -3,9 +3,14 @@ import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
-const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {}, failing: false }));
+const statistics = vi.hoisted(() => ({
+  resolve: (_stats: unknown) => {},
+  failing: false,
+  reads: 0,
+}));
 const store = reactiveFields({});
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
@@ -18,6 +23,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getMultiPeriodStatistics: () => {
+    statistics.reads++;
     if (statistics.failing) return remoteQueryError(new Error("down"));
     const held = deferredQuery<unknown>();
     statistics.resolve = held.settle;
@@ -25,6 +31,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -93,6 +100,65 @@ const cellHeight = (container: HTMLElement) =>
 describe("stat widgets", () => {
   afterEach(() => {
     statistics.failing = false;
+    statistics.reads = 0;
+    pageState.data = {};
+  });
+
+  describe("in a document that came with statistics", () => {
+    const show = (served: unknown, servedAt = Date.now()) => {
+      pageState.data = { statistics: served, servedAt };
+      render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
+    };
+    const total = () => page.getByText("40.0", { exact: true });
+
+    it("shows them and reads none", async () => {
+      show(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it("waits for the ones still on their way", async () => {
+      let arrive: (stats: unknown) => void = () => {};
+      show(new Promise((resolve) => (arrive = resolve)));
+      expect(total().elements()).toHaveLength(0);
+
+      arrive(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it.each([
+      ["the server could not read them", () => Promise.resolve(null)],
+      ["the stream failed", () => Promise.reject(new Error("cut"))],
+    ])("reads them when %s", async (_name, served) => {
+      show(served());
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+
+      statistics.resolve(stats);
+
+      await expect.element(total()).toBeVisible();
+    });
+
+    it("reads them when the connection dropped before they came", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        show(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
+
+        expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("replaces the ones of an old document, as a restored tab shows", async () => {
+      show(stats, Date.now() - 86_400_000);
+
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+      expect(total().elements()).toHaveLength(0);
+    });
   });
 
   it.each([
@@ -133,19 +199,24 @@ describe("stat widgets", () => {
       statistics.resolve(stats);
       await expect.element(page.getByText("in range", { exact: true })).toBeVisible();
 
-      const heights = [...container.querySelectorAll("svg")]
-        .filter((svg) => svg.checkVisibility())
-        .map((svg) => svg.getBoundingClientRect().height);
-      expect(heights.length).toBeGreaterThan(0);
-      const tallest = Math.max(...heights);
-      if (wide) expect(tallest).toBeLessThanOrEqual(24);
-      else expect(tallest).toBeGreaterThan(100);
-      expect(
-        page
-          .getByText("1% Very low")
-          .elements()
-          .some((el) => el.checkVisibility())
-      ).toBe(!wide);
+      // The chart hydrates after the text beside it.
+      const tallest = () =>
+        Math.max(
+          0,
+          ...[...container.querySelectorAll("svg")]
+            .filter((svg) => svg.checkVisibility())
+            .map((svg) => svg.getBoundingClientRect().height)
+        );
+      await expect.poll(tallest).toBeGreaterThan(wide ? 0 : 100);
+      if (wide) expect(tallest()).toBeLessThanOrEqual(24);
+      await expect
+        .poll(() =>
+          page
+            .getByText("1% Very low")
+            .elements()
+            .some((el) => el.checkVisibility())
+        )
+        .toBe(!wide);
       unmount();
     }
   });

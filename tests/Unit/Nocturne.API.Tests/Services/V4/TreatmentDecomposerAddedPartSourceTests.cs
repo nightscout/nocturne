@@ -148,6 +148,22 @@ public class TreatmentDecomposerAddedPartSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADoseTheUploaderAddsToItsOverride_TakesTheWholeOfALongSource()
+    {
+        var source = new string('s', 80);
+        var sent = new Treatment { Id = "o-1", EventType = "Temporary Override", Mills = At, Duration = 60, DataSource = source };
+        await SendAsync(sent);
+
+        sent.Insulin = 2;
+        sent.Carbs = 30;
+        await SendAsync(sent);
+
+        (await SourcesAsync()).Should().Equal(source, source);
+        (await _context.StateSpans.AsNoTracking().Select(s => s.Source).ToListAsync())
+            .Should().Equal(StateSpan.StoredSource(source));
+    }
+
+    [Fact]
     public async Task ADeleteBySourceAfterTheResend_RemovesEveryPartOfTheTreatment()
     {
         await SendAsync(Bolus(Stored));

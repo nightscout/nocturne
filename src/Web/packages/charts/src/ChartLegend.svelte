@@ -8,6 +8,7 @@
   import { glucoseEdges, glucoseText, type GlucoseUnits } from "./format.js";
   import type { ChartLabels } from "./labels.js";
   import type { LegendToggle } from "./options.js";
+  import type { ChartThresholds } from "./thresholds.js";
   import SystemEventIcon from "./icons/SystemEventIcon.svelte";
   import PumpModeIcon from "./icons/PumpModeIcon.svelte";
   import { renewalIcons } from "./icons/renewal-icons.js";
@@ -50,10 +51,8 @@
     printing?: boolean;
     // Glucose range indicators
     glucoseData: GlucoseDataPoint[];
-    highThreshold: number;
-    lowThreshold: number;
-    veryHighThreshold: number;
-    veryLowThreshold: number;
+    /** The cuts the range keys name; null leaves those keys out. */
+    thresholds: ChartThresholds | null;
 
     // Toggle states
     showBasal: boolean;
@@ -102,8 +101,6 @@
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
     hasScheduledBasal?: boolean;
-    targetLow?: number | null;
-    targetHigh?: number | null;
     /** Toggles left out, for tracks the host has no data for (e.g. a scope it was not granted). */
     omitted?: readonly LegendToggle[];
   }
@@ -111,10 +108,7 @@
   let {
     omitted = [],
     glucoseData,
-    highThreshold,
-    lowThreshold,
-    veryHighThreshold,
-    veryLowThreshold,
+    thresholds,
     showBasal,
     showIob,
     showCob,
@@ -150,8 +144,6 @@
     hasExcludedTime = false,
     hasUnreportedBasal = false,
     hasScheduledBasal = false,
-    targetLow = null,
-    targetHigh = null,
     glucoseUnits,
     locale,
     labels,
@@ -161,16 +153,13 @@
   // Event icons in their own colours print grey; on paper their shape carries them.
   const ink = (color: string) => (printing ? "var(--foreground)" : color);
   const glucose = (mgdl: number) => glucoseText(mgdl, glucoseUnits, locale);
-  const pumpModeName = (state: string) =>
-    state === PumpModeState.Automatic ? labels.automatic : state;
-
-  const targetLabel = $derived(
-    targetLow == null
-      ? null
-      : targetHigh == null || targetHigh === targetLow
-        ? glucose(targetLow)
-        : glucoseEdges(targetLow, targetHigh, glucoseUnits, locale)
-  );
+  const targetLabel = $derived.by(() => {
+    const { targetLow, targetHigh } = thresholds ?? {};
+    if (targetLow == null) return null;
+    return targetHigh == null || targetHigh === targetLow
+      ? glucose(targetLow)
+      : glucoseEdges(targetLow, targetHigh, glucoseUnits, locale);
+  });
 </script>
 
 {#snippet legendToggle(
@@ -277,37 +266,43 @@
   class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs @md:gap-4 @md:text-sm text-muted-foreground pt-2"
 >
   <!-- Glucose range indicators -->
-  {@render glucoseRangeIndicator(
-    "bg-glucose-in-range",
-    labels.inRange,
-    glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale)
-  )}
-  {#if glucoseData.some((d) => d.sgv > veryHighThreshold)}
+  {#if thresholds}
     {@render glucoseRangeIndicator(
-      "bg-glucose-very-high",
-      labels.veryHigh,
-      `>${glucose(veryHighThreshold)}`
+      "bg-glucose-in-range",
+      labels.inRange,
+      glucoseEdges(thresholds.low, thresholds.high, glucoseUnits, locale)
     )}
-  {/if}
-  {#if glucoseData.some((d) => d.sgv > highThreshold && d.sgv <= veryHighThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-high", labels.high, `>${glucose(highThreshold)}`)}
-  {/if}
-  {#if glucoseData.some((d) => d.sgv < lowThreshold && d.sgv >= veryLowThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-low", labels.low, `<${glucose(lowThreshold)}`)}
-  {/if}
-  {#if glucoseData.some((d) => d.sgv < veryLowThreshold)}
-    {@render glucoseRangeIndicator(
-      "bg-glucose-very-low",
-      labels.veryLow,
-      `<${glucose(veryLowThreshold)}`
+    {#if glucoseData.some((d) => d.sgv > thresholds.veryHigh)}
+      {@render glucoseRangeIndicator(
+        "bg-glucose-very-high",
+        labels.veryHigh,
+        `>${glucose(thresholds.veryHigh)}`
+      )}
+    {/if}
+    {#if glucoseData.some((d) => d.sgv > thresholds.high && d.sgv <= thresholds.veryHigh)}
+      {@render glucoseRangeIndicator(
+        "bg-glucose-high",
+        labels.high,
+        `>${glucose(thresholds.high)}`
+      )}
+    {/if}
+    {#if glucoseData.some((d) => d.sgv < thresholds.low && d.sgv >= thresholds.veryLow)}
+      {@render glucoseRangeIndicator("bg-glucose-low", labels.low, `<${glucose(thresholds.low)}`)}
+    {/if}
+    {#if glucoseData.some((d) => d.sgv < thresholds.veryLow)}
+      {@render glucoseRangeIndicator(
+        "bg-glucose-very-low",
+        labels.veryLow,
+        `<${glucose(thresholds.veryLow)}`
+      )}
+    {/if}
+    {@render printKey(
+      rangeLimitSwatch,
+      labels.rangeLimits(glucose(thresholds.low), glucose(thresholds.high))
     )}
-  {/if}
-  {@render printKey(
-    rangeLimitSwatch,
-    labels.rangeLimits(glucose(lowThreshold), glucose(highThreshold))
-  )}
-  {#if targetLabel}
-    {@render printKey(targetSwatch, labels.target(targetLabel))}
+    {#if targetLabel}
+      {@render printKey(targetSwatch, labels.target(targetLabel))}
+    {/if}
   {/if}
   {#if hasBgChecks}
     {@render printKey(bgCheckSwatch, labels.fingerstickBg)}
@@ -366,7 +361,7 @@
           class={showPumpModes ? "opacity-70" : "opacity-40"}
         />
         <span class={cn(!showPumpModes && "line-through")}>
-          {pumpModeName(currentPumpMode ?? PumpModeState.Automatic)}
+          {labels.spanState(currentPumpMode ?? PumpModeState.Automatic)}
         </span>
       </button>
       {#if uniquePumpModes.length > 1 && showPumpModes}
@@ -391,7 +386,7 @@
             {#if span}
               <div class="flex items-center gap-2 px-2 py-1 text-xs hover:bg-accent/50">
                 <PumpModeIcon state={state ?? ""} size={14} color={ink(span.color ?? "")} />
-                <span>{state}</span>
+                <span>{labels.spanState(state ?? "")}</span>
               </div>
             {/if}
           {/each}
@@ -406,7 +401,7 @@
       {#if span}
         <div class="hidden items-center gap-1 print:flex">
           <PumpModeIcon state={state ?? ""} size={14} color={ink(span.color ?? "")} />
-          <span>{state}</span>
+          <span>{labels.spanState(state ?? "")}</span>
         </div>
       {/if}
     {/each}

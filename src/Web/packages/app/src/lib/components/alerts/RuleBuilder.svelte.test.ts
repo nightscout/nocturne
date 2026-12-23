@@ -24,6 +24,12 @@ vi.mock("#lib/api/predictions.remote.js", async () => {
   };
 });
 
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const profileInUse = { name: "Default", isExternallyManaged: false };
+  return { getActivationStatus: () => remoteQuery(() => ({ profileInUse })) };
+});
+
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {

@@ -238,7 +238,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// satisfies the class-level category read gate.
     /// </remarks>
     [HttpGet("deleted")]
-    [RemoteQuery]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

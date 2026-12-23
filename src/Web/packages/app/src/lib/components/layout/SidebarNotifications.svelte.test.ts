@@ -110,6 +110,15 @@ describe("SidebarNotifications", () => {
     expect(page.getByText("No active notifications").elements()).toHaveLength(0);
   });
 
+  it("says that the notifications it lists may not be all when their read failed", async () => {
+    render(Harness, { notifications: [changeSite], failed: true });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    await expect.element(page.getByText("Could not load all data.")).toBeVisible();
+  });
+
   it("shows the empty state when the notifications loaded with none", async () => {
     render(Harness, { notifications: [] });
 

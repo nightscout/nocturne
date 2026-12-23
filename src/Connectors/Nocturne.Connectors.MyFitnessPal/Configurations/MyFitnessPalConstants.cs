@@ -69,6 +69,12 @@ public static class MyFitnessPalConstants
     public const int PageSize = 100;
 
     /// <summary>
+    ///     A start before any diary, for a read of the whole of it: a range that names no lower bound and
+    ///     a re-correction both begin here.
+    /// </summary>
+    public static readonly DateTime DiaryStart = DateTime.UnixEpoch;
+
+    /// <summary>
     ///     Upper bound on pages fetched in a single sync, so a corrupt cursor cannot loop forever.
     /// </summary>
     public const int MaxPagesPerSync = 200;
@@ -80,7 +86,7 @@ public static class MyFitnessPalConstants
     /// </summary>
     public static readonly TimeSpan FullWalkInterval = TimeSpan.FromDays(1);
 
-    /// <summary>The resume-state key under which the last completed full walk is recorded.</summary>
+    /// <summary>The resume-state key under which the last full walk that withdrew deleted entries is recorded.</summary>
     public const string FullWalkStamp = "full-walk";
 
     /// <summary>

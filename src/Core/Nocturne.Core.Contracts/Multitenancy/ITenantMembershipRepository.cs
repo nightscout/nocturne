@@ -84,6 +84,12 @@ public interface ITenantMembershipRepository
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>
+    /// <paramref name="member"/> as a change to them is judged: the Public member with the limit of its link
+    /// (<see cref="TenantMemberRecord.WithLimitOfLink"/>), anyone else as they are.
+    /// </summary>
+    Task<TenantMemberRecord> WithLimitOfLinkAsync(TenantMemberRecord member, CancellationToken ct);
+
+    /// <summary>
     /// What membership <paramref name="memberId"/> grants, keyed on the membership alone, which is
     /// not an authorization decision: the caller has established that the id belongs to its tenant.
     /// Null when the scope's reader cannot reach it. Read as the scope's reader, having no tenant to pin.

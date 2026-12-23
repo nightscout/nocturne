@@ -182,6 +182,32 @@ public class CareLinkTreatmentMapperTests
         bolus.Programmed.Should().Be(2.5);
     }
 
+    [Theory]
+    [InlineData("NORMAL", null, null)]
+    [InlineData("SQUARE", 0.0, null)]
+    [InlineData("DUAL", null, null)]
+    [InlineData("DUAL", 1.0, null)]
+    [InlineData("DUAL", null, 1.5)]
+    public void MapBoluses_LeavesTheProgrammedAmountUnknown_WhenAPartOfItIsMissing(
+        string bolusType, double? programmedFast, double? programmedExtended)
+    {
+        var data = Bolus(bolusType, deliveredFast: 1, deliveredExtended: 1.5, programmedFast, programmedExtended);
+
+        var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
+        bolus.Programmed.Should().BeNull();
+        bolus.Delivered.Should().Be(2.5);
+    }
+
+    [Fact]
+    public void MapBoluses_KeepsABolusStoppedAtZero_WhenOneProgrammedPartIsMissing()
+    {
+        var data = Bolus("DUAL", deliveredFast: 0, deliveredExtended: null, programmedFast: 1);
+
+        var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
+        bolus.Delivered.Should().Be(0);
+        bolus.Programmed.Should().BeNull();
+    }
+
     [Fact]
     public void MapBoluses_SkipsMarker_WhoseDeliveredAmountIsZeroAndNothingWasProgrammed()
     {

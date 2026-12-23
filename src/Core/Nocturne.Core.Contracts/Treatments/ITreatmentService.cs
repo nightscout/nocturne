@@ -193,6 +193,15 @@ public interface ITreatmentService
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="treatments"/> for which <paramref name="source"/> has a live row that keeps its dose
+    /// because the treatment's own cannot be read (<see cref="Treatment.UnreadDoses"/>), by reference, each with the
+    /// legacy id the row is stored under and the row's time, the latest when it keeps more than one. A treatment
+    /// published in this scope is found under the id it was stored under, whatever id the create gave it since.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Page open or indefinite spans and active or recently ended Trio overrides from
     /// <paramref name="source"/> in start time and legacy id order, starting after <paramref name="after"/>.
     /// </summary>

@@ -430,6 +430,8 @@ public class GlookoConnectorService
                     // Drop partial results from the aborted pass; the retry re-syncs from scratch
                     // with the refreshed patient code.
                     result.ItemsSynced.Clear();
+                    result.ItemsUnreadable = 0;
+                    result.DosesUnreadable = 0;
                     result.Errors.Clear();
                     result.Success = true;
                     result.Reason = null;
@@ -778,6 +780,17 @@ public class GlookoConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 carbs, config, cancellationToken));
 
+        if (activeTypes.Contains(SyncDataType.Boluses)
+            && GlookoV4TreatmentMapper.BolusesWithoutDose(batchData) is > 0 and var withoutDose)
+        {
+            result.DosesUnreadable += withoutDose;
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} boluses with no delivered amount", ConnectorSource, withoutDose);
+        }
+
+        if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
+            CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(batchData));
+
         // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
         var foodEntryImports = batchData.Foods is { Length: > 0 }
             ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
@@ -943,7 +956,8 @@ public class GlookoConnectorService
 
                     async Task<bool> PublishAsync(IEnumerable<TempBasal> part, bool reconcile) =>
                         !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
-                            part, source, origin, token, reconcile: reconcile, positionOf: GlookoTempBasalId.PositionOf);
+                            part, source, origin, token, kept: tempBasals.LeftOutIds, reconcile: reconcile,
+                            positionOf: GlookoTempBasalId.PositionOf);
                 }));
 
     /// <summary>
@@ -1015,6 +1029,8 @@ public class GlookoConnectorService
             bgChecks, config, cancellationToken);
 
         var (v3Boluses, v3BolusCarbIntakes, _) = context.V4TreatmentMapper.MapV3Boluses(v3Data);
+        if (activeTypes.Contains(SyncDataType.Boluses))
+            CountV3Doses(result, GlookoV4TreatmentMapper.V3BolusDoses(v3Data));
 
         // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
         var allCarbs = new List<CarbIntake>(v3BolusCarbIntakes);
@@ -1055,6 +1071,9 @@ public class GlookoConnectorService
         }
         else
         {
+            if (activeTypes.Contains(SyncDataType.Food))
+                CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(v3Histories));
+
             GlookoFood[]? v2Foods = null;
             if (historyMealCarbs.Count > 0 && activeTypes.Contains(SyncDataType.Food))
             {
@@ -1111,6 +1130,34 @@ public class GlookoConnectorService
             .Where(series => series.Points is null)
             .Select(series => series.Name),
     ];
+
+    /// <summary>
+    ///     Counts the boluses left out for an unknown dose, and logs per series how the doses were read. The log
+    ///     shows a pump that never sends a delivered amount.
+    /// </summary>
+    private void CountV3Doses(SyncResult result, IReadOnlyList<GlookoV3BolusDoses> series)
+    {
+        result.DosesUnreadable += series.Sum(s => s.Unknown);
+        if (series.All(s => s is { WithoutDelivered: 0, Unknown: 0 }))
+            return;
+
+        _logger.LogWarning(
+            "[{ConnectorSource}] Glooko sent v3 boluses with no usable delivered amount: {Series}",
+            ConnectorSource,
+            string.Join("; ", series.Select(s =>
+                $"{s.Series}: {s.Boluses} boluses, {s.WithoutDelivered} with no deliveredUnits "
+                + $"({s.WithProgrammed} of them with programmedUnits, {s.TookGraphValue} read from y), "
+                + $"{s.Unknown} left out")));
+    }
+
+    private void CountFoodsWithoutCarbs(SyncResult result, int count)
+    {
+        if (count == 0)
+            return;
+
+        result.ItemsUnreadable += count;
+        _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no carbs value", ConnectorSource, count);
+    }
 
     /// <summary>
     ///     Publishes food catalog entries and attributes them to the carb intakes the store holds under

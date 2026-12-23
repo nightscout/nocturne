@@ -280,9 +280,10 @@ public class RefreshTokenService : IRefreshTokenService
             return false;
         }
 
-        if (record.RevokedAt != null)
+        // A rotated token's session goes on in its successor.
+        if (record is { RevokedAt: not null, ReplacedByTokenId: null })
         {
-            return true; // Already revoked
+            return true;
         }
 
         await _repository.RevokeSessionForSubjectAsync(record.SubjectId, SessionKeyOf(record), reason);
@@ -389,20 +390,5 @@ public class RefreshTokenService : IRefreshTokenService
         var tokenHash = _jwtService.HashRefreshToken(refreshToken);
 
         await _repository.UpdateLastUsedAsync(tokenHash);
-    }
-
-    /// <inheritdoc />
-    public async Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null)
-    {
-        var cutoffDate = olderThan ?? DateTime.UtcNow.AddDays(-30);
-
-        var count = await _repository.PruneExpiredAsync(cutoffDate);
-
-        if (count > 0)
-        {
-            _logger.LogInformation("Pruned {Count} expired/old refresh tokens", count);
-        }
-
-        return count;
     }
 }

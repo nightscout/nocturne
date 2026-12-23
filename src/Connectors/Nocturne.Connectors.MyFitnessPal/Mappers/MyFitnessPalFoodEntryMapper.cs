@@ -14,19 +14,27 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
-    ///     Maps the entries consumed within the requested window; entries outside it are dropped.
+    ///     Maps the entries consumed within the requested window; entries outside it are dropped, and so
+    ///     is one with no carbs value, which <see cref="ConnectorFoodEntryImport.Carbs"/> cannot hold as unknown.
     /// </summary>
     /// <param name="clock">What the entries' local dates and times are read with.</param>
     /// <param name="mealNames">
     ///     Entry id to meal name, from <see cref="MyFitnessPalMealAttributor"/>. Entries missing
     ///     from it are imported without a meal name.
     /// </param>
+    /// <param name="storedMealNames">
+    ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
+    ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
+    /// </param>
+    /// <param name="withoutCarbs">Takes the ids of the entries in the window that have no carbs value.</param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
         MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
-        IReadOnlyDictionary<string, string>? mealNames = null)
+        IReadOnlyDictionary<string, string>? mealNames = null,
+        IReadOnlyDictionary<string, string>? storedMealNames = null,
+        ICollection<string>? withoutCarbs = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
 
@@ -39,7 +47,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             }
 
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
-            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName, clock);
+            var storedMealName = mealName is null ? storedMealNames?.GetValueOrDefault(entry.Id) : null;
+            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName ?? storedMealName, clock);
             if (consumedAt < from || consumedAt > to)
                 continue;
 
@@ -47,6 +56,12 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             // nutrientSet is per serving.
             var nutrition = entry.ConsumedNutrientSet;
             var food = entry.Food;
+
+            if (nutrition?.Carbs is not { } carbs)
+            {
+                withoutCarbs?.Add(entry.Id);
+                continue;
+            }
 
             imports.Add(new ConnectorFoodEntryImport
             {
@@ -56,23 +71,24 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
                 ConsumedAt = consumedAt,
                 LoggedAt = TryParseTimestamp(entry.LoggedAt),
                 MealName = mealName,
-                Carbs = nutrition?.Carbs ?? 0,
-                Protein = nutrition?.Protein ?? 0,
-                Fat = nutrition?.Fat ?? 0,
-                Energy = ToKilojoules(nutrition?.Calories),
+                StoredMealName = isTimeInferred ? storedMealName : null,
+                Carbs = carbs,
+                Protein = nutrition.Protein ?? 0,
+                Fat = nutrition.Fat ?? 0,
+                Energy = ToKilojoules(nutrition.Calories),
                 Servings = entry.Quantity,
                 ServingDescription = FormatServingDescription(entry.ServingSize, entry.Quantity),
                 IsTimeInferred = isTimeInferred,
-                Food = food != null
+                Food = food?.NutrientSet?.Carbs is { } servingCarbs
                     ? new ConnectorFoodImport
                     {
                         ExternalId = food.Id,
                         Name = food.Description ?? string.Empty,
                         BrandName = food.Brand,
-                        Carbs = food.NutrientSet?.Carbs ?? 0,
-                        Protein = food.NutrientSet?.Protein ?? 0,
-                        Fat = food.NutrientSet?.Fat ?? 0,
-                        Energy = ToKilojoules(food.NutrientSet?.Calories),
+                        Carbs = servingCarbs,
+                        Protein = food.NutrientSet.Protein ?? 0,
+                        Fat = food.NutrientSet.Fat ?? 0,
+                        Energy = ToKilojoules(food.NutrientSet.Calories),
                         Portion = entry.ServingSize?.Amount ?? 1,
                         Unit = entry.ServingSize?.Unit,
                     }

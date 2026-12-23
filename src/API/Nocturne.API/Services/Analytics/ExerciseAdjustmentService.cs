@@ -56,7 +56,7 @@ internal sealed class ExerciseAdjustmentService(
         var rows = uses.Select(use => Row(use.Identity, use.LastValues, use)).ToList();
         var listed = rows.Select(r => r.Identity).ToHashSet();
 
-        foreach (var preset in presets.Where(p => !string.IsNullOrWhiteSpace(p.Name)))
+        foreach (var preset in presets.Where(p => !string.IsNullOrWhiteSpace(p?.Name)))
         {
             var identity = ExerciseAdjustments.Preset(preset, out var values);
             if (listed.Add(identity))

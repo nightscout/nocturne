@@ -19,7 +19,7 @@
     InsulinCategory,
     InsulinRole,
   } from "#lib/api/index.js";
-  import { insulinCategoryLabels, insulinRoleLabels } from "./labels";
+  import { insulinCategoryLabels, insulinRoleLabels } from "./labels.svelte";
   import { InsulinListState } from "./state.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
@@ -240,10 +240,10 @@
               </Card.Title>
               <Card.Description size="sm">
                 {insulin.insulinCategory
-                  ? (insulinCategoryLabels[insulin.insulinCategory] ?? insulin.insulinCategory)
+                  ? (insulinCategoryLabels()[insulin.insulinCategory] ?? insulin.insulinCategory)
                   : "Unknown category"}
                 {#if insulin.role}
-                  &middot; {insulinRoleLabels[insulin.role] ?? insulin.role}
+                  &middot; {insulinRoleLabels()[insulin.role] ?? insulin.role}
                 {/if}
                 {#if insulin.dia}
                   &middot; DIA {insulin.dia}h
@@ -374,12 +374,12 @@
                 {insulin.name ?? "Unnamed"}
               </span>
               <Badge variant="secondary">
-                {labelFor(insulinCategoryLabels, insulin.insulinCategory) ??
+                {labelFor(insulinCategoryLabels(), insulin.insulinCategory) ??
                   insulin.insulinCategory}
               </Badge>
               {#if insulin.role}
                 <Badge variant="outline">
-                  {labelFor(insulinRoleLabels, insulin.role) ?? insulin.role}
+                  {labelFor(insulinRoleLabels(), insulin.role) ?? insulin.role}
                 </Badge>
               {/if}
               {#if insulin.isCurrent}

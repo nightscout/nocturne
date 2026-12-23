@@ -83,7 +83,8 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     /// visitor looping refresh holds are bounded by that window rather than by the cap. Concurrent
     /// callers can each observe a count under the cap and each insert, so the true ceiling is the
     /// cap plus the number of simultaneous writers: bounded, which is the property being bought
-    /// here.
+    /// here. A surplus row another transaction holds is left for the next caller
+    /// (<see cref="MembershipLock"/>).
     /// </para>
     /// </remarks>
     private static async Task TrimDemoSessionsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
@@ -123,9 +124,19 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
         // a transaction the trim commits ahead of the insert, which loses nothing: every row it
         // deletes is one the cap displaces anyway.
-        await db.RefreshTokens
-            .Where(t => doomed.Contains(t.Id))
-            .ExecuteDeleteAsync(ct);
+        if (!db.Database.IsNpgsql())
+        {
+            await db.RefreshTokens.Where(t => doomed.Contains(t.Id)).ExecuteDeleteAsync(ct);
+            return;
+        }
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM refresh_tokens WHERE id = ANY({doomed.ToArray()}) FOR UPDATE SKIP LOCKED)
+            DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
     }
 
     /// <inheritdoc />
@@ -207,9 +218,13 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     {
         await db.LockSubjectRowAsync(subjectId, ct);
 
-        var live = await db.RefreshTokens
-            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null)
-            .ToListAsync(ct);
+        // Locked as they are read, so the prune or a demo sign-in's trim, which take no lock on the
+        // subject, cannot delete one before the save, which would fail it.
+        var unrevoked = db.Database.IsNpgsql()
+            ? db.RefreshTokens.FromSql(
+                $"SELECT * FROM refresh_tokens WHERE subject_id = {subjectId} AND revoked_at IS NULL FOR UPDATE")
+            : db.RefreshTokens.Where(t => t.SubjectId == subjectId && t.RevokedAt == null);
+        var live = await unrevoked.ToListAsync(ct);
 
         var now = DateTime.UtcNow;
         var ended = live.Where(ends).ToList();
@@ -270,12 +285,29 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default)
+    /// <remarks>
+    /// On a platform context, so with no subject pinned the rows of every subject are in reach. A row
+    /// another transaction holds is skipped and left for the next prune, so a prune waits for no
+    /// session's writer.
+    /// </remarks>
+    public async Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        return await db.RefreshTokens
-            .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
-            .ExecuteDeleteAsync(ct);
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT t.id FROM refresh_tokens t
+                WHERE t.expires_at < {cutoff}
+                  AND (t.replaced_by_token_id IS NOT NULL
+                       OR EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL))
+                ORDER BY t.expires_at
+                LIMIT {batchSize}
+                FOR UPDATE OF t SKIP LOCKED)
+            DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
     }
 
     /// <inheritdoc />

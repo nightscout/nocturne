@@ -93,7 +93,7 @@ dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Da
 
 Aspire orchestrates everything: PostgreSQL, the API, the SvelteKit frontend, and background services. A YARP gateway is the single external HTTPS endpoint; API and Web run as plain HTTP behind it. The AppHost itself does not run under `dotnet watch` (`features.defaultWatchEnabled` is false); in run mode the `nocturne-api` resource is a `dotnet watch` process (`DotnetWatchExtensions`). Method-body edits hot-reload in place; a rude edit restarts only the API process, and Postgres, Web, the gateway and their ports stay up. Changes under `src/Aspire/` need an Aspire restart. Watch builds skip analyzers, the build server, MSBuild node reuse and the OpenAPI XML comment generator (`dev/msbuild/dev-fast.targets`); CI, the IDE and plain `dotnet build` keep them. The API runs with Workstation GC in dev. Publish mode uses the plain project resource.
 
-The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
+The codegen pipeline runs in the API build, each step only when it is out of date, so `aspire start` with an up-to-date client skips all of it. NSwag reruns when the API's reference assembly changed, i.e. the public surface (controllers, DTOs, attributes), when `nswag.json` or `Directory.Packages.props` (which pins NSwag) changed, or when `openapi.json` or the client is missing; the Zod, known OAuth clients and remote function steps rerun after it. On its own, the Zod step reruns when a file in `src/Web/utils/generateZodSchemas` changed, the known OAuth clients step when one in `src/Web/utils/generateKnownOAuthClients` changed, and the remote function step when `src/Web/remote-codegen.config.ts` or `src/Web/package.json` (which pins `openapi-remote-codegen`) changed; each also reruns when a file it wrote is missing. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
 
 ### Generated Files
 
@@ -186,13 +186,14 @@ src/
 
 ### API Client Generation Pipeline
 
-Three-stage pipeline runs as MSBuild post-build targets on the API project:
+Four-stage pipeline runs as MSBuild post-build targets on the API project. The last three read only what NSwag writes:
 
 1. **NSwag** generates OpenAPI spec → TypeScript client interfaces (`nswag.json`)
-2. **Zod schema generator** creates validators from the OpenAPI spec
-3. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
+2. **Zod schema generator** creates validators from the OpenAPI spec and the client's enums
+3. **Known OAuth clients generator** writes the list of known clients from the OpenAPI spec
+4. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
 
-The NSwag client, OpenAPI document and Zod schemas land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
+The NSwag client, OpenAPI document, Zod schemas and known OAuth clients land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
 
 ### Timestamp Handling
 
@@ -516,12 +517,17 @@ see only the categories the tenant's Public subject was granted. On top of the
 **RESTRICTIVE FOR SELECT** policy (`share_category_read`) gating reads by category
 and by history window:
 
-    USING ( ( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
-              OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
-        AND ( "<recency_column>" >= now() - interval '24 hours'
-              OR NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
-                         AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
-                       OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) ) )
+    USING ( once( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
+                  OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
+        AND ( once( NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
+                            AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
+                          OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) )
+              OR "<recency_column>" >= now() - interval '24 hours' ) )
+
+`once(test)` stands for `(SELECT CASE WHEN test THEN true END) IS NOT NULL`, which PostgreSQL evaluates
+once per query (`ShareRlsPolicy.OncePerQuery`). A bare `current_setting` in a policy runs again for every
+row, which made a year's read of sensor glucose four to six times slower. `tenant_isolation` is still
+written bare: with the `tenant_id = …` that every EF tenant query carries, PostgreSQL tests the setting once.
 
 (The recency conjunct appears only on tables with a recency column in
 `ShareDataCategories.RecencyColumns`; catalog tables with no per-row time, e.g.

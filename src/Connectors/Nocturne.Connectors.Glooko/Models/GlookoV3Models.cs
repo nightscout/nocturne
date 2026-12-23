@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -192,10 +193,10 @@ public class GlookoV3GlucoseDataPoint : GlookoV3DataPointBase
 public class GlookoV3BolusDataPoint : GlookoV3DataPointBase
 {
     /// <summary>
-    ///     Insulin units delivered
+    ///     The value Glooko draws for the bolus. No captured answer shows if it is the delivered amount.
     /// </summary>
     [JsonPropertyName("y")]
-    public double Y { get; set; }
+    public double? Y { get; set; }
 
     /// <summary>
     ///     Bolus type label
@@ -289,6 +290,7 @@ public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
     ///     Basal rate (U/hr)
     /// </summary>
     [JsonPropertyName("y")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Y { get; set; }
 
     /// <summary>

@@ -15,6 +15,7 @@ using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Services;
 using Nocturne.Connectors.Twiist.Tests.Mappers;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -56,6 +57,7 @@ public class TwiistConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Contain("not following anyone");
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsNobody);
     }
 
     [Fact]
@@ -74,6 +76,7 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().NotContain("password").And.NotContain("email");
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
     }
 
     [Fact]
@@ -95,6 +98,7 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Contain("Pat").And.Contain("Sam");
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
     }
 
     [Fact]
@@ -240,6 +244,100 @@ public class TwiistConnectorServiceTests
         store.Offered.Should().BeEquivalentTo(offered.ToDictionary(o => o.Key, o => o.Value * 2));
         store.Unkeyed.Should().BeEmpty();
         store.Stored.Keys.Should().BeEquivalentTo(stored);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncDataAsync_ReadsAnIntervalAgain_AndHandsItsRateToTheStoredOne(bool storeFails)
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher { FailCompletions = storeFails };
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                ["/package"] = Json(new TwiistPackage
+                {
+                    PwdId = PwdId,
+                    Status = new TwiistStatus
+                    {
+                        Details = new TwiistDetails { BasalRateUnitsPerHour = "0.4", ScheduledBasalRate = 9m },
+                        InsulinDelivery = new TwiistRawBlob
+                        {
+                            Data = TwiistTempBasalMapperTests.BuildBlob((at, at.AddMinutes(5), -0.4)),
+                        },
+                    },
+                }),
+            },
+            patientId: PwdId, publisher: store);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        store.TempBasalCompletions.Should().ContainSingle().Which.Should().ContainSingle()
+            .Which.Should().Match<TempBasal>(basal => basal.Rate == 0 && basal.ScheduledRate == 0.4);
+        store.TempBasalPublishes.Should().ContainSingle("a failed completion does not hold back the new intervals");
+        result.Success.Should().Be(!storeFails);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AResumeWithoutItsSuspend_IsHandedToTheStoredSuspension_WhichIsNotReconciled()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                ["/package"] = Json(new TwiistPackage
+                {
+                    PwdId = PwdId,
+                    Status = new TwiistStatus
+                    {
+                        InsulinDelivery = new TwiistRawBlob
+                        {
+                            Data = TwiistTempBasalMapperTests.BuildBlob((at, at.AddMinutes(5), 0.5)),
+                        },
+                        InsulinHistory = [new() { DoseType = "Resume", StartDate = at.AddMinutes(20) }],
+                    },
+                }),
+            },
+            patientId: PwdId, publisher: store);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        store.Resumes.Should().Equal(at.AddMinutes(20));
+        var positionOf = store.PositionReaders.Should().ContainSingle().Subject!;
+        positionOf($"twiist_suspend_{at.AddMinutes(10).Ticks}").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithoutTheScheduledRate_DoesNotTakeTheOtherField()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                ["/package"] = Json(new TwiistPackage
+                {
+                    PwdId = PwdId,
+                    Status = new TwiistStatus
+                    {
+                        Details = new TwiistDetails { ScheduledBasalRate = 0.4m },
+                        InsulinDelivery = new TwiistRawBlob
+                        {
+                            Data = TwiistTempBasalMapperTests.BuildBlob((at, at.AddMinutes(5), 0.5)),
+                        },
+                    },
+                }),
+            },
+            patientId: PwdId, publisher: store);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        store.Stored.Values.OfType<TempBasal>().Should().ContainSingle().Which.Rate.Should().BeNull();
     }
 
     private static string GlucoseBlob(params (DateTime At, double Mgdl)[] readings)

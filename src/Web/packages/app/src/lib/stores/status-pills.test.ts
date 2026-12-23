@@ -10,13 +10,13 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { pillsOf } from "./status-pills.svelte";
+import { pillsOf, statusPills } from "./status-pills.svelte";
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
 
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 5, 14, 9, 30, 0);
-const NO_RECORDS = { boluses: [], carbIntakes: [] };
+const NO_RECORDS = { boluses: [], carbIntakes: [], lacksRowsSince: () => false };
 
 const pills = (summary: V4SummaryResponse, now = NOW) => pillsOf(summary, NO_RECORDS, now);
 
@@ -34,6 +34,15 @@ const onBoard = (over: V4OnBoardDetail = {}): V4SummaryResponse => ({
   cob: 15,
   cobKnown: true,
   cobDetail: detail(over),
+});
+
+it("shows the summary the document came with until the page has its own", () => {
+  const source = { ...NO_RECORDS, firstSummary: onBoard() };
+
+  expect(statusPills(source, NOW).iob?.display).toBe(pills(onBoard()).iob?.display);
+  expect(statusPills(source, NOW).iob).not.toBeNull();
+  expect(statusPills({ ...source, firstSummary: null }, NOW).iob).toBeNull();
+  expect(statusPills(source, NOW + 11 * MINUTE).iob).toBeNull();
 });
 
 describe("pillsOf with nothing served", () => {
@@ -157,12 +166,48 @@ describe("IOB and COB pills", () => {
           { mills: at(40), insulin: 3 },
         ],
         carbIntakes: [{ mills: at(24 * 60), carbs: 30 }],
+        lacksRowsSince: () => false,
       },
       NOW
     );
 
     expect(iob?.lastBolus).toEqual({ mills: at(40), insulin: 3 });
     expect(cob?.lastCarbs).toBeUndefined();
+  });
+
+  describe("while a list has a gap", () => {
+    const recorded = NOW - 40 * MINUTE;
+    const lastOf = (list: "boluses" | "carbIntakes", gapToMs: number, mills = recorded) => {
+      const { iob, cob } = pillsOf(
+        onBoard(),
+        {
+          boluses: [{ mills, insulin: 3 }],
+          carbIntakes: [{ mills, carbs: 30 }],
+          lacksRowsSince: (sinceMs, asked) => asked === list && gapToMs > sinceMs,
+        },
+        NOW
+      );
+      return { iob: iob?.display, lastBolus: iob?.lastBolus, lastCarbs: cob?.lastCarbs };
+    };
+    const lastBolus = { mills: recorded, insulin: 3 };
+    const lastCarbs = { mills: recorded, carbs: 30 };
+
+    it("give no last record when the gap can hide a later one", () => {
+      expect(lastOf("boluses", NOW)).toEqual({ iob: "2.72U", lastBolus: null, lastCarbs });
+      expect(lastOf("carbIntakes", NOW)).toEqual({ iob: "2.72U", lastBolus, lastCarbs: null });
+    });
+
+    it("give the last record when the gap ended before it", () => {
+      expect(lastOf("boluses", recorded - 1).lastBolus).toEqual(lastBolus);
+      expect(lastOf("carbIntakes", recorded - 1).lastCarbs).toEqual(lastCarbs);
+    });
+
+    it("do not take a day without a record for a day with none", () => {
+      const twoDaysAgo = NOW - 48 * 60 * MINUTE;
+
+      expect(lastOf("boluses", NOW, twoDaysAgo).lastBolus).toBeNull();
+      expect(lastOf("boluses", NOW - 24 * 60 * MINUTE, twoDaysAgo).lastBolus).toBeUndefined();
+    });
   });
 });
 

@@ -454,6 +454,9 @@ public class PropertiesParityTests : ParityTestBase
             OpenApsStatus(now.AddMinutes(-20), reservoir: 120, received: true, iob: 1.1, iobDated: false),
             OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2));
 
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["iob"]?.GetValue<double>() == 2.2);
         await AssertGetParityAsync("/api/v2/properties/iob");
 
         var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/iob");
@@ -471,6 +474,9 @@ public class PropertiesParityTests : ParityTestBase
             LoopStatus(now.AddMinutes(-9), reservoir: 50, pumpBattery: 75, failed: false, cob: 22, cobDated: false),
             LoopStatus(now.AddMinutes(-3), reservoir: 50, pumpBattery: 75, failed: false, cob: 11));
 
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 11);
         await AssertGetParityAsync("/api/v2/properties/cob");
 
         var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");

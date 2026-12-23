@@ -35,6 +35,7 @@
 
   import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
   import {
     createNotificationActions,
@@ -222,6 +223,7 @@
               {#each inAppNotifications as notification (notification.id)}
                 <NotificationItem
                   {notification}
+                  profileManager={activeProfileManager}
                   onAction={(actionId) => actions.handleAction(notification, actionId)}
                 />
               {/each}

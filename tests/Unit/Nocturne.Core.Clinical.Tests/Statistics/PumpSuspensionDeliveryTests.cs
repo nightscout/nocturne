@@ -37,6 +37,60 @@ public class PumpSuspensionDeliveryTests
     private static List<TempBasal> Clip(IEnumerable<TempBasal> temps, params StateSpan[] spans) =>
         StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.Of(spans), Until);
 
+    private static TempBasal Open(double fromHours, double? rate) => new()
+    {
+        StartTimestamp = Start.AddHours(fromHours),
+        Rate = rate,
+        Origin = TempBasalOrigin.Manual,
+        Device = "pump",
+    };
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_EndsWhereThePumpSuspends()
+    {
+        Shape(Clip([Open(1, rate: null)], Span(3, 4)))
+            .Should().Equal((1, 3, null, TempBasalOrigin.Manual), (3, 4, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_RunsOnPastASuspensionThatEndsAtItsOwnStart()
+    {
+        Shape(Clip([Open(1, rate: null)], Span(3, 3))).Should().Equal((1, 24, null, TempBasalOrigin.Manual));
+        Shape(Clip([Open(1, rate: null)], Span(3, 3), Span(5, 6))).Should().Equal(
+            (1, 5, null, TempBasalOrigin.Manual), (5, 6, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRateSetDuringASuspension_LeavesItSuspendedAndEndsAtTheResume()
+    {
+        Shape(Clip([Open(3, rate: null)], Span(2, 5))).Should().Equal((2, 5, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRateSetDuringARunningSuspension_LeavesItSuspended()
+    {
+        Shape(Clip([Open(3, rate: null)], Span(2, null))).Should().Equal((2, 24, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_DoesNotHideTheKnownPieceOfAStreamItOutranks()
+    {
+        var mirrored = Temp(1, 2, 0.5, TempBasalOrigin.Manual);
+        mirrored.Device = "mirror";
+
+        Shape(Clip([Temp(0, 1, 0.7, TempBasalOrigin.Manual), Open(1, rate: null), mirrored])).Should().Equal(
+            (0, 1, 0.7, TempBasalOrigin.Manual),
+            (1, 2, 0.5, TempBasalOrigin.Manual),
+            (2, 24, null, TempBasalOrigin.Manual));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_EndsAtTheNextTemp()
+    {
+        Shape(Clip([Open(1, rate: null), Temp(2, 3, 0.5, TempBasalOrigin.Manual)]))
+            .Should().Equal((1, 2, null, TempBasalOrigin.Manual), (2, 3, 0.5, TempBasalOrigin.Manual));
+    }
+
     [Fact]
     public void WithNoSuspension_ThePiecesAreTheTempBasals()
     {

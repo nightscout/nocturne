@@ -1,5 +1,5 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
-using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
 
@@ -28,14 +28,13 @@ internal sealed class BasalAmountHandler : IMyLifeStateSpanHandler
         // In typical MyLife data, these events happen once per hour or less frequently.
         // The actual rate calculation will need the duration from the next event.
 
-        if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var insulin))
-            return [];
-
         // Since these are typically hourly delivery amounts, we can estimate the rate
         // as equal to the insulin value (U delivered in ~1 hour = U/h)
         // This is an approximation - the precise rate will be determined by the
-        // overall basal delivery timeline.
-        var estimatedRate = insulin;
+        // overall basal delivery timeline. An amount that cannot be read still ends the record before it.
+        var estimatedRate = SourceNumber.TryParse(ev.Value, out var insulin)
+            ? ReportedBasalRate.Known(insulin)
+            : null;
 
         // Basal amount events come from the pump's programmed schedule, not from algorithm
         // adjustments. An hour that delivered 0 U is a zero rate, not a suspension - mylife reports

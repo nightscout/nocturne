@@ -28,7 +28,6 @@ import Clock from "@lucide/svelte/icons/clock";
 import Cpu from "@lucide/svelte/icons/cpu";
 import Droplet from "@lucide/svelte/icons/droplet";
 import FileSearch from "@lucide/svelte/icons/file-search";
-import Hammer from "@lucide/svelte/icons/hammer";
 import House from "@lucide/svelte/icons/house";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
 import Link from "@lucide/svelte/icons/link";
@@ -121,7 +120,6 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsConnectors: ["connectors", "dexcom", "libre", "glooko"],
   settingsMigration: ["nightscout", "migration", "import", "transition", "mongodb"],
   settingsSite: ["site", "tenant", "name", "display name", "address"],
-  settingsAppBuilds: ["aaps", "build", "apk", "github", "keystore", "signing key"],
   settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
   settingsDataQuality: ["data quality", "gaps", "thresholds"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
@@ -215,8 +213,6 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     settingsMigration: ["Nightscout", "migration", "import", "transition", "MongoDB"],
     // @wc-include
     settingsSite: ["site", "tenant", "name", "display name", "address"],
-    // @wc-include
-    settingsAppBuilds: ["AAPS", "build", "APK", "GitHub", "keystore", "signing key"],
     // @wc-include
     settingsIntegrations: ["Discord", "bot", "chat", "integrations", "alerts"],
     // @wc-include
@@ -557,15 +553,6 @@ export function paletteItems(
       keywords: paletteKeywords("settingsSite", words),
       icon: Building,
       href: "/settings/site",
-      scope: "tenant.settings",
-    },
-    {
-      id: "settings-app-builds",
-      label: "App builds",
-      group: "settings",
-      keywords: paletteKeywords("settingsAppBuilds", words),
-      icon: Hammer,
-      href: "/settings/app-builds",
       scope: "tenant.settings",
     },
     {

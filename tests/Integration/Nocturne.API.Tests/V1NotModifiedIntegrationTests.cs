@@ -36,7 +36,7 @@ public class V1NotModifiedIntegrationTests(ApiIntegrationTestFixture fixture, IT
     public async Task NotModified_HasNoBody_AndTheNextWriteUsesTheSameConnection(string path)
     {
         await UploadAsync(AuthenticatedClient);
-        // A profile read sends Last-Modified once the second of the last write is over.
+        // A profile read sends Last-Modified once the second of the last write is over; the commit margin is zero here.
         await Task.Delay(TimeSpan.FromMilliseconds(1100));
 
         var connections = 0;

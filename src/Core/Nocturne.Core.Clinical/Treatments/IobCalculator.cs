@@ -392,29 +392,16 @@ public class IobCalculator(
         Func<TempBasal, long, double?> scheduledUnder,
         long time)
     {
-        // A percent temp's Rate was resolved against the schedule at its start, so one that crosses a
-        // schedule boundary keeps that rate after it.
-        if ((piece.Origin == TempBasalOrigin.Suspended ? 0 : piece.Rate) is not { } rate)
-            return new IobContribution { IobContrib = 0, ActivityContrib = 0 };
-
         var iob = 0.0;
         double? activity = 0.0;
 
         // Chunks delivered a full DIA ago have left the curve, so the walk starts at the first that has not.
-        var firstChunkStart = piece.StartMills;
-        var expiredFor = time - CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0 - piece.StartMills;
-        if (expiredFor >= 0)
-            firstChunkStart += ((long)Math.Floor(expiredFor.Value / NET_BASAL_CHUNK_MS) + 1) * NET_BASAL_CHUNK_MS;
+        var firstChunkStart = FirstChunkAfter(
+            piece.StartMills, time - CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0);
 
         for (var chunkStart = firstChunkStart; chunkStart < deliveryEnd; chunkStart += NET_BASAL_CHUNK_MS)
         {
-            if (scheduledUnder(piece, chunkStart) is not { } scheduled)
-                continue;
-
-            var chunkEnd = Math.Min(chunkStart + NET_BASAL_CHUNK_MS, deliveryEnd);
-            var units = (rate - scheduled) * (chunkEnd - chunkStart) / 3_600_000.0;
-
-            if (units == 0)
+            if (NetBasalChunk(piece, chunkStart, deliveryEnd, scheduledUnder) is not { Units: not 0 and var units })
                 continue;
 
             if (CalcInsulin(units, chunkStart, piece.InsulinContext, profileDia, sens, time) is not { } contribution)
@@ -424,6 +411,52 @@ public class IobCalculator(
         }
 
         return new IobContribution { IobContrib = iob, ActivityContrib = activity };
+    }
+
+    /// <summary>
+    /// The chunk of <paramref name="piece"/> that starts at <paramref name="start"/>, against the schedule under it;
+    /// null when either rate is unknown.
+    /// </summary>
+    /// <remarks>
+    /// A percent temp's Rate was resolved against the schedule at its start, so one that crosses a schedule boundary
+    /// keeps that rate after it.
+    /// </remarks>
+    private static NetBasalStep? NetBasalChunk(
+        TempBasal piece, long start, long deliveryEnd, Func<TempBasal, long, double?> scheduledUnder) =>
+        piece.DeliveredRate() is { } rate && scheduledUnder(piece, start) is { } scheduled
+            ? new NetBasalStep(start, Math.Min(start + NET_BASAL_CHUNK_MS, deliveryEnd), rate - scheduled)
+            : null;
+
+    /// <summary>The start of the first chunk of a piece that starts later than <paramref name="after"/>; the piece's own when that is null.</summary>
+    private static long FirstChunkAfter(long pieceStart, double? after)
+    {
+        var passed = after - pieceStart;
+        return passed >= 0
+            ? pieceStart + ((long)Math.Floor(passed.Value / NET_BASAL_CHUNK_MS) + 1) * NET_BASAL_CHUNK_MS
+            : pieceStart;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<NetBasalStep>> NetBasalStepsAsync(
+        List<TempBasal> tempBasals, PumpSuspensions suspensions, long time, long since, CancellationToken ct = default)
+    {
+        var pieces = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, time);
+        if (pieces.Count == 0 || pieces[0].StartMills >= time)
+            return [];
+
+        var scheduled = await ScheduledAsync(pieces[0].StartMills, time, ct);
+        var steps = new List<NetBasalStep>();
+        foreach (var piece in pieces)
+        {
+            var deliveryEnd = Math.Min(piece.EndMills!.Value, time);
+            for (var start = FirstChunkAfter(piece.StartMills, since - 1); start < deliveryEnd; start += NET_BASAL_CHUNK_MS)
+            {
+                if (NetBasalChunk(piece, start, deliveryEnd, scheduled.Under) is { } step)
+                    steps.Add(step);
+            }
+        }
+
+        return steps;
     }
 
     /// <summary>

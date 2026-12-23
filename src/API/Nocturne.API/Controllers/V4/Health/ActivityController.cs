@@ -12,7 +12,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Health;
 
@@ -70,7 +69,6 @@ public class ActivityController : ControllerBase
     /// not read.
     /// </remarks>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<Activity>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [RequireScope(
@@ -119,7 +117,6 @@ public class ActivityController : ControllerBase
     /// response does not disclose that the record exists.
     /// </remarks>
     [HttpGet("{id}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(Activity), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [RequireScope(

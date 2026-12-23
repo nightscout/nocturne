@@ -8,8 +8,9 @@
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { chartSpanStateLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -34,8 +35,8 @@
     isStaleBasal: boolean;
     dataSource?: string;
     glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
     hasTreatmentContext: boolean;
     onClose: () => void;
@@ -61,8 +62,7 @@
     isStaleBasal,
     dataSource,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     hasGlucoseContext,
     hasTreatmentContext,
     onClose,
@@ -93,7 +93,7 @@
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
       default:
-        return pumpMode ?? "Unknown";
+        return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }
   });
 
@@ -277,8 +277,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={30 * 60 * 1000}
       afterMs={30 * 60 * 1000}
     />
@@ -293,7 +292,10 @@
           {#if overrideState}
             <div class="flex items-center gap-2">
               <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Override: <span class="font-medium">{overrideState}</span></span>
+              <span
+                >Override: <span class="font-medium">{chartSpanStateLabel(overrideState)}</span
+                ></span
+              >
             </div>
           {/if}
 
@@ -321,7 +323,7 @@
             {#each activityStates as activity, i (i)}
               <div class="flex items-center gap-2">
                 <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-                <span class="font-medium">{activity}</span>
+                <span class="font-medium">{chartSpanStateLabel(activity)}</span>
               </div>
             {/each}
           {/if}

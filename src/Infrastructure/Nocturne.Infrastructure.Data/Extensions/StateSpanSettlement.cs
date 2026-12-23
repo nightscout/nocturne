@@ -45,6 +45,8 @@ internal sealed class StateSpanSettlement(
 
     private readonly HashSet<Guid> _endHidden = [];
 
+    private readonly HashSet<Guid> _written = [];
+
     /// <summary>
     /// Gives <paramref name="row"/>, a stored row with every other field of <paramref name="sent"/> already
     /// mapped onto it or one the write adds, the end and pointer the write leaves it (<see cref="EndTaken"/>).
@@ -93,8 +95,9 @@ internal sealed class StateSpanSettlement(
                 (row.EndTimestamp, row.SupersededById) = (null, null);
         }
 
+        _written.UnionWith(_taken.Keys.Where(Writes).Select(r => r.Id));
         Guid[] arrived = [.. _taken.Keys
-            .Where(r => StateSpanSuccession.ExclusiveCategories.Contains(r.Category) && Writes(r))
+            .Where(r => StateSpanSuccession.ExclusiveCategories.Contains(r.Category) && _written.Contains(r.Id))
             .Select(r => r.Id)];
         List<StateSpanEntity> ending = [.. ctx.ChangeTracker.Entries<StateSpanEntity>()
             .Where(e => e.Property(s => s.EndTimestamp).OriginalValue is null && e.Entity.EndTimestamp is not null)
@@ -113,7 +116,9 @@ internal sealed class StateSpanSettlement(
         return await ctx.ExecuteInTransactionAsync(async token =>
         {
             _endHidden.Clear();
+            _written.Clear();
             var endingNothing = await ctx.EndCopiesTogetherAsync(ending, reopened, token);
+            _written.UnionWith(_taken.Keys.Where(Writes).Select(r => r.Id));
             HashSet<Guid> changed = [.. ctx.ChangeTracker.Entries<StateSpanEntity>()
                 .Where(e => e.State == EntityState.Modified)
                 .Select(e => e.Entity.Id)];
@@ -128,6 +133,8 @@ internal sealed class StateSpanSettlement(
 
             changed.UnionWith(released.Keys);
             changed.UnionWith(settled.Keys);
+            _written.UnionWith(released.Keys);
+            _written.UnionWith(settled.Keys);
             changed.ExceptWith(_taken.Keys.Select(r => r.Id));
             Dictionary<Guid, Guid> endedBy = ctx.HistoryClamped
                 ? _taken.Keys
@@ -162,6 +169,12 @@ internal sealed class StateSpanSettlement(
             (span.EndTimestamp, span.SupersededById) = (ownEnd < row.StartTimestamp ? null : ownEnd, null);
         return span;
     }
+
+    /// <summary>
+    /// Whether the save or the settle changed <paramref name="row"/>, a row the write took, beside its stamps: a
+    /// row sent as stored can still be ended or released by another row of the write.
+    /// </summary>
+    public bool Wrote(StateSpanEntity row) => _written.Contains(row.Id);
 
     private bool Writes(StateSpanEntity row)
     {

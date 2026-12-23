@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -122,16 +123,67 @@ public class SensorGlucoseRepositoryLastReadingTests : IDisposable
         TenantLastReading().Should().Be(timestamp);
     }
 
-    [Fact]
-    public async Task FutureDatedReadings_ClampToTheClock()
+    private Task WriteAsync(bool bulk, params DateTime[] timestamps) =>
+        bulk
+            ? _repo.BulkCreateAsync([.. timestamps.Select(t => Reading(t))], WriteOrigin.Live)
+            : _repo.CreateAsync(Reading(timestamps.Single()), WriteOrigin.Live);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadingFarAheadAlone_LeavesLastReadingAt(bool bulk)
     {
-        // Advance-only would let one future-dated reading (device clock skew, a double-applied
-        // timezone offset) pin the column ahead of now for good — silently disabling the
-        // staleness and signal-loss evaluators that compare "now - LastReadingAt".
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var last = now.AddMinutes(-40);
+        await _repo.CreateAsync(Reading(last), WriteOrigin.Live);
+
+        await WriteAsync(bulk, now.AddHours(3));
+
+        TenantLastReading().Should().Be(last);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadingFarAheadAlone_LeavesATenantWithNoReadingsWithNone(bool bulk)
+    {
+        await WriteAsync(bulk, _clock.GetUtcNow().UtcDateTime.AddHours(3));
+
+        TenantLastReading().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AReadingFarAheadBesideACurrentOne_AdvancesToTheCurrentOne()
+    {
         var now = _clock.GetUtcNow().UtcDateTime;
 
-        await _repo.BulkCreateAsync([Reading(now.AddYears(1))], WriteOrigin.Live);
+        await WriteAsync(bulk: true, now.AddMinutes(-2), now.AddHours(3));
 
+        TenantLastReading().Should().Be(now.AddMinutes(-2));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadingAheadWithinTheTolerance_AdvancesToTheClock(bool bulk)
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+
+        await WriteAsync(bulk, now.AddMinutes(4));
+
+        TenantLastReading().Should().Be(now);
+    }
+
+    [Fact]
+    public async Task TheLatestCredibleTimeIsTheLastThatAdvancesLastReadingAt()
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var bound = DeviceClockSkew.LatestCredible(now);
+
+        await WriteAsync(bulk: false, bound.AddMilliseconds(1));
+        TenantLastReading().Should().BeNull();
+
+        await WriteAsync(bulk: false, bound);
         TenantLastReading().Should().Be(now);
     }
 }

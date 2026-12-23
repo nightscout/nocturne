@@ -82,7 +82,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         // The documents are JSON nodes the timestamp reflection can't read, and the emitted
@@ -131,6 +131,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         if (result == null)
             return await DeviceStatusMissingAsync(id, cancellationToken);
 
+        // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(ToDocument(result));
     }
 

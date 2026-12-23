@@ -43,6 +43,15 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"sessions-{Guid.NewGuid():N}"), Ct);
 
+    /// <summary>One with a last login: a prune keeps the unreplaced tokens of a subject that has none.</summary>
+    private async Task<Guid> SignedInSubjectAsync()
+    {
+        var subjectId = await SubjectAsync();
+        await new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
+            .UpdateAsync(subjectId, new SubjectEdit(LastLoginAt: DateTime.UtcNow), Ct);
+        return subjectId;
+    }
+
     private static RefreshTokenRecord Token(Guid subjectId, string sessionId) => new(
         Id: Guid.CreateVersion7(),
         TokenHash: Guid.NewGuid().ToString("N"),
@@ -259,6 +268,73 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(refreshFirst);
         (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeOfType<SubjectChange.Changed>();
         (await RowsAsync(subjectId)).Should().BeEmpty();
+    }
+
+    /// <summary>Older than every other token of the class's database, so a prune at this cutoff takes only its own rows.</summary>
+    private static readonly DateTime PruneCutoff = new(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private async Task<RefreshTokenRecord> PrunableAsync(Guid subjectId)
+    {
+        var token = Token(subjectId, Refreshed) with { ExpiresAt = PruneCutoff.AddDays(-1) };
+        await Tokens().CreateAsync(token);
+        return token;
+    }
+
+    [Fact]
+    public async Task A_prune_leaves_a_token_another_transaction_holds_and_does_not_wait_for_it()
+    {
+        var subjectId = await SignedInSubjectAsync();
+        var held = await PrunableAsync(subjectId);
+        await PrunableAsync(subjectId);
+        await using (var holding = TestContexts.Context(database.AppConnectionString))
+        {
+            await using var transaction = await holding.Database.BeginTransactionAsync(Ct);
+            await holding.Database.ExecuteSqlAsync($"SELECT 1 FROM refresh_tokens WHERE id = {held.Id} FOR UPDATE", Ct);
+
+            (await Tokens().PruneExpiredAsync(PruneCutoff, batchSize: 100, Ct).WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+
+            (await RowsAsync(subjectId)).Should().ContainSingle().Which.Id.Should().Be(held.Id);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        (await Tokens().PruneExpiredAsync(PruneCutoff, batchSize: 100, Ct)).Should().Be(1);
+        (await RowsAsync(subjectId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_prune_during_an_end_does_not_delete_a_token_the_end_has_read()
+    {
+        var subjectId = await SignedInSubjectAsync();
+        var token = await PrunableAsync(subjectId);
+        var (hold, reached, release) = HoldBeforeWriteOf("refresh_tokens");
+
+        var ending = Tokens(hold).RevokeAllForSubjectAsync(subjectId, "Ended");
+        await reached.Task.WaitAsync(Eventually.DefaultPatience);
+        var pruned = await Tokens().PruneExpiredAsync(PruneCutoff, batchSize: 100, Ct).WaitAsync(Eventually.DefaultPatience);
+        release.SetResult();
+
+        pruned.Should().Be(0);
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await RowsAsync(subjectId)).Should().ContainSingle(t => t.Id == token.Id && t.RevokedReason == "Ended");
+        (await Tokens().PruneExpiredAsync(PruneCutoff, batchSize: 100, Ct)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_end_that_waits_for_the_delete_of_one_token_ends_the_others()
+    {
+        var subjectId = await SubjectAsync();
+        var deleted = await SignInAsync(subjectId, "deleted");
+        await SignInAsync(subjectId, "kept");
+        await using var deleting = TestContexts.Context(database.AppConnectionString);
+        await using var uncommitted = await deleting.Database.BeginTransactionAsync(Ct);
+        await deleting.RefreshTokens.Where(t => t.Id == deleted.Id).ExecuteDeleteAsync(Ct);
+
+        var ending = Tokens().RevokeAllForSubjectAsync(subjectId, "Ended");
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, ending);
+        await uncommitted.CommitAsync(Ct);
+
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await IsLiveAsync(subjectId, "kept")).Should().BeFalse();
     }
 
     [Fact]

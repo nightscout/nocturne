@@ -9,7 +9,8 @@ namespace Nocturne.Core.Models.Connectors;
 /// <remarks>
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
 /// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
-/// recorded by the Glooko connector alone, so its text can name Glooko.
+/// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
+/// <c>Eversense</c> and <c>Twiist</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -111,6 +112,11 @@ public enum ConnectorSyncReason
     /// <summary>The requested date range is not valid.</summary>
     InvalidRange,
 
+    /// <summary>
+    /// A re-import corrected the stored records it read, but it stopped before it reached all of them.
+    /// </summary>
+    ReimportCutShort,
+
     /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
     GlookoInsulinHeld,
 
@@ -122,6 +128,18 @@ public enum ConnectorSyncReason
 
     /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
     GlookoGlucoseUnitUnknown,
+
+    /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
+    EversenseFollowsNobody,
+
+    /// <summary>The account follows several people, and the configured patient username names none of them.</summary>
+    EversenseFollowsSeveral,
+
+    /// <summary>The account signed in, but nobody shares data with it.</summary>
+    TwiistFollowsNobody,
+
+    /// <summary>The account follows several people, and the web app offers no way to name one.</summary>
+    TwiistFollowsSeveral,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,

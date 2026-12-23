@@ -44,6 +44,9 @@ namespace Nocturne.Core.Constants.Tests;
 public class GlucoseMirrorTests
 {
     private const string UiGlucose = "@nocturne/ui glucose.ts";
+    private const string AppCadence = "@nocturne/app glucose-cadence.ts";
+    private const string ServerCadence = "GlucoseCadence.cs";
+    private const string ServerGaps = "GlucoseGaps.cs";
     private const string UiEnergy = "@nocturne/ui energy.ts";
     private const string TrayIcon = "desktop tray.rs";
     private const string GlucosePoll = "desktop glucose_poll.rs";
@@ -55,6 +58,11 @@ public class GlucoseMirrorTests
     private static readonly Dictionary<string, string> Sources = new()
     {
         [UiGlucose] = Path.Combine("src", "Web", "packages", "ui", "src", "lib", "glucose.ts"),
+        [AppCadence] = Path.Combine(
+            "src", "Web", "packages", "app", "src", "lib", "components", "dashboard", "glucose-chart", "engine",
+            "glucose-cadence.ts"),
+        [ServerCadence] = Path.Combine("src", "Core", "Nocturne.Core.Clinical", "Statistics", "GlucoseCadence.cs"),
+        [ServerGaps] = Path.Combine("src", "Core", "Nocturne.Core.Clinical", "Statistics", "GlucoseGaps.cs"),
         [UiEnergy] = Path.Combine("src", "Web", "packages", "ui", "src", "lib", "energy.ts"),
         [TrayIcon] = Path.Combine("src", "Web", "packages", "desktop", "src-tauri", "src", "tray.rs"),
         [GlucosePoll] =
@@ -127,6 +135,36 @@ public class GlucoseMirrorTests
     public void MirroredStaleAgeMatchesTheBackend(string source, string pattern)
     {
         ReadNumber(source, pattern).Should().Be(GlucoseConstants.StaleAfterMinutes);
+    }
+
+    /// <summary>
+    /// The app judges holes between readings that reach it without the server's marks, so a drifted number
+    /// breaks its line where the server's chart does not.
+    /// </summary>
+    public static TheoryData<string, string, string> CadenceDeclarations() => new()
+    {
+        { @"const GAP_CADENCES = ([0-9]+);", ServerGaps, @"const int GapCadences = ([0-9]+);" },
+        { @"const LOCAL_CADENCE_RADIUS = ([0-9]+);", ServerCadence, @"const int LocalCadenceRadius = ([0-9]+);" },
+        {
+            @"const DEFAULT_CADENCE_MINUTES = ([0-9.]+);", ServerCadence,
+            @"const double DefaultCadenceMinutes = ([0-9.]+);"
+        },
+        { @"const MAX_CADENCE_MINUTES = ([0-9.]+);", ServerCadence, @"const double MaxCadenceMinutes = ([0-9.]+);" },
+        {
+            @"const MAX_CADENCE_EVIDENCE_MINUTES = MAX_CADENCE_MINUTES \+ ([0-9.]+);", ServerCadence,
+            @"const double MaxCadenceEvidenceMinutes = MaxCadenceMinutes \+ ([0-9.]+);"
+        },
+        {
+            @"const MIN_CADENCE_EVIDENCE_MINUTES = ([0-9.]+);", ServerCadence,
+            @"const double MinCadenceEvidenceMinutes = ([0-9.]+);"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(CadenceDeclarations))]
+    public void MirroredCadenceRuleMatchesTheBackend(string pattern, string serverSource, string serverPattern)
+    {
+        ReadNumber(AppCadence, pattern).Should().Be(ReadNumber(serverSource, serverPattern));
     }
 
     /// <summary>

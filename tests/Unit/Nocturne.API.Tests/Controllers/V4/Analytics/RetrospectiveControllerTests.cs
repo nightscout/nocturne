@@ -133,6 +133,33 @@ public partial class RetrospectiveControllerTests
     }
 
     [Fact]
+    public async Task GetBasalTimeline_TempOfUnknownRate_ShowsNoRateRatherThanTheSchedule()
+    {
+        var dayStart = new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc);
+        _tempBasalRepoMock
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TempBasal
+                {
+                    StartTimestamp = dayStart.AddHours(2),
+                    EndTimestamp = dayStart.AddHours(4),
+                    Origin = TempBasalOrigin.Manual,
+                },
+            ]);
+
+        var result = await CreateController().GetBasalTimeline("2024-01-15", intervalMinutes: 60);
+
+        var data = ((BasalTimelineResponse)((OkObjectResult)result.Result!).Value!).Data!;
+        data.Single(p => p.Hour == 3).Rate.Should().BeNull();
+        data.Single(p => p.Hour == 5).Rate.Should().Be(0.8);
+    }
+
+    [Fact]
     public async Task GetBasalTimeline_TempSupersededBeforeTheDay_DoesNotClaimItsStoredSpan()
     {
         var dayStart = new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc);

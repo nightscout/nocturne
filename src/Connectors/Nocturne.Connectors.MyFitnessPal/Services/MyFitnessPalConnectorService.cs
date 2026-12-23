@@ -64,7 +64,7 @@ public class MyFitnessPalConnectorService
     ///     The diary is read newest first until a page falls before the window, so a start before any
     ///     diary reads it to its first entry, within <see cref="MyFitnessPalConstants.MaxPagesPerSync"/>.
     /// </summary>
-    protected override DateTime? HistoryStart(MyFitnessPalConnectorConfiguration config) => DateTime.UnixEpoch;
+    protected override DateTime? HistoryStart(MyFitnessPalConnectorConfiguration config) => MyFitnessPalConstants.DiaryStart;
 
     /// <inheritdoc />
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
@@ -118,15 +118,39 @@ public class MyFitnessPalConnectorService
 
         var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, cancellationToken);
 
-        var foodEntryImports = _mapper.Map(read.Entries, clock, from, to, mealNames);
+        // A re-correction moves what is stored and adds nothing: the diary goes back years further than a
+        // scheduled run stores, and a withdrawn entry stays withdrawn.
+        IReadOnlyDictionary<string, string>? stored = null;
+        if (Recorrecting)
+        {
+            if (Publisher is not { IsAvailable: true } publisher)
+            {
+                RecordPublishOutcome(result, SyncDataType.Food, 0, success: false);
+                return result;
+            }
+
+            stored = await publisher.Metadata.GetStoredFoodMealNamesAsync(ConnectorSource, cancellationToken);
+        }
+
+        var entries = stored is null ? read.Entries : read.Entries.Where(e => stored.ContainsKey(e.Id));
+        var withoutCarbs = new List<string>();
+        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, stored, withoutCarbs);
+        if (withoutCarbs.Count > 0)
+        {
+            result.ItemsUnreadable += withoutCarbs.Count;
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
+        }
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,
             context: $"since {from:yyyy-MM-dd}");
 
         // Outside the publish branch: a window the user has emptied maps to no imports at all, and
-        // that case still has to withdraw every entry stored for it.
-        if (result.Success && Publisher is { IsAvailable: true })
+        // that case still has to withdraw every entry stored for it. Not in a re-correction: over the whole
+        // diary, an entry edited during the read or sent with no usable date could be withdrawn, and no later
+        // re-correction would restore it.
+        if (stored is null && result.Success && Publisher is { IsAvailable: true })
         {
             await WithdrawDeletedEntriesAsync(read, from, to, cancellationToken);
 
@@ -134,6 +158,12 @@ public class MyFitnessPalConnectorService
             // reconciling is retried rather than counting against the schedule.
             if (read.WalkedEntireDiary)
                 await SetResumeStampAsync(MyFitnessPalConstants.FullWalkStamp, Clock.GetUtcNow().UtcDateTime, cancellationToken);
+        }
+
+        if (stored is not null && read.CutShort && result.Success && !stored.Keys.All(read.Ids.Contains))
+        {
+            result.UnreadBefore = read.OldestChange;
+            RecordNamedFailure(result, ConnectorSyncReason.ReimportCutShort, "The re-import did not reach every stored entry");
         }
 
         return result;
@@ -161,6 +191,11 @@ public class MyFitnessPalConnectorService
 
     private static DateTimeOffset AsUtc(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private static DateTimeOffset? LastChanged(MfpFoodDiaryEntryEdge edge) =>
+        UploaderTimestamp.TryParse(edge.FoodDiaryEntryEdgeSync?.LastModifiedAt, out var changed)
+            ? changed.ToUniversalTime()
+            : null;
 
     private static DateOnly? ParseEntryDate(string? date) =>
         DateOnly.TryParse(date, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
@@ -247,6 +282,8 @@ public class MyFitnessPalConnectorService
         CancellationToken cancellationToken)
     {
         var entries = new List<MfpFoodDiaryEntryNode>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        DateTimeOffset? oldestChange = null;
         string? before = null;
         var preWindowPages = 0;
 
@@ -262,6 +299,10 @@ public class MyFitnessPalConnectorService
 
             if (connection == null)
                 return null;
+
+            DateTimeOffset?[] changes = [oldestChange, .. connection.FoodDiaryEntryEdges.Select(LastChanged)];
+            oldestChange = changes.Min();
+            ids.UnionWith(connection.FoodDiaryEntryEdges.Select(edge => edge.FoodDiaryEntryNode?.Id).OfType<string>());
 
             // Deleted entries and non-active states carry none of the ActiveFoodDiaryEntry fields,
             // and an entry with no parseable date cannot be placed in the window.
@@ -284,7 +325,7 @@ public class MyFitnessPalConnectorService
 
             // Running out of pages is the one outcome that proves the read saw the whole diary.
             if (connection.FoodDiaryEntryPaging?.HasPreviousPage != true)
-                return new DiaryRead(entries, WalkedEntireDiary: true);
+                return new DiaryRead(entries, ids, WalkedEntireDiary: true);
 
             // More pages exist but no cursor leads to them: a truncated or malformed response, not
             // the end of the diary.
@@ -293,7 +334,7 @@ public class MyFitnessPalConnectorService
                 _logger.LogWarning(
                     "[{ConnectorSource}] Diary paging claimed a previous page but supplied no cursor",
                     ConnectorSource);
-                return new DiaryRead(entries, WalkedEntireDiary: false);
+                return new DiaryRead(entries, ids, WalkedEntireDiary: false, CutShort: true, oldestChange);
             }
 
             // On a full walk nothing short of the end of the diary will do, so the lookahead that
@@ -311,7 +352,7 @@ public class MyFitnessPalConnectorService
 
             preWindowPages = clock.EndsBefore(newestOnPage.Value, from) ? preWindowPages + 1 : 0;
             if (preWindowPages >= MyFitnessPalConstants.PreWindowPageLookahead)
-                return new DiaryRead(entries, WalkedEntireDiary: false);
+                return new DiaryRead(entries, ids, WalkedEntireDiary: false);
         }
 
         _logger.LogWarning(
@@ -320,7 +361,7 @@ public class MyFitnessPalConnectorService
             MyFitnessPalConstants.MaxPagesPerSync,
             from);
 
-        return new DiaryRead(entries, WalkedEntireDiary: false);
+        return new DiaryRead(entries, ids, WalkedEntireDiary: false, CutShort: true, oldestChange);
     }
 
     /// <summary>
@@ -332,7 +373,24 @@ public class MyFitnessPalConnectorService
     /// so an entry belonging to a day the walk has already passed can sit further back, behind the
     /// point where the lookahead gave up.
     /// </remarks>
-    private sealed record DiaryRead(List<MfpFoodDiaryEntryNode> Entries, bool WalkedEntireDiary);
+    /// <param name="Entries">The dated entries read.</param>
+    /// <param name="Ids">
+    /// Every entry the source answered for. One it reports as deleted or with no usable date is not moved,
+    /// but reading further would not change that, so it counts as reached.
+    /// </param>
+    /// <param name="WalkedEntireDiary">Whether the walk ran out of pages.</param>
+    /// <param name="CutShort">Whether the walk ended before the window it was asked for was covered.</param>
+    /// <param name="OldestChange">
+    /// When the entry changed longest ago of those read was last changed, a deleted one included, for a
+    /// walk that was cut short. Pages run newest change first, so what it did not read was last changed
+    /// no later.
+    /// </param>
+    private sealed record DiaryRead(
+        List<MfpFoodDiaryEntryNode> Entries,
+        HashSet<string> Ids,
+        bool WalkedEntireDiary,
+        bool CutShort = false,
+        DateTimeOffset? OldestChange = null);
 
     /// <summary>
     /// Marks entries the user has since deleted in MyFitnessPal as deleted here too.

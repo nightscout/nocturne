@@ -174,7 +174,7 @@ public sealed class NetInsulinAboveSchedule
         {
             tb.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(tb);
             recorded.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
-            if (tb.Rate is null && tb.Origin != TempBasalOrigin.Suspended)
+            if (tb.DeliveredRate() is null)
                 unknown.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
         }
 

@@ -30,7 +30,11 @@
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import {
+    describeSubmitError,
+    errorCode,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
@@ -90,8 +94,34 @@
   );
   const lockedId = "public-access-locked";
   const lockedDescribedBy = $derived(locked ? lockedId : undefined);
-  const addingLocked = $derived(!locked && share?.callerMayNotAddScopes === true);
+  const addingLocked = $derived(share?.callerMayNotAddScopes === true);
   const addingLockedId = "public-access-adding-locked";
+
+  const notShareable = $derived(new Set(share?.callerMayNotShareScopes ?? []));
+  /** Categories the link shares, or a new link would, that the caller cannot share. */
+  const withheldLabels = $derived(
+    categoriesIn(share?.enabled ? scopes : share?.newLinkScopes)
+      .filter((c) => notShareable.has(c.scope))
+      .map((c) => dataCategoryName(c))
+  );
+  const withheld = $derived(!signInRequired && withheldLabels.length > 0);
+  const withheldId = "public-access-withheld";
+  const someNotShareable = $derived(!locked && notShareable.size > 0);
+  const notShareableId = "public-access-not-shareable";
+  /** Whether the caller cannot show the link or make a new one; the reason is on the card. */
+  const handOutLocked = $derived(withheld || addingLocked);
+  const handOutDescribedBy = $derived(
+    withheld ? withheldId : addingLocked ? addingLockedId : lockedDescribedBy
+  );
+
+  /** Why the switch of a category cannot be used, as the id of the text that says it. */
+  function scopeLockedBy(scope: string): string | undefined {
+    if (locked) return lockedId;
+    if (addingLocked && !scopes.includes(scope)) return addingLockedId;
+    return [...toggled(new Set(scopes), scope)].some((s) => notShareable.has(s))
+      ? notShareableId
+      : undefined;
+  }
 
   const redactedUrl = $derived(share?.redactedUrl ?? null);
   const canReveal = $derived(revealSucceeded ?? share?.canReveal ?? false);
@@ -105,6 +135,11 @@
   );
   const hiddenLabels = $derived(
     shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c))
+  );
+  const newLinkLabels = $derived(
+    share?.enabled === false
+      ? categoriesIn(share.newLinkScopes).map((c) => dataCategoryName(c))
+      : []
   );
   // @wc-include
   const windowPhrase = $derived(fullHistory ? "your entire history" : "the last 24 hours");
@@ -186,6 +221,27 @@
     plainVisible = (await loadUrl()) != null;
   }
 
+  const changeProblemMessages: ProblemCodeMessages = {
+    share_link_off: "Public access is off, so your change was not saved.",
+  };
+
+  /**
+   * Says why a change to what the link shares was refused. A link that was turned off elsewhere is
+   * read again, so the card shows it as off.
+   */
+  async function showChangeRefusal(err: unknown, fallback: string) {
+    confirmIdentity.askAfterRefusal(err);
+    errorMessage = describeSubmitError(err, fallback, changeProblemMessages);
+    if (errorCode(err) !== "share_link_off") return;
+
+    revealedUrl = null;
+    plainVisible = false;
+    revealSucceeded = null;
+    confirmingRotate = false;
+    pendingFullHistory = null;
+    await shareQuery?.refresh().catch(() => {});
+  }
+
   async function toggleScope(scope: string) {
     const list = [...toggled(new Set(scopes), scope)];
     pendingScopes = list;
@@ -194,8 +250,7 @@
     try {
       await setShareLinkScopes({ scopes: list });
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not update what is shared. Try again.");
+      await showChangeRefusal(err, "Could not update what is shared. Try again.");
     } finally {
       // Hold the optimistic value until every concurrent toggle settles, then fall back to
       // server truth — the generated command already refreshed getShareLink.
@@ -210,8 +265,7 @@
     try {
       await setShareLinkFullHistory({ fullHistory: fh });
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not update the time window. Try again.");
+      await showChangeRefusal(err, "Could not update the time window. Try again.");
     } finally {
       pendingFullHistory = null;
     }
@@ -257,10 +311,10 @@
         <Switch
           data-testid="public-access-toggle"
           checked={enabled}
-          disabled={busy || locked || !share}
+          disabled={busy || locked || !share || (!enabled && withheld)}
           onCheckedChange={(v: boolean) => setEnabled(v)}
           aria-label="Public access"
-          aria-describedby={lockedDescribedBy}
+          aria-describedby={!enabled && withheld ? withheldId : lockedDescribedBy}
         />
       {/if}
     </div>
@@ -272,6 +326,22 @@
         class="mx-5 mb-2 text-sm text-muted-foreground @md:mx-6"
       >
         Your access ends on {lockedDate}, so you cannot change public sharing.
+      </p>
+    {/if}
+
+    {#if withheld}
+      <p
+        id={withheldId}
+        data-testid="public-access-withheld"
+        class="mx-5 mb-2 text-sm text-muted-foreground @md:mx-6"
+      >
+        {#if share?.enabled}
+          This link shares {formatList(withheldLabels)}, which your own access does not include. You
+          cannot show the link, replace it, or share all history.
+        {:else}
+          A new link shares {formatList(withheldLabels)}, which your own access does not include.
+          You cannot turn on public access.
+        {/if}
       </p>
     {/if}
 
@@ -321,7 +391,8 @@
                   variant="ghost"
                   size="icon"
                   class="shrink-0"
-                  disabled={revealing}
+                  disabled={revealing || (handOutLocked && !plainVisible)}
+                  aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
                   onclick={togglePlain}
                   aria-label={plainVisible ? "Hide the link" : "Show the link"}
                   data-testid="public-access-reveal"
@@ -334,7 +405,13 @@
                     <Eye class="h-4 w-4" />
                   {/if}
                 </Button>
-                <Button variant="outline" class="shrink-0" disabled={revealing} onclick={copyLink}>
+                <Button
+                  variant="outline"
+                  class="shrink-0"
+                  disabled={revealing || handOutLocked}
+                  aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
+                  onclick={copyLink}
+                >
                   {#if copy.isCopied()}
                     <Check class="mr-1.5 h-4 w-4 text-success" />
                   {:else}
@@ -346,8 +423,8 @@
               <Button
                 variant="ghost"
                 class="shrink-0"
-                disabled={busy || locked}
-                aria-describedby={lockedDescribedBy}
+                disabled={busy || locked || handOutLocked}
+                aria-describedby={handOutDescribedBy}
                 onclick={() => (confirmingRotate = true)}
               >
                 <RefreshCw class="mr-1.5 h-4 w-4" />
@@ -367,7 +444,12 @@
                 <Button variant="ghost" size="sm" onclick={() => (confirmingRotate = false)}>
                   Cancel
                 </Button>
-                <Button variant="default" size="sm" disabled={busy || locked} onclick={regenerate}>
+                <Button
+                  variant="default"
+                  size="sm"
+                  disabled={busy || locked || handOutLocked}
+                  onclick={regenerate}
+                >
                   {#if busy}
                     <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   {/if}
@@ -403,16 +485,21 @@
           </div>
           {#if addingLocked}
             <p id={addingLockedId} class="text-xs text-muted-foreground">
-              You can see the last 24 hours only, so you cannot add a category to a link that shares
-              all history.
+              You can see the last 24 hours only. This link shares all history, so you cannot show
+              the link, replace it, or add a category.
+            </p>
+          {/if}
+          {#if someNotShareable}
+            <p id={notShareableId} class="text-xs text-muted-foreground">
+              You cannot save a choice with a category that your own access does not include.
             </p>
           {/if}
           <div class="grid gap-2 @md:grid-cols-2">
             {#each shareable as cat (cat.scope)}
               {@const on = scopes.includes(cat.scope)}
               {@const ScopeIcon = cat.icon}
-              {@const addLocked = addingLocked && !on}
-              {@const scopeLocked = locked || addLocked}
+              {@const lockedBy = scopeLockedBy(cat.scope)}
+              {@const scopeLocked = lockedBy !== undefined}
               <label
                 class="flex items-center gap-3 rounded-lg border p-3 transition-colors {scopeLocked
                   ? ''
@@ -440,7 +527,7 @@
                   disabled={scopeLocked}
                   onCheckedChange={() => toggleScope(cat.scope)}
                   aria-label={dataCategoryName(cat)}
-                  aria-describedby={addLocked ? addingLockedId : lockedDescribedBy}
+                  aria-describedby={lockedBy}
                 />
               </label>
             {/each}
@@ -466,7 +553,11 @@
             value={fullHistory ? "all" : "24h"}
             onValueChange={(v: string) => v && setWindow(v === "all")}
           >
-            <ToggleGroup.Item value="all" aria-describedby={lockedDescribedBy}>
+            <ToggleGroup.Item
+              value="all"
+              disabled={withheld && !fullHistory}
+              aria-describedby={withheld && !fullHistory ? withheldId : lockedDescribedBy}
+            >
               All history
             </ToggleGroup.Item>
             <ToggleGroup.Item value="24h" aria-describedby={lockedDescribedBy}>
@@ -507,6 +598,11 @@
           <strong class="font-medium text-foreground">Public access is off.</strong>
           Only signed-in members and people with a guest link from you can see your data. Turn it on to
           share a read-only public link.
+          {#if newLinkLabels.length > 0}
+            <span data-testid="public-access-new-link">
+              A new link shares data from {windowPhrase}: {formatList(newLinkLabels)}.
+            </span>
+          {/if}
         </p>
       </div>
     {/if}

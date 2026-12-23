@@ -377,6 +377,22 @@ public static class DuplicateGroupServing
         ];
     }
 
+    /// <summary>Those of <paramref name="recordIds"/> that are linked with another record, whether either is live or deleted.</summary>
+    public static async Task<IReadOnlySet<Guid>> LinkedWithAnotherAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
+            return new HashSet<Guid>();
+
+        return (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, table.RecordType, [.. recordIds.Distinct()], ct))
+            .GroupBy(l => l.CanonicalId)
+            .Where(g => g.Count() > 1)
+            .SelectMany(g => g.Select(l => l.RecordId))
+            .Intersect(recordIds)
+            .ToHashSet();
+    }
+
     /// <summary>
     /// The legacy id of a live copy <paramref name="source"/> stored in the duplicate group of
     /// <paramref name="recordId"/>, other than the record itself, or null when the group holds none.

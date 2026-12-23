@@ -11,6 +11,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -101,6 +102,28 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 ApsSnapshotId = e.ApsSnapshotId,
             })
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(TempBasal Record, bool BesideCopy)>> GetByIdsBesideCopiesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        var window = DuplicateMatching.WideMatchingWindow.TotalMinutes;
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await ctx.TempBasals.AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .Select(t => new
+            {
+                Row = t,
+                BesideCopy = t.IsDuplicate || ctx.TempBasals.Any(copy => copy.IsDuplicate
+                    && copy.Timestamp >= t.Timestamp.AddMinutes(-window)
+                    && copy.Timestamp <= t.Timestamp.AddMinutes(window)),
+            })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => (ToDomain(r.Row), r.BesideCopy))];
     }
 
     /// <inheritdoc />
@@ -209,6 +232,65 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    public async Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (completed.Count == 0)
+            return 0;
+
+        var suspended = nameof(TempBasalOrigin.Suspended);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var stamp = DateTime.UtcNow;
+        var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                List<Guid> ids = [];
+                foreach (var row in completed)
+                {
+                    var live = ctx.TempBasals.Where(t => t.Id == row.Id && t.DeletedAt == null);
+                    var updated = row.Origin == TempBasalOrigin.Suspended
+                        ? await live
+                            .Where(t => t.Origin == suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(t => t.EndTimestamp, row.EndTimestamp)
+                                .SetProperty(t => t.SysUpdatedAt, stamp), token)
+                        : await live
+                            .Where(t => t.Origin != suspended
+                                && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(t => t.Rate, row.Rate)
+                                .SetProperty(t => t.ScheduledRate, row.ScheduledRate)
+                                .SetProperty(t => t.SysUpdatedAt, stamp), token);
+                    if (updated > 0)
+                        ids.Add(row.Id);
+                }
+
+                return ids.Count == 0
+                    ? []
+                    : await ctx.TempBasals.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(token);
+            },
+            standsWithoutCheck: rows => rows.Count == 0,
+            ct: ct);
+        if (written.Count == 0)
+            return 0;
+
+        await RaiseBroadcastAsync([], [.. written.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(written));
+        return written.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<TempBasal?> GetNewestFromSourceAsync(
+        string source, DateTime from, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await ctx.TempBasals.AsNoTracking()
+            .Where(t => t.DataSource == source && t.Timestamp >= from)
+            .InObservationOrder(descending: true)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : ToDomain(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<int> StampScheduledRatesAsync(
         string source, Func<DateTime, double> scheduledRateAt, CancellationToken ct = default)
     {
@@ -225,19 +307,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         await ctx.SaveChangesAsync(ct);
         await ReportWrittenAsync();
         return temps.Count;
-    }
-
-    /// <inheritdoc />
-    public async Task<TempBasal?> GetActiveAtAsync(DateTime at, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await ctx.TempBasals
-            .AsNoTracking()
-            .ActiveAt(t => t.Timestamp, t => t.EndTimestamp, at)
-            .ExcludeDuplicates()
-            .OrderByDescending(t => t.Timestamp)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : TempBasalMapper.ToDomainModel(entity);
     }
 
     /// <inheritdoc />

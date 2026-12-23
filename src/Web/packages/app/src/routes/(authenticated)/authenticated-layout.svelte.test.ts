@@ -73,6 +73,7 @@ type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   return {
+    opening: null,
     tenantless: true,
     dataSourceLabels: [],
     isAuthenticated: true,
@@ -447,6 +448,48 @@ describe("authenticated layout", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(warm()).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ["shows the document's reading to a viewer of realtime data", true, 104],
+    ["keeps the document's reading from a viewer without it", false, undefined],
+  ])("%s", async (_, canViewRealtimeData, sgv) => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+    const firstReading = { type: "sgv", mills: BASE, sgv: 104, served: {} };
+    const firstSummary = { iob: 2, iobKnown: true };
+    Object.assign(appState.page.data, { firstReading, firstSummary, servedAt: BASE });
+    try {
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData }) },
+      });
+
+      const [store] = vi.mocked(keepSummaryFresh).mock.calls[0];
+      expect((store as RealtimeStore).currentEntry?.sgv).toBe(sgv);
+      expect((store as RealtimeStore).firstSummary).toEqual(
+        canViewRealtimeData ? firstSummary : null
+      );
+    } finally {
+      for (const key of ["firstReading", "firstSummary", "servedAt"])
+        delete appState.page.data[key];
+    }
+  });
+
+  it("drops the summary of a document from the browser's cache", async () => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+    const firstSummary = { iob: 2, iobKnown: true };
+    Object.assign(appState.page.data, { firstSummary, servedAt: BASE - 86_400_000 });
+    try {
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+      });
+
+      const [store] = vi.mocked(keepSummaryFresh).mock.calls[0];
+      await vi.waitFor(() => expect((store as RealtimeStore).firstSummary).toBeNull());
+    } finally {
+      for (const key of ["firstSummary", "servedAt"]) delete appState.page.data[key];
+    }
   });
 
   describe("revalidating the shell data", () => {

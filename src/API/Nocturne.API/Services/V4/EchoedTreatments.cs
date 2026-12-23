@@ -22,6 +22,9 @@ internal static class EchoedTreatments
         return new Closer(prior);
     }
 
+    /// <summary>The legacy ids of the records the echoes left out name.</summary>
+    public static IReadOnlyCollection<string> Ids => Current.Value ?? (IReadOnlyCollection<string>)[];
+
     /// <summary>Whether an echo left out names the record stored under <paramref name="legacyId"/>.</summary>
     public static bool Names(string legacyId) => Current.Value?.Contains(LegacyIdCase.Stored(legacyId)!) == true;
 

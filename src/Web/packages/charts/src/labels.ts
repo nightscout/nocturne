@@ -1,4 +1,10 @@
-import type { MealPeriod } from "./enums.js";
+import {
+  ChartSpanState,
+  DeviceEventType,
+  MealPeriod,
+  StateSpanCategory,
+  SystemEventType,
+} from "./enums.js";
 
 /**
  * Every word the chart draws. The package translates nothing: the host builds this in the viewer's
@@ -22,8 +28,6 @@ export interface ChartLabels {
   pumpMode: string;
   /** The pump mode lane's name. */
   mode: string;
-  /** The pump mode shown when no mode span is in view. */
-  automatic: string;
   override: string;
   overrides: string;
   temporaryTarget: string;
@@ -69,7 +73,26 @@ export interface ChartLabels {
   alarms: (count: number) => string;
   scheduledTrackers: (count: number) => string;
   mealPeriod: (period: MealPeriod) => string;
+  deviceEvent: (type: DeviceEventType) => string;
+  systemEvent: (type: SystemEventType) => string;
+  /** An activity span's name, e.g. "Exercise". */
+  spanCategory: (category: StateSpanCategory) => string;
+  /**
+   * A `ChartSpanState` in the viewer's language; any other state is its source's words, as they
+   * are.
+   */
+  spanState: (state: string) => string;
 }
+
+/** The labels that name one member of an enum, and the members each can be asked for. */
+const ENUM_LABELS = {
+  mealPeriod: MealPeriod,
+  deviceEvent: DeviceEventType,
+  systemEvent: SystemEventType,
+  spanCategory: StateSpanCategory,
+  spanState: ChartSpanState,
+} as const;
+type EnumLabel = keyof typeof ENUM_LABELS;
 
 const FIRST = "\u0001";
 const SECOND = "\u0002";
@@ -81,9 +104,9 @@ const SECOND = "\u0002";
  */
 export interface SerializedChartLabels {
   words: Omit<ChartLabels, ChartLabelFunction>;
-  templates: Record<Exclude<ChartLabelFunction, CountedLabel | "mealPeriod">, string>;
+  templates: Record<Exclude<ChartLabelFunction, CountedLabel | EnumLabel>, string>;
   counted: Record<CountedLabel, { one: string; many: string }>;
-  mealPeriods: Record<MealPeriod, string>;
+  enums: Record<EnumLabel, Record<string, string>>;
 }
 
 type ChartLabelFunction =
@@ -96,11 +119,18 @@ type ChartLabelFunction =
   | "target"
   | "alarms"
   | "scheduledTrackers"
-  | "mealPeriod";
+  | EnumLabel;
 
 type CountedLabel = "alarms" | "scheduledTrackers";
 
 const MANY = 7;
+
+function memberLabels<E extends string>(
+  members: Readonly<Record<string, E>>,
+  label: (member: E) => string
+): Record<string, string> {
+  return Object.fromEntries(Object.values(members).map((member) => [member, label(member)]));
+}
 
 export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels {
   const {
@@ -114,6 +144,10 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     alarms,
     scheduledTrackers,
     mealPeriod,
+    deviceEvent,
+    systemEvent,
+    spanCategory,
+    spanState,
     ...words
   } = labels;
   return {
@@ -131,12 +165,12 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
       alarms: { one: alarms(1), many: alarms(MANY) },
       scheduledTrackers: { one: scheduledTrackers(1), many: scheduledTrackers(MANY) },
     },
-    mealPeriods: {
-      Breakfast: mealPeriod("Breakfast"),
-      Lunch: mealPeriod("Lunch"),
-      Dinner: mealPeriod("Dinner"),
-      Snack: mealPeriod("Snack"),
-      LateNight: mealPeriod("LateNight"),
+    enums: {
+      mealPeriod: memberLabels(ENUM_LABELS.mealPeriod, mealPeriod),
+      deviceEvent: memberLabels(ENUM_LABELS.deviceEvent, deviceEvent),
+      systemEvent: memberLabels(ENUM_LABELS.systemEvent, systemEvent),
+      spanCategory: memberLabels(ENUM_LABELS.spanCategory, spanCategory),
+      spanState: memberLabels(ENUM_LABELS.spanState, spanState),
     },
   };
 }
@@ -148,6 +182,7 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     ({ one, many }: { one: string; many: string }) =>
     (n: number) =>
       n === 1 ? one : many.replaceAll(String(MANY), String(n));
+  const member = (label: EnumLabel) => (value: string) => data.enums[label][value] ?? value;
   return {
     ...data.words,
     insulinAmount: (units) => fill(data.templates.insulinAmount, units),
@@ -159,6 +194,10 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     target: (range) => fill(data.templates.target, range),
     alarms: count(data.counted.alarms),
     scheduledTrackers: count(data.counted.scheduledTrackers),
-    mealPeriod: (period) => data.mealPeriods[period],
+    mealPeriod: member("mealPeriod"),
+    deviceEvent: member("deviceEvent"),
+    systemEvent: member("systemEvent"),
+    spanCategory: member("spanCategory"),
+    spanState: member("spanState"),
   };
 }
