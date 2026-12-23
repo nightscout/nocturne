@@ -4,6 +4,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Services;
 
@@ -56,6 +57,9 @@ public class ConnectorHealthService(
             s => s.ConnectorName,
             StringComparer.OrdinalIgnoreCase);
 
+        // Historical data counts whether or not the connector is configured (glucose + treatments + state spans)
+        var statsBySource = await dataSourceService.GetDataSourceStatsAsync(
+            [.. connectors.Select(c => c.DataSourceId)], cancellationToken);
         var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
             timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
 
@@ -64,7 +68,8 @@ public class ConnectorHealthService(
         {
             configStatusByName.TryGetValue(connector.Id, out var configStatus);
             var status = await GetConnectorStatusWithDbStatsAsync(
-                connector, configStatus, withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
+                connector, configStatus, statsBySource[connector.DataSourceId],
+                withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
             if (status is not null)
                 results.Add(status);
         }
@@ -76,15 +81,15 @@ public class ConnectorHealthService(
     private async Task<ConnectorStatusDto?> GetConnectorStatusWithDbStatsAsync(
         ConnectorDefinition connector,
         ConnectorStatusInfo? configStatus,
+        DataSourceStats dbStats,
         bool hasRecentRecord,
         CancellationToken cancellationToken
     )
     {
         // Query configuration once for both enabled state and health state
-        var dbConfig = await connectorConfigService.GetConfigurationAsync(
-            connector.Id,
-            cancellationToken
-        );
+        var dbConfig = configStatus is { HasDatabaseConfig: false }
+            ? null
+            : await connectorConfigService.GetConfigurationAsync(connector.Id, cancellationToken);
 
         // Determine enabled state (check environment config first)
         var envEnabled = configuration.ConnectorEnabled(connector.ConfigKey);
@@ -107,12 +112,6 @@ public class ConnectorHealthService(
                 IsHealthy = dbConfig.IsHealthy
             };
         }
-
-        // Always get database stats for historical data (glucose + treatments + state spans)
-        var dbStats = await dataSourceService.GetDataSourceStatsAsync(
-            connector.DataSourceId,
-            cancellationToken
-        );
 
         logger.LogInformation(
             "Connector {Id}: EnabledConfig={EnabledConfig}, DataSourceId={DataSourceId}, TotalEntries={TotalEntries}, TotalTreatments={TotalTreatments}, TotalStateSpans={TotalStateSpans}",
