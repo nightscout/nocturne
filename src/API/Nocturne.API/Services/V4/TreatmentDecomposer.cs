@@ -4522,7 +4522,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The tables are swept in one transaction, as <see cref="DeleteFromSourceAsync"/>'s are: the
     /// delete takes every copy in each row's duplicate group (<see cref="DuplicateDelete.EveryCopy"/>),
     /// except where a person's delete of a device change keeps an inferred copy
-    /// (<c>DeviceEventRepository.PersonsDeleteOfAsync</c>), and a failure on a later table must
+    /// (<c>DeviceEventRepository.PersonsDeletesOfAsync</c>), and a failure on a later table must
     /// not leave the treatment half deleted.
     /// </remarks>
     public Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default) =>
