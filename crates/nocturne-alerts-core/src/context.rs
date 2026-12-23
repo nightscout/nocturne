@@ -122,6 +122,7 @@ pub struct SensorContext {
     /// recent readings), in any order; empty when the host sent none.
     pub glucose_series: Vec<SeriesPoint>,
     pub active_alerts: HashMap<Uuid, ActiveAlertSnapshot>,
+    pub active_alerts_unknown: bool,
     pub last_aps_cycle_at: Option<DateTime<Utc>>,
     pub last_aps_enacted_at: Option<DateTime<Utc>>,
     pub pump_battery_percent: Option<Decimal>,
@@ -175,8 +176,9 @@ pub struct SensorContext {
     /// covers the whole category.
     pub active_state_spans_unknown: HashSet<(StateSpanCategory, Option<String>)>,
     /// The active tracker instance per tracker definition. Absent key = no
-    /// active instance.
+    /// active instance, unless `active_trackers_unknown`.
     pub active_trackers: HashMap<Uuid, TrackerReference>,
+    pub active_trackers_unknown: bool,
     /// Pre-computed by the enricher: a sleep session (from the sleep_sessions
     /// tables) has `StartTime <= now <= EndTime` for the tenant.
     pub sleep_session_active: bool,
@@ -329,6 +331,8 @@ struct WireContext {
     #[serde(default)]
     active_alerts: Option<Vec<WireAlert>>,
     #[serde(default)]
+    active_alerts_unknown: Option<bool>,
+    #[serde(default)]
     last_aps_cycle_at: Option<DateTime<Utc>>,
     #[serde(default)]
     last_aps_enacted_at: Option<DateTime<Utc>>,
@@ -395,6 +399,8 @@ struct WireContext {
     active_state_spans_unknown: Option<Vec<WireStateSpanKey>>,
     #[serde(default)]
     active_trackers: Option<Vec<WireTrackerReference>>,
+    #[serde(default)]
+    active_trackers_unknown: Option<bool>,
     #[serde(default)]
     sleep_session_active: bool,
     #[serde(default)]
@@ -697,6 +703,7 @@ impl SensorContext {
                 })
                 .transpose()?,
             active_alerts,
+            active_alerts_unknown: w.active_alerts_unknown.unwrap_or(false),
             last_aps_cycle_at: opt_ts(w.last_aps_cycle_at, "last_aps_cycle_at")?,
             last_aps_enacted_at: opt_ts(w.last_aps_enacted_at, "last_aps_enacted_at")?,
             pump_battery_percent: opt_dec(w.pump_battery_percent.as_ref(), "pump_battery_percent")?,
@@ -761,6 +768,7 @@ impl SensorContext {
             active_state_spans,
             active_state_spans_unknown,
             active_trackers,
+            active_trackers_unknown: w.active_trackers_unknown.unwrap_or(false),
             sleep_session_active: w.sleep_session_active,
             sleep_session_unknown: w.sleep_session_unknown.unwrap_or(false),
             sensor_state: w

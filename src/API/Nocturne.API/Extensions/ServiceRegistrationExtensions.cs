@@ -731,6 +731,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IShareLinkService, ShareLinkService>();
         services.AddScoped<ITenantAppearanceReader>(sp => sp.GetRequiredService<IShareLinkService>());
         services.AddScoped<ITenantGlucoseUnits, TenantGlucoseUnits>();
+        services.AddScoped<SubjectGlucoseUnits>();
         // Singleton because its consumer runs at startup outside any request scope; it creates its
         // own scope per notification.
         services.AddSingleton<IShareLinkRotatedNotifier, ShareLinkRotatedNotifier>();
