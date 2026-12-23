@@ -5,9 +5,7 @@ import UiPackageTexts from "#lib/test-fixtures/UiPackageTexts.svelte";
 
 /**
  * The texts `@nocturne/ui` has of its own, in each component that shows one or gives it to a screen
- * reader. Seeding fails for a text the transform did not extract. bits-ui sets an English
- * `aria-label` on some parts over the one it is given, so those parts draw their own element; the
- * markup shows which label won.
+ * reader. Seeding fails for a text the transform did not extract.
  */
 const GERMAN: Record<string, string> = {
   Pagination: "de-pagination",
