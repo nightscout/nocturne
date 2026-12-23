@@ -257,6 +257,7 @@ describe("clock builder page keeping the edits", () => {
       browserPage.getByRole("button", { name: `Text: ${text}`, exact: true });
 
     beforeEach(async () => {
+      mocks.parts = [];
       mocks.face = {
         name: "Bedside",
         config: {

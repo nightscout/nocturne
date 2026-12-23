@@ -47,8 +47,8 @@ export function elementSize(element: ClockElement): number {
  */
 export function backgroundImageUrl(settings: ClockSettings | undefined): string | undefined {
   const address = settings?.backgroundImage?.trim() ?? "";
-  // The URL parser repairs an address with a missing slash, which the API refuses.
-  if (!/^https:\/\//i.test(address)) return undefined;
+  // The URL parser repairs an address with a missing or an extra slash, which the API refuses.
+  if (!/^https:\/\/[^/\\]/i.test(address)) return undefined;
   let url: URL;
   try {
     url = new URL(address);
