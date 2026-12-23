@@ -45,6 +45,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { apsSnapshotToPrediction } from "#lib/utils/aps-snapshot-to-prediction.js";
   import {
+    dayPart,
     endOfDay,
     isDayString,
     startOfDay,
@@ -58,7 +59,7 @@
   const today = toDayString();
   const dateParam = $derived.by(() => {
     const fromUrl = page.url.searchParams.get("date");
-    return isDayString(fromUrl) ? fromUrl : today;
+    return isDayString(fromUrl) ? dayPart(fromUrl) : today;
   });
 
   setReportPrintMeta(() => ({ period: { from: dateParam, to: dateParam } }));
@@ -74,6 +75,12 @@
   });
 
   const dayData = $derived(dayDataResource.current);
+
+  // The chart's answer can be here with the day's, and drawing it would hold the figures back.
+  let figuresShown = $state(false);
+  $effect(() => {
+    if (dayData) figuresShown = true;
+  });
 
   // Short aliases for deeply-nested backend data
   const analysis = $derived(dayData?.analysis);
@@ -437,6 +444,7 @@
       showPredictions={hasApsSnapshots && selectedPredictionData != null}
       externalPredictionData={selectedPredictionData}
       {readChartData}
+      deferDrawing={!figuresShown}
     />
 
     <!-- Both follow the scrubber, which paper cannot move. -->

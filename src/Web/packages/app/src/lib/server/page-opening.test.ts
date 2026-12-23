@@ -171,6 +171,7 @@ describe("the reads a page opens with", () => {
     ...[
       ["", "2026-02-15"],
       ["?date=2026-01-10&time=08:30", "2026-01-10"],
+      ["?date=2026-01-10T08:30", "2026-01-10"],
       ["?date=yesterday", "2026-02-15"],
     ].map(([search, date]): [string, string, Record<string, object>] => [
       "day-in-review",

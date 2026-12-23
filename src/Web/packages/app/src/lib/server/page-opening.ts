@@ -258,8 +258,8 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
     defaultDays: 1,
     range: (send, _, { to: today }, search, timeZone) => {
       const asked = search.get("date");
-      const date = isDayString(asked) ? asked : today;
-      const { start, end } = getLocalDayBoundariesUtc(dayPart(date), timeZone);
+      const date = isDayString(asked) ? dayPart(asked) : today;
+      const { start, end } = getLocalDayBoundariesUtc(date, timeZone);
       send("getDayInReviewData", () => getDayInReviewData(date), { date });
       send("getChartData", getChartData, chartWindow({ from: start, to: end }));
     },
