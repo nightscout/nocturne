@@ -151,8 +151,15 @@ internal static class MyLifePumpSettingsMapper
         /// </summary>
         private static bool IsReadablePartOf(MyLifeBasalProgram program, BasalSchedule schedule) =>
             IsSame(schedule, ReadableEntries(program))
-            || IsSame(schedule, EntriesOf(program, entry =>
-                double.TryParse(entry.BasalRateUnitsPerHour, NumberStyles.Any, CultureInfo.InvariantCulture, out var rate) ? rate : null));
+            || IsSame(schedule, EntriesOf(program, entry => RateWithCommasDropped(entry.BasalRateUnitsPerHour)));
+
+        /// <remarks>A comma after a decimal point was not read at all.</remarks>
+        private static double? RateWithCommasDropped(string? text) =>
+            text is not null
+            && !(text.IndexOf('.') is >= 0 and var point && text.LastIndexOf(',') > point)
+            && double.TryParse(text.Replace(",", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var rate)
+                ? rate
+                : null;
 
         private static bool IsSame(BasalSchedule schedule, List<TimeValue> entries) =>
             schedule.Entries.Select(e => (e.TimeAsSeconds, e.Value)).SequenceEqual(entries.Select(e => (e.TimeAsSeconds, e.Value)));

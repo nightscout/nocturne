@@ -100,6 +100,7 @@ public class MyLifeUnreadableBasalProgramTests
     [InlineData(new[] { "0.5", "-1" }, new[] { 0.5, -1 })]
     [InlineData(new[] { "x" }, new double[0])]
     [InlineData(new[] { "0,8", "1,05", "" }, new[] { 8.0, 105 })]
+    [InlineData(new[] { "0,8", "1.234,5" }, new[] { 8.0 })]
     [InlineData(new[] { "0,8", "1,05", "" }, new[] { 0.8, 1.05 })]
     public void WhatWasOnceStoredOfAnUnreadableProgramIsNoVersionOfIt(string[] rates, double[] once)
     {
