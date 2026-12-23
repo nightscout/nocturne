@@ -108,11 +108,7 @@ describe("the reads a page opens with", () => {
     days: [DayOfWeek.Monday, DayOfWeek.Wednesday],
   };
   it.each<[string, string, Record<string, object>]>([
-    [
-      "sleep",
-      "?source=Oura",
-      { getActogramRange: FORTNIGHT, getSleepTrends: { days: 14, ...FORTNIGHT, source: "Oura" } },
-    ],
+    ["sleep", "?source=Oura", { getSleepTrends: { days: 14, ...FORTNIGHT, source: "Oura" } }],
     ["steps", "", { getActogramRange: FORTNIGHT }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],

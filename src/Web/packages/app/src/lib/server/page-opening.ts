@@ -153,8 +153,8 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
   "/(authenticated)/reports/steps": ACTOGRAM,
   "/(authenticated)/reports/sleep": {
     defaultDays: 14,
-    range: (send, input, days, search) => {
-      send("getActogramRange", getActogramRange, days);
+    // Not the actogram: arriving together, it is drawn first and holds the figures back.
+    range: (send, input, _, search) => {
       const source = enumValue(SleepSource, search.get("source") ?? "");
       send("getSleepTrends", getSleepTrends, { ...input, source });
     },
