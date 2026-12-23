@@ -8,10 +8,13 @@ vi.mock("$app/env", () => ({
   building: false,
   dev: false,
 }));
-vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => ({
-  getAvailableYears: async () => ({ years: [2025] }),
-  getYearSummary: async () => ({ dailySummary: { days: [] } }),
-}));
+vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAvailableYears: () => remoteQuery(() => ({ years: [2025] })),
+    getYearSummary: () => remoteQuery(() => ({ dailySummary: { days: [] } })),
+  };
+});
 import { isRedirect, type Cookies } from "@sveltejs/kit";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
