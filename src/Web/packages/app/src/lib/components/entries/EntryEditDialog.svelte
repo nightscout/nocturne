@@ -423,8 +423,11 @@
     }
   }
 
+  /** Adds a section, with the stored values when the dialog opened on a record of its kind. */
   function addSection(key: EntryCategoryId) {
-    sections[key] = {};
+    const stored = [entry, ...correlatedRecords].find((record) => record?.kind === key);
+    if (stored) populateSection(sections, stored);
+    else sections[key] = {};
   }
 
   /** A section saved since the dialog opened stays: removing it would not take its record back. */
@@ -948,16 +951,18 @@
           {:else if key === "deviceEvent" && sections.deviceEvent != null}
             <DeviceEventSection
               bind:deviceEvent={sections.deviceEvent}
-              onRemove={canRemoveSection("deviceEvent")
-                ? () => removeSection("deviceEvent")
-                : undefined}
+              onRemove={
+                canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
+              }
             />
           {:else if key === "basalInjection" && sections.basalInjection != null}
             <BasalInjectionSection
               bind:injection={sections.basalInjection}
-              onRemove={canRemoveSection("basalInjection")
-                ? () => removeSection("basalInjection")
-                : undefined}
+              onRemove={
+                canRemoveSection("basalInjection")
+                  ? () => removeSection("basalInjection")
+                  : undefined
+              }
             />
           {/if}
           <!-- An alert is announced each time it appears, so it waits until the field is left. -->

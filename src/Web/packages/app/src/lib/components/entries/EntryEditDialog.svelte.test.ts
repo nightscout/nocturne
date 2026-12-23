@@ -248,7 +248,7 @@ describe("EntryEditDialog saves", () => {
       expect(await savedTimes(kinds)).toEqual([at, later, later, later, later, later]);
     });
 
-    it("leaves a record at its own time when its section is removed and added again", async () => {
+    it("keeps the amount and time of a record when its section is removed and added again", async () => {
       const [entry, carbs] = stored;
       await render(EntryEditDialog, {
         open: true,
@@ -265,7 +265,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(amount).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Add section" }).click();
       await page.getByRole("menuitem", { name: "Carbs" }).click();
-      await expect.element(amount).toBeInTheDocument();
+      await expect.element(amount).toHaveValue(30);
       await page.getByRole("button", { name: "Save changes" }).click();
 
       expect(await savedTimes(["bolus", "carbs"])).toEqual([at, later]);
