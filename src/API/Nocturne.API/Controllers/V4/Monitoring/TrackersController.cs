@@ -345,6 +345,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// <param name="id">The definition to start.</param>
     /// <param name="startedAt">When the start would be. Defaults to now if not provided.</param>
     [HttpGet("definitions/{id:guid}/replacement")]
+    [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(TrackerReplacementDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<TrackerReplacementDto>> GetReplacement(
