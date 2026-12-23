@@ -21579,9 +21579,8 @@ msgstr "Las actualizaciones en directo no están permitidas para esta vista"
 msgid "current bg"
 msgstr "glucosa actual"
 
-#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
-msgid "glucose chart"
-msgstr "gráfico de glucosa"
+#~ msgid "glucose chart"
+#~ msgstr "gráfico de glucosa"
 
 #: src/lib/test-stubs/RecentEntriesCard.test-stub.svelte
 msgid "recent entries"
@@ -67816,3 +67815,11 @@ msgstr "<0/> Conectado. Se están recibiendo datos de {0}."
 #: src/lib/components/quick-connect/WaitForData.svelte
 msgid "No data from {0} yet. This is normal when {1} has no new reading."
 msgstr "Aún no hay datos de {0}. Es normal si {1} no tiene lecturas nuevas."
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "Next window"
+msgstr ""
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "glucose chart <0/>"
+msgstr ""

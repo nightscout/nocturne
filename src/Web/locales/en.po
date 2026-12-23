@@ -21180,9 +21180,8 @@ msgstr "Live updates are not permitted for this view"
 msgid "current bg"
 msgstr "current bg"
 
-#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
-msgid "glucose chart"
-msgstr "glucose chart"
+#~ msgid "glucose chart"
+#~ msgstr "glucose chart"
 
 #: src/lib/test-stubs/RecentEntriesCard.test-stub.svelte
 msgid "recent entries"
@@ -66877,3 +66876,11 @@ msgstr "<0/> Connected. Data is flowing from {0}."
 #: src/lib/components/quick-connect/WaitForData.svelte
 msgid "No data from {0} yet. This is normal when {1} has no new reading."
 msgstr "No data from {0} yet. This is normal when {1} has no new reading."
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "Next window"
+msgstr "Next window"
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "glucose chart <0/>"
+msgstr "glucose chart <0/>"
