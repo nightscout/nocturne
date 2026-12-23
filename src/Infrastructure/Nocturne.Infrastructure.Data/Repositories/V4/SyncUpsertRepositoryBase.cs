@@ -213,16 +213,23 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
     /// A key held by a row the user deleted drops the record from the batch, per
     /// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>, and is counted in
-    /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.SkippedDeleted"/>.
+    /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.SkippedDeleted"/>. A record with a legacy id of its own
+    /// that loses its key to another of the batch is counted in
+    /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.HeldByAnother"/>.
     /// </summary>
+    /// <remarks>
+    /// The row a record of the batch was matched to by its legacy id holds that record, so another record is not
+    /// written onto it by the key: it would put its content under the first one's id. A record with no legacy id is a
+    /// later version of the row it names, and is written.
+    /// </remarks>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<TEntity> entities, CancellationToken ct)
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
         // Records without both keys keep a unique grouping key so they're not collapsed.
-        entities = entities
-            .GroupBy(e => e.SyncKey() is { } key ? $"sync|{key}" : $"id|{e.Id}")
-            .Select(g => g.Last())
-            .ToList();
+        var byKey = entities.GroupBy(e => e.SyncKey() is { } key ? $"sync|{key}" : $"id|{e.Id}").ToList();
+        entities = byKey.Select(g => g.Last()).ToList();
+        List<TEntity> heldByAnother =
+            [.. byKey.SelectMany(g => g.Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.LegacyId != g.Last().LegacyId))];
 
         if (!entities.Any(e => e.SyncKey() is not null))
             return UpsertSplit.Empty(entities);
@@ -245,6 +252,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                     continue;
                 }
 
+                if (matchedByLegacyId.Contains(existing.Id) && !string.IsNullOrEmpty(entity.LegacyId))
+                {
+                    heldByAnother.Add(entity);
+                    continue;
+                }
+
                 var before = ToDomain(existing);
                 var isHidden = hidden.Contains(existing);
                 WriteSyncUpsert(existing, ToDomain(entity), isHidden);
@@ -261,6 +274,6 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         }
 
         await split.SaveAsync(ctx, ct);
-        return split with { SkippedDeleted = skippedDeleted };
+        return split with { SkippedDeleted = skippedDeleted, HeldByAnother = heldByAnother };
     }
 }

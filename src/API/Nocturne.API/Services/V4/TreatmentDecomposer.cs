@@ -2135,6 +2135,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatments.Count == 0)
             return result;
 
+        var heldBefore = result.HeldByAnother.Count;
         await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
@@ -2185,6 +2186,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 treatment.Treatment.DataSource = pulledSource;
             }
         }
+
+        await LeaveToUnchangedAsync(models, stored, result, ct);
 
         // A record belongs to the treatment its legacy id names, not to its group: a meal's bolus and
         // its separately keyed carbs share a group. A record whose legacy id names no treatment of the
@@ -2341,7 +2344,71 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
 
+        LogHeldByAnother(result.HeldByAnother.Skip(heldBefore));
         return result;
+    }
+
+    /// <summary>
+    /// Takes out of <paramref name="models"/> each part that no row is stored under and whose sync key the row of a
+    /// treatment the pull left out as unchanged holds (<see cref="LeftOutTreatments"/>). The upsert would match that
+    /// row by the key and put the part under the other treatment's id. When both treatments are in the batch the
+    /// upsert itself leaves the row to the one stored under its id.
+    /// </summary>
+    /// <remarks>
+    /// Such a part is of a second document of one record, which has no row of its own and so is selected on every sync
+    /// that reads it. Copies that different calls of a pull read are not told apart, and the last one written stands.
+    /// </remarks>
+    private async Task LeaveToUnchangedAsync(
+        BatchModels models, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
+    {
+        var unchanged = LeftOutTreatments.Unchanged
+            .Where(t => t.IsValid != false && !string.IsNullOrEmpty(t.SyncIdentifier) && t.Id is { Length: > 0 })
+            .ToLookup(t => t.SyncIdentifier!, t => t.Id!, StringComparer.Ordinal);
+        if (unchanged.Count == 0)
+            return;
+
+        await LeaveAsync(models.Boluses, _repositories.Boluses.GetByLegacyIdsAsync);
+        await LeaveAsync(models.CarbIntakes, _repositories.CarbIntakes.GetByLegacyIdsAsync);
+        await LeaveAsync(models.BGChecks, _repositories.BGChecks.GetByLegacyIdsAsync);
+        await LeaveAsync(models.Notes, _repositories.Notes.GetByLegacyIdsAsync);
+        await LeaveAsync(models.DeviceEvents, _repositories.DeviceEvents.GetByLegacyIdsAsync);
+        await LeaveAsync(models.TempBasals, _repositories.TempBasals.GetByLegacyIdsAsync);
+
+        async Task LeaveAsync<TRecord>(
+            List<TRecord> records, Func<IEnumerable<string>, CancellationToken, Task<IEnumerable<TRecord>>> readAsync)
+            where TRecord : class, V4Models.IV4Record, V4Models.ISyncIdentified
+        {
+            var unstored = records
+                .Where(r => !string.IsNullOrEmpty(r.SyncIdentifier) && unchanged.Contains(r.SyncIdentifier)
+                    && stored.KeyOf<TRecord>(r.LegacyId) is null)
+                .ToList();
+            if (unstored.Count == 0)
+                return;
+
+            var held = (await readAsync(unstored.SelectMany(r => unchanged[r.SyncIdentifier!]).Distinct(), ct))
+                .Select(r => KeyHeldBy(r)).ToHashSet();
+            foreach (var record in unstored.Where(r => held.Contains(KeyHeldBy(r))))
+            {
+                records.Remove(record);
+                result.HeldByAnother.Add(record);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reports the records left out for another that holds their sync key, each once: none is stored under its id, so
+    /// every sync that reads it leaves it out again (<see cref="SkippedTreatmentMemo"/>).
+    /// </summary>
+    private void LogHeldByAnother(IEnumerable<object> records)
+    {
+        foreach (var byType in records.OfType<V4Models.IV4Record>()
+            .Where(r => _skipped.IsFirst(_tenant.TenantId, $"held by another {r.GetType().Name}:{r.LegacyId}"))
+            .GroupBy(r => r.GetType().Name))
+        {
+            Logger.LogInformation(
+                "Did not store {Count} {RecordType} records: another record holds their sync identifier, which names one record",
+                byType.Count(), byType.Key);
+        }
     }
 
     /// <summary>

@@ -1330,6 +1330,124 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await StoredCarbsAsync()).Should().Equal(("first", 45));
     }
 
+    private static Treatment CarbsWithNote(string id, string notes, double grams)
+    {
+        var carbs = Carbs(id, DataSources.NightscoutConnector, "sync-1", grams);
+        carbs.Notes = notes;
+        return carbs;
+    }
+
+    private static Treatment KeyedNote(string id)
+    {
+        var note = RetypedNote(id);
+        (note.DataSource, note.SyncIdentifier) = (DataSources.NightscoutConnector, "sync-1");
+        return note;
+    }
+
+    private async Task<TreatmentDecomposition> ReadAsync(bool import, params Treatment[] treatments)
+    {
+        if (import)
+            return await ImportAsync(treatments);
+        using (NightscoutPull.Begin())
+            return await Decomposer().DecomposeBatchAsync(treatments, WriteOrigin.Live);
+    }
+
+    private async Task<List<(string? LegacyId, string? Text)>> StoredNotesAsync()
+    {
+        _context.ChangeTracker.Clear();
+        return [.. (await _context.Notes.AsNoTracking().OrderBy(n => n.LegacyId).ToListAsync()).Select(n => (n.LegacyId, (string?)n.Text))];
+    }
+
+    private static IEnumerable<string?> HeldByAnother(TreatmentDecomposition result) =>
+        result.HeldByAnother.Cast<Nocturne.Core.Models.V4.IV4Record>().Select(r => r.LegacyId);
+
+    /// <summary>
+    /// The re-typed treatment's note takes the sync key of its stored carbs, which the other record's note holds. A
+    /// second write of the batch finds only the stored one by its id, and must not write the other onto its row.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Of_two_notes_with_one_sync_key_one_is_stored_the_other_is_reported_and_a_second_write_changes_neither(
+        bool import, bool retypedFirst)
+    {
+        await ReadAsync(import, Carbs("retyped", DataSources.NightscoutConnector, "sync-1"));
+        Treatment[] Batch()
+        {
+            Treatment[] batch = [KeyedNote("retyped"), CarbsWithNote("other", "lunch", grams: 45)];
+            return retypedFirst ? batch : [.. Enumerable.Reverse(batch)];
+        }
+
+        var (stored, left) = retypedFirst ? (("other", "lunch"), "retyped") : (("retyped", "re-typed"), "other");
+        for (var write = 0; write < 3; write++)
+        {
+            var result = await ReadAsync(import, Batch());
+
+            (await StoredNotesAsync()).Should().Equal(stored);
+            HeldByAnother(result).Should().Equal(left);
+            (await StoredCarbsAsync()).Should().ContainSingle().Which.Carbs.Should().Be(45);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_copies_of_one_dose_one_is_stored_and_a_second_write_leaves_its_amount(bool import)
+    {
+        Treatment[] Batch() =>
+        [
+            Carbs("first", DataSources.NightscoutConnector, "sync-1", grams: 30),
+            Carbs("second", DataSources.NightscoutConnector, "sync-1", grams: 45),
+        ];
+
+        for (var write = 0; write < 3; write++)
+        {
+            HeldByAnother(await ReadAsync(import, Batch())).Should().Equal("first");
+            (await StoredCarbsAsync()).Should().Equal(("second", 45));
+        }
+    }
+
+    /// <summary>A resend that names its record by the sync key alone is a version of it, not another record.</summary>
+    [Fact]
+    public async Task A_version_with_no_id_of_its_own_still_updates_the_row_another_of_the_batch_is_stored_under()
+    {
+        var repository = new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance);
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
+        Nocturne.Core.Models.V4.CarbIntake Version(string? id, double grams) => new()
+        {
+            LegacyId = id, DataSource = "loop", SyncIdentifier = "sync-1", Timestamp = at, Carbs = grams,
+        };
+        await repository.BulkUpsertAsync([Version("first", 30)], WriteOrigin.Live);
+
+        var written = await repository.BulkUpsertAsync([Version("first", 30), Version(null, 45)], WriteOrigin.Live);
+
+        written.HeldByAnother.Should().BeEmpty();
+        (await StoredCarbsAsync()).Should().Equal(("first", 45));
+    }
+
+    /// <summary>
+    /// A recent pull leaves the stored copy out as unchanged and sends the other alone, on every sync, since no row is
+    /// stored under its id.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_sent_alone_does_not_overwrite_the_row_of_one_the_pull_left_out_as_unchanged(bool leftOut)
+    {
+        var second = Carbs("second", DataSources.NightscoutConnector, "sync-1", grams: 45);
+        await ReadAsync(import: false, second);
+
+        TreatmentDecomposition result;
+        using (LeftOutTreatments.Open(echoes: [], unchanged: leftOut ? [second] : [], unwritten: []))
+            result = await ReadAsync(import: false, CarbsWithNote("first", "lunch", grams: 30));
+
+        (await StoredCarbsAsync()).Should().Equal(("second", leftOut ? 45 : 30));
+        (await StoredNotesAsync()).Should().Equal(("first", "lunch"));
+        HeldByAnother(result).Should().Equal(leftOut ? ["first"] : []);
+    }
+
     [Fact]
     public async Task An_import_leaves_the_row_under_the_retyped_id_when_the_user_deleted_a_record_of_the_new_id()
     {
