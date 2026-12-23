@@ -106,7 +106,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     Gives each of <paramref name="found"/> that names its row by a hash the id of that row. The store resolves a
     ///     hash only among the rows timed near the document, so it would store one that moved further a second time.
     /// </summary>
-    /// <returns>The documents given another id.</returns>
+    /// <returns>
+    ///     The documents given another id whose copies can go (<see cref="DeleteCopiesOfHashedRowsAsync"/>). One with a
+    ///     <c>syncIdentifier</c> is not among them: the store finds a row by it whatever id the row has, so the row
+    ///     under the <c>_id</c> can be the only one of its part.
+    /// </returns>
     private static List<HashedRow> PointAtHashedRows(IReadOnlyList<Treatment> found, IReadOnlyCollection<string> ids)
     {
         var pointed = new List<HashedRow>();
@@ -115,7 +119,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             if (ids.FirstOrDefault(id => NamesByHash(treatment, id)) is not { } key || TreatmentTime(treatment) is not { } at)
                 continue;
 
-            pointed.Add(new HashedRow(key, LegacyIdCase.Stored(treatment.Id)!, at));
+            if (string.IsNullOrEmpty(treatment.SyncIdentifier))
+                pointed.Add(new HashedRow(key, LegacyIdCase.Stored(treatment.Id)!, at));
             treatment.Id = key;
         }
 
@@ -130,7 +135,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     /// <remarks>
     ///     A copy is looked for within <see cref="ReconcileReadMargin"/> of the document's <c>created_at</c>. One the
-    ///     store dated by another field, further away than that, is not found and stays.
+    ///     store dated by another field, further away than that, is not found and stays. So do a second temp basal or
+    ///     bolus calculation of a document with a <c>syncIdentifier</c>, which the store does not find by it.
     /// </remarks>
     private async Task DeleteCopiesOfHashedRowsAsync(
         GoneUpstream gone, IReadOnlyList<HashedRow> pointed, CancellationToken cancellationToken)

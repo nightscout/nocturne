@@ -268,7 +268,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// so the recent carbs carry one.
     /// </summary>
     /// <returns>The document's <c>_id</c>.</returns>
-    private async Task<string> StoreUnderHashedKeyAsync(string eventType, double? carbs)
+    private async Task<string> StoreUnderHashedKeyAsync(string eventType, double? carbs, string? syncIdentifier = null)
     {
         const string source = "nightscout-connector";
         var at = DateTimeOffset.UtcNow.AddHours(-3);
@@ -277,6 +277,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             var stored = new Treatment
             {
                 Id = HashedKey, EventType = eventType, Insulin = 2, Carbs = carbs, CreatedAt = at.ToString("O"), DataSource = source,
+                SyncIdentifier = syncIdentifier,
             };
             (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
                 .PublishTreatmentsAsync([stored], source, WriteOrigin.Live)).Should().BeTrue();
@@ -289,6 +290,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             t["insulin"] = 2;
             if (carbs is not null)
                 t["carbs"] = carbs;
+            if (syncIdentifier is not null)
+                t["syncIdentifier"] = syncIdentifier;
             t["enteredBy"] = "Loop";
             t["identifier"] = MongoObjectId.Coerce(HashedKey);
         });
@@ -336,6 +339,31 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             (await DosesAsync(HashedKey)).Carbs.Should().ContainSingle()
                 .And.Equal(before.Carbs[0] with { At = before.Carbs[0].At.AddHours(40) });
             (await DosesAsync(id)).Carbs.Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// The crawl finds the bolus by its <c>syncIdentifier</c> and moves it under the key, and stores the added carbs
+    /// under the document's <c>_id</c>, where they stay the only ones. The bolus calculation, which has no such column,
+    /// keeps its old time under the key, so the same sync looks the document up.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_added_in_the_move_of_a_bolus_with_a_sync_identifier_are_stored_once()
+    {
+        var id = await StoreUnderHashedKeyAsync("Bolus Wizard", carbs: null, syncIdentifier: "sync-42");
+        var before = (await BolusesAsync()).Should().ContainSingle().Subject;
+
+        _upstream.Edit(id, t =>
+        {
+            MoveBy(t, TimeSpan.FromHours(40));
+            t["carbs"] = 30;
+        });
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await BolusesAsync()).Should().ContainSingle().Which.At.Should().Be(before.At.AddHours(40));
+            StoredDose[] carbs = [.. (await DosesAsync(HashedKey)).Carbs, .. (await DosesAsync(id)).Carbs];
+            carbs.Should().ContainSingle().Which.Amount.Should().Be(30);
         }
     }
 
