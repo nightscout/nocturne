@@ -21,11 +21,12 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import {
     ChannelType,
     AlertRuleSeverity,
     AlertChannelState,
+    ChannelUnavailableReason,
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
@@ -81,6 +82,8 @@
     requirement,
   }: Props = $props();
 
+  const canEdit = $derived(canChangeAlertRules(page.data.effectivePermissions));
+
   const linkedPlatformsQuery = getLinkedPlatforms();
   const linkedPlatforms = $derived<string[]>(linkedPlatformsQuery.current?.platforms ?? []);
 
@@ -107,9 +110,10 @@
 
   // The server decides what a rule needs of its channels on the relay; asked only when a kind goes
   // through it, and once the person stops editing. Until it answers for the condition shown, or
-  // when it cannot answer, the strictest requirement holds.
+  // when it cannot answer, the strictest requirement holds. It refuses a reader who cannot change
+  // the rule, so that reader is told nothing rather than the strictest guess.
   const requirementInput = $derived(
-    requirement === undefined && anyRelayed && condition
+    canEdit && requirement === undefined && anyRelayed && condition
       ? JSON.stringify({ ...conditionBody(condition), severity })
       : null
   );
@@ -151,6 +155,26 @@
 
   function isLinked(opt: ChannelMetaEntry): boolean {
     return !opt.platform || linkedPlatforms.includes(opt.platform);
+  }
+
+  /**
+   * Whether to say that a channel's platform is not linked. A state from the API says more. A
+   * stored channel without one, as the alerts step of setup sends it, is judged here only for a
+   * person who can change the rule.
+   */
+  function lacksLink(ch: ChannelDef, opt: ChannelMetaEntry): boolean {
+    return ch.state === undefined && (canEdit || ch.id === undefined) && !isLinked(opt);
+  }
+
+  /**
+   * Email needs a mail service on the server, and no account link or channel state says it is
+   * absent.
+   */
+  function lacksMailService(channelType: ChannelType | undefined): boolean {
+    return (
+      channelType === ChannelType.ResendEmail &&
+      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
+    );
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -200,25 +224,27 @@
   const SAVER = "saver";
 
   const mySubjectId = $derived(page.data.user?.subjectId);
-  const canEdit = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
-  );
   const hasInApp = $derived(channels.some((c) => c.channelType === ChannelType.InApp));
   const recipientsQuery = $derived(canEdit && hasInApp ? getInAppRecipients() : null);
   const others = $derived<InAppRecipientResponse[]>(
     (recipientsQuery?.current ?? []).filter((r) => r.subjectId !== mySubjectId)
   );
 
-  /** The stored recipient the API says cannot receive, while the channel still names it. */
+  /**
+   * The stored recipient the API says cannot receive, while the channel still names it. The API
+   * describes no recipient to a reader who cannot change the rule, only the channel's state.
+   */
   function cannotReceive(ch: ChannelDef): boolean {
-    return ch.recipient?.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
+    if (!ch.recipient) return ch.state === AlertChannelState.NoRecipient;
+    return ch.recipient.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
   }
 
   /** A stored in-app channel states its recipient's state only while it still names that recipient. */
   function stateLine(ch: ChannelDef) {
     if (
       ch.channelType === ChannelType.InApp &&
-      (ch.recipient?.subjectId ?? "") !== ch.destination
+      ch.recipient &&
+      (ch.recipient.subjectId ?? "") !== ch.destination
     ) {
       return null;
     }
@@ -292,14 +318,13 @@
       art="chat-bubble"
       size="compact"
       title="No channels configured"
-      body="Add at least one to receive this alert."
+      body={canEdit ? "Add at least one to receive this alert." : undefined}
     />
   {/if}
 
   {#each channels as ch, i (ch._uid ?? i)}
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
-    {@const linked = !opt || isLinked(opt)}
     {@const line = stateLine(ch)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
@@ -334,9 +359,14 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if !linked && opt?.platform && ch.state === undefined}
+            {#if opt?.platform && lacksLink(ch, opt)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
+              </div>
+            {/if}
+            {#if lacksMailService(ch.channelType)}
+              <div class="text-xs text-status-warning mt-0.5">
+                Email is not set up on this server. Nothing is delivered.
               </div>
             {/if}
             {#if line}
@@ -410,9 +440,9 @@
                 {/each}
               </Select.Content>
             </Select.Root>
-            {#if unavailable}
+            {#if unavailable && canEdit}
               <p class="text-xs text-status-warning">Saving the rule sends this channel to you.</p>
-            {:else}
+            {:else if !unavailable}
               <p class="text-xs text-muted-foreground">
                 Shown in this person's Nocturne notification center.
               </p>
@@ -450,7 +480,7 @@
                 </p>
               {/if}
             </div>
-          {:else if opt && channelDestinationHelper(opt.type) && ch.state === undefined}
+          {:else if canEdit && opt && channelDestinationHelper(opt.type) && ch.state === undefined}
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
@@ -520,8 +550,10 @@
     >
       <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
-        An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that
-        does not use Nocturne Relay first.
+        An urgent low alert needs a channel that does not use Nocturne Relay.
+        {#if canEdit}
+          Add a channel that does not use Nocturne Relay first.
+        {/if}
       </span>
     </p>
   {:else if relayRequirement === RelayChannelRequirement.Warn && allOnRelay}
@@ -555,6 +587,7 @@
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
+        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -594,6 +627,12 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
+                </span>
+              {:else if noMailService}
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
+                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span

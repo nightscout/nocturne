@@ -1542,6 +1542,35 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(windows.Count(window => window.To - window.From <= TimeSpan.FromDays(1)) >= 4);
     }
 
+    [Fact]
+    public async Task An_unreadable_log_is_counted_once_when_the_token_is_rejected_after_it_was_read()
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var reads = 0;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{scopes}}"}""")
+            : ++reads == 2
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}") }
+                : Json("""{"dataPoints":[{"name":"users/me/dataTypes/log/dataPoints/a"}]}"""));
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncFood = true;
+        config.SyncHydration = true;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = new DateTime(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc),
+                To = new DateTime(2025, 1, 16, 12, 0, 0, DateTimeKind.Utc),
+                DataTypes = [SyncDataType.Food, SyncDataType.Hydration],
+            },
+            config, default);
+
+        Assert.True(result.Success);
+        Assert.Equal(4, reads);
+        Assert.Equal(2, result.ItemsUnreadable);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

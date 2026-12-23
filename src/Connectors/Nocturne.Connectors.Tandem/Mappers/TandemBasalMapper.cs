@@ -54,7 +54,7 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         {
             var (ev, (start, utcOffset)) = ordered[i];
 
-            double? rate = ReportedBasalRate.Known(ev.Num("Commanded Rate")) is { } milliunits
+            double? rate = ReportedBasalRate.Known(ev.Num("Commanded Rate")) is { } milliunits and not NotSet
                 ? TandemMapHelpers.MilliunitsToUnits(milliunits)
                 : null;
             if (ignoreZeroUnitBasal && rate < 0.01)
@@ -89,6 +89,14 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
     }
 
     private const string Kind = "basal";
+
+    /// <summary>What the pump log holds in a 16-bit rate, in milliunits per hour, that is not set.</summary>
+    /// <remarks>
+    /// Captured <c>LID_BASAL_DELIVERY</c> events hold it in <c>tempRate</c> when no temp rate runs and in
+    /// <c>algorithmRate</c> when the algorithm does not. None holds it in <c>commandedRate</c>, a field of the same
+    /// type, but there it would read as 65.54 U/h, which no pump delivers.
+    /// </remarks>
+    private const double NotSet = ushort.MaxValue;
 
     /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
     public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of(Kind, TandemMapHelpers.EventKey(pump, ev));

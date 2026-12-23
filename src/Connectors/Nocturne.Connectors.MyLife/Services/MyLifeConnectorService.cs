@@ -205,7 +205,17 @@ public class MyLifeConnectorService(
                     // TempBasal state spans
                     if (needStateSpans)
                     {
-                        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(treatmentEvents, treatmentContext).ToList();
+                        var withoutRate = new List<MyLifeEvent>();
+                        var tempBasals = MyLifeStateSpanMapper
+                            .MapTempBasals(treatmentEvents, treatmentContext, withoutRate).ToList();
+                        if (withoutRate.Count > 0)
+                        {
+                            // Not DosesUnreadable: a person reads that count as doses left out, and these are
+                            // stored, with an unknown rate.
+                            _logger.LogWarning(
+                                "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
+                                ConnectorSource, withoutRate.Count, batch.Month);
+                        }
 
                         await PublishRecordTypeAsync(result, activeTypes,
                             tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);

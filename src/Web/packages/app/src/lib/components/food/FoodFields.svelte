@@ -155,7 +155,7 @@
         name="name"
         type="text"
         required
-        placeholder="e.g. Greek yogurt, plain"
+        placeholder="For example, Greek yogurt"
         bind:ref={nameRef}
         bind:value={draft.name}
       />

@@ -302,6 +302,29 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await ShouldHoldOnlyEndedSessionsAsync(holder);
     }
 
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task An_adoption_whose_commit_reports_failure_adopts_once_and_ends_the_holders_sessions(TransactionFault at)
+    {
+        var site = await SiteAsync("adopt-commit");
+        var (holder, identity) = await AdoptableHolderAsync(site);
+        await new EfFirstPartyTokenRepository(site.Seeding).CreateAsync(SessionToken(holder));
+        var fault = new FirstTransactionFault(at);
+        var faulting = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var adopted = await new SubjectRepository(faulting, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+
+        fault.Fired.Should().BeTrue();
+        adopted.Should().BeTrue();
+        var members = new TenantMembershipRepository(site.Seeding, AccountLinkRoutes.Off);
+        (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().NotBeNull();
+        (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().BeNull();
+        await ShouldHoldOnlyEndedSessionsAsync(holder);
+    }
+
     /// <summary>Makes the site's setup owner its owner, and a subject the setup can adopt in its place.</summary>
     private static async Task<(Guid Holder, Guid Identity)> AdoptableHolderAsync(Site site)
     {

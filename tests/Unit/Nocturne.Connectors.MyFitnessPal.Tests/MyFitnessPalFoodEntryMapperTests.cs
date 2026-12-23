@@ -67,14 +67,59 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var (from, to) = WholeDay;
         var entry = Entry();
-        entry.ConsumedNutrientSet = new MfpNutrientSet { Calories = 100 };
-        entry.Food!.NutrientSet = new MfpNutrientSet { Calories = 250 };
+        entry.ConsumedNutrientSet = new MfpNutrientSet { Calories = 100, Carbs = 20 };
+        entry.Food!.NutrientSet = new MfpNutrientSet { Calories = 250, Carbs = 50 };
 
         var import = Mapper().Map([entry], Clock, from, to, Breakfast)
             .Should().ContainSingle().Subject;
 
         import.Energy.Should().Be(418.4m);
         import.Food!.Energy.Should().Be(1046m);
+    }
+
+    [Fact]
+    public void Map_LeavesOutAnEntryWithNoCarbsValue_AndKeepsTheOthers()
+    {
+        var (from, to) = WholeDay;
+        var noValue = Entry("no-value");
+        noValue.ConsumedNutrientSet!.Carbs = null;
+        var noSet = Entry("no-set");
+        noSet.ConsumedNutrientSet = null;
+        var zero = Entry("zero");
+        zero.ConsumedNutrientSet!.Carbs = 0;
+        var withoutCarbs = new List<string>();
+
+        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to, withoutCarbs: withoutCarbs);
+
+        imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("zero", 0m), ("entry-1", 30m));
+        withoutCarbs.Should().Equal("no-value", "no-set");
+    }
+
+    [Fact]
+    public void Map_DoesNotCountAnEntryWithNoCarbsValueOutsideTheWindow()
+    {
+        var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
+        var entry = Entry();
+        entry.ConsumedNutrientSet = null;
+        var withoutCarbs = new List<string>();
+
+        Mapper().Map([entry], Clock, from, from.AddDays(1), withoutCarbs: withoutCarbs).Should().BeEmpty();
+
+        withoutCarbs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Map_WritesNoFoodRecord_WhenTheFoodHasNoCarbsValue()
+    {
+        var (from, to) = WholeDay;
+        var entry = Entry();
+        entry.Food!.NutrientSet!.Carbs = null;
+
+        var import = Mapper().Map([entry], Clock, from, to).Should().ContainSingle().Subject;
+
+        import.Food.Should().BeNull();
+        import.ExternalFoodId.Should().Be("food-1");
+        import.Carbs.Should().Be(30);
     }
 
     [Fact]

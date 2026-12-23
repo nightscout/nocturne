@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -11,6 +12,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Oref;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 using OrefModels = Nocturne.Core.Oref.Models;
@@ -21,6 +23,7 @@ public class PredictionServiceTests
 {
     private readonly Mock<IEntryService> _entries = new();
 
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-03-22T12:00:00Z");
     private const double SetCarbRatio = 12.5;
     private const double SetSensitivity = 45;
 
@@ -89,57 +92,19 @@ public class PredictionServiceTests
         // The bolus alone: no basal schedule.
         { null, 0, [null] },
         // The bolus, then the temps whose rate is known; the percent temp of unknown rate stays out.
-        { 0.8, 0.8, [null, 2.0, 1.2] },
+        { 0.5, 0.5, [null, 2.0, 1.25] },
     };
 
     [Theory]
     [MemberData(nameof(ScheduledBasalCases))]
-    public async Task OrefIsGivenTempBasalsAndACurrentBasal_WhenABasalScheduleIsInForce(
+    public async Task OrefIsGivenTheDeliveredBasalAndACurrentBasal_WhenABasalScheduleIsInForce(
         double? scheduledRate, double currentBasal, double?[] rates)
     {
-        SeedCurrentEntry();
-        _entries
-            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { new Entry { Sgv = 150, Mgdl = 150, Mills = 1_000_000 } });
-        var treatments = new Mock<ITreatmentService>();
-        treatments
-            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Treatment>
-            {
-                new() { EventType = TreatmentTypes.CorrectionBolus, Insulin = 1, Mills = 900_000 },
-                new() { EventType = TreatmentTypes.TempBasal, Rate = 2, Duration = 30, Mills = 900_000 },
-                new() { EventType = TreatmentTypes.TempBasal, Percent = 50, Duration = 30, Mills = 950_000 },
-                new() { EventType = TreatmentTypes.TempBasal, Percent = 50, DeliveredRate = 1.2, Duration = 30, Mills = 960_000 },
-            });
-        var therapySettings = SettingsWithDia();
-        var basalRate = new Mock<IBasalRateResolver>();
-        basalRate
-            .Setup(b => b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(scheduledRate);
-        var service = Build("test", new OrefModels.GlucoseStatus { Glucose = 150 }, treatments.Object, basalRate.Object, therapySettings.Object);
-
-        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
-
-        service.Profile!.CurrentBasal.Should().Be(currentBasal);
-        service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
-    }
-
-    [Theory]
-    [InlineData(null, null, 10)]
-    [InlineData("loop", "loop", 10)]
-    [InlineData("loop", "mirror", 120)]
-    [InlineData("loop", null, 120)]
-    public async Task ATempBasalOfUnknownRate_EndsTheOneBeforeItOfItsUploaderAndDoesNotReachOref(
-        string? uploader, string? unknownUploader, int minutes)
-    {
-        const long minute = 60_000;
         SeedReading();
         IReadOnlyList<Treatment> treatments =
         [
-            new() { EventType = TreatmentTypes.TempBasal, Rate = 0.5, Duration = 5, Mills = 0 },
-            new() { EventType = TreatmentTypes.TempBasal, Rate = 2, Duration = 120, Mills = 10 * minute, EnteredBy = uploader },
-            new() { EventType = TreatmentTypes.TempBasal, Duration = 30, Mills = 20 * minute, EnteredBy = unknownUploader },
-            new() { EventType = TreatmentTypes.TempBasal, Rate = 1, Duration = 30, Mills = 60 * minute },
+            new() { EventType = TreatmentTypes.CorrectionBolus, Insulin = 1, Mills = 900_000 },
+            new() { EventType = TreatmentTypes.TempBasal, Rate = 9, Duration = 30, Mills = 900_000 },
         ];
         var service = Build(
             "test",
@@ -149,14 +114,40 @@ public class PredictionServiceTests
                 == Task.FromResult(treatments)),
             Mock.Of<IBasalRateResolver>(b =>
                 b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<double?>(0.8)),
-            SettingsWithDia().Object);
+                == Task.FromResult(scheduledRate)),
+            SettingsWithDia().Object,
+            iobCob: Delivered(Temp(15, 5, 2), Temp(10, 5, null), Temp(5, 5, 1.25)),
+            scheduled: scheduledRate);
 
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
 
-        service.Treatments!.Select(t => (t.Mills, t.Rate, t.Duration)).Should().Equal(
-            (0, 0.5, 5), (10 * minute, 2, minutes), (60 * minute, 1, 30));
+        service.Profile!.CurrentBasal.Should().Be(currentBasal);
+        service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
     }
+
+    private static Core.Models.V4.TempBasal Temp(double minutesAgo, double minutes, double? rate) => new()
+    {
+        StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+        EndTimestamp = Now.UtcDateTime.AddMinutes(minutes - minutesAgo),
+        Rate = rate,
+        Device = "loop",
+    };
+
+    /// <summary>The real calculator over a schedule of <paramref name="scheduled"/> U/h, or none.</summary>
+    private static IobCalculator Calculator(double? scheduled) =>
+        new(
+            Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<ISensitivityResolver>(),
+            (scheduled is { } rate ? MockBasalSegments.Flat(rate) : MockBasalSegments.None()).Object,
+            Mock.Of<IApsSnapshotRepository>(),
+            Mock.Of<IPumpSnapshotRepository>(),
+            MockStateSpans.Empty().Object);
+
+    private static IIobCobReader Delivered(params Core.Models.V4.TempBasal[] tempBasals) =>
+        Mock.Of<IIobCobReader>(r =>
+            r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
+            == Task.FromResult(new IobCobInputs(
+                new List<Core.Models.V4.Bolus>(), tempBasals.ToList(), new List<Core.Models.V4.CarbIntake>(), PumpSuspensions.None)));
 
     private void SeedReading()
     {
@@ -566,6 +557,8 @@ public class PredictionServiceTests
         return new TestablePredictionService(
             entries.Object,
             Treatments(carbsOnBoard: true),
+            Delivered(),
+            Calculator(null),
             Mock.Of<IBasalRateResolver>(),
             SensitivitySet(),
             Mock.Of<ICarbRatioResolver>(c =>
@@ -574,7 +567,7 @@ public class PredictionServiceTests
             Mock.Of<ITargetRangeResolver>(),
             SettingsWithDia().Object,
             Mock.Of<IPatientInsulinRepository>(),
-            new FakeTimeProvider(DateTimeOffset.Parse("2026-03-22T12:00:00Z")),
+            new FakeTimeProvider(Now),
             NullLogger<PredictionService>.Instance)
         {
             Version = "test",
@@ -594,13 +587,15 @@ public class PredictionServiceTests
         new(
             _entries.Object,
             Mock.Of<ITreatmentService>(),
+            Delivered(),
+            Calculator(null),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<ISensitivityResolver>(),
             Mock.Of<ICarbRatioResolver>(),
             Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientInsulinRepository>(),
-            new FakeTimeProvider(DateTimeOffset.Parse("2026-03-22T12:00:00Z")),
+            new FakeTimeProvider(Now),
             NullLogger<PredictionService>.Instance);
 
     /// <summary>A current reading is all a synthetic curve would need, so a service that still built one would return it instead of throwing.</summary>
@@ -622,12 +617,16 @@ public class PredictionServiceTests
         ITargetRangeResolver? targetRange = null,
         bool runThrough = false,
         bool orefAnswers = true,
-        bool orefGivesIob = true) =>
+        bool orefGivesIob = true,
+        IIobCobReader? iobCob = null,
+        double? scheduled = null) =>
         new(
             _entries.Object,
             treatments ?? Mock.Of<ITreatmentService>(t =>
                 t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
+            iobCob ?? Delivered(),
+            Calculator(scheduled),
             basalRate ?? Mock.Of<IBasalRateResolver>(),
             sensitivity ?? SensitivitySet(),
             carbRatio ?? Mock.Of<ICarbRatioResolver>(c =>
@@ -636,7 +635,7 @@ public class PredictionServiceTests
             targetRange ?? Mock.Of<ITargetRangeResolver>(),
             therapySettings ?? Mock.Of<ITherapySettingsResolver>(),
             insulins ?? Mock.Of<IPatientInsulinRepository>(),
-            new FakeTimeProvider(DateTimeOffset.Parse("2026-03-22T12:00:00Z")),
+            new FakeTimeProvider(Now),
             logger ?? NullLogger<PredictionService>.Instance)
         {
             Version = orefVersion,
@@ -649,6 +648,8 @@ public class PredictionServiceTests
     internal sealed class TestablePredictionService(
         IEntryService entries,
         ITreatmentService treatments,
+        IIobCobReader iobCob,
+        IIobCalculator iobCalculator,
         IBasalRateResolver basalRate,
         ISensitivityResolver sensitivity,
         ICarbRatioResolver carbRatio,
@@ -657,7 +658,7 @@ public class PredictionServiceTests
         IPatientInsulinRepository insulins,
         TimeProvider timeProvider,
         Microsoft.Extensions.Logging.ILogger<PredictionService> logger)
-        : PredictionService(entries, treatments, basalRate, sensitivity, carbRatio, targetRange,
+        : PredictionService(entries, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
             therapySettings, insulins, timeProvider, logger)
     {
         public string? Version { get; init; }

@@ -49,7 +49,8 @@ public interface IRefreshTokenService
         string? userAgent = null);
 
     /// <summary>
-    /// Ends the session of a live refresh token, including a successor that a refresh stores at the same time.
+    /// Ends the session of a refresh token, including the successor a refresh stored before or stores at the
+    /// same time. A token that was revoked and has no successor ends nothing more.
     /// </summary>
     /// <param name="refreshToken">Plain refresh token string</param>
     /// <param name="reason">Reason for revocation</param>

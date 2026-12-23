@@ -138,7 +138,7 @@
             step="0.1"
             min="0"
             bind:value={newWeightKg}
-            placeholder="e.g. 70"
+            placeholder="For example, 70"
           />
         </div>
         <div class="space-y-1.5">

@@ -15,6 +15,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -1152,6 +1153,50 @@ public class StateSpanRepository : IStateSpanRepository
         return withdrawn;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The span's group links are locked, then its row, the order a delete, a restore and a repick take them in, so
+    /// this cannot deadlock with one. An edit holds the row until its audit row is committed, so the read after the
+    /// lock sees every edit that reached the row.
+    /// </remarks>
+    public async Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [recordId], token);
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM state_spans WHERE tenant_id = {db.TenantId} AND id = {recordId} FOR UPDATE", token);
+
+            var withdrawn = db.StateSpans.IncludingDeleted().Where(s =>
+                s.Id == recordId && s.DeletedAt != null && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty));
+            if (!await withdrawn.AnyAsync(token)
+                || await AuditRowsOf(db, [recordId]).AnyAsync(IsEditByAPerson, token)
+                || await db.StateSpans.PurgeAsync(s => s.Id == recordId && s.DeletedAt != null, token) == 0)
+                return false;
+
+            await TombstoneStore.RecordErasureAsync(
+                db, typeof(StateSpanEntity), [recordId], db.NowAtStoredPrecision(), token);
+            await db.SaveChangesAsync(token);
+            return true;
+        }, ct: cancellationToken);
+    }
+
+    private static IQueryable<MutationAuditLogEntity> AuditRowsOf(NocturneDbContext db, Guid[] spanIds)
+    {
+        var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
+        return db.MutationAuditLog.Where(a => a.EntityType == name && a.EntityId != null && spanIds.Contains(a.EntityId.Value));
+    }
+
+    /// <summary>
+    /// The audit rows a person's own change of a span leaves. An uploader's row names an actor too, and its upload can
+    /// end a span, so the two are told apart by the endpoint: a person changes a span only through the state span
+    /// routes. A row with no endpoint counts as a person's, since an erasure cannot be undone.
+    /// </summary>
+    private static readonly Expression<Func<MutationAuditLogEntity, bool>> IsEditByAPerson = a =>
+        a.Action == "update" && (a.Endpoint == null || a.Endpoint.ToLower().Contains("/state-spans"));
+
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
@@ -1677,9 +1722,16 @@ public class StateSpanRepository : IStateSpanRepository
             .Select(s => new { Row = s, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
             .ToListAsync(cancellationToken);
 
+        Guid[] withdrawn = [.. spans.Where(s => !s.ByUser).Select(s => s.Row.Id)];
+        HashSet<Guid> edited = withdrawn.Length == 0
+            ? []
+            : await AuditRowsOf(db, withdrawn).Where(IsEditByAPerson)
+                .Select(a => a.EntityId!.Value)
+                .ToHashSetAsync(cancellationToken);
+
         var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
         var found = new List<DeletedStatusOverride>();
-        foreach (var deleted in spans)
+        foreach (var deleted in spans.Where(s => !edited.Contains(s.Row.Id)))
         {
             var span = StateSpanMapper.ToDomainModel(deleted.Row);
             if (span.IsOpenedByOneOf(rows, out var sent))

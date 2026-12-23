@@ -347,7 +347,11 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="create-name">Name</Label>
-        <Input id="create-name" bind:value={createName} placeholder="e.g. Caretaker, Viewer" />
+        <Input
+          id="create-name"
+          bind:value={createName}
+          placeholder="For example, Caretaker, Viewer"
+        />
       </div>
       <div class="space-y-2">
         <Label for="create-description">Description (optional)</Label>

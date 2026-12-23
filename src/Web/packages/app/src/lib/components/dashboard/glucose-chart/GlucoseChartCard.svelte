@@ -183,9 +183,6 @@
     get initialPredictionsAvailable() {
       return initialPredictionsAvailable;
     },
-    get demoMode() {
-      return demoMode;
-    },
   });
 
   // ===== POINT INSPECTION =====

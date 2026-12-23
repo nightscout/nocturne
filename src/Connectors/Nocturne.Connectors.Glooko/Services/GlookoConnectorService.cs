@@ -430,6 +430,8 @@ public class GlookoConnectorService
                     // Drop partial results from the aborted pass; the retry re-syncs from scratch
                     // with the refreshed patient code.
                     result.ItemsSynced.Clear();
+                    result.ItemsUnreadable = 0;
+                    result.DosesUnreadable = 0;
                     result.Errors.Clear();
                     result.Success = true;
                     result.Reason = null;
@@ -778,6 +780,9 @@ public class GlookoConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 carbs, config, cancellationToken));
 
+        if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
+            CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(batchData));
+
         // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
         var foodEntryImports = batchData.Foods is { Length: > 0 }
             ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
@@ -1056,6 +1061,9 @@ public class GlookoConnectorService
         }
         else
         {
+            if (activeTypes.Contains(SyncDataType.Food))
+                CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(v3Histories));
+
             GlookoFood[]? v2Foods = null;
             if (historyMealCarbs.Count > 0 && activeTypes.Contains(SyncDataType.Food))
             {
@@ -1112,6 +1120,15 @@ public class GlookoConnectorService
             .Where(series => series.Points is null)
             .Select(series => series.Name),
     ];
+
+    private void CountFoodsWithoutCarbs(SyncResult result, int count)
+    {
+        if (count == 0)
+            return;
+
+        result.ItemsUnreadable += count;
+        _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no carbs value", ConnectorSource, count);
+    }
 
     /// <summary>
     ///     Publishes food catalog entries and attributes them to the carb intakes the store holds under

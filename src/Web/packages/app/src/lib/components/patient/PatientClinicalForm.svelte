@@ -83,7 +83,7 @@
             {...field}
             name={clinical.form.fields.diabetesTypeOther.as("text").name}
             bind:value={clinical.diabetesTypeOther}
-            placeholder="e.g. Type 3c"
+            placeholder="For example, type 3c"
           />
         {/snippet}
       </FormField>
@@ -157,7 +157,7 @@
           {...field}
           name={clinical.form.fields.pronouns.as("text").name}
           bind:value={clinical.pronouns}
-          placeholder="e.g. she/her, he/him, they/them"
+          placeholder="For example, she/her, he/him, they/them"
         />
       {/snippet}
     </FormField>
@@ -208,7 +208,7 @@
             step="0.1"
             min="0"
             bind:value={clinical.weight.weightKg}
-            placeholder="e.g. 70"
+            placeholder="For example, 70"
           />
         </div>
       {/snippet}

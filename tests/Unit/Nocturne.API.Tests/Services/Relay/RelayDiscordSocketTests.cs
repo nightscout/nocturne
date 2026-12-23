@@ -39,9 +39,9 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     {
         _rig.Relay.DiscordHello = Hello;
         await _rig.ConnectAsync();
-        await OpenAsync();
+        await _rig.OpenAsync();
 
-        await Until(() => _rig.Chat.Discord is not null);
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
         var discord = _rig.Chat.Discord!;
         discord.ApplicationId.Should().Be("1100000000000000001");
         discord.ConnectCode.Should().Be("K7Q2.M9XD");
@@ -52,9 +52,9 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     public async Task AHelloWithoutDiscordOffersNone()
     {
         await _rig.ConnectAsync();
-        await OpenAsync();
+        await _rig.OpenAsync();
 
-        await Until(() => _rig.Chat.Greeted);
+        await RelayRig.Until(() => _rig.Chat.Greeted);
         _rig.Chat.Discord.Should().BeNull();
     }
 
@@ -65,7 +65,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
             ? $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"900","channel_id":"800"}"""
             : null;
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         var send = _rig.Sender.SendAsync(new RelayDiscordSendRequest
         {
@@ -95,7 +95,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     {
         _rig.Relay.Answer = frame => $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"901","channel_id":"800"}""";
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         var send = _rig.Sender.SendAsync(new RelayDiscordSendRequest
         {
@@ -120,7 +120,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
         _rig.Relay.Answer = frame =>
             $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":false,"error":"discord_refused","status":403,"code":50007}""";
         await _rig.ConnectAsync();
-        await OpenAsync();
+        await _rig.OpenAsync();
 
         var result = await _rig.Sender.SendAsync(Create(), CancellationToken.None).WaitAsync(Wait);
 
@@ -142,7 +142,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     {
         _rig.Relay.Answer = frame => $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":false,"error":"{{error}}"}""";
         await _rig.ConnectAsync();
-        await OpenAsync();
+        await _rig.OpenAsync();
 
         var result = await _rig.Sender.SendAsync(Create(), CancellationToken.None).WaitAsync(Wait);
 
@@ -158,20 +158,16 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
             ? $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":false,"error":"rate_limited","scope":"alert","retry_after_ms":2000}"""
             : $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"902","channel_id":"800"}""";
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         var send = _rig.Sender.SendAsync(Create(), CancellationToken.None);
         var first = await NextSendAsync(peer);
-        await Until(() => Volatile.Read(ref answers) == 1);
+        var asked = TimeSpan.FromSeconds(2);
+        await _rig.Time.WaitForCreatedAsync(1, timer => timer.DueTime == asked, "the wait the relay asked for");
 
-        var again = NextSendAsync(peer);
-        while (!again.IsCompleted)
-        {
-            _rig.Time.Advance(TimeSpan.FromMilliseconds(500));
-            await Task.WhenAny(again, Task.Delay(20));
-        }
+        _rig.Time.Advance(asked);
 
-        (await again)["id"]!.GetValue<string>().Should().Be(first["id"]!.GetValue<string>());
+        (await NextSendAsync(peer))["id"]!.GetValue<string>().Should().Be(first["id"]!.GetValue<string>());
         (await send.WaitAsync(Wait)).Ok.Should().BeTrue();
     }
 
@@ -179,7 +175,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     public async Task ASendWhoseSocketClosesGoesAgainWithTheSameIdOnTheNext()
     {
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         var send = _rig.Sender.SendAsync(Create(), CancellationToken.None);
         var first = await NextSendAsync(peer);
@@ -188,7 +184,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
         await _rig.Worker.TickAsync(CancellationToken.None);
 
         _rig.Relay.Answer = frame => $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"903","channel_id":"800"}""";
-        var next = await ReconnectAsync();
+        var next = await _rig.ReconnectAsync();
         var again = await NextSendAsync(next);
 
         again["id"]!.GetValue<string>().Should().Be(first["id"]!.GetValue<string>());
@@ -205,8 +201,8 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
             return $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"904","channel_id":"800"}""";
         };
         await _rig.ConnectAsync();
-        await OpenAsync();
-        await Until(() => _rig.Chat.Greeted);
+        await _rig.OpenAsync();
+        await RelayRig.Until(() => _rig.Chat.Greeted);
 
         _rig.Relay.FailSends = true;
         var send = _rig.Sender.SendAsync(Create("alert-reset"), CancellationToken.None);
@@ -215,7 +211,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
 
         _rig.Relay.FailSends = false;
         await _rig.Worker.TickAsync(CancellationToken.None);
-        await ReconnectAsync();
+        await _rig.ReconnectAsync();
 
         var result = await send.WaitAsync(Wait);
         (result.Ok, result.Error, result.MessageId).Should().Be((true, null, "904"));
@@ -223,10 +219,28 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AfterAPingThatHangsTheWorkerOpensTheNextSocket()
+    {
+        _rig.Relay.IdleTimeout = null;
+        await _rig.ConnectAsync();
+        var peer = await _rig.OpenAsync();
+        _rig.Relay.HangSends = true;
+
+        var session = _rig.Worker.SessionTask!;
+        await _rig.BeatAsync();
+        _rig.Time.Advance(FakeRelay.Heartbeat);
+
+        (await session.WaitAsync(Wait)).Should().BeNull();
+        _rig.Relay.HangSends = false;
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        (await _rig.ReconnectAsync()).Should().NotBeSameAs(peer);
+    }
+
+    [Fact]
     public async Task ASendWithAnIdThatAlreadyWaitsIsRefusedAtOnceAndIsNotARelayFault()
     {
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         var first = _rig.Sender.SendAsync(Create("same-id"), CancellationToken.None);
         await NextSendAsync(peer);
@@ -278,19 +292,14 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     [Fact]
     public async Task ASendWithNoSocketFailsAsNotConnectedAfterWaitingForOne()
     {
-        var send = _rig.Sender.SendAsync(Create(), CancellationToken.None);
+        Task<RelayDiscordSendResult> send = null!;
+        await RelayRig.UntilWaitingAsync(
+            _rig.Time, RelayProtocol.ReconnectWait, () => send = _rig.Sender.SendAsync(Create(), CancellationToken.None));
+        send.IsCompleted.Should().BeFalse();
 
-        var waited = TimeSpan.Zero;
-        while (!send.IsCompleted)
-        {
-            waited.Should().BeLessThan(RelayProtocol.ReconnectWait + TimeSpan.FromSeconds(2));
-            _rig.Time.Advance(TimeSpan.FromMilliseconds(500));
-            waited += TimeSpan.FromMilliseconds(500);
-            await Task.WhenAny(send, Task.Delay(20));
-        }
+        _rig.Time.Advance(RelayProtocol.ReconnectWait);
 
-        var result = await send;
-        waited.Should().BeGreaterThanOrEqualTo(RelayProtocol.ReconnectWait);
+        var result = await send.WaitAsync(Wait);
         result.Error.Should().Be(RelayProtocol.ChatErrors.NotConnected);
         result.RelayFault.Should().BeTrue();
     }
@@ -332,7 +341,7 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     public async Task InboundFramesReachTheChatInOrder()
     {
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         await peer.SendAsync("""{"type":"inbound","id":"in-1","platform":"discord","interaction":"ref-1","kind":"command","user":{"id":"1","username":"a","global_name":null},"channel":{"id":"2","guild_id":null,"dm":true},"command":{"name":"bg","options":{}}}""");
         await peer.SendAsync("""{"type":"inbound","id":"in-2","platform":"discord","interaction":"ref-2","kind":"component","user":{"id":"1","username":"a","global_name":null},"channel":{"id":"2","guild_id":null,"dm":true},"component":{"custom_id":"ack","message_id":"9"}}""");
@@ -348,27 +357,21 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
         _rig.Relay.AnswerPings = false;
         _rig.Relay.IdleTimeout = null;
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var peer = await _rig.OpenAsync();
 
-        var waited = TimeSpan.Zero;
-        while (!_rig.Worker.SessionTask!.IsCompleted)
-        {
-            waited.Should().BeLessThan(
-                TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds * (RelayProtocol.MissedPongs + 2)),
-                "the socket closes after the heartbeats the relay did not answer");
-            _rig.Time.Advance(TimeSpan.FromSeconds(1));
-            waited += TimeSpan.FromSeconds(1);
-            await Task.WhenAny(_rig.Worker.SessionTask, Task.Delay(10));
-        }
+        var session = _rig.Worker.SessionTask!;
+        for (var ping = 1; ping <= RelayProtocol.MissedPongs; ping++)
+            await _rig.BeatAsync();
+        session.IsCompleted.Should().BeFalse();
+        _rig.Time.Advance(FakeRelay.Heartbeat);
 
-        (await _rig.Worker.SessionTask).Should().BeNull();
-        waited.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds * (RelayProtocol.MissedPongs + 1)));
+        (await session.WaitAsync(Wait)).Should().BeNull();
         _rig.WorkerLog.Warnings.Should().Contain(w => w.Contains("answered none of the last"));
         await peer.Closed.Task.WaitAsync(Wait);
 
         await _rig.Worker.TickAsync(CancellationToken.None);
         _rig.Relay.AnswerPings = true;
-        var next = await ReconnectAsync();
+        var next = await _rig.ReconnectAsync();
         next.Should().NotBeSameAs(peer);
     }
 
@@ -392,41 +395,5 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
             if (frame["type"]!.GetValue<string>() == RelayProtocol.Frames.Send)
                 return frame;
         }
-    }
-
-    private async Task<RelaySocketPeer> OpenAsync()
-    {
-        await _rig.Worker.TickAsync(CancellationToken.None);
-        if (!_rig.Relay.Sockets.Reader.TryRead(out var peer))
-        {
-            await _rig.Worker.TickAsync(CancellationToken.None);
-            peer = await _rig.Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Wait);
-        }
-
-        return peer;
-    }
-
-    /// <summary>Advances the clock a quarter second at a time, ticking the worker, until it opens a socket again.</summary>
-    private async Task<RelaySocketPeer> ReconnectAsync()
-    {
-        for (var waited = TimeSpan.Zero; waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
-        {
-            if (_rig.Relay.Sockets.Reader.TryRead(out var peer))
-                return peer;
-            _rig.Time.Advance(TimeSpan.FromMilliseconds(250));
-            await _rig.Worker.TickAsync(CancellationToken.None);
-            await Task.Yield();
-            if (_rig.Worker.SessionTask is { IsCompleted: false })
-                return await _rig.Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Wait);
-        }
-
-        throw new TimeoutException("The worker did not reconnect.");
-    }
-
-    private static async Task Until(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(Wait);
-        while (!condition())
-            await Task.Delay(10, timeout.Token);
     }
 }

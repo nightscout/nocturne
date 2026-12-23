@@ -1116,6 +1116,11 @@ public class PasskeyControllerTests : IDisposable
             AuthAuditActor actor, CancellationToken ct = default) =>
             inner.IssueAsync(dbContext, subjectId, purpose, ipAddress, userAgent, actor, ct);
 
+        public Task<LoginCode?> IssueJudgedAsync(
+            NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, Func<CancellationToken, Task<bool>> allows,
+            string? ipAddress, string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>
+            inner.IssueJudgedAsync(dbContext, subjectId, purpose, allows, ipAddress, userAgent, actor, ct);
+
         public Task<LoginCode?> IssueEmailedAsync(
             NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string email, string? ipAddress,
             string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>

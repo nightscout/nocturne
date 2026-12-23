@@ -12,8 +12,8 @@
   interface StatusPillProps {
     /** Display value shown in the pill */
     value: string;
-    /** Label for the pill */
-    label: string;
+    /** Label for the pill; none when the value says it all */
+    label?: string;
     /** Icon shown after the label */
     labelIcon?: typeof Icon;
     /** Array of info items for popover */
@@ -60,9 +60,11 @@
 </script>
 
 {#snippet item()}
-  <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label
-    >{label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}</span
-  >
+  {#if label}
+    <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label
+      >{label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}</span
+    >
+  {/if}
   <span
     class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
     data-pill-value

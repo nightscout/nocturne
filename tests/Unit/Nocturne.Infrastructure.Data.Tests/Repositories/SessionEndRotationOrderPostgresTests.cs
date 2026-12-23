@@ -261,6 +261,73 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         (await RowsAsync(subjectId)).Should().BeEmpty();
     }
 
+    /// <summary>Older than every other token of the class's database, so a prune at this cutoff takes only its own rows.</summary>
+    private static readonly DateTime PruneCutoff = new(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private async Task<RefreshTokenRecord> PrunableAsync(Guid subjectId)
+    {
+        var token = Token(subjectId, Refreshed) with { ExpiresAt = PruneCutoff.AddDays(-1) };
+        await Tokens().CreateAsync(token);
+        return token;
+    }
+
+    [Fact]
+    public async Task A_prune_leaves_a_token_another_transaction_holds_and_does_not_wait_for_it()
+    {
+        var subjectId = await SubjectAsync();
+        var held = await PrunableAsync(subjectId);
+        await PrunableAsync(subjectId);
+        await using (var holding = TestContexts.Context(database.AppConnectionString))
+        {
+            await using var transaction = await holding.Database.BeginTransactionAsync(Ct);
+            await holding.Database.ExecuteSqlAsync($"SELECT 1 FROM refresh_tokens WHERE id = {held.Id} FOR UPDATE", Ct);
+
+            (await Tokens().PruneExpiredAsync(PruneCutoff).WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+
+            (await RowsAsync(subjectId)).Should().ContainSingle().Which.Id.Should().Be(held.Id);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        (await Tokens().PruneExpiredAsync(PruneCutoff)).Should().Be(1);
+        (await RowsAsync(subjectId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_prune_during_an_end_does_not_delete_a_token_the_end_has_read()
+    {
+        var subjectId = await SubjectAsync();
+        var token = await PrunableAsync(subjectId);
+        var (hold, reached, release) = HoldBeforeWriteOf("refresh_tokens");
+
+        var ending = Tokens(hold).RevokeAllForSubjectAsync(subjectId, "Ended");
+        await reached.Task.WaitAsync(Eventually.DefaultPatience);
+        var pruned = await Tokens().PruneExpiredAsync(PruneCutoff).WaitAsync(Eventually.DefaultPatience);
+        release.SetResult();
+
+        pruned.Should().Be(0);
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await RowsAsync(subjectId)).Should().ContainSingle(t => t.Id == token.Id && t.RevokedReason == "Ended");
+        (await Tokens().PruneExpiredAsync(PruneCutoff)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_end_that_waits_for_the_delete_of_one_token_ends_the_others()
+    {
+        var subjectId = await SubjectAsync();
+        var deleted = await SignInAsync(subjectId, "deleted");
+        await SignInAsync(subjectId, "kept");
+        await using var deleting = TestContexts.Context(database.AppConnectionString);
+        await using var uncommitted = await deleting.Database.BeginTransactionAsync(Ct);
+        await deleting.RefreshTokens.Where(t => t.Id == deleted.Id).ExecuteDeleteAsync(Ct);
+
+        var ending = Tokens().RevokeAllForSubjectAsync(subjectId, "Ended");
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, ending);
+        await uncommitted.CommitAsync(Ct);
+
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await IsLiveAsync(subjectId, "kept")).Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_refresh_reads_the_subject_once_in_the_statement_that_locks_it()
     {

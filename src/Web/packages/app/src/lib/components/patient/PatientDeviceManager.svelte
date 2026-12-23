@@ -332,7 +332,7 @@
                 name={deviceList.createForm.fields.manufacturer.as("text").name}
                 id="manufacturer"
                 bind:value={inlineManufacturer}
-                placeholder="e.g. Dexcom, Insulet"
+                placeholder="For example, Dexcom, Insulet"
               />
             </div>
 
@@ -600,7 +600,7 @@
               name={deviceFields.manufacturer.as("text").name}
               id="device-manufacturer"
               bind:value={deviceManufacturer}
-              placeholder="e.g. Medtronic, Dexcom"
+              placeholder="For example, Medtronic, Dexcom"
             />
           </div>
 

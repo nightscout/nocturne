@@ -29,7 +29,7 @@
 
   let {
     value = $bindable(undefined),
-    placeholder = "e.g., 7x24 or 168",
+    placeholder = "For example, 7x24 or 168",
     class: className,
     id,
     disabled = false,

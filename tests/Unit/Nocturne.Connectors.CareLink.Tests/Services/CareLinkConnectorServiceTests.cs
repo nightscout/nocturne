@@ -463,6 +463,36 @@ public class CareLinkConnectorServiceTests
         fixture.PublishedDeviceStatuses.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(SyncDataType.Boluses, 1)]
+    [InlineData(SyncDataType.CarbIntake, 0)]
+    public async Task SyncDataAsync_CountsABolusWithNoDeliveredAmount(SyncDataType type, int counted)
+    {
+        var handler = new CareLinkFakeHandler
+        {
+            MonitorDataJson = """
+                {
+                  "currentServerTime": 1767261600000,
+                  "lastSG": {},
+                  "markers": [
+                    { "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", "id": 1,
+                      "bolusType": "NORMAL", "programmedFastAmount": 2.5 },
+                    { "type": "INSULIN", "dateTime": "2026-01-01T09:40:00", "id": 2,
+                      "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 0 }
+                  ]
+                }
+                """
+        };
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(handler, store: store);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+
+        result.DosesUnreadable.Should().Be(counted);
+        store.Stored.Values.OfType<Bolus>().Should().HaveCount(type == SyncDataType.Boluses ? 1 : 0);
+    }
+
     [Fact]
     public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRowOfAnyType()
     {

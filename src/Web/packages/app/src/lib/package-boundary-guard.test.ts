@@ -24,10 +24,6 @@ const SCANS_EVERY_PACKAGE =
 const ALLOWED = new Map([
   ["src/lib/context-keys.test.ts", SCANS_EVERY_PACKAGE],
   ["src/lib/utils/key-literal-guard.test.ts", SCANS_EVERY_PACKAGE],
-  [
-    "src/routes/(authenticated)/settings/app-builds/app-builds-copy.test.ts",
-    "it reads the error codes AppBuildException declares, so every code has a sentence",
-  ],
 ]);
 
 const SPECIFIER = String.raw`(\.{1,2}(?:/[^"'\`\s]*)?)`;

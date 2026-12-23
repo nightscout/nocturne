@@ -15,6 +15,7 @@ using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Services;
 using Nocturne.Connectors.Twiist.Tests.Mappers;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -56,6 +57,7 @@ public class TwiistConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Contain("not following anyone");
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsNobody);
     }
 
     [Fact]
@@ -74,6 +76,7 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().NotContain("password").And.NotContain("email");
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
     }
 
     [Fact]
@@ -95,6 +98,7 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Contain("Pat").And.Contain("Sam");
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
     }
 
     [Fact]

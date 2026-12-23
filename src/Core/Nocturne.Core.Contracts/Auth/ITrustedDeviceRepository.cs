@@ -15,8 +15,11 @@ public interface ITrustedDeviceRepository
     /// <summary>The device whose cookie token hashes to <paramref name="tokenHash"/>, or null.</summary>
     Task<TrustedDeviceRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken ct);
 
-    /// <summary>Records that device <paramref name="deviceId"/> stood in for a code at <paramref name="now"/>.</summary>
-    Task MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct);
+    /// <summary>
+    /// Records that device <paramref name="deviceId"/> stood in for a code at <paramref name="now"/>, and
+    /// returns whether it is still stored: false when a removal came first.
+    /// </summary>
+    Task<bool> MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct);
 
     /// <summary>The subject's devices, most recently trusted first.</summary>
     Task<IReadOnlyList<TrustedDeviceRecord>> ListAsync(Guid subjectId, CancellationToken ct);

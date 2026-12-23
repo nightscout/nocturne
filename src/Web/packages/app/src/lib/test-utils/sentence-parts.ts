@@ -39,7 +39,7 @@ interface Scope {
   properties: string[];
 }
 
-interface AstNode {
+export interface AstNode {
   type: string;
   start: number;
   end: number;
@@ -187,14 +187,14 @@ export function sentencePartFinder(read: ReadSource, sourceRoot: string) {
   };
 }
 
-function textOf(node: ts.StringLiteralLike | ts.TemplateExpression): string {
+export function textOf(node: ts.StringLiteralLike | ts.TemplateExpression): string {
   return ts.isTemplateExpression(node)
     ? node.head.text + node.templateSpans.map((span) => `{0}${span.literal.text}`).join("")
     : node.text;
 }
 
 /** Whether a wuchale comment before the text, or before code that holds it, settles its extraction. */
-function isMarked(text: ts.Node, file: ts.SourceFile): boolean {
+export function isMarked(text: ts.Node, file: ts.SourceFile): boolean {
   for (let node = text; node && !ts.isSourceFile(node); node = node.parent) {
     const comments = directives(node, file);
     if (comments.includes("@wc-ignore") || comments.includes("@wc-include")) return true;
@@ -279,6 +279,13 @@ function declarationsOf(module: Module, name: ts.Identifier): Declared[] {
   return declared.filter(({ container }) => ts.isSourceFile(container));
 }
 
+/** The code of an expression tag, with a comment that stands before the expression. */
+export function tagCode(source: string, tag: AstNode): CodeRoot {
+  const start = tag.start + 1;
+  const { node, file, at } = parseTemplateCode(source.slice(start, tag.end - 1));
+  return { node, file, origin: start - at };
+}
+
 /** The expressions of the markup that sit in text, and those of attributes that hold text too. */
 function sentenceExpressions(source: string): CodeRoot[] {
   const found: CodeRoot[] = [];
@@ -298,9 +305,7 @@ function sentenceExpressions(source: string): CodeRoot[] {
     }
     if (node.type === "ExpressionTag") {
       if (!inText) return;
-      const { start, end } = node.expression as AstNode;
-      const { node: code, file, at } = parseTemplateCode(source.slice(start, end));
-      found.push({ node: code, file, origin: start - at });
+      found.push(tagCode(source, node));
       return;
     }
     Object.values(node).forEach((each) => visit(each, inText));

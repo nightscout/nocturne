@@ -43,9 +43,14 @@ internal sealed class MyLifeStateSpanMapper
     ///     context from a wider event set (e.g. for cross-month consolidation) while only iterating
     ///     a subset for output.
     /// </summary>
+    /// <param name="withoutRate">
+    ///     Takes the basal rate and basal amount events whose number could not be read. A temp basal program
+    ///     can name a percentage alone, so one with no rate is not among them.
+    /// </param>
     internal static IEnumerable<TempBasal> MapTempBasals(
         IReadOnlyList<MyLifeEvent> events,
-        MyLifeContext context
+        MyLifeContext context,
+        ICollection<MyLifeEvent>? withoutRate = null
     )
     {
         // When BasalRate (17) events exist, skip Basal (22) events to avoid
@@ -70,16 +75,36 @@ internal sealed class MyLifeStateSpanMapper
                 if (!handler.CanHandleStateSpan(ev))
                     continue;
 
-                tempBasals.AddRange(handler.HandleStateSpan(ev, context));
+                var mapped = handler.HandleStateSpan(ev, context).ToList();
+                if (ev.EventTypeId != MyLifeEventType.TempBasal && mapped.Any(t => t.Rate is null))
+                    withoutRate?.Add(ev);
+
+                tempBasals.AddRange(mapped);
                 break;
             }
         }
+
+        RemoveUnknownsAtAKnownStart(tempBasals);
 
         // Post-process to set EndTimestamp on consecutive TempBasal records
         CalculateTempBasalEndTimes(tempBasals);
 
         // Return sorted by StartTimestamp for consistent ordering
         return tempBasals.OrderBy(t => t.StartTimestamp);
+    }
+
+    /// <summary>
+    ///     Removes the open records with no rate that start with a known one. Such a record says nothing of its
+    ///     own, and stored it would take the time of the known one. One that starts later is kept, and ends an open one.
+    /// </summary>
+    private static void RemoveUnknownsAtAKnownStart(List<TempBasal> tempBasals)
+    {
+        var knownStarts = tempBasals
+            .Where(t => t.Rate is not null && (t.EndTimestamp is not { } end || end > t.StartTimestamp))
+            .Select(t => t.StartTimestamp)
+            .ToHashSet();
+
+        tempBasals.RemoveAll(t => t is { Rate: null, EndTimestamp: null } && knownStarts.Contains(t.StartTimestamp));
     }
 
     /// <summary>
