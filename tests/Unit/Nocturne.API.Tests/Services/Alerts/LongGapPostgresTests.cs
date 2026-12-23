@@ -80,6 +80,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime since, CancellationToken _) => Readings.Where(r => r.Timestamp >= since).ToList());
+            canonical.LooksBackOver(() => Readings);
             canonical
                 .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Readings.MaxBy(r => r.Timestamp));

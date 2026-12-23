@@ -114,6 +114,31 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
         LatestSource = ReadingSource.Of(newest),
     };
 
+    /// <summary>
+    /// The base context every alert path starts from: <see cref="ContextFor"/> a reading with a value,
+    /// <see cref="ContextForValueless"/> one without, and otherwise no glucose value with the time of the
+    /// last signal, so a stale value is never presented as a current one.
+    /// </summary>
+    /// <param name="trendOf">Reads a reading's trend; asked only for a reading whose value the context carries.</param>
+    /// <param name="freshAt">
+    /// The instant at which the value must be <see cref="AlertReadings.Fresh"/>, for a context that says
+    /// what the glucose is now; null for one whose glucose leaves the engine ages itself.
+    /// </param>
+    internal static async Task<SensorContext> ContextOfAsync(
+        UsableReading last, Func<SensorGlucose, Task<ReadingTrend>> trendOf, DateTime? freshAt = null) => last switch
+    {
+        { Valueless: var (newest, back) } => ContextForValueless(newest, back),
+        { Reading: { } usable } when freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null =>
+            ContextFor(usable, await trendOf(usable)),
+        _ => new SensorContext
+        {
+            LatestValue = null,
+            LatestTimestamp = last.At,
+            TrendRate = null,
+            LastReadingAt = last.At,
+        },
+    };
+
     /// <inheritdoc />
     public async Task<bool> EvaluateAsync(
         MovedFacts moved, ReadingReport report = ReadingReport.Here, CancellationToken ct = default)
@@ -169,9 +194,9 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
                     : enabled.Where(rule => moved.Rules.Contains(rule.Id) || (selecting.Count > 0 && ReadsAny(rule, selecting))).ToList();
                 if (selected.Count > 0)
                 {
-                    var context = AlertReadings.HasValue(latest)
-                        ? ContextFor(latest, await ReadingTrend.ForAsync(latest, _canonicalGlucose, ct))
-                        : ContextForValueless(latest, await AlertReadings.LookBackAsync(_canonicalGlucose, latest, ct));
+                    var context = await ContextOfAsync(
+                        await AlertReadings.UsableAsync(_canonicalGlucose, latest, lastSignalAt: null, ct),
+                        reading => ReadingTrend.ForAsync(reading, _canonicalGlucose, ct));
                     outcome = await _alertOrchestrator.EvaluateRulesAsync(
                         selected, enabled.Select(r => r.Id).ToHashSet(), context, readAt, ct);
                 }

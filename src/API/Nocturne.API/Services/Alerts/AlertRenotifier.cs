@@ -50,23 +50,11 @@ internal sealed class AlertRenotifier(
     {
         var tenantId = tenantAccessor.TenantId;
 
-        // Same freshness bar as the sweep's snooze context: a stale value would describe a patient
-        // who may have moved on, so the re-notification carries no reading instead.
         var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now, ct)).Selected;
-        var fresh = latest is not null && AlertReadings.HasValue(latest)
-                    && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
-            ? latest
-            : null;
-        var trend = fresh is null ? default : await ReadingTrend.ForAsync(fresh, canonicalGlucose, ct);
-        var baseContext = new SensorContext
-        {
-            LatestValue = fresh?.Mgdl.ToDecimal(),
-            LatestTimestamp = fresh?.Timestamp,
-            TrendRate = trend.Rate,
-            TrendBucket = trend.Bucket,
-            LastReadingAt = latest?.Timestamp,
-            LatestSource = fresh is null ? null : ReadingSource.Of(fresh),
-        };
+        var baseContext = await CanonicalAlertEvaluator.ContextOfAsync(
+            await AlertReadings.UsableAsync(canonicalGlucose, latest, lastSignalAt: null, ct),
+            reading => ReadingTrend.ForAsync(reading, canonicalGlucose, ct),
+            freshAt: now);
 
         // The enricher is only consulted for the active DND scopes. If the store cannot be read the
         // alert is delivered: missing a still-standing alert is the worse error.

@@ -81,6 +81,9 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public IReadOnlySet<DndScope> Dnd = new HashSet<DndScope>();
         public IReadOnlyList<SensorGlucose> Recent = [];
 
+        /// <summary>The base contexts the enricher was given, in order.</summary>
+        public readonly ConcurrentQueue<SensorContext> Enriched = new();
+
         public AlertRepository Repository() => new(new SuppliedContextFactory(Context));
 
         /// <summary>A repository that runs a hook at a chosen step, to interleave two processes.</summary>
@@ -139,6 +142,10 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Recent);
+            canonical
+                .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Recent.MaxBy(r => r.Timestamp));
+            canonical.LooksBackOver(() => Recent);
 
             var root = new ServiceCollection()
                 .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
@@ -178,7 +185,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var enricher = new Mock<ISensorContextEnricher>();
             enricher
                 .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => c with { ActiveDndScopes = Dnd });
+                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
+                {
+                    Enriched.Enqueue(c);
+                    return c with { ActiveDndScopes = Dnd };
+                });
             return enricher.Object;
         }
 
@@ -784,6 +795,33 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.InstancesAsync(excursion)).Should().ContainSingle();
         (await tenant.DeliveriesAsync(excursion)).Should().ContainSingle().Which.Status.Should().Be("delivered");
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A late dispatch says what the glucose is now: a fresh value, or with a newest reading that has none
+    /// the sensor's no-value state, not the value from before it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_owed_dispatch_is_built_from_the_newest_reading_with_a_value_or_not(bool valueless)
+    {
+        var tenant = await SeedAsync();
+        await tenant.OpenAsync();
+        var now = AfterLease.UtcDateTime;
+        tenant.Recent = new (double MinutesAgo, double Mgdl)[] { (1, valueless ? 0 : 48), (4, valueless ? 0 : 50), (7, 52) }
+            .Select(r => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = now.AddMinutes(-r.MinutesAgo), Mgdl = r.Mgdl })
+            .ToList();
+        tenant.Time.SetUtcNow(AfterLease);
+
+        await tenant.SweepAsync(tenant.Process(), AfterLease);
+
+        tenant.Payloads.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { GlucoseValue = valueless ? (decimal?)null : 48m, ReadingTimestamp = now.AddMinutes(-1) });
+        var context = tenant.Enriched.First();
+        context.SensorState.Should().Be(
+            valueless ? new SensorStateSnapshot(SensorState.NoValue, now.AddMinutes(-4)) : null);
+        context.LastReadingAt.Should().Be(now.AddMinutes(valueless ? -7 : -1));
     }
 
     [Fact]

@@ -277,14 +277,12 @@ public class CanonicalAlertEvaluatorTests
     public async Task EvaluateAsync_EvaluatesAReadingWithNoValueAsTheNoValueState()
     {
         LatestIs(Latest(Reading, mgdl: 0));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                Latest(Reading.AddMinutes(-15), mgdl: 90),
-                Latest(Reading.AddMinutes(-10), mgdl: 0),
-                Latest(Reading.AddMinutes(-5), mgdl: 0),
-                Latest(Reading, mgdl: 0),
-            ]);
+        _canonical.LooksBackOver(() => [
+            Latest(Reading.AddMinutes(-15), mgdl: 90),
+            Latest(Reading.AddMinutes(-10), mgdl: 0),
+            Latest(Reading.AddMinutes(-5), mgdl: 0),
+            Latest(Reading, mgdl: 0),
+        ]);
         SensorContext? seen = null;
         _orchestrator
             .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -311,14 +309,12 @@ public class CanonicalAlertEvaluatorTests
     {
         static SensorGlucose Invalid(DateTime at) => Latest(at, mgdl: 40, quality: SensorGlucoseQuality.Invalid);
         LatestIs(Invalid(Reading));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
-                Invalid(Reading.AddMinutes(-10)),
-                Invalid(Reading.AddMinutes(-5)),
-                Invalid(Reading),
-            ]);
+        _canonical.LooksBackOver(() => [
+            Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
+            Invalid(Reading.AddMinutes(-10)),
+            Invalid(Reading.AddMinutes(-5)),
+            Invalid(Reading),
+        ]);
         SensorContext? seen = null;
         _orchestrator
             .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -647,9 +643,7 @@ public class CanonicalAlertEvaluatorTests
     public async Task EvaluateAsync_BehindAReadingWithNoValueAPumpWriteEvaluatesItsRules()
     {
         LatestIs(Latest(Reading, mgdl: 0));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Latest(Reading, mgdl: 0)]);
+        _canonical.LooksBackOver(() => [Latest(Reading, mgdl: 0)]);
         RulesAre(ReservoirRule);
 
         await Evaluator(Tenant).EvaluateAsync(Moved(ContextFactWrites.Pump));

@@ -127,6 +127,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
                 .Setup(c => c.GetLatestAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime notAfter, CancellationToken _) =>
                     Readings.Where(r => r.Timestamp <= notAfter).MaxBy(r => r.Timestamp));
+            Canonical.LooksBackOver(() => Readings);
             Canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime since, CancellationToken _) =>

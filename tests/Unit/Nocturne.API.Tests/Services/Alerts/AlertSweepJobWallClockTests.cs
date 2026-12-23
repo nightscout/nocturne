@@ -189,25 +189,36 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1);
     }
 
+    /// <summary>
+    /// A connector backfills a reading with a value behind an unchanged newest one: the next run reads it,
+    /// so the signal is not lost as long as it was.
+    /// </summary>
     [NativeFact]
-    public async Task The_lookback_for_a_usable_reading_runs_once_per_newest_reading()
+    public async Task A_usable_reading_backfilled_behind_the_newest_one_is_read_by_the_next_run()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(12), Mgdl = 0 });
+        await fixture.SweepAt(T0.AddMinutes(13));
+
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), Mgdl = 115 });
+        await fixture.SweepAt(T0.AddMinutes(16));
+
+        fixture.InstancesCreated.Should().Be(0, "the last reading with a value is six minutes old");
+    }
+
+    [NativeFact]
+    public async Task A_run_looks_back_for_a_usable_reading_once()
     {
         var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(5), Mgdl = 0 });
-        fixture.LastReadingAt = T0.AddMinutes(5);
+        fixture.AutoResolving.Add(new AutoResolveExcursionSnapshot(Guid.NewGuid(), Tenant, fixture.Rules[0]));
 
         await fixture.SweepAt(T0.AddMinutes(6));
-        await fixture.SweepAt(T0.AddMinutes(6.5));
-        await fixture.SweepAt(T0.AddMinutes(7));
-        fixture.Canonical.Verify(
-            c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
 
-        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), Mgdl = 0 });
-        await fixture.SweepAt(T0.AddMinutes(15.5));
         fixture.Canonical.Verify(
-            c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
-        fixture.InstancesCreated.Should().Be(1, "the last usable reading is still the one at T0");
+            c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -1314,10 +1325,7 @@ public class AlertSweepJobWallClockTests
                     Readings.Where(r => r.Timestamp <= notAfter).MaxBy(r => r.Timestamp) is { } bounded
                         ? Stored(bounded)
                         : null);
-            canonical
-                .Setup(x => x.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((DateTime since, CancellationToken _) =>
-                    Readings.Where(r => r.Timestamp >= since).OrderByDescending(r => r.Timestamp).Select(Stored).ToList());
+            canonical.LooksBackOver(() => Readings.Select(Stored));
             canonical
                 .Setup(x => x.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((SensorGlucose reading, DateTime since, CancellationToken _) => Readings

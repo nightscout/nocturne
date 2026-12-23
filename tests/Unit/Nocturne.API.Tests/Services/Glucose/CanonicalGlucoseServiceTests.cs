@@ -70,6 +70,25 @@ public class CanonicalGlucoseServiceTests
             It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(false, null, GlucoseStreams.CanonicalExcludingEphemeral)]
+    [InlineData(true, DataSources.DemoService, GlucoseStreams.Canonical)]
+    public async Task TheLookBackReads_AreOfOneReadingUnderTheSameSelection(bool demoMode, string? source, GlucoseStreams streams)
+    {
+        var (since, notAfter) = (Now.AddHours(-24), Now);
+        var (usable, first) = (Reading(30), Reading(25, mgdl: 0));
+        _sgRepo.Setup(r => r.GetLatestUsableAsync(since, notAfter, source, streams, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(usable);
+        _sgRepo.Setup(r => r.GetAsync(
+                usable.Timestamp, notAfter, null, source, 1, 0, false, usable.Timestamp, usable.Id,
+                It.IsAny<CancellationToken>(), null, streams))
+            .ReturnsAsync([first]);
+        var sut = CreateSut(demoMode);
+
+        (await sut.GetLatestUsableAsync(since, notAfter)).Should().BeSameAs(usable);
+        (await sut.GetEarliestAsync(usable.Timestamp, notAfter, after: usable)).Should().BeSameAs(first);
+    }
+
     [Fact]
     public async Task GetLatestTrustedAsync_IgnoresAReadingDatedHoursAhead_AndKeepsOneInsideTheSkew()
     {
