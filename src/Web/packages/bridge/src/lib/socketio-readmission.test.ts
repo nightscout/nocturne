@@ -299,7 +299,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
-  it('keeps a /storage collection whose new token the API could not answer for yet, then follows that token', async () => {
+  it('holds a /storage collection on its proven token until the API grants the new one', async () => {
     const ok = { ok: true, status: 200 };
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal('fetch', fetchMock);
@@ -310,10 +310,18 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     await server.handleStorageSubscribe(socket as never, { accessToken: 'new', collections: ['entries'] });
     expect(socket.leave).not.toHaveBeenCalled();
 
-    fetchMock.mockImplementation(byToken({ old: ok, new: refused }));
+    fetchMock.mockImplementation(byToken({ old: refused, new: failing }));
     await server.readmit(socket as never);
-
     expect(socket.leave.mock.calls).toEqual([['storage:rhys:entries']]);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+
+    fetchMock.mockImplementation(byToken({ new: ok }));
+    socket.join.mockClear();
+    await server.readmit(socket as never);
+    expect(socket.join.mock.calls).toEqual([['storage:rhys:entries']]);
+
+    fetchMock.mockResolvedValue(refused);
+    await server.readmit(socket as never);
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
@@ -404,6 +412,42 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['/storage', 'handleStorageSubscribe', { ok: true, status: 200 }],
+    ['/alarm', 'handleAlarmSubscribe', admission({ tenantRelay: true })],
+  ] as const)('refuses a %s token that no header can carry, on a first subscribe and a later one', async (_nsp, subscribe, ok) => {
+    const fetchMock = vi.fn().mockImplementation((_url: URL, init: { headers: Record<string, string> }) => {
+      new Headers(init.headers);
+      return Promise.resolve(ok);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+
+    for (const earlier of [[], ['good']]) {
+      for (const unsendable of ['\u20ac', 'a\nb']) {
+        const socket = admittedSocket();
+        const ack = vi.fn();
+        for (const accessToken of earlier) await server[subscribe](socket as never, { accessToken, collections: ['entries'] });
+        await server[subscribe](socket as never, { accessToken: unsendable, collections: ['entries'] }, ack);
+        expect(ack).toHaveBeenCalledWith({ success: false, message: 'Missing or bad accessToken' });
+        expect(socket.disconnect).toHaveBeenCalledWith(true);
+      }
+    }
+  });
+
+  it('lets no slow replay of the sounding alarm hold up a later subscribe', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true })));
+    const server = makeServer();
+    server.currentAlarm = () => new Promise(() => {});
+    const socket = admittedSocket();
+    void server.handleAlarmSubscribe(socket as never, { accessToken: 'one' });
+
+    const ack = vi.fn();
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'two' }, ack);
+
+    expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms' });
+  });
+
   it('drops a subscribe that waited behind a refused one', async () => {
     const fetchMock = vi.fn().mockResolvedValue(refused);
     vi.stubGlobal('fetch', fetchMock);
@@ -416,7 +460,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps an /alarm socket that subscribes again while the API gives no answer, then follows its new token', async () => {
+  it('keeps an /alarm socket that subscribes again while the API gives no answer, on the credential it is proven on', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true }));
     vi.stubGlobal('fetch', fetchMock);
@@ -430,9 +474,19 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms' });
     expect(socket.disconnect).not.toHaveBeenCalled();
 
-    fetchMock.mockImplementation(byToken({ old: admission({ tenantRelay: true }), new: refused }));
+    server.currentAlarm = vi.fn().mockResolvedValue({ event: 'alarm', alarm: { level: 1 } });
+    fetchMock.mockImplementation(byToken({ old: refused, new: failing }));
     await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
-    expect(socket.disconnect).toHaveBeenCalledWith(true);
+    expect(socket.leave).toHaveBeenLastCalledWith('alarm:rhys');
+    expect(socket.data.mayAck).toBe(false);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+
+    socket.join.mockClear();
+    fetchMock.mockImplementation(byToken({ new: admission({ tenantRelay: true, mayAck: true }) }));
+    await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
+    expect(socket.join).toHaveBeenCalledWith('alarm:rhys');
+    expect(socket.data.mayAck).toBe(true);
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith('alarm', { level: 1 });
   });
 
   it('re-checks an /alarm socket on the credential that admitted it, not the first it presented', async () => {
