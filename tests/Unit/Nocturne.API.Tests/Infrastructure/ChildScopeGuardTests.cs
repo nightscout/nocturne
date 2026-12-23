@@ -183,9 +183,10 @@ public class ChildScopeGuardTests
         found.Members.Order(StringComparer.Ordinal).Should().Equal(expected is null ? [] : expected.Split(',').Select(member => $"src/X.cs: {member}"));
     }
 
-    [Fact]
-    public void ANameTheScanCannotBindIsReported() =>
-        FoundIn("class C { object M(Missing m) => m.CreateScope(); }").Unbound.Should().ContainSingle();
+    [Theory]
+    [InlineData("class C { object M(Missing m) => m.CreateScope(); }")]
+    [InlineData("class C { object M(IServiceProvider p) => Missing.Open(p, null, \"a\"); }")]
+    public void ANameTheScanCannotBindIsReported(string source) => FoundIn(source).Unbound.Should().ContainSingle();
 
     private static MemberUses FoundIn(string source)
     {
@@ -243,7 +244,7 @@ public class ChildScopeGuardTests
             foreach (var name in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
             {
                 var symbol = model.BoundLoosely(name);
-                if (openers && symbol is null && RawScopeMethods.Contains(name.Identifier.ValueText))
+                if (openers && symbol is null && !SymbolMatching.IsUnreferenced(tree))
                     yield return new Opening(name, Bound: false);
                 else if (symbol is not null && (openers ? OpensAScope(symbol) : helpers.Contains(symbol.OriginalDefinition)))
                     yield return new Opening(name, Bound: true);

@@ -155,6 +155,8 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RotateRefreshTokenAsync"] = Rotation,
             [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.AddAsync"] =
                 "the one place a row is added, for CreateAsync and TryRotateAsync",
+            [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.ToRecord"] =
+                "reads only: the record of a stored row, for the store's readers",
         },
         RefreshRowWrites);
 
