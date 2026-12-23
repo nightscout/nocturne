@@ -1909,7 +1909,9 @@ class SocketIOServer {
   private async replayCurrentAlarm(socket: BridgeSocket, tenantSlug: string): Promise<void> {
     try {
       const current = await this.currentAlarm(tenantSlug);
-      if (current) socket.emit(current.event, current.alarm);
+      // A re-check may have taken the socket out of the alarm room while the API was asked.
+      const { readmission } = socket.data;
+      if (current && readmission?.kind === 'alarm' && readmission.credential) socket.emit(current.event, current.alarm);
     } catch (error) {
       logger.error(`Failed to replay the sounding alarm to /alarm client ${socket.id}:`, error);
     }

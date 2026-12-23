@@ -435,6 +435,41 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     }
   });
 
+  it('still waits for a new /alarm credential after a re-check that only the old one passed', async () => {
+    const ok = admission({ tenantRelay: true });
+    const fetchMock = vi.fn().mockResolvedValue(ok);
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'old' });
+    fetchMock.mockImplementation(byToken({ old: ok, new: failing }));
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'new' });
+    await server.readmit(socket as never);
+
+    fetchMock.mockImplementation(byToken({ old: refused, new: ok }));
+    await server.readmit(socket as never);
+
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('replays no alarm to a socket that lost the alarm room meanwhile', async () => {
+    let answer: (alarm: { event: 'alarm'; alarm: unknown }) => void = () => {};
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    server.currentAlarm = () => new Promise((resolve) => { answer = resolve; });
+    const socket = admittedSocket();
+    const subscribing = server.handleAlarmSubscribe(socket as never, { accessToken: 'tok' });
+    await vi.waitFor(() => expect(socket.join).toHaveBeenCalled());
+    fetchMock.mockResolvedValue(refused);
+    await server.readmit(socket as never);
+    answer({ event: 'alarm', alarm: { level: 1 } });
+    await subscribing;
+
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
   it('lets no slow replay of the sounding alarm hold up a later subscribe', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true })));
     const server = makeServer();
