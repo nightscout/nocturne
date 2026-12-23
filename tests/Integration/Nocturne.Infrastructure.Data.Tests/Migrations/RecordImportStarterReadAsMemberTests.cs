@@ -43,8 +43,14 @@ public sealed class RecordImportStarterReadAsMemberTests(RecordImportStarterRead
             {
                 var run = new MigrationRunEntity
                 {
-                    Id = Guid.CreateVersion7(), SourceId = source.Id, TenantId = tenant, CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow,
-                    CompletedAt = completedAt, State = completedAt is null ? "Running" : "Completed", StartedBySubjectId = starter,
+                    Id = Guid.CreateVersion7(),
+                    SourceId = source.Id,
+                    TenantId = tenant,
+                    CreatedAt = DateTime.UtcNow,
+                    StartedAt = DateTime.UtcNow,
+                    CompletedAt = completedAt,
+                    State = completedAt is null ? "Running" : "Completed",
+                    StartedBySubjectId = starter,
                 };
                 db.MigrationRuns.Add(run);
                 return run.Id;
@@ -59,7 +65,10 @@ public sealed class RecordImportStarterReadAsMemberTests(RecordImportStarterRead
         (await check.MigrationRuns.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.StarterReadAsMember))
             .Should().BeEquivalentTo(new Dictionary<Guid, bool>
             {
-                [live] = true, [ended] = false, [byStranger] = false, [byNobody] = false,
+                [live] = true,
+                [ended] = false,
+                [byStranger] = false,
+                [byNobody] = false,
             });
     }
 }

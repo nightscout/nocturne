@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -107,13 +108,16 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         change.Hidden.Should().Equal(id);
     }
 
-    /// <summary>Moves the span to another category on another connection once, just before the write is saved.</summary>
-    private sealed class MoveBeforeSave(Func<Task> move) : SaveChangesInterceptor
+    /// <summary>
+    /// Moves the span on another connection once, when the write has read it and opens its transaction.
+    /// </summary>
+    private sealed class MoveBeforeTransaction(Func<Task> move) : DbTransactionInterceptor
     {
         private bool _moved;
 
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
         {
             if (!_moved)
             {
@@ -125,14 +129,24 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         }
     }
 
+    /// <param name="moves">Whether the write moves the span, so that it settles its neighbours.</param>
+    /// <param name="claims">Whether the span names no source, so that the write takes its category too.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_span_moved_to_a_category_its_writer_may_not_write_while_the_write_ran_is_left_alone(bool moves)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_span_moved_to_a_category_its_writer_may_not_write_while_the_write_ran_is_left_alone(bool moves, bool claims)
     {
         var (tenant, id) = await SeedCutOverrideAsync();
+        if (claims)
+        {
+            await using var seed = Context(tenant);
+            await seed.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Source, (string?)null));
+        }
+
         await using var moving = Context(tenant);
-        var move = new MoveBeforeSave(() => moving.StateSpans.Where(s => s.Id == id)
+        var move = new MoveBeforeTransaction(() => moving.StateSpans.Where(s => s.Id == id)
             .ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion))));
         var repository = new StateSpanRepository(
             new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [move])),
@@ -142,10 +156,14 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var write = () => repository.UpsertStateSpanAsync(
             new StateSpan
             {
-                OriginalId = "jogging", Source = "connector", Category = StateSpanCategory.Override, State = "Other",
-                StartTimestamp = start, EndTimestamp = Start.AddSeconds(1),
+                OriginalId = "jogging",
+                Source = "connector",
+                Category = StateSpanCategory.Exercise,
+                State = "Other",
+                StartTimestamp = start,
+                EndTimestamp = Start.AddSeconds(1),
             },
-            new HashSet<StateSpanCategory> { StateSpanCategory.Override }, WriteOrigin.Live);
+            new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise }, WriteOrigin.Live);
 
         (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
             .Which.Category.Should().Be(StateSpanCategory.DataExclusion);

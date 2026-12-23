@@ -907,10 +907,9 @@ public class StateSpanRepository : IStateSpanRepository
 
         async Task<int> WriteAsync(CancellationToken token)
         {
-            var rows = await db.SaveChangesAsync(token);
             if (writable is not null)
-                await RequireStillWritableAsync(db, notDeleted, writable, token);
-            return rows;
+                await LockWritableAsync(db, notDeleted, writable, token);
+            return await db.SaveChangesAsync(token);
         }
 
         void RefuseMovedIntoWindow()
@@ -1042,26 +1041,31 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// Refuses, inside the transaction that wrote <paramref name="rows"/>, when one is stored in a category outside
-    /// <paramref name="writable"/>. The write holds the row's lock by now, so this sees a move to another category that
-    /// committed after the rows were read, and none can follow before the commit.
+    /// Locks <paramref name="rows"/> to the commit, as the save is about to, and refuses when one is stored by now in a
+    /// category outside <paramref name="writable"/>. Read before the save, since the save may write the category too.
     /// </summary>
-    private static async Task RequireStillWritableAsync(
+    private static Task LockWritableAsync(
         NocturneDbContext db, IReadOnlyCollection<StateSpanEntity> rows, IReadOnlySet<StateSpanCategory> writable,
         CancellationToken ct)
     {
         if (rows.Count == 0)
-            return;
+            return Task.CompletedTask;
 
         Guid[] ids = [.. rows.Select(r => r.Id)];
-        // The write may have moved a row to before a clamped writer's window, where a read under the clamp misses it.
-        var stored = await db.WriteWithHistoryClampLiftedAsync(
-            token => db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token), ct);
-        foreach (var category in stored.Select(CategoryOf))
+        // Another writer may have moved a row to before a clamped writer's window, where a read under the clamp misses it.
+        return db.WriteWithHistoryClampLiftedAsync(async token =>
         {
-            if (!writable.Contains(category))
-                throw new StateSpanCategoryRefusedException(category);
-        }
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM state_spans WHERE id = ANY({ids}) ORDER BY id FOR NO KEY UPDATE", token);
+            foreach (var row in await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token))
+            {
+                if (CategoryOf(row) is var stored && !writable.Contains(stored))
+                    throw new StateSpanCategoryRefusedException(stored);
+            }
+
+            return true;
+        }, ct);
     }
 
     /// <summary>
