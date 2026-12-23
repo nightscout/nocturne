@@ -227,19 +227,52 @@ describe("eHbA1c answers sent with the document", () => {
     expect(asked.mock.calls).toEqual([["labs"]]);
   });
 
-  it("are asked for where the server could not read them", async () => {
+  it.each([
+    [
+      "getEHbA1cTimelines",
+      [
+        ["timeline", { year: 2025 }],
+        ["timeline", { year: 2024 }],
+      ],
+    ],
+    ["getLabResults", [["labs"]]],
+    ["getAvailableYears", [["years"]]],
+  ])("are asked for where the server could not read %s", async (failed, expected) => {
     send({
       getAvailableYears: { years: [2025, 2024] },
       getLabResults: labResults,
-      getEHbA1cTimelines: null,
+      getEHbA1cTimelines: [timeline],
+      [failed]: null,
     });
     await render(EHbA1cPage, {});
 
     await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
-    expect(asked.mock.calls).toEqual([
-      ["timeline", { year: 2025 }],
-      ["timeline", { year: 2024 }],
-    ]);
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+    expect(asked.mock.calls).toEqual(expected);
+  });
+
+  it("do not replace a lab result added before they came", async () => {
+    let arrive: (results: typeof labResults) => void = () => {};
+    send({
+      getAvailableYears: { years: [2025] },
+      getLabResults: new Promise<typeof labResults>((resolve) => (arrive = resolve)),
+      getEHbA1cTimelines: [timeline],
+    });
+    await render(EHbA1cPage, {});
+    await page.getByLabelText("Date of blood draw").fill("2025-01-04");
+    await page.getByLabelText("Result (%)").fill("6.8");
+    await page.getByRole("button", { name: "Add lab result" }).click();
+    await expect.poll(() => asked.mock.calls).toEqual([["labs"]]);
+    await expect.element(page.getByLabelText("Date of blood draw")).toHaveValue("");
+
+    arrive(labResults.slice(0, 1));
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
   });
 });
 

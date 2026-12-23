@@ -256,6 +256,14 @@ describe("the reads a page opens with", () => {
     expect(reads.overviews.getAvailableYears).toHaveBeenCalledOnce();
   });
 
+  it("do not hold the eHbA1c's document until the years are known", async () => {
+    reads.overviews.getAvailableYears.mockReturnValueOnce(new Promise(() => {}));
+
+    const opening = await open("/(authenticated)/reports/ehba1c");
+
+    expect(opening?.answers[openingKey("getEHbA1cTimelines")]).toBeInstanceOf(Promise);
+  });
+
   it("are null for the eHbA1c when the years cannot be read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     reads.overviews.getAvailableYears.mockRejectedValueOnce(new Error("down"));

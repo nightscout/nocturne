@@ -216,14 +216,21 @@
     return years ?? fresh(getAvailableYears());
   }
 
-  async function readLabResults(): Promise<LabHbA1cResult[]> {
-    const results = await sent.take<LabHbA1cResult[]>("getLabResults");
-    return results ?? fresh(labResultsApi.getAll());
+  let labResultsReread = false;
+
+  async function readLabResults() {
+    const results =
+      (await sent.take<LabHbA1cResult[]>("getLabResults")) ?? (await fresh(labResultsApi.getAll()));
+    // The form works while the page loads, and this list can be older than what it saved.
+    if (!labResultsReread) labResults = results ?? [];
   }
 
-  async function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
-    const arrived = await sent.take<EHbA1cTimelineResponse[]>("getEHbA1cTimelines");
-    if (arrived) return arrived;
+  async function rereadLabResults() {
+    labResultsReread = true;
+    labResults = (await fresh(labResultsApi.getAll())) ?? [];
+  }
+
+  function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
     return Promise.all(
       (years?.length ? years : [new Date().getFullYear()]).map((year) =>
         fresh(getEHbA1cTimeline({ year }))
@@ -235,12 +242,12 @@
     loading = true;
     error = null;
     try {
-      const [{ years, timeZoneUnavailableReason }, results] = await Promise.all([
+      const [{ years, timeZoneUnavailableReason }, sentTimelines] = await Promise.all([
         readYears(),
+        sent.take<EHbA1cTimelineResponse[]>("getEHbA1cTimelines"),
         readLabResults(),
       ]);
-      labResults = results ?? [];
-      timelines = await readTimelines(years);
+      timelines = sentTimelines ?? (await readTimelines(years));
       references = timelines[0]?.a1cReferences;
       timeZoneReason =
         timeZoneUnavailableReason ??
@@ -362,7 +369,7 @@
         unit: a1cUnits.current,
         note: newLabNote || undefined,
       });
-      labResults = (await fresh(labResultsApi.getAll())) ?? [];
+      await rereadLabResults();
       newLabDate = "";
       newLabValue = "";
       newLabNote = "";
@@ -379,7 +386,7 @@
     if (!target?.id) return;
     try {
       await labResultsApi.remove(target.id);
-      labResults = (await fresh(labResultsApi.getAll())) ?? [];
+      await rereadLabResults();
     } catch (err) {
       labResultError = describeSubmitError(err, "Failed to delete lab result");
     }
