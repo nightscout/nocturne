@@ -14,6 +14,12 @@ public static class UnreadDoseFields
         | (treatment.Carbs is null && Given(document, "carbs") is not null ? UnreadDoses.Carbs : UnreadDoses.None)
         | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
 
+    /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>
+    public static bool LacksSentRate(JsonElement document, Treatment treatment) =>
+        TreatmentTypes.IsTempBasal(treatment.EventType) && treatment.Rate is null && treatment.Percent is null
+        && (Given(document, "absolute") is not null || Given(document, "percent") is not null
+            || (treatment.Insulin is null && Given(document, "insulin") is not null));
+
     /// <summary>
     ///     A temp basal is stored by its rate, or its percent of the scheduled one, so it loses insulin only when it
     ///     has neither.

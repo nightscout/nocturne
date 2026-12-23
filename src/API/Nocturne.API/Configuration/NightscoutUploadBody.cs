@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Infrastructure.Data;
@@ -73,8 +74,22 @@ public static class NightscoutUploadBody
         var options = OptionsFor(type) ?? throw new NotSupportedException(type.Name);
         var read = document.Deserialize(type, options.JsonSerializerOptions);
         if (read is Treatment treatment)
-            treatment.UnreadDoses = UnreadDoseFields.Of(document, treatment);
+            MarkUnreadDoses(document, treatment);
         return read;
+    }
+
+    /// <summary>
+    /// Marks the doses of a treatment that cannot be read. A temp basal is marked on its rate alone
+    /// (<see cref="Treatment.RateIsUnread"/>), as its duration marks itself: <see cref="UnreadDoses.Rate"/> would keep the
+    /// stored one whole, and lose the field beside it that can be read.
+    /// </summary>
+    private static void MarkUnreadDoses(JsonElement document, Treatment treatment)
+    {
+        if (UnreadDoseFields.LacksSentRate(document, treatment))
+            treatment.Rate = double.NaN;
+
+        var unread = UnreadDoseFields.Of(document, treatment);
+        treatment.UnreadDoses = TreatmentTypes.IsTempBasal(treatment.EventType) ? unread & UnreadDoses.Carbs : unread;
     }
 
     /// <summary>
@@ -147,7 +162,8 @@ public static class NightscoutUploadBody
             var type when type == typeof(string) => new FlexibleStringConverter(),
             var type when type == typeof(double?) => new FlexibleNullableDoubleConverter(),
             var type when type == typeof(int?) => new FlexibleNullableIntConverter(),
-            var type when type == typeof(int) => new WholeNumberConverter(),
+            var type when type == typeof(int) => new RequiredConverter<int>(new FlexibleNullableIntConverter()),
+            var type when type == typeof(double) => new RequiredConverter<double>(new FlexibleNullableDoubleConverter()),
             var type when type == typeof(long?) => new FlexibleNullableLongConverter(),
             var type when type == typeof(long) => new FlexibleLongConverter(),
             var type when type == typeof(bool?) => new FlexibleBooleanJsonConverter(),
@@ -232,16 +248,14 @@ public static class NightscoutUploadBody
             throw new NotSupportedException("These options read uploads only.");
     }
 
-    /// <summary>Reads a whole number in the forms <see cref="FlexibleNullableIntConverter"/> does, and refuses any other.</summary>
-    private sealed class WholeNumberConverter : JsonConverter<int>
+    /// <summary>Reads the forms <paramref name="flexible"/> does, and refuses what it reads as none.</summary>
+    private sealed class RequiredConverter<T>(JsonConverter<T?> flexible) : JsonConverter<T> where T : struct
     {
-        private static readonly FlexibleNullableIntConverter Numbers = new();
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            flexible.Read(ref reader, typeof(T?), options) ?? throw new JsonException();
 
-        public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            Numbers.Read(ref reader, typeof(int?), options) ?? throw new JsonException();
-
-        public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
-            writer.WriteNumberValue(value);
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            throw new NotSupportedException("These options read uploads only.");
     }
 
     /// <summary><see cref="MillisecondsFromTextConverter"/> for a field that holds zero when it has no time.</summary>
@@ -253,7 +267,7 @@ public static class NightscoutUploadBody
             Times.Read(ref reader, typeof(long?), options) ?? 0;
 
         public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) =>
-            writer.WriteNumberValue(value);
+            throw new NotSupportedException("These options read uploads only.");
     }
 
     /// <summary>Reads the text of a time in a field that holds Unix milliseconds.</summary>

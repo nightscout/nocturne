@@ -6,7 +6,10 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Uploads;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -70,10 +73,14 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         served.GetProperty("carbs").GetDouble().Should().Be(40);
     }
 
+    /// <summary>A temp basal follows each field that can be read, and keeps the stored value of the one that cannot.</summary>
     [Theory]
-    [InlineData("absolute")]
-    [InlineData("rate")]
-    public async Task A_rate_that_cannot_be_read_leaves_the_stored_temp_basal(string field)
+    [InlineData("absolute", "abc", 10, 1.5, 10)]
+    [InlineData("rate", "abc", 10, 1.5, 10)]
+    [InlineData("percent", "abc", 10, 1.5, 10)]
+    [InlineData("absolute", 0.2, "abc", 0.2, 30)]
+    public async Task An_unreadable_field_of_a_temp_basal_keeps_the_stored_value_of_that_field_alone(
+        string field, object rate, object duration, double storedRate, double storedDuration)
     {
         await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, created_at = RecentText });
 
@@ -81,13 +88,52 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             ["_id"] = Id,
             ["eventType"] = "Temp Basal",
-            [field] = "abc",
-            ["duration"] = 30,
+            [field] = rate,
+            ["duration"] = duration,
             ["created_at"] = RecentText,
         });
 
-        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
-            .Which.GetProperty("absolute").GetDouble().Should().Be(1.5);
+        var served = (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.GetProperty("absolute").GetDouble().Should().Be(storedRate);
+        served.GetProperty("duration").GetDouble().Should().Be(storedDuration);
+    }
+
+    [Theory]
+    [InlineData("absolute", "abc", 30)]
+    [InlineData("rate", "abc", 30)]
+    [InlineData("absolute", 1.2, "abc")]
+    public async Task A_new_temp_basal_with_an_unreadable_field_is_stored_without_a_made_up_rate(string field, object rate, object duration)
+    {
+        await PostAsync("treatments", new Dictionary<string, object>
+        {
+            ["eventType"] = "Temp Basal",
+            [field] = rate,
+            ["duration"] = duration,
+            ["created_at"] = RecentText,
+        });
+
+        var served = (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.GetProperty("eventType").GetString().Should().Be("Temp Basal");
+        served.TryGetProperty("absolute", out _).Should().BeFalse();
+        served.TryGetProperty("rate", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_activity_stored_under_another_id_stays_editable_and_a_blank_id_is_refused()
+    {
+        await WithTenantScopeAsync(async services =>
+            await services.GetRequiredService<IActivityService>().CreateActivitiesAsync(
+                [new Activity { Id = "walk-7", Type = "walk", Description = "before", Duration = 30, CreatedAt = RecentText }], WriteOrigin.Live));
+
+        using var edit = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v1/activity", new { _id = "walk-7", type = "walk", description = "after", duration = 30, created_at = RecentText });
+        using var blank = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v1/activity", new { _id = " ", type = "walk", created_at = RecentText });
+
+        edit.StatusCode.Should().Be(HttpStatusCode.OK, await edit.Content.ReadAsStringAsync());
+        blank.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await GetAsync("activity")).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("description").GetString().Should().Be("after");
     }
 
     [Fact]

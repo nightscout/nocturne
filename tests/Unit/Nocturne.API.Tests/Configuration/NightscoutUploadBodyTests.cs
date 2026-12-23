@@ -79,6 +79,7 @@ public class NightscoutUploadBodyTests
 
     [Theory]
     [InlineData("carbs", "\"45g\"")]
+    [InlineData("carbs", "1e999")]
     [InlineData("position", "\"last\"")]
     [InlineData("foods", "[{\"carbs\":\"abc\"}]")]
     public void A_food_is_refused_for_a_number_that_cannot_be_read(string field, string sent) =>

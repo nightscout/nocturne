@@ -339,6 +339,9 @@ public class ActivityController : ControllerBase
     )
     {
         var hasId = !string.IsNullOrWhiteSpace(activity.Id);
+        if (!hasId && !LegacyDocumentId.IsValid(activity.Id))
+            return LegacyDocumentId.Refusal(activity.Id!);
+
         var toCheck = new List<Activity> { activity };
         if (hasId)
         {
