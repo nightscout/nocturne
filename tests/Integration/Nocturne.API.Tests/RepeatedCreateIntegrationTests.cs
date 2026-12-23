@@ -164,6 +164,34 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task A_repeat_keeps_the_source_of_the_record()
+    {
+        var id = Guid.NewGuid();
+        var first = Body("note", id);
+        first["dataSource"] = "diary";
+        await OkAsync(await SendAsync(AuthenticatedClient, "note", first));
+
+        await OkAsync(await SendAsync(AuthenticatedClient, "note", Body("note", id, second: true)));
+
+        var stored = (await StoredAsync("note")).Should().ContainSingle().Subject;
+        stored["text"]!.GetValue<string>().Should().Be("second");
+        stored["dataSource"]!.GetValue<string>().Should().Be("diary");
+    }
+
+    [Fact]
+    public async Task A_repeat_names_the_time_its_record_leaves_so_that_reports_of_that_day_are_cleared()
+    {
+        var id = Guid.NewGuid();
+        var stored = (await OkAsync(await SendAsync(AuthenticatedClient, "bolus", Body("bolus", id))))["mills"]!.GetValue<long>();
+
+        var times = await WithTenantScopeAsync(sp => sp.GetRequiredService<IBolusRepository>()
+            .GetUpsertTargetTimestampsAsync([new Bolus { Id = id, Timestamp = At.AddDays(-2) }]));
+
+        times.Should().ContainSingle().Which.Should().BeCloseTo(
+            DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
     public async Task A_repeat_that_names_a_group_joins_it()
     {
         var bolus = Guid.NewGuid();

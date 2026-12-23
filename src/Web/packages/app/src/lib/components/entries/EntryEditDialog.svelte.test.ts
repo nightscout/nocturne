@@ -236,6 +236,30 @@ describe("EntryEditDialog saves", () => {
     });
   });
 
+  it("gives a section added to another entry an id of its own", async () => {
+    const note = (n: number): EntryRecord => ({ kind: "note", data: { id: id(n), mills: at } });
+    handlers["carbs.create"].mockRejectedValue(new TypeError("Failed to fetch"));
+    const addCarbs = async (times: number) => {
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(times));
+    };
+    const props = { open: true, entry: note(1), onClose: () => {} };
+    const { rerender } = await render(EntryEditDialog, props);
+    await addCarbs(1);
+
+    await rerender({ entry: note(2) });
+    await expect.element(page.getByLabelText("Carbs (g)")).not.toBeInTheDocument();
+    await addCarbs(2);
+
+    const sent = handlers["carbs.create"].mock.calls.map(([body]) => (body as { id: string }).id);
+    handlers["carbs.create"].mockResolvedValue({ id: "saved" });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toBe(sent[0]);
+  });
+
   describe("a stored entry whose records have different times", () => {
     const later = at + 15 * 60_000;
     const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
