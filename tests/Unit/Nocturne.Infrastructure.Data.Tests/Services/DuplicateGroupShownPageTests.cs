@@ -138,8 +138,8 @@ public sealed class DuplicateGroupShownPageTests : IDisposable
         string Key, int Id, int Start, int Arrived, bool Served = true, bool Copy = false, bool Deleted = false, string? Group = null);
 
     /// <summary>
-    /// <c>e0</c> starts outside the window (150 minutes) and hides its copy <c>e2</c>, and <c>m2</c> and
-    /// <c>m3</c> were stored in one save; the rest as in the API's <c>ShownOncePlanFixture.Shapes</c>.
+    /// <c>e0</c> starts outside the window (150 minutes) and hides its copy <c>e2</c>, and only here is
+    /// a group <c>m</c>, whose copies <c>m2</c> and <c>m3</c> were stored in one save; the rest as in the API's <c>ShownOncePlanFixture.Shapes</c>.
     /// </summary>
     private static readonly SpanShape[] Shapes =
     [
