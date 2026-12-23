@@ -16,7 +16,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="MeterGlucose"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IMeterGlucoseRepository : ILegacyKeyedRepository<MeterGlucose>, IDeviceAttributedRepository<MeterGlucose>
+public interface IMeterGlucoseRepository : ILegacyKeyedRepository<MeterGlucose>, IDeviceAttributedRepository<MeterGlucose>,
+      IMovableRecordRepository<MeterGlucose>
 {
     /// <summary>Retrieve a page of <see cref="MeterGlucose"/> records filtered by time range, device, and source.</summary>
     /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>

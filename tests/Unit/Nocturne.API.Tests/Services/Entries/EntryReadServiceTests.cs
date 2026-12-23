@@ -29,7 +29,7 @@ public class EntryReadServiceTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
     }
 
@@ -854,7 +854,7 @@ public class EntryReadServiceTests
         _demoMode.Setup(d => d.IsEnabled).Returns(true);
         var sut = new EntryReadService(
             _sgRepo.Object, _mgRepo.Object, _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(), Mock.Of<ILogger<EntryReadService>>());
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<ILogger<EntryReadService>>());
 
         var demoSg = MakeSg(Now, 100, dataSource: "demo-service");
 

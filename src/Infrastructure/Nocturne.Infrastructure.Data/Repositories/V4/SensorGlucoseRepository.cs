@@ -493,6 +493,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return written;
     }
 
+    /// <inheritdoc />
+    public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
+        SensorGlucose record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var written = await base.MoveHereAsync(record, onto, from, origin, ct);
+        await AdvanceTenantLastReadingAsync([.. written], ct);
+        return written;
+    }
+
     /// <summary>
     /// Advances the tenant's LastReadingAt to the newest <see cref="Credible"/> written reading
     /// timestamp, held at now (never backwards). Maintained here, the one chokepoint every
@@ -828,8 +837,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             ct);
 
         return await ServeForEntriesAsync(ctx, [.. entities
-            .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
+            .Select(e => (Reading: ToDomain(e), e.DeletedAt, e.Moved))
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.Moved })], ct);
     }
 
     /// <inheritdoc />

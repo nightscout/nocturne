@@ -1186,6 +1186,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             TruncateRecordTimes(entry);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
+            if (entry.Entity is IMovedRow { Moved: true } and ISoftDeletable { DeletedAt: null })
+                entry.Property(nameof(IMovedRow.Moved)).CurrentValue = false;
             ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
