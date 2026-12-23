@@ -1324,6 +1324,31 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         return await action(scope.ServiceProvider);
     }
 
+    /// <summary>Loop sends <c>pump.suspended</c>. The snapshot reads it, and v1 and v3 return the pump as Loop sent it.</summary>
+    [Fact]
+    public async Task A_loop_status_is_returned_with_its_suspended_value_where_loop_sent_it()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://suspended-{Guid.NewGuid():N}";
+        var response = await client.PostAsJsonAsync("/api/v1/devicestatus", new[]
+        {
+            new { device, created_at = Now(7), pump = new { manufacturer = "Insulet", suspended = true } },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var snapshot = (await ListV4Async(client, "pump", device)).Should().ContainSingle().Subject!;
+        snapshot["suspended"]!.GetValue<bool>().Should().BeTrue();
+
+        var v1 = JsonNode.Parse(await client.GetStringAsync(
+            $"/api/v1/devicestatus.json?find[device]={Uri.EscapeDataString(device)}&count=5"))!.AsArray().Should().ContainSingle().Subject!;
+        var v3 = await GetV3Async(client, v1["_id"]!.GetValue<string>());
+
+        foreach (var pump in new[] { v1["pump"], v3!["pump"] })
+        {
+            pump!["suspended"]!.GetValue<bool>().Should().BeTrue();
+            pump["status"].Should().BeNull();
+        }
+    }
+
     private static async Task<JsonNode?> GetV3Async(HttpClient client, string id)
     {
         var response = await client.GetAsync($"/api/v3/devicestatus/{id}");
