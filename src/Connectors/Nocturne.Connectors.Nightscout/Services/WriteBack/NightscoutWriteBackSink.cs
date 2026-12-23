@@ -262,7 +262,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest && !ConnectorFaults.IsFinalRefusal(ex))
         {
             LogRefusedDocument(method);
         }
