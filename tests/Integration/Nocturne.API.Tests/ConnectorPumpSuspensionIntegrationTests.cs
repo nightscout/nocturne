@@ -326,6 +326,23 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((5, 45));
     }
 
+    /// <summary>The event keeps the time the person gave it, so its suspension does too.</summary>
+    [Fact]
+    public async Task A_suspension_stays_with_the_time_a_person_gave_its_suspend_when_the_connector_sends_it_again()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                "UPDATE device_events SET timestamp = @at, edited_fields = '{Timestamp}' WHERE tenant_id = @tenant AND legacy_id = 's'",
+                ("at", At(10)), ("tenant", tenant.TenantId));
+        await EditAsync(tenant, span => span.StartTimestamp = At(10));
+
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((10, 60));
+    }
+
     [Fact]
     public async Task A_suspension_a_person_deleted_does_not_come_back()
     {

@@ -1434,24 +1434,27 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await PumpEventsAsync()).Select(e => e.At).Should().BeEquivalentTo([Minute(0).UtcDateTime, Minute(30).UtcDateTime]);
     }
 
-    [Fact]
-    public async Task Times_a_person_set_on_the_suspension_stay_when_its_suspend_moves()
+    [Theory]
+    [InlineData(25)]
+    [InlineData(null)]
+    public async Task Times_a_person_set_on_the_suspension_stay_when_its_suspend_moves(int? end)
     {
         var suspend = AddPumpEvent(Suspend, 0);
-        AddPumpEvent(Resume, 30);
+        if (end is not null)
+            AddPumpEvent(Resume, 30);
         AddRecentCarbs();
         await ImportAsync();
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
             var span = await db.StateSpans.SingleAsync();
-            (span.StartTimestamp, span.EndTimestamp) = (Minute(5).UtcDateTime, Minute(25).UtcDateTime);
+            (span.StartTimestamp, span.EndTimestamp) = (Minute(5).UtcDateTime, end is { } at ? Minute(at).UtcDateTime : null);
             await db.SaveChangesAsync();
         }
 
         MovePumpEvent(suspend, 10);
         await CatchUpAsync();
 
-        (await SuspendedMinutesAsync()).Should().Equal((5, 25));
+        (await SuspendedMinutesAsync()).Should().Equal((5, end));
     }
 
     [Fact]
