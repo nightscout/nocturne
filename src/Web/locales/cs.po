@@ -16576,7 +16576,6 @@ msgstr "Zadejte počet jednotek zobrazený na pumpě nebo množství právě nap
 #~ msgid "Observed At"
 #~ msgstr "Zaznamenáno v"
 
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 msgid "<0/> Record"
 msgstr "<0/> Zaznamenat"
@@ -24733,6 +24732,7 @@ msgid "Update data"
 msgstr "Aktualizovat data"
 
 #: ../cms/src/editor/ContentSidebar.svelte
+#: src/lib/components/ui/disclosure/Harness.test.svelte
 msgid "Content"
 msgstr "Obsah"
 
@@ -25308,6 +25308,7 @@ msgstr "Naposledy odesláno"
 msgid "Times sent"
 msgstr "Počet odeslání"
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
@@ -68326,4 +68327,12 @@ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Inner"
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Outer"
 msgstr ""
