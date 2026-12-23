@@ -358,7 +358,7 @@ internal class TreatmentReadService : ITreatmentStore
     }
 
     /// <summary>
-    /// The treatments the ids of the batch's uploads with <c>isValid: false</c> name (<see cref="GetToEditAsync"/>), by
+    /// The treatments reads serve under the ids of the batch's uploads with <c>isValid: false</c>, by
     /// batch index: one of those that names a live treatment deletes it, and its delete is announced as
     /// the treatment that was served.
     /// </summary>
@@ -370,7 +370,7 @@ internal class TreatmentReadService : ITreatmentStore
         {
             if (treatments[i] is { IsValid: false } treatment
                 && (treatment.Id ?? treatment.SyncIdentifier) is { Length: > 0 } id
-                && await GetToEditAsync(id, ct) is { } found)
+                && await GetByIdAsync(id, ct) is { } found)
                 served[i] = found;
         }
 

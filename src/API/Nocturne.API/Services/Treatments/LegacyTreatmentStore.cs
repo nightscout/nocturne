@@ -285,17 +285,18 @@ internal sealed class LegacyTreatmentStore(
             ? new Dictionary<string, Treatment>()
             : await _projection.GetProjectedStateSpanTreatmentsAsync(spanKeys, ct);
         var servedAs = await ServedAsAsync([.. named.Select(n => n.Served).OfType<IV4Record>()], ct);
-        var served = await WithNotesAsync([.. named.Select(n => n.TempBasal).OfType<TempBasal>().DistinctBy(t => t.Id)], ct);
 
         var results = new List<StoredTreatment>(created.Count);
-        var nextRecord = 0;
+        var served = 0;
         for (var i = 0; i < created.Count; i++)
         {
             var treatment = created[i].Treatment;
             var (tempBasal, storedSpan, record) = named[i];
             if (tempBasal is not null)
             {
-                results.Add(new StoredTreatment.Served(served[tempBasal.Id], tempBasal.Id));
+                var servedTempBasal = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+                servedTempBasal.Notes = treatment.Notes;
+                results.Add(new StoredTreatment.Served(servedTempBasal, tempBasal.Id));
             }
             else if (storedSpan is { OriginalId: { } spanKey })
             {
@@ -314,7 +315,7 @@ internal sealed class LegacyTreatmentStore(
             }
             else
             {
-                var servedRecord = servedAs[nextRecord++];
+                var servedRecord = servedAs[served++];
                 treatment.Id = servedRecord.Id.ToString();
                 results.Add(new StoredTreatment.Named(treatment, servedRecord.Mills));
             }
@@ -325,13 +326,12 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// Whether <see cref="ToCreatedAsync"/> reads the database to name a treatment decomposed as
-    /// <paramref name="result"/>: for its state span, for the notes beside its temp basal, or for the meal halves of its
-    /// carb intake.
+    /// <paramref name="result"/>: for its state span, or for the meal halves of its carb intake.
     /// </summary>
     internal static bool NeedsRead(DecompositionResult result)
     {
-        var (tempBasal, span, served) = NamedBy(result);
-        return tempBasal is not null || span is not null || (served is not null && MealKey(served) is not null);
+        var (_, span, served) = NamedBy(result);
+        return span is not null || (served is not null && MealKey(served) is not null);
     }
 
     /// <summary>
@@ -382,7 +382,7 @@ internal sealed class LegacyTreatmentStore(
             ? []
             : (await _repositories.TempBasals.GetByIdsBesideCopiesAsync(tempBasalIds, ct)).ToDictionary(t => t.Record.Id);
 
-        var tempBasalsServed = await WithNotesAsync([.. tempBasals.Values.Select(t => t.Record)], ct);
+        var notes = await NotesBesideAsync(tempBasals.Values.Select(t => t.Record), ct);
 
         var named = stored.OfType<StoredTreatment.Named>().ToList();
         var atInstants = named.Count == 0
@@ -398,7 +398,7 @@ internal sealed class LegacyTreatmentStore(
         {
             served.Add(treatment switch
             {
-                StoredTreatment.Served s => tempBasalsServed.GetValueOrDefault(s.RecordId),
+                StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal) ? Served(tempBasal.Record, notes) : null,
                 StoredTreatment.Named { Created.Id: { } id } when projected.TryGetValue(id, out var found) => found,
                 { Created.Id: { } id } => await ReadAsync(id, ct),
                 _ => null,
@@ -522,6 +522,18 @@ internal sealed class LegacyTreatmentStore(
             return await ProjectAsync(stored.Record, ct);
 
         return (await _projection.GetProjectedTogetherAsync([.. named.Select(r => r.Record)], ct)).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// <see cref="ProjectNamedAsync"/> under the id <paramref name="stored"/> is served by, for a write that deletes it:
+    /// clients hold a meal's carbs under the id of the meal, and no other.
+    /// </summary>
+    private async Task<Treatment?> ProjectDeletedAsync(StoredRecord stored, CancellationToken ct)
+    {
+        var named = await ProjectNamedAsync(stored, ct);
+        if (named is not null && stored.Record is CarbIntake)
+            named.Id = (await ServedAsAsync(stored.Record, ct)).Id is var id && id != stored.Record.Id ? id.ToString() : named.Id;
+        return named;
     }
 
     /// <summary>
@@ -748,32 +760,33 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>
-    /// The treatment each of <paramref name="tempBasals"/> is served as by its own row, with the text of the Note its
-    /// treatment wrote beside it, by row id (<see cref="LegacyTreatmentTables.NotesServedWithAnotherRecord"/>).
+    /// The Note each of <paramref name="tempBasals"/>' treatments wrote beside it, by treatment id
+    /// (<see cref="LegacyTreatmentTables.NotesServedWithAnotherRecord"/>).
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, Treatment>> WithNotesAsync(IReadOnlyList<TempBasal> tempBasals, CancellationToken ct)
+    private async Task<ILookup<string?, Note>> NotesBesideAsync(IEnumerable<TempBasal> tempBasals, CancellationToken ct)
     {
         List<string> keys = [.. tempBasals.Select(t => t.LegacyId).OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)];
-        var notes = keys.Count == 0
-            ? null
-            : (await _repositories.Notes.GetByLegacyIdsAsync(keys, ct)).OrderBy(note => note.Id).ToLookup(note => note.LegacyId);
-        return tempBasals.ToDictionary(tempBasal => tempBasal.Id, tempBasal =>
-        {
-            var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
-            if (tempBasal.LegacyId is { Length: > 0 } key && notes?[key].FirstOrDefault() is { } note)
-            {
-                treatment.Notes = note.Text;
-                treatment.SrvModified = Math.Max(treatment.SrvModified ?? 0, note.ModifiedAt.ToMills());
-            }
+        IEnumerable<Note> notes = keys.Count == 0 ? [] : await _repositories.Notes.GetByLegacyIdsAsync(keys, ct);
+        return notes.OrderBy(note => note.Id).ToLookup(note => note.LegacyId);
+    }
 
-            return treatment;
-        });
+    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its text of <paramref name="notes"/>.</summary>
+    private static Treatment Served(TempBasal tempBasal, ILookup<string?, Note> notes)
+    {
+        var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+        if (tempBasal.LegacyId is { Length: > 0 } key && notes[key].FirstOrDefault() is { } note)
+        {
+            treatment.Notes = note.Text;
+            treatment.SrvModified = Math.Max(treatment.SrvModified ?? 0, note.ModifiedAt.ToMills());
+        }
+
+        return treatment;
     }
 
     private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct)
     {
         if (record is TempBasal tempBasal)
-            return (await WithNotesAsync([tempBasal], ct))[tempBasal.Id];
+            return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
 
         var served = await ServedAsAsync(record, ct);
         return await FindProjectedAsync(served.Mills, served.Id, ct);
@@ -946,7 +959,7 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct)
         {
-            if (await Store.ProjectNamedAsync(this, ct) is not { } existing)
+            if (await (treatment.IsValid == false ? Store.ProjectDeletedAsync(this, ct) : Store.ProjectNamedAsync(this, ct)) is not { } existing)
                 return null;
 
             Treatment? invalidated = null;
@@ -970,7 +983,7 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct)
         {
-            var served = await Store.ProjectNamedAsync(this, ct);
+            var served = await Store.ProjectDeletedAsync(this, ct);
             var together = await Store.ServedTogetherAsync(this, ct);
             var named = NamedOf(this, together);
             var upstream = findUpstreamCopies

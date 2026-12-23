@@ -98,7 +98,7 @@ internal interface IV4ToLegacyProjectionService
 
     /// <summary>
     /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
-    /// and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
+    /// or resized and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
     /// </summary>
     Task<ServedReshape> GetReshapedAsync(
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
