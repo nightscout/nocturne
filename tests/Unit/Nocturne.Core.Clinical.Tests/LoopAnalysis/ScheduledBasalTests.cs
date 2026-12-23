@@ -75,6 +75,26 @@ public class ScheduledBasalTests
         return acted!.Value;
     }
 
+    [Fact]
+    public void AnExtendedBolus_IsMeasuredAgainstTheRateItBeganOnInIobAndInTheSegments()
+    {
+        var scheduled = new ScheduledBasal(
+            [
+                new BasalSegment(From, TempStart + Hour, 1.0, 1.0, "Default"),
+                new BasalSegment(TempStart + Hour, To, 0.6, 0.6, "Default"),
+            ], []);
+        var temp = Temp(2.5, scheduledRate: null);
+        temp.Origin = TempBasalOrigin.ExtendedBolus;
+
+        scheduled.Under(temp, TempEnd - Minute).Should().Be(1.0);
+        scheduled.Segments([temp]).Should().Contain(new RateSegment(TempStart, TempEnd, 1.0));
+        ScheduledBasal.ReadStart([temp], TempEnd - Minute).Should().Be(TempStart);
+
+        temp.Origin = TempBasalOrigin.Manual;
+        scheduled.Under(temp, TempEnd - Minute).Should().Be(0.6);
+        ScheduledBasal.ReadStart([temp], TempEnd - Minute).Should().Be(TempEnd - Minute);
+    }
+
     public static TheoryData<string, double, double, double?> Cases => new()
     {
         // The temp runs 1 U/h above the baseline that acted, 0.5 U/h, for two hours.
