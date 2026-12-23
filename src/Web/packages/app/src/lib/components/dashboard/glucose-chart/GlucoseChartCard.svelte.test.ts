@@ -253,14 +253,19 @@ describe("GlucoseChartCard fingerstick reading", () => {
   });
 
   it.each([
-    ["a HIGH", [{ sgv: 390 }, { sgv: 401, outsideSensorRange: "Above" }], "HIGH", null],
+    ["a HIGH", [{ sgv: 390 }, { sgv: 401, outsideSensorRange: "Above" }], /^\s*HIGH/, null],
     [
       "a reading after a LOW",
       [{ sgv: 60 }, { sgv: 39, outsideSensorRange: "Below" }, { sgv: 50 }],
-      "50",
+      /^\s*50\s+mg/,
       null,
     ],
-    ["a reading after a measured one", [{ sgv: 60 }, { sgv: 55 }, { sgv: 50 }], "50", "-5 mg/dL"],
+    [
+      "a reading after a measured one",
+      [{ sgv: 60 }, { sgv: 55 }, { sgv: 50 }],
+      /^\s*50\s+mg/,
+      /Delta\s*[-\u2212]5\s+mg\/dL/,
+    ],
   ])(
     "opens %s with its value, and a change only from the reading before it",
     async (_name, readings, value, delta) => {
@@ -270,7 +275,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
           glucoseUnits: "mg/dl",
           glucoseData: readings.map((r, i) => ({
             ...r,
-            time: Date.now() - (readings.length - i) * 5 * MINUTE,
+            // The click lands 15 minutes back, on the last of them.
+            time: Date.now() - (readings.length + 2 - i) * 5 * MINUTE,
           })),
           onready: () => {},
         },
@@ -278,8 +284,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
       await clickLatestReading(await plotReady());
 
       const dialog = page.getByRole("dialog");
-      await expect.element(dialog.getByText(value, { exact: true }).first()).toBeVisible();
-      if (delta) await expect.element(dialog.getByText(delta, { exact: true })).toBeVisible();
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(value);
+      if (delta) await expect.element(dialog).toMatchTextContent(delta);
       else expect(dialog.getByText("Delta", { exact: true }).elements()).toHaveLength(0);
     }
   );
