@@ -1035,6 +1035,31 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
+    /// Does for the stored row <paramref name="id"/> what <see cref="InsertAsync"/> does after its save, and the
+    /// request that inserted the row may not have reached: the duplicate link, the announcement and the live reaction.
+    /// Each leaves alone what is already done. A <paramref name="changed"/> row first takes back what it caused as
+    /// <paramref name="before"/>, such as the tracker run of another event type.
+    /// </summary>
+    protected async Task<TModel> CompleteCreateAsync(
+        Guid id, TModel before, bool changed, WriteOrigin origin, CancellationToken ct)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var row = await ctx.Set<TEntity>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct)
+            ?? throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
+        var moves = await DedupCommittedAsync([row], [], ct);
+        var stored = ToDomain(row);
+        await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined);
+        await AnnounceShownAsync(moves, [row], origin, ct);
+        if (origin == WriteOrigin.Live)
+        {
+            if (changed)
+                await OnLiveDeletedAsync([before], ct);
+            await OnLivePromotedAsync([stored], ct);
+        }
+        return stored;
+    }
+
+    /// <summary>
     /// <see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, IEnumerable{TEntity}, CancellationToken)"/>
     /// with the history clamp lifted. The unique legacy-id index spans the tenant, so a row the clamp hides
     /// holds its id against an insert as any other row does, and the insert would fail with 23505.

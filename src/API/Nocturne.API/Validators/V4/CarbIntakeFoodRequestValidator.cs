@@ -13,7 +13,7 @@ public class CarbIntakeFoodRequestValidator : AbstractValidator<CarbIntakeFoodRe
 {
     public CarbIntakeFoodRequestValidator()
     {
-        RuleFor(x => x.Id).ChosenRecordId();
+        RuleFor(x => x.RecordId).ChosenRecordId();
         RuleFor(x => x.Note).MaximumLength(ColumnLengths.TreatmentFood.Note);
     }
 }

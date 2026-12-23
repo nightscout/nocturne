@@ -41,7 +41,7 @@ public interface ITreatmentFoodRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create a food breakdown entry, or update the entry of the same carb intake that has its id already.
+    /// Create a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
     Task<TreatmentFood> CreateAsync(
         TreatmentFood entry,

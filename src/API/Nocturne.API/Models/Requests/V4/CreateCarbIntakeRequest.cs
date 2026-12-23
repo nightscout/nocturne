@@ -5,13 +5,19 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateCarbIntakeRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.CarbIntakeController"/>
-public class CreateCarbIntakeRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
+public class CreateCarbIntakeRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
     /// <summary>
-    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
-    /// it stored the first time. Not accepted in a bulk create.
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
     /// </summary>
-    public Guid? Id { get; set; }
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
 
     /// <summary>
     /// When the carbs were consumed.

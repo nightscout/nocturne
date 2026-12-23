@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
@@ -53,7 +54,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
     /// <summary>
     /// Creates a record, or updates in place the stored row carrying the same
-    /// (DataSource, SyncIdentifier), or the same id for a record with no such key.
+    /// (DataSource, SyncIdentifier).
     /// </summary>
     /// <remarks>
     /// Sealed so the single write has one override point, <see cref="UpsertAsync"/>, that both entry
@@ -72,29 +73,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         => (await UpsertAsync(model, origin, ct)).Record;
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.UpsertAsync" />
-    /// <remarks>
-    /// Two creates of one id can run at the same time, when a sender repeats a create the server still works on. The
-    /// one that loses the insert runs again and then finds the row. When it still finds none, the row is one the
-    /// writer cannot reach.
-    /// </remarks>
-    public virtual async Task<SyncUpsert<TModel>> UpsertAsync(TModel model, WriteOrigin origin, CancellationToken ct = default)
-    {
-        for (var again = false; ; again = true)
-        {
-            try
-            {
-                return await AgainAfterAnEditAsync(() => UpsertStoredAsync(model, origin, ct));
-            }
-            catch (DbUpdateException ex) when (model.Id != Guid.Empty && ex.IsPrimaryKeyViolationOf<TEntity>())
-            {
-                if (again)
-                    throw IdBlocked(model.Id);
-            }
-        }
-    }
-
-    private static RecreationBlockedException IdBlocked(Guid id) =>
-        new(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
+    public virtual Task<SyncUpsert<TModel>> UpsertAsync(TModel model, WriteOrigin origin, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpsertStoredAsync(model, origin, ct));
 
     private async Task<SyncUpsert<TModel>> UpsertStoredAsync(TModel model, WriteOrigin origin, CancellationToken ct)
     {
@@ -105,16 +85,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var entity = ToEntity(model);
         var dataSource = entity.DataSource;
         var syncIdentifier = entity.SyncIdentifier;
-        var hasKey = !string.IsNullOrEmpty(dataSource) && !string.IsNullOrEmpty(syncIdentifier);
-        if (hasKey || model.Id != Guid.Empty)
+        if (!string.IsNullOrEmpty(dataSource) && !string.IsNullOrEmpty(syncIdentifier))
         {
-            var existing = hasKey
-                ? await ctx.WriteWithHistoryClampLiftedAsync(
-                    token => FindGoverningRowAsync(ctx, dataSource!, syncIdentifier!, token), ct)
-                : await FindByIdAsync(ctx, model.Id, ct);
+            var existing = await ctx.WriteWithHistoryClampLiftedAsync(
+                token => FindGoverningRowAsync(ctx, dataSource, syncIdentifier, token), ct);
 
-            if (hasKey && (existing?.DeletedAt != null || (existing is null && await IsBlockedAsync(ctx, dataSource!, syncIdentifier!, ct))))
-                throw RecreationBlockedException.ForSyncKey(typeof(TModel).Name, dataSource!, syncIdentifier!);
+            if (existing?.DeletedAt != null || (existing is null && await IsBlockedAsync(ctx, dataSource, syncIdentifier, ct)))
+                throw RecreationBlockedException.ForSyncKey(typeof(TModel).Name, dataSource, syncIdentifier);
 
             if (existing != null)
             {
@@ -151,22 +128,67 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return new SyncUpsert<TModel>(await InsertAsync(ctx, entity, origin, ct), Created: true);
     }
 
-    /// <summary>The ids that <see cref="UpsertAsync"/> matches <paramref name="records"/> by.</summary>
-    private List<Guid> ChosenIds(IEnumerable<TModel> records) =>
-        [.. records.Where(r => r.Id != Guid.Empty && ToEntity(r).SyncKey() is null).Select(r => r.Id)];
-
-    /// <summary>
-    /// The stored row with the id a create chose, or null when the writer sees none.
-    /// </summary>
+    /// <inheritdoc cref="IRepeatableCreateRepository{T}.CreateOnceAsync" />
     /// <remarks>
-    /// Reads under the writer's history clamp: a row it hides is one the writer cannot edit by its id either. A row
-    /// an upstream source holds by a sync key follows that source, so the create is refused.
+    /// Two creates of one id can run at the same time, when the sender repeats one the server still works on. The one
+    /// that loses the insert runs again and then finds the row. When it still finds none, another tenant holds the id.
     /// </remarks>
-    /// <exception cref="RecreationBlockedException">The row is deleted or has a sync key.</exception>
-    private static async Task<TEntity?> FindByIdAsync(NocturneDbContext ctx, Guid id, CancellationToken ct)
+    public async Task<TModel> CreateOnceAsync(TModel model, bool repeat, WriteOrigin origin, CancellationToken ct = default)
     {
-        var stored = await ctx.Set<TEntity>().IncludingDeleted().FirstOrDefaultAsync(e => e.Id == id, ct);
-        return stored is null || (stored.DeletedAt is null && stored.SyncKey() is null) ? stored : throw IdBlocked(id);
+        for (var again = false; ; again = true)
+        {
+            try
+            {
+                return await StoreOnceAsync(model, repeat, origin, ct);
+            }
+            catch (DbUpdateException ex) when (ex.IsPrimaryKeyViolationOf<TEntity>())
+            {
+                if (again)
+                    throw IdBlocked(model.Id);
+            }
+        }
+    }
+
+    private static RecreationBlockedException IdBlocked(Guid id) =>
+        new(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
+
+    /// <remarks>
+    /// A row the history clamp hides is matched, since the writer's own first attempt can have stored it, but never
+    /// written: the writer could not edit it by its id either. So a repeat that changes nothing succeeds, and any
+    /// other is refused.
+    /// </remarks>
+    private async Task<TModel> StoreOnceAsync(TModel model, bool repeat, WriteOrigin origin, CancellationToken ct)
+    {
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var stored = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<TEntity>().IncludingDeleted().FirstOrDefaultAsync(e => e.Id == model.Id, token), ct);
+        // Not cancelled with the request: a row stored without its links and reactions would wait for a repeat.
+        if (stored is null)
+            return await InsertAsync(ctx, ToEntity(model), origin, CancellationToken.None);
+
+        if (stored.DeletedAt is not null || stored.SyncKey() is not null || DataSources.IsConnector(stored.DataSource))
+            throw IdBlocked(model.Id);
+
+        var hidden = (await HiddenAsync(ctx, [stored], ct)).Count > 0;
+        if (!repeat)
+            return hidden ? throw IdBlocked(model.Id) : ToDomain(stored);
+
+        var before = ToDomain(stored);
+        model.LegacyId = before.LegacyId;
+        model.AdditionalProperties ??= before.AdditionalProperties;
+        WriteSyncUpsert(stored, model, hidden);
+        V4RecordTables.CutRecordTimes(ctx.Entry(stored));
+        var changed = HasMaterialChange(ctx, stored);
+        if (hidden)
+            return changed ? throw IdBlocked(model.Id) : AsSent(ToEntity(model), stored);
+
+        if (stored is IPatientDeviceLinkedEntity { PatientDeviceId: var link } && model is IDeviceAttributed attributed)
+            attributed.PatientDeviceId = link;
+        if (changed)
+            await UpdateAsync(model.Id, model, origin, ct);
+        return await CompleteCreateAsync(model.Id, before, changed, origin, CancellationToken.None);
     }
 
     /// <summary>
@@ -193,7 +215,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
         var storedDeviceLink = DeviceLinkOf(existing);
-        WriteOnto(existing, () => existing.EditKeepingSyncKey(() => ApplySyncUpsert(existing, model)));
+        WriteOnto(existing, () => ApplySyncUpsert(existing, model));
         SettleDeviceLink(existing, storedDeviceLink);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
@@ -239,20 +261,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .Where(e => !string.IsNullOrEmpty(e.DataSource) && !string.IsNullOrEmpty(e.SyncIdentifier))
             .Select(e => (DataSource: e.DataSource!, SyncIdentifier: e.SyncIdentifier!))
             .ToHashSet();
-        var ids = ChosenIds(records);
-        if (keys.Count == 0 && ids.Count == 0)
+        if (keys.Count == 0)
             return [];
 
         var sources = keys.Select(k => k.DataSource).Distinct().ToList();
         var syncIds = keys.Select(k => k.SyncIdentifier).Distinct().ToList();
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var named = ids.Count == 0
-            ? []
-            : await ctx.Set<TEntity>().AsNoTracking().Where(e => ids.Contains(e.Id)).Select(e => e.Timestamp).ToListAsync(ct);
-        if (keys.Count == 0)
-            return named;
-
         // Over-fetches by a Cartesian amount, as SplitUpsertsAsync does, on the same index.
         var rows = await ctx.WriteWithHistoryClampLiftedAsync(
             token => ctx.Set<TEntity>().AsNoTracking()
@@ -261,7 +276,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 .ToListAsync(token),
             ct);
 
-        return [.. named, .. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
+        return [.. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
     }
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
@@ -272,31 +287,19 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .Select(record => (Record: record, Entity: ToEntity(record)))
             .Where(r => r.Entity.SyncKey() is not null)
             .ToList();
-        var ids = ChosenIds(records);
-        if (keyed.Count == 0 && ids.Count == 0)
+        if (keyed.Count == 0)
             return [];
 
         var sources = keyed.Select(r => r.Entity.DataSource!).Distinct().ToList();
         var syncIds = keyed.Select(r => r.Entity.SyncIdentifier!).Distinct().ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var named = ids.Count == 0
-            ? []
-            : (await ctx.Set<TEntity>().AsNoTracking()
-                .Where(e => ids.Contains(e.Id) && e.CorrelationId != null)
-                .Select(e => e.Id)
-                .ToListAsync(ct))
-                .ToHashSet();
-        var grouped = records.Where(r => named.Contains(r.Id));
-        if (keyed.Count == 0)
-            return [.. grouped];
-
         var held = (await ctx.Set<TEntity>().AsNoTracking()
                 .Where(e => sources.Contains(e.DataSource!) && syncIds.Contains(e.SyncIdentifier!) && e.CorrelationId != null)
                 .Select(e => new { e.DataSource, e.SyncIdentifier })
                 .ToListAsync(ct))
             .Select(e => SoftDeleteDedupExtensions.SyncKey(e.DataSource, e.SyncIdentifier))
             .ToHashSet();
-        return [.. grouped, .. keyed.Where(r => held.Contains(r.Entity.SyncKey())).Select(r => r.Record)];
+        return [.. keyed.Where(r => held.Contains(r.Entity.SyncKey())).Select(r => r.Record)];
     }
 
     /// <summary>

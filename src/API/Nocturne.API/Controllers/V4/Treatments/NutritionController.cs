@@ -96,8 +96,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Add a food breakdown entry to a carb intake record. A request sent again with the same `id` updates
-    /// the entry it added the first time.
+    /// Add a food breakdown entry to a carb intake record. A repeat with the same `recordId` updates the
+    /// entry the first request added.
     /// </summary>
     [HttpPost("carbs/{id:guid}/foods")]
     [RequireDeclaredWriteScope]
@@ -118,8 +118,10 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (entry == null)
             return BadRequest();
 
-        entry.Id = request.Id ?? Guid.Empty;
+        entry.Id = request.RecordId ?? Guid.Empty;
         await _treatmentFoodService.AddAsync(entry, ct);
+        if (request is { RecordId: not null, IsRepeat: true })
+            await _treatmentFoodService.UpdateAsync(entry, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -432,13 +434,18 @@ public class NutritionController : ControllerBase, IWriteScopedController
 /// <summary>
 /// Request body for adding/updating a food entry on a carb intake record.
 /// </summary>
-public class CarbIntakeFoodRequest : IIdentifiedCreateRequest
+public class CarbIntakeFoodRequest : IRepeatableCreateRequest
 {
     /// <summary>
-    /// Optional id for the new entry, chosen by the sender. An add sent again with the same id updates the entry it
-    /// added the first time. An update ignores it.
+    /// Optional id for the new entry, chosen by the sender, so that an add whose answer was lost can be sent again.
     /// </summary>
-    public Guid? Id { get; set; }
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when an add with this <see cref="RecordId"/> was sent before: the stored entry takes the values of this
+    /// request. Without it, an entry that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
 
     public string? FoodId { get; set; }
     public decimal? Portions { get; set; }
