@@ -42,7 +42,7 @@
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
-  import { openDayInReview } from "./day-in-review";
+  import { chartTimeHref } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
@@ -399,7 +399,7 @@
       }}
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
-      onTimeClick={openDayInReview}
+      timeHref={chartTimeHref()}
     >
       {#snippet belowPlot()}
         {#if engine.glucoseData.length > 0}

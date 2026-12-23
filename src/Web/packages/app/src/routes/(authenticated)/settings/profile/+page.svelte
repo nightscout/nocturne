@@ -161,12 +161,14 @@
 {#snippet carbsHr(value: number | null | undefined)}
   {#if value == null}
     <p class="font-medium">Not set</p>
-    <a
-      class="text-xs underline underline-offset-2"
-      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
-    >
-      Set the carbs absorbed per hour
-    </a>
+    {#if canWrite}
+      <a
+        class="text-xs underline underline-offset-2"
+        href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
+      >
+        Set the carbs absorbed per hour
+      </a>
+    {/if}
   {:else}
     <p class="font-medium">{value} g/hr</p>
   {/if}
@@ -303,7 +305,7 @@
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
-                      {:else}
+                      {:else if canWrite}
                         <Button
                           variant="subtle"
                           size="inline-xs"
@@ -316,16 +318,18 @@
                           {defaultingProfile === profileName ? "Saving..." : "Make default"}
                         </Button>
                       {/if}
-                      <Button
-                        variant="subtle"
-                        size="inline-xs"
-                        onclick={(e: MouseEvent) => {
-                          e.preventDefault();
-                          openSwitch(profileName);
-                        }}
-                      >
-                        Switch…
-                      </Button>
+                      {#if canWrite}
+                        <Button
+                          variant="subtle"
+                          size="inline-xs"
+                          onclick={(e: MouseEvent) => {
+                            e.preventDefault();
+                            openSwitch(profileName);
+                          }}
+                        >
+                          Switch…
+                        </Button>
+                      {/if}
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
@@ -440,35 +444,37 @@
                   </CardDescription>
                 {/if}
               </div>
-              <div class="flex flex-col items-end gap-1 shrink-0">
-                <div class="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}
-                  >
-                    Switch…
-                  </Button>
+              {#if canWrite}
+                <div class="flex flex-col items-end gap-1 shrink-0">
+                  <div class="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => openSwitch(selectedProfileName)}
+                    >
+                      Switch…
+                    </Button>
 
-                  <Button
-                    variant="ghost-destructive"
-                    size="sm"
-                    disabled={blockedReason !== null || deleting}
-                    onclick={() => {
-                      deleteError = null;
-                      confirmingDelete = true;
-                    }}
-                  >
-                    <Trash2 class="h-4 w-4 mr-2" />
-                    Delete
-                  </Button>
+                    <Button
+                      variant="ghost-destructive"
+                      size="sm"
+                      disabled={blockedReason !== null || deleting}
+                      onclick={() => {
+                        deleteError = null;
+                        confirmingDelete = true;
+                      }}
+                    >
+                      <Trash2 class="h-4 w-4 mr-2" />
+                      Delete
+                    </Button>
+                  </div>
+                  {#if blockedReason}
+                    <p class="text-xs text-muted-foreground max-w-56 text-right">
+                      {blockedReason}
+                    </p>
+                  {/if}
                 </div>
-                {#if blockedReason}
-                  <p class="text-xs text-muted-foreground max-w-56 text-right">
-                    {blockedReason}
-                  </p>
-                {/if}
-              </div>
+              {/if}
             </div>
           </CardHeader>
           <CardContent>

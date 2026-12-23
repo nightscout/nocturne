@@ -16579,7 +16579,6 @@ msgstr "Saisissez les unités affichées sur votre pompe ou la quantité que vou
 #~ msgid "Observed At"
 #~ msgstr ""
 
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 msgid "<0/> Record"
 msgstr "<0/> Enregistrer"
@@ -24736,6 +24735,7 @@ msgid "Update data"
 msgstr "Mettre à jour les données"
 
 #: ../cms/src/editor/ContentSidebar.svelte
+#: src/lib/components/ui/disclosure/Harness.test.svelte
 msgid "Content"
 msgstr "Contenu"
 
@@ -25311,6 +25311,7 @@ msgstr "Dernier envoi"
 msgid "Times sent"
 msgstr "Nombre d'envois"
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
@@ -67847,6 +67848,7 @@ msgid "An alert-state condition uses a rule that does not exist."
 msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Choose another rule, or remove the condition."
 msgstr ""
 
@@ -68279,4 +68281,16 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Inner"
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Outer"
 msgstr ""
