@@ -529,4 +529,54 @@ public sealed class TenantCacheTests : IDisposable
 
         steps.Should().Equal("stored", "removed");
     }
+
+    [Fact]
+    public async Task A_clear_removes_the_keys_after_a_store_that_failed()
+    {
+        const string key = "tenant:full:live:family:key";
+        var storing = new TaskCompletionSource();
+        var broken = new Mock<ICacheService>();
+        broken.Setup(c => c.SetAsync(key, It.IsAny<Box>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(storing.Task);
+
+        var load = _flights.GetOrSetAsync(
+            broken.Object, key, () => Task.FromResult(new CacheResult<Box>(new Box("old"), Ttl)), default);
+        var clear = _flights.RemoveByPatternAsync(broken.Object, "tenant:*:*:family:*", default);
+        storing.SetException(new InvalidOperationException("store down"));
+        await clear.WaitAsync(Eventually.DefaultPatience);
+
+        var read = () => load;
+        await read.Should().ThrowAsync<InvalidOperationException>();
+        broken.Verify(c => c.RemoveByPatternAsync("tenant:*:*:family:*", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_run_that_read_the_old_value_while_the_clear_removed_it_is_not_joined_after_the_clear()
+    {
+        const string key = "tenant:full:live:family:key";
+        var again = new TaskCompletionSource<Box?>();
+        var reads = 0;
+        var laterRuns = 0;
+        Task<Box?>? during = null;
+        var store = new Mock<ICacheService>();
+        store.Setup(c => c.GetAsync<Box>(key, It.IsAny<CancellationToken>()))
+            .Returns(() => ++reads == 2 ? again.Task : Task.FromResult<Box?>(null));
+        store.Setup(c => c.RemoveByPatternAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                during = _flights.GetOrSetAsync(
+                    store.Object, key, () => Task.FromResult(new CacheResult<Box>(new Box("unused"), Ttl)), default);
+                return Task.CompletedTask;
+            });
+
+        await _flights.RemoveByPatternAsync(store.Object, "tenant:*:*:family:*", default);
+        var later = _flights.GetOrSetAsync(
+            store.Object, key,
+            () => { laterRuns++; return Task.FromResult(new CacheResult<Box>(new Box("new"), Ttl)); }, default);
+        again.SetResult(new Box("old"));
+
+        (await during!).Should().Be(new Box("old"));
+        (await later.WaitAsync(Eventually.DefaultPatience)).Should().Be(new Box("new"));
+        laterRuns.Should().Be(1);
+    }
 }

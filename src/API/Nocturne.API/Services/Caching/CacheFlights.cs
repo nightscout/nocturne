@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Nocturne.Infrastructure.Cache.Abstractions;
 
 namespace Nocturne.API.Services.Caching;
@@ -53,6 +54,14 @@ public sealed class CacheFlights
     public async Task RemoveByPatternAsync(ICacheService cache, string pattern, CancellationToken ct)
     {
         var matcher = CacheKeyPattern.ToRegex(pattern);
+        await EndRunsAsync(matcher);
+        await cache.RemoveByPatternAsync(pattern, ct);
+        // A run that began between the two may have read the value just removed.
+        await EndRunsAsync(matcher);
+    }
+
+    private async Task EndRunsAsync(Regex matcher)
+    {
         foreach (var running in _flights)
         {
             if (!matcher.IsMatch(running.Key.Key))
@@ -61,8 +70,6 @@ public sealed class CacheFlights
             await running.Value.ClearAsync();
             _flights.TryRemove(running);
         }
-
-        await cache.RemoveByPatternAsync(pattern, ct);
     }
 
     private async Task<T> RunAsync<T>(string key, Func<Flight, Task<T>> load, CancellationToken ct)

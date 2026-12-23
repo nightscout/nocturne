@@ -9,5 +9,6 @@ namespace Nocturne.Infrastructure.Cache.Abstractions;
 public static class CacheKeyPattern
 {
     public static Regex ToRegex(string pattern) =>
-        new($"^{Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".")}$", RegexOptions.IgnoreCase);
+        new($"^{Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".")}\\z",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
 }
