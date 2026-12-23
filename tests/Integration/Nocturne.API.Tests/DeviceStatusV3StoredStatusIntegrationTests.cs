@@ -647,7 +647,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         await PutStatusAsync(client, id, device, createdAt, sentOverride: null);
 
-        (await SpansOfAsync(device)).Should().BeEmpty();
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
     }
 
     private static double? LengthOf(StateSpanEntity span) => (span.EndTimestamp - span.StartTimestamp)?.TotalSeconds;
@@ -735,14 +735,15 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     }
 
     private static async Task PutStatusAsync(
-        HttpClient client, string id, string device, string createdAt, object? sentOverride)
+        HttpClient client, string id, string device, string createdAt, object? sentOverride, object? loop = null)
     {
         var put = await client.PutAsJsonAsync($"/api/v3/devicestatus/{id}", new
         {
             app = "e2e",
             device,
             created_at = createdAt,
-            openaps = new { iob = new { iob = 2.0 } },
+            openaps = loop is null ? new { iob = new { iob = 2.0 } } : null,
+            loop,
             @override = sentOverride,
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
@@ -926,7 +927,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_put_does_not_bring_back_or_erase_an_override_a_person_deleted(string change)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://deleted-put-{Guid.NewGuid():N}";
+        var device = $"loop://deleted-{Guid.NewGuid():N}";
         var createdAt = Now(99);
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         var opened = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
@@ -1018,7 +1019,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_put_after_a_person_started_another_override_ends_the_new_one_there_and_leaves_the_persons()
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://followed-put-{Guid.NewGuid():N}";
+        var device = $"loop://followed-{Guid.NewGuid():N}";
         var ownSource = $"manual-{Guid.NewGuid():N}";
         // Hours before every other case, whose spans would otherwise end or follow these.
         var createdAt = Now(605);
@@ -1047,7 +1048,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
     public async Task A_put_keeps_the_override_only_when_its_audited_change_is_a_persons(string? endpoint, bool kept)
     {
         var client = CreateAuthenticatedClient();
-        var device = $"loop://audited-put-{Guid.NewGuid():N}";
+        var device = $"loop://audited-{Guid.NewGuid():N}";
         var createdAt = Now(105);
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         var opened = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
@@ -1080,13 +1081,15 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>
     /// Replaces a status with a version whose override differs by <paramref name="change"/>. A v3 PUT refuses another
-    /// time, so that one goes through the service, as the legacy socket's update does.
+    /// time, so that one goes through the service, as the legacy socket's update does. Only a Loop status stores the
+    /// override it sent.
     /// </summary>
     private async Task ReplaceStatusAsync(HttpClient client, string id, string device, string createdAt, string change)
     {
         if (change != "time")
         {
-            await PutStatusAsync(client, id, device, createdAt, change == "omitted" ? null : SentAs(change, createdAt));
+            await PutStatusAsync(client, id, device, createdAt, change == "omitted" ? null : SentAs(change, createdAt),
+                loop: new { name = "Loop", timestamp = createdAt });
             return;
         }
 
@@ -1098,7 +1101,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
             Device = device,
             CreatedAt = movedAt,
             Mills = moved.ToUnixTimeMilliseconds(),
-            OpenAps = new OpenApsStatus { Iob = new OpenApsIobData { Iob = 2.0 } },
+            Loop = new LoopStatus { Name = "Loop", Timestamp = movedAt },
             Override = new OverrideStatus
             {
                 Active = true,
