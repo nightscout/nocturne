@@ -414,18 +414,23 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     {
         if (row["readings"] is 0)
             return [];
-        var glucose = useMmol ? "0.0" : "0";
-        string? F(string key, string format) => row.GetValueOrDefault(key) is double d ? ReportFacts.Number(d, format) : null;
+        // The row's glucose is in the display unit already.
+        var glucose = ReportFacts.GlucoseFormat(useMmol);
+        var unit = ReportFacts.GlucoseUnit(useMmol);
+        double? V(string key) => row.GetValueOrDefault(key) as double?;
+        ReportText? target = V("targetLow") is { } low && V("targetHigh") is { } high
+            ? ReportText.Of($"{new ReportNumber(low, glucose)}-{new ReportNumber(high, glucose)} {unit}")
+            : null;
         var facts = new List<ReportFact>
         {
-            new("In range", F("timeInRangePercent", "0.#") ?? "–", "%", $"{F("targetLow", glucose)}-{F("targetHigh", glucose)} {ReportFacts.GlucoseUnit(useMmol)}"),
-            new("Below range", F("timeBelow", "0.#") ?? "–", "%"),
-            new("Above range", F("timeAbove", "0.#") ?? "–", "%"),
-            new("Mean", F("mean", glucose) ?? "–", ReportFacts.GlucoseUnit(useMmol)),
-            new("GMI", F("gmi", "0.0") ?? "–", "%"),
+            ReportFacts.Percent("In range", V("timeInRangePercent"), target),
+            ReportFacts.Percent("Below range", V("timeBelow")),
+            ReportFacts.Percent("Above range", V("timeAbove")),
+            ReportFacts.Figure("Mean", V("mean"), unit, glucose),
+            ReportFacts.Figure("GMI", V("gmi"), "%", "0.0"),
         };
-        if (F("cv", "0.#") is { } cv)
-            facts.Add(new ReportFact("CV", cv, "%"));
+        if (V("cv") is { } cv)
+            facts.Add(ReportFacts.Percent("CV", cv));
         return facts;
     }
 

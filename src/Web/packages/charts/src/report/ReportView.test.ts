@@ -70,11 +70,49 @@ function html(props: Partial<Parameters<typeof ReportView>[1]> & { report: Repor
 const two = report([panel("a", [layer("low", [100, 110]), layer("high", [120, 130])])]);
 
 describe("a report view", () => {
+  it("opens a panel's full summary with an arrow of its own, not the browser's", () => {
+    const summarised = report([
+      {
+        ...panel("a", [layer("low", [100, 110])]),
+        sentence: "Short.",
+        summary: "The whole of it.",
+      },
+    ]);
+    const summary = html({ report: summarised }).match(/<summary[\s\S]*?<\/summary>/)?.[0] ?? "";
+
+    expect(summary).toContain("Full summary");
+    expect(summary).toContain("list-none");
+    expect(summary).toContain("group-open:rotate-90");
+  });
+
   it("draws each chart's legend and each panel's facts by default", () => {
     const body = html({ report: two });
 
     expect(body).toContain('data-testid="report-legend"');
     expect(body).toContain('data-testid="report-facts"');
+  });
+
+  it("writes a fact's numbers in the viewer's format, in its value and in its note", () => {
+    const facts = [
+      {
+        label: "Reservoir",
+        value: "118.5",
+        valueParts: [{ number: 118.5, minPlaces: 0, maxPlaces: 1 }],
+        unit: "U",
+        note: "lowest 42.5 U",
+        noteParts: [
+          { text: "lowest " },
+          { number: 42.5, minPlaces: 0, maxPlaces: 1 },
+          { text: " U" },
+        ],
+      },
+    ];
+    const shown = report([{ ...panel("a", [layer("low", [100, 110])]), facts }]);
+
+    expect(html({ report: shown })).toContain("118.5");
+    const german = html({ report: shown, format: { locale: "de-DE", hour12: false } });
+    expect(german).toContain("118,5");
+    expect(german).toContain("lowest 42,5 U");
   });
 
   it("draws no heading for an untitled chart, so its section is not labelled by an empty one", () => {

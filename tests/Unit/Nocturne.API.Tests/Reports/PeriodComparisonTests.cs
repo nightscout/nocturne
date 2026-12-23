@@ -427,5 +427,6 @@ public class PeriodComparisonTests
 
         panel.Rows.Should().BeEmpty();
         panel.Summary.Should().Contain("Not compared: this token reads only the last 24 hours");
+        panel.Periods.Should().BeEmpty("no figure covers either period");
     }
 }

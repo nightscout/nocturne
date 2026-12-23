@@ -727,20 +727,12 @@ public class PebbleControllerTests
     [InlineData("mg/dl", "100")]
     public async Task Sgv_IsFormattedWithTheInvariantCulture(string units, string expected)
     {
-        var previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-        try
-        {
-            var controller = NewController(units, Sgv(100, 0));
+        using var _ = new CultureScope("de-DE");
+        var controller = NewController(units, Sgv(100, 0));
 
-            var bg = FirstBg(await Get(controller));
+        var bg = FirstBg(await Get(controller));
 
-            bg.GetProperty("sgv").GetString().Should().Be(expected);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        bg.GetProperty("sgv").GetString().Should().Be(expected);
     }
 
     [Fact]

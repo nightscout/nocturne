@@ -101,12 +101,11 @@
 
   // Get border style based on connection status
   const getBorderStyle = (disconnected: boolean, stale: boolean) => {
-    const baseClasses = "border-2";
     if (stale && disconnected) {
-      return `${baseClasses} border-dashed border-muted-foreground/50 animate-flash-border`;
+      return "border-2 border-dashed border-muted-foreground/50 animate-flash-border";
     }
     if (disconnected) {
-      return `${baseClasses} border-dashed border-current`;
+      return "border-2 border-dashed border-current";
     }
     return ""; // No special border when connected
   };
@@ -224,7 +223,7 @@
         </Tooltip.Trigger>
         <Tooltip.Content side="bottom">
           <p>
-            {onSyncClick ? "Click to sync data" : statusTooltip || statusText}
+            {onSyncClick ? "Select to sync data" : statusTooltip || statusText}
           </p>
         </Tooltip.Content>
       </Tooltip.Root>

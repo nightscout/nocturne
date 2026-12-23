@@ -3,7 +3,6 @@ using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -28,12 +27,12 @@ public interface IPumpModeFolder
 
 /// <inheritdoc/>
 /// <remarks>
-/// The fold runs in a job scope of its own that reads as no one: under a history-clamped writer's clamp, a
-/// suspension before the window would open and the resume after it would not find it to end. It answers nothing,
-/// and the spans keep the uploader as their writer, as the snapshots do.
+/// The fold runs in a job scope of its own that reads as the uploader, past its history clamp where it decides what to
+/// write, as the fold of a v1 or v3 status does. It answers nothing, and the spans keep the uploader as their writer,
+/// as the snapshots do.
 /// </remarks>
 internal sealed class WrittenPumpModeFolder(
-    IServiceProvider scope, ITenantAccessor tenantAccessor, IAuditContext auditContext) : IPumpModeFolder
+    IServiceProvider scope, IAuditContext auditContext) : IPumpModeFolder
 {
     public const string AuditEndpoint = "pump-mode-fold";
 
@@ -43,11 +42,11 @@ internal sealed class WrittenPumpModeFolder(
         if (written.Count == 0)
             return;
 
-        await using var job = TenantJobScope.Open(scope, tenantAccessor.Context, AuditEndpoint);
+        await using var job = TenantJobScope.OpenFor(scope, TenantReader.Of(scope), AuditEndpoint);
         if (job.ServiceProvider.GetRequiredService<IAuditContext>() is AuditContext audit)
             audit.KeptWriterGrantId = auditContext.WriterGrantId;
         var stored = await job.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>()
-            .GetByIdsAsync([.. written.Select(p => p.Id)], ct);
+            .GetByIdsPastClampAsync([.. written.Select(p => p.Id)], ct);
         if (stored.Count > 0)
             await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(stored, origin, ct);
     }
@@ -164,29 +163,37 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         // A snapshot that ended nothing before the batch arrived is no resume.
         var replaced = reported.Replaced.Select(TransitionOf).Where(t => spans[StateSpanCategory.PumpMode]
             .Any(s => PumpModeSpanClock.EndedSuspension(s) && t.Ended(s, openerOf(s))));
-        var suspensionFold = await PumpSuspensionFold.OpenAsync(
-            spans, [.. folds.Select(f => f.Suspension).OfType<PumpTransition>()],
-            new StoredStatuses(
-                pumpSnapshots, batch, reported, [.. reported.Expiries.Select(TransitionOf), .. replaced],
-                folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy),
-            openerOf, ct);
+        var transitions = folds.Select(f => f.Suspension).OfType<PumpTransition>().ToList();
+        var statuses = new StoredStatuses(
+            pumpSnapshots, stateSpans, batch, reported, [.. reported.Expiries.Select(TransitionOf), .. replaced],
+            folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy);
+        await statuses.ReadResumesOfDeletedAsync(transitions, spans, ct);
+        var suspensionFold = await PumpSuspensionFold.OpenAsync(spans, transitions, statuses, openerOf, ct);
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
+            DateTime? storedAt = storedBy is null && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);
                 foreach (var span in folded.Ended)
                     owners[span] = owner;
                 if (folded.Opened is { } opened)
+                {
                     owners[opened] = owner;
+                    opened.OpenedFromRecordAt = storedAt;
+                }
             }
 
             if (!fold.FoldsMode)
                 continue;
             foreach (var span in FoldPumpMode(
                 fold.Pump, ReportedSuspensions.NewestBefore(modePriors, fold.Pump.Timestamp), spans, openerOf))
+            {
                 owners[span] = owner;
+                if (span.OriginalId == $"{ModeSpanKey}{fold.Pump.Id}")
+                    span.OpenedFromRecordAt = storedAt;
+            }
         }
 
         var contradicted = await suspensionFold.EndContradictedAsync(
@@ -324,17 +331,20 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
     /// <summary>The stored snapshots around those a fold reads.</summary>
     /// <param name="snapshots">Reads the snapshots.</param>
+    /// <param name="corrections">Reads which suspensions a person corrected.</param>
     /// <param name="batch">The snapshots of the batch, which <paramref name="reported"/> holds.</param>
     /// <param name="reported">The snapshots read around the batch.</param>
     /// <param name="expiries">The ends of the suspensions that expired, now or before the batch arrived.</param>
     /// <param name="snapshotOf">The snapshot each transition takes its time from.</param>
     /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
     private sealed class StoredStatuses(
-        IPumpSnapshotRepository snapshots, IReadOnlyList<PumpSnapshot> batch,
+        IPumpSnapshotRepository snapshots, IStateSpanService corrections, IReadOnlyList<PumpSnapshot> batch,
         ReportedSuspensions reported, IReadOnlyCollection<PumpModeSpanClock.Transition> expiries,
         IReadOnlyDictionary<PumpTransition, PumpSnapshot> snapshotOf,
         DateTime? storedBy) : IPumpTransitionRecords
     {
+        private readonly Dictionary<PumpTransition.Suspend, PumpModeSpanClock.Transition> _resumesOfDeleted = [];
+
         public IReadOnlyCollection<PumpModeSpanClock.Transition> Resumes { get; } =
             [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. expiries];
 
@@ -365,8 +375,69 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         public Task<IReadOnlyCollection<StateSpan>> MovedAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct) =>
             Task.FromResult<IReadOnlyCollection<StateSpan>>([]);
 
-        /// <remarks>None: the stored status next after a late one is folded again with it.</remarks>
-        public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) => null;
+        /// <remarks>
+        /// Only of one whose span a person deleted. The stored status next after any other late one is folded again with
+        /// it.
+        /// </remarks>
+        public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
+            _resumesOfDeleted.TryGetValue(suspend, out var resume) ? resume : null;
+
+        /// <summary>
+        /// Reads what <see cref="StoredResumeOf"/> answers. The store refuses the span of such a suspend, but the fold
+        /// holds it, and one with no end would cover a suspension that started after the pump resumed. One followed by
+        /// another transition of the batch before that resume is left to it.
+        /// </summary>
+        public async Task ReadResumesOfDeletedAsync(
+            IReadOnlyCollection<PumpTransition> transitions, SpanState spans, CancellationToken ct)
+        {
+            var held = spans[StateSpanCategory.PumpMode].Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var newest = reported.Snapshots.Select(p => p.Timestamp).DefaultIfEmpty().Max();
+            var followed = transitions.OfType<PumpTransition.Suspend>()
+                .Where(s => !held.Contains(s.Key) && snapshotOf[s].Timestamp < newest)
+                .ToList();
+            if (followed.Count == 0)
+                return;
+
+            var deleted = await corrections.GetDeletedPumpSuspensionsAsync([.. followed.Select(s => s.Key)], ct);
+            followed.RemoveAll(s => !deleted.Contains(s.Key));
+            if (followed.Count == 0)
+                return;
+
+            var resumes = (await snapshots.GetFirstDeliveringAfterAsync(
+                    [.. followed.Select(s => snapshotOf[s].Timestamp)], [.. batch.Select(p => p.Id)], storedBy, ct))
+                .OrderBy(p => p.Timestamp).ThenBy(p => p.Id).ToList();
+            foreach (var suspend in followed)
+            {
+                var from = snapshotOf[suspend].Timestamp;
+                if (resumes.FirstOrDefault(p => p.Timestamp > from) is { } first
+                    && !transitions.Any(t => snapshotOf.TryGetValue(t, out var p) && p.Timestamp > from && p.Timestamp <= first.Timestamp))
+                    _resumesOfDeleted[suspend] = TransitionOf(first);
+            }
+        }
+
+        /// <remarks>
+        /// A suspension keeps the key of its first status, or of the event that opened it before one, and a resume
+        /// names the last status before it, so every status between is asked. A last status that arrived after the correction
+        /// is a new report, which the correction did not know of.
+        /// </remarks>
+        public async Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
+            IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct)
+        {
+            var corrected = new HashSet<PumpTransition.Resume>();
+            foreach (var resume in resumes)
+            {
+                var run = await snapshots.GetSuspendedRunAsync(resume.Prior!.Clock.SentAt!.Value, storedBy, ct);
+                if (run.Count == 0)
+                    continue;
+                var from = run.Min(p => p.At);
+                if (await corrections.IsPumpSuspensionCorrectedAsync(
+                    [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], from, run.Max(p => p.At),
+                    from - PumpSuspensionFold.Expiry, resume.Prior!.ArrivedAt ?? DateTime.MinValue, ct))
+                    corrected.Add(resume);
+            }
+
+            return corrected;
+        }
 
         /// <remarks>
         /// None is named. The suspension a deleted span reported covers the suspended status after it: without it, that
@@ -389,9 +460,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
-    /// and the open span. The spans the caller's history clamp hides are read too, here and around the batch: a fold
-    /// that could not see one would open again a suspension that ended, or open a second one for it. An update of one
-    /// writes nothing.</remarks>
+    /// and the open span.</remarks>
     private async Task ReadGuardedSpansAsync(
         IReadOnlyList<PumpFold> folds, SpanState spans, CancellationToken ct)
     {
@@ -418,7 +487,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .Select(s => s.At)
             .Distinct()
             .ToList();
-        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct, pastClamp: true);
+        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct);
     }
 
     /// <summary>
@@ -537,7 +606,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// server stored the snapshot. The ingestion timestamp is the time the source dated the status, which
     /// orders it.
     /// </summary>
-    private static PumpModeSpanClock.Transition TransitionOf(PumpSnapshot snapshot) =>
+    internal static PumpModeSpanClock.Transition TransitionOf(PumpSnapshot snapshot) =>
         new(RecordTime.ParseUploaded(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
     /// <summary>

@@ -60,7 +60,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await using var scope = OpenScope();
         var configuration = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
         await configuration.SaveConfigurationAsync(
-            Connector, JsonSerializer.SerializeToDocument(new { enabled = false, url = _upstream.Url, writeBackEnabled = true }));
+            Connector, JsonSerializer.SerializeToDocument(new { enabled = true, url = _upstream.Url, writeBackEnabled = true }));
         await configuration.SaveSecretsAsync(Connector, new() { ["apiSecret"] = NightscoutContainer.ApiSecret }, null, null);
     }
 
@@ -289,7 +289,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             services, new HttpClient(), publisher.Object, Mock.Of<IRetryDelayStrategy>());
         var config = await services.GetRequiredService<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>()
             .LoadForTenantAsync(CancellationToken.None);
-        config.Enabled = true;
         var now = DateTime.UtcNow;
         var result = await connector.SyncDataAsync(
             new SyncRequest
@@ -665,10 +664,19 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
     [Theory]
     [MemberData(nameof(NativeDeletes))]
-    public async Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route)
+    public Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: false);
+
+    /// <summary>The pull of the copy Nocturne sent does not make the record one the connector pulled.</summary>
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public Task ADeleteAfterThePullOfTheCopy_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: true);
+
+    private async Task DeleteNativelyAsync(string name, string route, bool pulled)
     {
         var kind = Kinds[name];
         await UploadAsync(kind, 40);
+        if (pulled)
+            await SyncAsync();
         Guid row;
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();
@@ -741,7 +749,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
     }
 
-    /// <summary>A sleep session keeps no source, so only one that was never sent reads as the upstream's own.</summary>
     [Theory]
     [MemberData(nameof(Fingerprinted))]
     public async Task ADeleteOfAPulledRecord_LeavesNightscoutsOriginal(string name)
@@ -749,8 +756,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var kind = Kinds[name];
         await WriteUpstreamAsync(kind, kind.Document(_at, 40));
         await SyncAsync();
-        if (name != "sleep")
-            await EditAsync(kind, 45);
+        await EditAsync(kind, 45);
         var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
 
         await DeleteAsync($"/api/v1/{kind.Collection}/{id}");

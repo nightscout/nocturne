@@ -282,6 +282,12 @@ internal class TreatmentService : ITreatmentService
         _decomposer.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.GetClosedSpansFromSourceAsync(source, from, before, after, limit, cancellationToken);
+
+    /// <inheritdoc />
     /// <remarks>Write-back is told nothing: the source took the treatments back itself.</remarks>
     public async Task<int> DeleteFromSourceAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
@@ -822,6 +828,14 @@ internal class TreatmentService : ITreatmentService
     public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
         _decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
+
+    /// <inheritdoc />
+    public Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
+        _decomposer.SettleDeletedPumpEventsAsync(deviceEventIds);
+
+    /// <inheritdoc />
+    public Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
+        _decomposer.FoldRestoredPumpEventsAsync(deviceEventIds);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(

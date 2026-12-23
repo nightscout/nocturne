@@ -28,6 +28,7 @@ public class SetupAlertsControllerTests
     [Theory]
     [InlineData(nameof(SetupAlertsController.GetAlertSetup))]
     [InlineData(nameof(SetupAlertsController.SaveAlertSetup))]
+    [InlineData(nameof(SetupAlertsController.KeepSetupChannel))]
     [InlineData(nameof(SetupAlertsController.SendSetupTestAlert))]
     [InlineData(nameof(SetupAlertsController.GetSetupTestAlert))]
     [InlineData(nameof(SetupAlertsController.ConfirmSetupTestAlertReceived))]

@@ -12,8 +12,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <param name="ActorName">Who did it, as <see cref="AlertExcursionEvent"/> or <see cref="AlertReceipt"/> names them.</param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other entry.</param>
 /// <param name="SupersededBy">
-/// For <see cref="AlertTimelineEntryKind.Superseded"/>, the name the rule that silenced the alarm had
-/// then, or null when it was gone; null for any other entry.
+/// For <see cref="AlertTimelineEntryKind.Superseded"/> and <see cref="AlertTimelineEntryKind.SupersederUnheard"/>,
+/// the name the rule that silenced the alarm, or reached nobody, had then, or null when it was gone; null
+/// for any other entry.
 /// </param>
 public sealed record AlertTimelineEntry(
     AlertTimelineEntryKind Kind,
@@ -102,6 +103,7 @@ public static class AlertTimeline
         AlertExcursionEventKind.Muted => AlertTimelineEntryKind.Muted,
         AlertExcursionEventKind.Superseded => AlertTimelineEntryKind.Superseded,
         AlertExcursionEventKind.SupersessionEnded => AlertTimelineEntryKind.SupersessionEnded,
+        AlertExcursionEventKind.SupersederUnheard => AlertTimelineEntryKind.SupersederUnheard,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

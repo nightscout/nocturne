@@ -34,6 +34,10 @@ public class TenantZoneTests
     }
 
     [Fact]
+    public void Resolve_ReadsAProfileZoneWithBlanksAroundItsId() =>
+        new TenantZone(null, " Asia/Kolkata ").Resolve(JulyWall)!.Value.OffsetMinutes.Should().Be(330);
+
+    [Fact]
     public void Resolve_ReadsTheProfileZoneWhereNoTimelineEntryCoversTheTime()
     {
         var entryFromAugust = new TimezoneTimeline(

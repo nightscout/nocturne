@@ -273,6 +273,7 @@ public class EversenseConnectorServiceTests
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
     [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording(
         HttpStatusCode status, ConnectorSyncReason expected)
     {
@@ -615,6 +616,84 @@ public class EversenseConnectorServiceTests
             .Query.Should().Contain("startDate=2026-09-16T12%3A00%3A00");
     }
 
+    private const string PatientJson =
+        """[{"UserID":42,"userName":"patient@example.com","CurrentGlucose":125,"GlucoseTrend":3,"CGTime":"2026-10-16T11:58:00"}]""";
+
+    private static async Task<(List<double> Stored, List<string> HistoryQueries)> SyncRangeAsync(
+        DateTime from, DateTime to, string patientJson, params HttpResponseMessage[] historyAnswers)
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            httpResponses: new()
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = FakeHttpHandler.Json(patientJson),
+            },
+            historyAnswers: historyAnswers,
+            publisher: store,
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero)));
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = from, To = to, DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        return (
+            [.. store.Stored.Values.OfType<SensorGlucose>().OrderBy(r => r.Mills).Select(r => r.Mgdl)],
+            [.. fixture.RequestedUris
+                .Where(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+                .Select(u => Uri.UnescapeDataString(u.Query))]);
+    }
+
+    private static HttpResponseMessage HistoryRow(string eventDate, int value) =>
+        FakeHttpHandler.Json($$"""[{"EventTypeID":1,"Value":{{value}},"EventDate":"{{eventDate}}"}]""");
+
+    [Fact]
+    public async Task SyncDataAsync_ARange_AsksDayByDayUpToItsEnd()
+    {
+        var (_, queries) = await SyncRangeAsync(
+            new DateTime(2026, 10, 14, 13, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 15, 15, 30, 0, DateTimeKind.Utc),
+            PatientJson, FakeHttpHandler.Json("[]"));
+
+        queries.Should().Equal(
+            "?UserID=42&startDate=2026-10-14T13:00:00&endDate=2026-10-15T13:00:00",
+            "?UserID=42&startDate=2026-10-15T13:00:00&endDate=2026-10-15T15:30:00");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ADayOfTheHistoryFails_KeepsTheDaysBeforeItAndReadsNoneAfterIt()
+    {
+        var (stored, queries) = await SyncRangeAsync(
+            new DateTime(2026, 10, 12, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc),
+            PatientJson,
+            HistoryRow("2026-10-12T10:00:00", 110),
+            FakeHttpHandler.Status(HttpStatusCode.NotFound),
+            HistoryRow("2026-10-14T10:00:00", 130));
+
+        stored.Should().Contain(110);
+        queries.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_APatientWithoutAUserId_StoresTheLatestReadingAndAsksForNoHistory()
+    {
+        var (stored, queries) = await SyncRangeAsync(
+            new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 16, 0, 0, 0, DateTimeKind.Utc),
+            PatientJson.Replace("\"UserID\":42,", ""), FakeHttpHandler.Json("[]"));
+
+        stored.Should().Equal(125);
+        queries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TheHistoryIsBusyOnce_AsksAgain()
+    {
+        var (stored, _) = await SyncRangeAsync(
+            new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 16, 0, 0, 0, DateTimeKind.Utc),
+            PatientJson,
+            FakeHttpHandler.Json("[]", HttpStatusCode.ServiceUnavailable),
+            HistoryRow("2026-10-15T10:00:00", 110));
+
+        stored.Should().Equal(110, 125);
+    }
+
     /// <summary>
     /// A second scheduled run asks for history only from the first run's newest reading, less the
     /// catch-up overlap. Each run has its own service, as each scheduled run does.
@@ -817,6 +896,7 @@ public class EversenseConnectorServiceTests
         public ServiceFixture(
             string? tokenToReturn = "valid-token",
             Dictionary<string, HttpResponseMessage>? httpResponses = null,
+            HttpResponseMessage[]? historyAnswers = null,
             IConnectorPublisher? publisher = null,
             ILogger<EversenseConnectorService>? serviceLogger = null,
             string? patientUsername = null,
@@ -834,6 +914,8 @@ public class EversenseConnectorServiceTests
             _handler = new FakeHttpHandler();
             foreach (var (path, response) in httpResponses ?? [])
                 _handler.On(path, response);
+            if (historyAnswers != null)
+                _handler.On(EversenseConstants.Endpoints.GetFollowingUserSensorGlucose, historyAnswers);
             var httpClient = new HttpClient(_handler)
             {
                 BaseAddress = new Uri("https://test.eversensedms.com")

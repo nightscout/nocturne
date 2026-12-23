@@ -31,6 +31,13 @@ public class PunchCardDay
     /// of it (<see cref="CoveragePercent"/>), so its figures rest on too little data.
     /// </summary>
     public bool IsLowCoverage { get; set; }
+
+    /// <summary>
+    /// Statistics leave out every reading of the day, as <see cref="StateSpanCategory.DataExclusion"/> spans cover
+    /// them: the day has no figures, but it is not a day without data. Always false for a reader without glucose access.
+    /// </summary>
+    public bool HasOnlyExcludedReadings { get; set; }
+
     public int InRangeCount { get; set; }
     public int VeryLowCount { get; set; }
     public int LowCount { get; set; }

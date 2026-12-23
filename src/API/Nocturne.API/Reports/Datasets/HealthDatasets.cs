@@ -122,9 +122,9 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             Summary = sentence + (interval > 1 ? $"\nEach row is {interval} minutes." : "") + (cutNote is null ? "" : $"\n{cutNote}"),
             Facts =
             [
-                new ReportFact("Mean", B(mean), "bpm", About: ["bpm"]),
-                new ReportFact("Lowest", B(values.Min()), "bpm", "minute average", ["bpm|bpmMin"]),
-                new ReportFact("Highest", B(values.Max()), "bpm", "minute average", ["bpm|bpmMax"]),
+                ReportFacts.Figure("Mean", mean, "bpm", "0").Of("bpm"),
+                ReportFacts.Figure("Lowest", values.Min(), "bpm", "0", ReportText.Words("minute average")).Of("bpm|bpmMin"),
+                ReportFacts.Figure("Highest", values.Max(), "bpm", "0", ReportText.Words("minute average")).Of("bpm|bpmMax"),
                 ReportFacts.Count("Minutes", minutes.Count).Of("bpm"),
             ],
             Sentence = sentence,
@@ -157,7 +157,7 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             Rows = [row],
             Summary = $"Heart rate from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = mean is { } value
-                ? [new ReportFact("Mean heart rate", Number(value, "0"), "bpm", $"{ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {ReportFacts.Number(days)}", ["meanHeartRate"])]
+                ? [ReportFacts.Figure("Mean heart rate", value, "bpm", "0", $"{ReportFacts.Counted(withHeartRate, "day")} with a heart rate in {new ReportNumber(days)}").Of("meanHeartRate")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(minutes.Count, "minute")} with a heart rate.",
@@ -282,8 +282,8 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
             Facts =
             [
                 ReportFacts.Count("Total", total, "steps").Of("steps"),
-                new ReportFact("Most in a slot", most.Values.Sum().ToString("0", CultureInfo.InvariantCulture), "steps",
-                    $"{slotWords}, from {ReportFacts.Instant(DateTimeOffset.FromUnixTimeMilliseconds(most.Start), request.Clock)}", ["steps"]),
+                ReportFacts.Figure("Most in a slot", most.Values.Sum(), "steps", "0",
+                    $"{slotWords}, from {ReportFacts.Instant(DateTimeOffset.FromUnixTimeMilliseconds(most.Start), request.Clock)}").Of("steps"),
             ],
             Sentence = sentence,
             SentenceAbout = ["steps"],
@@ -312,7 +312,7 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
             Rows = [row],
             Summary = $"Steps from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = perDay is { } value
-                ? [new ReportFact("Steps per day", value.ToString("0", CultureInfo.InvariantCulture), "steps", $"{byDay.Count} days with steps in {ReportFacts.Number(days)}", ["stepsPerDay"])]
+                ? [ReportFacts.Figure("Steps per day", value, "steps", "0", $"{byDay.Count} days with steps in {new ReportNumber(days)}").Of("stepsPerDay")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(records.Count, "step record")}.",
@@ -462,9 +462,9 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
             string H(double h) => h.ToString("0.#", CultureInfo.InvariantCulture);
             sentence = $"Overnight sleep: median {H(median)} h, from {H(overnight[0])} h to {H(overnight[^1])} h over {ReportFacts.Plural(overnight.Count, "night")}.";
             lines.Add(sentence);
-            facts.Add(new ReportFact("Median overnight", H(median), "h", About: ["totalSleep"]));
-            facts.Add(new ReportFact("Shortest overnight", H(overnight[0]), "h", About: ["totalSleep"]));
-            facts.Add(new ReportFact("Longest overnight", H(overnight[^1]), "h", About: ["totalSleep"]));
+            facts.Add(ReportFacts.Figure("Median overnight", median, "h").Of("totalSleep"));
+            facts.Add(ReportFacts.Figure("Shortest overnight", overnight[0], "h").Of("totalSleep"));
+            facts.Add(ReportFacts.Figure("Longest overnight", overnight[^1], "h").Of("totalSleep"));
         }
         if (zone is null)
             lines.Add("The nights are not placed: no time zone is set in the profile.");
@@ -517,7 +517,7 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
             Rows = [row],
             Summary = $"Sleep from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = median is { } value
-                ? [new ReportFact("Overnight sleep", ReportFacts.Number(value), "h", $"median of {ReportFacts.Plural(nights.Count, "night")} in {ReportFacts.Number(days)} days", ["overnightSleep"])]
+                ? [ReportFacts.Figure("Overnight sleep", value, "h", note: $"median of {ReportFacts.InDays(nights.Count, "night", days)}").Of("overnightSleep")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(sessions.Count, "sleep session")}.",

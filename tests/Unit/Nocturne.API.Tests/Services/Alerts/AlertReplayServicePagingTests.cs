@@ -114,8 +114,8 @@ public class AlertReplayServicePagingTests
     }
 
     /// <summary>
-    /// Backs the glucose repository with an in-memory series that honours the keyset cursor and
-    /// the row limit exactly as <c>SensorGlucoseRepository</c> does — ordering by
+    /// Backs the glucose repository with an in-memory series that honours the keyset cursor, the
+    /// offset and the row limit exactly as <c>SensorGlucoseRepository</c> does: ordering by
     /// <c>(Timestamp, Id)</c> ascending and seeking strictly past the cursor.
     /// </summary>
     private void SetupSeries(IReadOnlyList<SensorGlucose> all)
@@ -126,7 +126,7 @@ public class AlertReplayServicePagingTests
                 It.IsAny<int>(), It.IsAny<int>(), false,
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .Returns((DateTime? from, DateTime? to, string? _, string? _,
-                int limit, int _, bool _,
+                int limit, int offset, bool _,
                 DateTime? afterTimestamp, Guid? afterId, CancellationToken _, Guid? _, GlucoseStreams _) =>
             {
                 IEnumerable<SensorGlucose> rows = all
@@ -141,7 +141,7 @@ public class AlertReplayServicePagingTests
                         || (r.Timestamp == ts && r.Id.CompareTo(id) > 0));
                 }
 
-                return Task.FromResult<IEnumerable<SensorGlucose>>(rows.Take(limit).ToList());
+                return Task.FromResult<IEnumerable<SensorGlucose>>(rows.Skip(offset).Take(limit).ToList());
             });
     }
 
@@ -220,10 +220,12 @@ public class AlertReplayServicePagingTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdBelow(ruleId, 70m) });
 
-        // Readings two hours apart so most ticks carry a reading fetched on an earlier page.
+        // Readings two hours apart so most ticks carry a reading fetched on an earlier page, and two at
+        // one instant so that a page ends between them.
         SetupSeries(
         [
             Reading(_dayStart.AddHours(2), 60),
+            Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(6), 120),
             Reading(_dayStart.AddHours(8), 55),

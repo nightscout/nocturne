@@ -562,12 +562,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return readers;
     }
 
-    /// <inheritdoc />
-    public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
-        await StoredConfigurationAsync(connectorName, ct) is { } config
-            ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
-            : null;
-
     /// <summary>
     /// The tenant's stored configuration bound over the instance's settings as a run binds it, with no
     /// secret or address read; null when the tenant stores none or the connector is unknown. A stored
