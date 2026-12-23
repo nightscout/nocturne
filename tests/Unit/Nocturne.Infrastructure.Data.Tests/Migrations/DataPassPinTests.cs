@@ -304,7 +304,7 @@ public class DataPassPinTests
             "the work migrate does besides the migrations changed. Add a migration (`dotnet ef migrations add`, "
             + "empty when the model did not change), declare it [NotOverlapSafe(\"…\")], or [OverlapSafe(\"why "
             + "an older version is unaffected\")], and append its id with these lines to History; see "
-            + $"docs/postgres/overlap-safe-migrations.md:\n{string.Join("\n", changed.Concat(removed))}");
+            + $"OverlapSafeAttribute:\n{string.Join("\n", changed.Concat(removed))}");
     }
 
     [Fact]
