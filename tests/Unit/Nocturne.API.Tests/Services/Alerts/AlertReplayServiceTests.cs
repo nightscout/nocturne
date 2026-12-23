@@ -224,6 +224,30 @@ public class AlertReplayServiceTests
             "a tick before the range can move keeps the instant it has");
     }
 
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_auto_resolve_that_reads_a_deleted_rule_resolves_nothing_in_a_replay(bool deleted)
+    {
+        var other = Guid.NewGuid();
+        var windowStart = new DateTime(2026, 4, 28, 6, 50, 0, DateTimeKind.Utc);
+        var rule = ThresholdRule(Guid.NewGuid(), "<", 70m) with
+        {
+            AutoResolveEnabled = true,
+            AutoResolveParams = AlertStateTrees.NotFiring(other),
+        };
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([rule]);
+        _alertRepository
+            .Setup(r => r.GetDeletedRuleIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == other), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(deleted ? new HashSet<Guid> { other } : new HashSet<Guid>());
+        SetupReadings(Reading(windowStart.AddMinutes(5), 60));
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), CancellationToken.None);
+
+        result.Events.Any(e => e.Kind == AlertReplayEventKind.AutoResolved).Should().Be(!deleted);
+        result.Events.Should().Contain(e => e.Kind == AlertReplayEventKind.Fired);
+    }
+
     /// <summary>
     /// Every rule is evaluated at the window's start and at each reading where live evaluated it:
     /// its arrival, however late, unless it is imported history, then its timestamp. A gap longer

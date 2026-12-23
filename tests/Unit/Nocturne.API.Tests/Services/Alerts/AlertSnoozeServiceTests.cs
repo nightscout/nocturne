@@ -75,6 +75,7 @@ public class AlertSnoozeServiceTests
         contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         _broadcast.Object,
         _alarmRelay.Object,
         new AlertRenotifier(
