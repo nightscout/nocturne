@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Models;
+
 namespace Nocturne.Connectors.Tidepool.Configurations;
 
 public static class TidepoolConstants
@@ -17,11 +19,11 @@ public static class TidepoolConstants
     /// <summary>How long after a look-back read that failed the next one is made.</summary>
     public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
 
-    /// <summary>The resume-state key the last look-back read that succeeded is recorded under.</summary>
-    public const string LookBackReadStamp = "lookback-read";
+    /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that succeeded is kept under.</summary>
+    public static string LookBackReadStamp(SyncDataType type) => $"lookback-read:{type}";
 
-    /// <summary>The resume-state key the last look-back read that was started is recorded under.</summary>
-    public const string LookBackAttemptStamp = "lookback-attempt";
+    /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that was started is kept under.</summary>
+    public static string LookBackAttemptStamp(SyncDataType type) => $"lookback-attempt:{type}";
 
     public static class Servers
     {

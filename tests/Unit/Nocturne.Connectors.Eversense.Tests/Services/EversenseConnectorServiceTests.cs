@@ -819,7 +819,8 @@ public class EversenseConnectorServiceTests
         public DateTime Now => Clock.GetUtcNow().UtcDateTime;
         public InMemoryConnectorStateStore State { get; init; } = new();
         public DateTime? Newest { get; set; }
-        public bool Saves { get; set; } = true;
+        /// <summary>Whether the store takes a batch that holds a reading of this time.</summary>
+        public Func<DateTime, bool> Saves { get; set; } = _ => true;
 
         /// <summary>Whether the source answers a window, by its start and end; it answers 404 to any other.</summary>
         public Func<DateTime, DateTime, bool> Answers { get; set; } = (_, _) => true;
@@ -848,7 +849,7 @@ public class EversenseConnectorServiceTests
                     It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<SensorGlucose> records, string _, WriteOrigin _, CancellationToken _) =>
                 {
-                    if (!Saves)
+                    if (!records.All(r => Saves(r.Timestamp)))
                         return false;
                     Stored.AddRange(records.Select(r => r.Timestamp));
                     Newest = Stored.Max();
@@ -942,15 +943,17 @@ public class EversenseConnectorServiceTests
         runs.Owed.Should().BeNull();
     }
 
-    /// <summary>History that was read but not saved is still owed.</summary>
-    [Fact]
-    public async Task ScheduledSync_OwedHistoryWhoseSaveFailed_IsStillOwed()
+    /// <summary>History that was read but not saved is still owed, whether or not the latest reading was saved.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScheduledSync_OwedHistoryWhoseSaveFailed_IsStillOwed(bool latestSaves)
     {
         var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
         await runs.RunAsync();
         var owed = runs.Owed!.ToJsonString();
         runs.Answers = (_, _) => true;
-        runs.Saves = false;
+        runs.Saves = at => latestSaves && at == runs.Now.AddMinutes(-2);
 
         (await runs.RunAsync()).Success.Should().BeFalse();
 
@@ -1084,6 +1087,47 @@ public class EversenseConnectorServiceTests
 
         runs.Asked.Should().HaveCount(EversenseConnectorService.FailedWindowLimit);
         runs.Owed!["From"]!.GetValue<DateTime>().Should().Be(new DateTime(2026, 10, 2, 5, 55, 0, DateTimeKind.Utc));
+    }
+
+    /// <summary>
+    /// Owed history that answers slowly is read for a part of the run only: what was read is stored, and the
+    /// rest stays owed.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSync_OwedHistoryThatAnswersSlowly_StopsWhenItsTimeIsSpent()
+    {
+        var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
+        await runs.RunAsync();
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        runs.Answers = (_, _) => true;
+        runs.OnHistory = (_, _) =>
+        {
+            runs.Clock.Advance(TimeSpan.FromSeconds(19));
+            return Task.CompletedTask;
+        };
+
+        (await runs.RunAsync()).Success.Should().BeTrue();
+
+        runs.Asked.Should().HaveCount(5, "each took 19 of the 90 seconds");
+        runs.Owed!["From"]!.GetValue<DateTime>().Should().Be(new DateTime(2026, 10, 2, 5, 55, 0, DateTimeKind.Utc));
+        runs.Owed["To"]!.GetValue<DateTime>().Should().Be(runs.Asked[^1].Start);
+    }
+
+    /// <summary>A feed that says it limits the rate is not asked for another window in that run.</summary>
+    [Fact]
+    public async Task ScheduledSync_HistoryThatIsRateLimited_StopsAtOnce()
+    {
+        var runs = new HistoryRuns
+        {
+            Newest = new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc),
+            Answers = (_, _) => false,
+            Refusal = HttpStatusCode.TooManyRequests,
+        };
+
+        var result = await runs.RunAsync();
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
+        runs.Asked.Distinct().Should().ContainSingle();
     }
 
     /// <summary>

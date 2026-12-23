@@ -200,6 +200,12 @@ public class EversenseConnectorService
     /// </summary>
     internal static readonly TimeSpan HistoryRequestTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    ///     The most attempts at one window of the newest history. More, with the waits between them, would
+    ///     outlast the time a run has while the feed is down.
+    /// </summary>
+    private const int MaxHistoryAttempts = 2;
+
     /// <summary>How many windows of one read may fail before the read stops asking.</summary>
     internal const int FailedWindowLimit = 3;
 
@@ -257,7 +263,7 @@ public class EversenseConnectorService
             From = ConcreteWindowStart(request, ResumeFamily.Glucose),
             To = request.To ?? since.To,
         };
-        var unread = await ReadAndStoreAsync(sync, asked, sync.Config.MaxRetryAttempts, cancellationToken);
+        var unread = await ReadAndStoreAsync(sync, asked, Math.Min(sync.Config.MaxRetryAttempts, MaxHistoryAttempts), cancellationToken);
 
         // A range that ends in the past, or starts after the resume point, leaves the rest of the stretch owed.
         var owed = asked.To >= now && asked.From <= resumePoint
@@ -302,7 +308,7 @@ public class EversenseConnectorService
     /// <summary>
     ///     Reads the windows of <paramref name="stretch"/>, newest first. A window that fails is passed over,
     ///     and the ones after it get one attempt each. The read stops after <see cref="FailedWindowLimit"/>
-    ///     failures, or when a scheduled run has spent its backfill time.
+    ///     failures, at one that says the rate is limited, or when a scheduled run has spent its backfill time.
     /// </summary>
     private async Task<(List<SensorGlucose> Records, OwedHistory? Unread, ConnectorSyncReason? Failure)> ReadHistoryAsync(
         HistorySync sync, OwedHistory stretch, int attempts, CancellationToken cancellationToken)
@@ -326,15 +332,15 @@ public class EversenseConnectorService
                     continue;
                 }
 
-                failure ??= RequestFailure;
+                failure = RequestFailure;
             }
             // The retry loop throws once its attempts are spent.
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
-                failure ??= ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
+                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
             }
 
-            failures++;
+            failures = failure == ConnectorSyncReason.RateLimited ? FailedWindowLimit : failures + 1;
             unread = new OwedHistory(stretch.UserId, start, end).Hull(unread);
             _logger.LogWarning(
                 "[{ConnectorSource}] Glucose history from {Start:O} to {End:O} was not answered",

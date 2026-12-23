@@ -440,7 +440,14 @@ public class TidepoolConnectorServiceTests
                 : query.Contains("type=food", StringComparison.Ordinal) ? "food" : "glucose",
             query.Split('&').Single(part => part.StartsWith("startDate=", StringComparison.Ordinal))));
 
-    private static InMemoryConnectorStateStore LookedBack(DateTime at) => new() { Resume = { [TidepoolConstants.LookBackReadStamp] = at } };
+    private static InMemoryConnectorStateStore LookedBack(DateTime at) => new()
+    {
+        Resume =
+        {
+            [TidepoolConstants.LookBackReadStamp(SyncDataType.Boluses)] = at,
+            [TidepoolConstants.LookBackReadStamp(SyncDataType.CarbIntake)] = at,
+        },
+    };
 
     /// <summary>
     /// Each type is read from its own newest record less the overlap, so glucose stored up to now does
@@ -619,17 +626,17 @@ public class TidepoolConnectorServiceTests
     public enum LookBackFault { None, BolusFetch, FoodFetch, BolusSave, CarbSave, GlucoseFetch }
 
     /// <summary>
-    /// The look-back counts as read once its boluses and carbs are saved. A failure of either is read
-    /// again on the next run; a failure of glucose, which it does not cover, costs no repeat.
+    /// The look-back of a type counts as read once its records are saved. The failure of a type leaves the
+    /// record of the other as it is, and one of glucose, which has no look-back, touches neither.
     /// </summary>
     [Theory]
-    [InlineData(LookBackFault.None, true)]
-    [InlineData(LookBackFault.GlucoseFetch, true)]
-    [InlineData(LookBackFault.BolusFetch, false)]
-    [InlineData(LookBackFault.FoodFetch, false)]
-    [InlineData(LookBackFault.BolusSave, false)]
-    [InlineData(LookBackFault.CarbSave, false)]
-    public async Task TheLookBack_IsRecordedOnlyOnceItsTreatmentsAreSaved(LookBackFault fault, bool recorded)
+    [InlineData(LookBackFault.None, true, true)]
+    [InlineData(LookBackFault.GlucoseFetch, true, true)]
+    [InlineData(LookBackFault.BolusFetch, false, true)]
+    [InlineData(LookBackFault.BolusSave, false, true)]
+    [InlineData(LookBackFault.FoodFetch, true, false)]
+    [InlineData(LookBackFault.CarbSave, true, false)]
+    public async Task TheLookBackOfAType_IsRecordedOnlyOnceItsRecordsAreSaved(LookBackFault fault, bool boluses, bool carbs)
     {
         var state = new InMemoryConnectorStateStore();
         var handler = new TidepoolFakeHandler
@@ -649,27 +656,59 @@ public class TidepoolConnectorServiceTests
         var result = await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
         result.Success.Should().Be(fault == LookBackFault.None, string.Join("; ", result.Errors));
-        state.Resume.ContainsKey(TidepoolConstants.LookBackReadStamp).Should().Be(recorded);
+        state.Resume.ContainsKey(TidepoolConstants.LookBackReadStamp(SyncDataType.Boluses)).Should().Be(boluses);
+        state.Resume.ContainsKey(TidepoolConstants.LookBackReadStamp(SyncDataType.CarbIntake)).Should().Be(carbs);
+    }
+
+    /// <summary>An account whose food read is refused each time still gets the doses of a pump uploaded late.</summary>
+    [Fact]
+    public async Task ATypeThatAlwaysFails_DoesNotStopTheLookBackOfTheOther()
+    {
+        var handler = new TidepoolFakeHandler { FoodStatus = HttpStatusCode.NotFound };
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon), state: LookedBack(Noon.AddHours(-3)));
+        fixture.Newest[SyncDataType.Boluses] = fixture.Newest[SyncDataType.CarbIntake] = Noon.AddMinutes(-2);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        LookBackOf(handler)["bolus"].Should().Be(StartOf(Noon.AddDays(-30)));
     }
 
     /// <summary>
-    /// A run narrowed to one treatment type owes the look-back of the other, unless the tenant switched
-    /// that one off.
+    /// The look-back of boluses says nothing about carbs that were switched off, so carbs switched on
+    /// later are read from the initial floor.
     /// </summary>
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task ARunOfBolusesAlone_RecordsTheLookBackOnlyWhenCarbsAreOff(bool carbsOn, bool recorded)
+    [Fact]
+    public async Task ATypeSwitchedOnLater_IsReadFromTheInitialFloor()
     {
-        var state = new InMemoryConnectorStateStore();
-        var fixture = new ServiceFixture(
-            new TidepoolFakeHandler(), withPublisher: true, clock: new FakeTimeProvider(Noon), state: state);
-        fixture.Config.SyncCarbIntake = carbsOn;
+        var clock = new FakeTimeProvider(Noon);
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
+        fixture.Newest[SyncDataType.Boluses] = Noon.AddMinutes(-2);
+        fixture.Config.SyncCarbIntake = false;
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
-        await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+        fixture.Config.SyncCarbIntake = true;
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
-        state.Resume.ContainsKey(TidepoolConstants.LookBackReadStamp).Should().Be(recorded);
+        StartsOf(handler)["food"].Should().Be(StartOf(Noon.AddMinutes(5).AddMonths(-6)));
+    }
+
+    /// <summary>The look-back ends where the first read of the run starts, so no new dose is counted twice.</summary>
+    [Fact]
+    public async Task TheLookBack_EndsWhereTheFirstReadStarts()
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon));
+        fixture.Newest[SyncDataType.Boluses] = Noon.AddHours(-3);
+        fixture.Newest[SyncDataType.CarbIntake] = Noon.AddHours(-1);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        // Before the first look-back both types are read from the earlier point.
+        var end = $"endDate={Noon.AddHours(-3).AddMinutes(-5):yyyy-MM-ddTHH:mm:ss}.0000000Z";
+        handler.DataQueries.Take(3).Should().OnlyContain(query => !query.Contains("endDate="));
+        handler.DataQueries.Skip(3).Should().HaveCount(2).And.OnlyContain(query => query.Contains(end));
     }
 
     /// <summary>A range is answered as asked, and does not count as the look-back.</summary>
