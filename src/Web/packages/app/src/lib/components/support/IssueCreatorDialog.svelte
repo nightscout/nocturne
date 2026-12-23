@@ -6,6 +6,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Bug from "@lucide/svelte/icons/bug";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import Database from "@lucide/svelte/icons/database";
@@ -762,12 +763,10 @@
 
             <Separator />
 
-            <details class="group">
-              <summary
-                class="text-xs font-medium text-muted-foreground uppercase tracking-wide cursor-pointer select-none hover:text-foreground transition-colors"
-              >
-                Diagnostic info
-              </summary>
+            <details>
+              <DisclosureSummary size="xs">
+                <span class="font-medium tracking-wide uppercase">Diagnostic info</span>
+              </DisclosureSummary>
               <pre class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{
                 diagnosticInfo
               }</pre>
