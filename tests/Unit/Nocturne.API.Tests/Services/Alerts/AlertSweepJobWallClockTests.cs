@@ -750,6 +750,7 @@ public class AlertSweepJobWallClockTests
             {
                 if (written) return;
                 written = true;
+                fixture.LastReadingAt = T0.AddMinutes(1);
                 await fixture.WriteAt(T0.AddMinutes(1), ContextFactWrites.Glucose);
             });
 
@@ -757,6 +758,7 @@ public class AlertSweepJobWallClockTests
 
         written.Should().BeTrue();
         fixture.Evaluations.Should().Be(1, "only the write's evaluation decided the rule");
+        fixture.LastContext!.LatestTimestamp.Should().Be(T0.AddMinutes(1));
     }
 
     /// <summary>
