@@ -4,7 +4,7 @@ import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable, isDeveloperCall } from "../test-utils/wuchale-extract";
 
@@ -27,7 +27,6 @@ const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const LABEL_MODULES = "label and copy modules, move to .svelte.ts";
 const SERVER_SENTENCES =
   "remote function or server route: SvelteKit fixes the file name, needs a design for translating server-sent sentences";
-const OPEN_PR = "open PR edits this file";
 const NOT_SHOWN =
   "text no person reads: test data, server logs and errors, configuration notes and identifiers";
 
@@ -40,42 +39,24 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
-  "lib/components/patient/device-catalog.ts": [LABEL_MODULES, 4],
-  "lib/components/reports/custom/workspace/produced-specs.ts": [LABEL_MODULES, 1],
-  "lib/components/reports/score-card-status.ts": [LABEL_MODULES, 1],
-  "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
-  "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
-  "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 52],
-  "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
-  "hooks.client.ts": [SERVER_SENTENCES, 1],
-  "hooks.server.ts": [SERVER_SENTENCES, 3],
-  "lib/api/clockfaces.remote.ts": [SERVER_SENTENCES, 2],
-  "lib/api/goal-trajectory.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/guest.remote.ts": [SERVER_SENTENCES, 3],
-  "lib/api/report-range.ts": [SERVER_SENTENCES, 2],
-  "lib/api/shell-session.remote.ts": [SERVER_SENTENCES, 2],
-  "lib/api/support.remote.ts": [SERVER_SENTENCES, 4],
-  "lib/api/wrapped-links.remote.ts": [SERVER_SENTENCES, 8],
-  "routes/(authenticated)/compatibility/data.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/compatibility/test/data.remote.ts": [SERVER_SENTENCES, 1],
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
-  "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
-  "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],
   "routes/(authenticated)/settings/integrations/chat/discord.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],
   "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 2],
-  "routes/api/otel/errors/+server.ts": [SERVER_SENTENCES, 2],
-  "routes/api/v4/bot/dispatch/+server.ts": [SERVER_SENTENCES, 2],
-  "lib/clock-builder/utils.ts": [OPEN_PR, 1],
-  "lib/components/reports/custom/workspace/catalogue-source.ts": [OPEN_PR, 1],
   "lib/components/goals/goal-fixtures.ts": [NOT_SHOWN, 17],
   "lib/components/people/flag-rule-fixtures.ts": [NOT_SHOWN, 12],
   "lib/components/reports/goal-fixtures.ts": [NOT_SHOWN, 1],
   "lib/components/wrapped/slides/slide-payloads.fixtures.ts": [NOT_SHOWN, 4],
   "env.ts": [NOT_SHOWN, 1],
+  "hooks.server.ts": [NOT_SHOWN, 2],
+  "routes/api/v4/bot/dispatch/+server.ts": [NOT_SHOWN, 2],
+  "routes/api/otel/errors/+server.ts": [NOT_SHOWN, 2],
+  "lib/api/shell-session.remote.ts": [NOT_SHOWN, 2],
+  "lib/constants/nightscout-event-types.ts": [NOT_SHOWN, 18],
+  "lib/components/reports/custom/workspace/produced-specs.ts": [NOT_SHOWN, 1],
   "lib/server/bot/in-flight-deliveries.ts": [NOT_SHOWN, 1],
   "lib/server/bot/webhook.ts": [NOT_SHOWN, 2],
   "lib/server/report-image/pool.ts": [NOT_SHOWN, 1],
@@ -123,10 +104,14 @@ function sentences(source: string, fileName = "module.ts"): string[] {
 }
 
 function plainTsFiles(): string[] {
-  return sourceFiles(SRC, {
-    extensions: [".ts"],
-    skip: ["generated", "test-stubs", "test-utils"],
-  }).filter((path) => !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)));
+  return [SRC, UI_SRC]
+    .flatMap((root) =>
+      sourceFiles(root, {
+        extensions: [".ts"],
+        skip: ["generated", "test-stubs", "test-utils"],
+      })
+    )
+    .filter((path) => !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)));
 }
 
 const relativePath = (path: string) => relative(SRC, path).replaceAll("\\", "/");

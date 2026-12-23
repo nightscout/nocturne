@@ -27,7 +27,7 @@
   } from "#lib/api/index.js";
   import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { platformCategoryName } from "#lib/utils/platform-categories.js";
+  import { platformCategoryName } from "#lib/utils/platform-categories.svelte.js";
 
   const TELEGRAM_SET_WEBHOOK =
     'curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" -d "url=https://<your-instance>/api/v4/webhooks/telegram" -d "secret_token=<WEBHOOK_SECRET_TOKEN>"';

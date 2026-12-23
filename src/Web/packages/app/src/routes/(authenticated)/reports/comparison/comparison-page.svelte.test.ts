@@ -19,6 +19,16 @@ vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () =>
   runCustomReportTemplate: vi.fn(),
 }));
 
+const excludedAsked = vi.hoisted(() => ({
+  ranges: [] as { startDate: string; endDate: string }[],
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: (range: { startDate: string; endDate: string }) => {
+    excludedAsked.ranges.push(range);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
+}));
+
 const urlParams = vi.hoisted(() => ({
   preset: "custom",
   aFrom: "2026-09-01",
@@ -166,6 +176,24 @@ afterEach(() => {
 });
 
 describe("the comparison page", () => {
+  it("says what the figures of each period leave out, over the patient's days", async () => {
+    excludedAsked.ranges = [];
+    pageState.data = {
+      user: USER,
+      effectivePermissions: READER,
+      reportTimeZone: "Pacific/Kiritimati",
+    };
+    await render(ComparisonReport, { today: "2026-09-28" });
+
+    const note = page.getByTestId("excluded-time");
+    await expect.element(note.getByText("Before: 1h 30m")).toBeVisible();
+    await expect.element(note.getByText("After: 1h 30m")).toBeVisible();
+    expect(excludedAsked.ranges).toEqual([
+      { startDate: "2026-08-31T10:00:00.000Z", endDate: "2026-09-14T10:00:00.000Z" },
+      { startDate: "2026-09-14T10:00:00.000Z", endDate: "2026-09-28T10:00:00.000Z" },
+    ]);
+  });
+
   it("runs the comparison template over the periods it shows, with their names, in the viewer's unit", async () => {
     glucoseUnits.current = "mmol";
     await render(ComparisonReport, { today: "2026-09-28" });

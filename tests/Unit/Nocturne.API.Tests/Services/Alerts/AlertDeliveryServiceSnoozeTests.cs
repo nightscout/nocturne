@@ -76,7 +76,8 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             alarmRelay: _alarmRelay.Object);
     }
 
-    private async Task<Guid> SeedInstanceAsync(DateTime? snoozedUntil, DateTime? silencedAt = null)
+    private async Task<Guid> SeedInstanceAsync(
+        DateTime? snoozedUntil, DateTime? silencedAt = null, DateTime? resolvedAt = null)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var excursion = new AlertExcursionEntity
@@ -93,6 +94,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             TenantId = Tenant,
             AlertExcursionId = excursion.Id,
             TriggeredAt = excursion.StartedAt,
+            ResolvedAt = resolvedAt,
             SnoozedUntil = snoozedUntil,
             SnoozeCount = snoozedUntil is null ? 0 : 1,
         };
@@ -223,5 +225,26 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             instanceId, [Channel(ChannelType.InApp, member.ToString())], Payload(instanceId), CancellationToken.None);
 
         (await DeliveriesAsync()).Should().ContainSingle(d => d.Status == "delivered");
+    }
+
+    [Theory]
+    [InlineData("snoozed")]
+    [InlineData("silent")]
+    [InlineData("resolved")]
+    public async Task An_alert_is_delivered_though_another_alert_is_quiet(string other)
+    {
+        var now = DateTime.UtcNow;
+        await SeedInstanceAsync(
+            snoozedUntil: other == "snoozed" ? now.AddMinutes(10) : null,
+            silencedAt: other == "silent" ? now.AddMinutes(-1) : null,
+            resolvedAt: other == "resolved" ? now.AddMinutes(-1) : null);
+        var instanceId = await SeedInstanceAsync(snoozedUntil: null);
+
+        await CreateService().DispatchAsync(
+            instanceId, [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)], Payload(instanceId), CancellationToken.None);
+
+        (await DeliveriesAsync()).Should().ContainSingle(d => d.AlertInstanceId == instanceId && d.Status == "delivered");
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Once);
+        _alarmRelay.Verify(r => r.RaiseAsync(It.Is<AlertPayload>(p => p.InstanceId == instanceId), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

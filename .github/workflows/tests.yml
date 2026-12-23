@@ -99,10 +99,11 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
-            # Some guards read files under src/Web, deploy and scripts, and CLAUDE.md. A change there runs them without
-            # the full suites.
+            # Some guards read files under src/Web, deploy and scripts, the workflows, and CLAUDE.md. A change there
+            # runs them without the full suites.
             guards:
               - *dotnet
+              - '.github/workflows/**'
               - 'CLAUDE.md'
               - 'scripts/**'
               - 'src/Web/**'
@@ -319,7 +320,8 @@ jobs:
       # obj of the test projects, plus the static web asset content roots an assembly that hosts the
       # API in Development serves from (its *.staticwebassets.runtime.json), one of them under the
       # API's obj. The outputs repeat the same assemblies many times over, which zstd's long window
-      # collapses: about 2 GB packs to under 150 MB.
+      # collapses. The archive is tested before the upload, so one cut off here fails this job and
+      # not each job that unpacks it.
       - name: Package the test assemblies
         if: env.BUILD_TESTS == 'true'
         run: |
@@ -339,6 +341,7 @@ jobs:
           cp -R "$collector"/*/build/netstandard2.0/. .coverlet/
           tar -cf - tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
             | zstd -T0 -3 --long=30 -q -o "$RUNNER_TEMP/dotnet-build.tar.zst"
+          zstd -t --long=30 -q "$RUNNER_TEMP/dotnet-build.tar.zst"
       - uses: actions/upload-artifact@v6
         if: env.BUILD_TESTS == 'true'
         with:
@@ -583,7 +586,7 @@ jobs:
         with:
           install: src/Web
       - id: client
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -853,7 +856,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -895,7 +898,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1066,7 +1069,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1125,7 +1128,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: e2e
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1176,7 +1179,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1216,7 +1219,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1276,7 +1279,7 @@ jobs:
       # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
       # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
       # globs below find each family by its file name at any depth rather than by that folder.
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
           path: coverage-input
@@ -1509,7 +1512,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1563,7 +1566,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages

@@ -1,12 +1,13 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Alerts;
 
+[Trait("Category", "Unit")]
 public class AlertPresetsTests
 {
     [Fact]
@@ -67,6 +68,22 @@ public class AlertPresetsTests
             .Should().NotBeEmpty().And.OnlyContain(p => !p.AutoResolve);
     }
 
+    [Fact]
+    public void APresetOfAnyOtherConditionClosesOnTheOpposite()
+    {
+        AlertPresets.All
+            .Where(p => p.ConditionType is not (AlertConditionType.Predicted or AlertConditionType.RateOfChange
+                or AlertConditionType.SignalLoss or AlertConditionType.LoopStale))
+            .Should().NotBeEmpty().And.OnlyContain(p => p.AutoResolve);
+    }
+
+    [Fact]
+    public void OnlyAGlucoseLevelOrARateCanWait()
+    {
+        AlertPresets.All.Should().OnlyContain(p =>
+            p.CanWait == (p.ConditionType == AlertConditionType.Threshold || p.ConditionType == AlertConditionType.RateOfChange));
+    }
+
     [Theory]
     [InlineData(StarterAlertKind.UrgentLow, "<", 54)]
     [InlineData(StarterAlertKind.Low, "<", 70)]
@@ -121,17 +138,16 @@ public class AlertPresetsTests
     [Fact]
     public void ARateBodyWritesANegativeRateAsJsonInACultureWithAUnicodeMinusSign()
     {
-        var previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
-        try
-        {
-            using var json = JsonDocument.Parse(AlertPresets.RateBody("<", -3.0m));
+        using var _ = new CultureScope("sv-SE");
+        using var json = JsonDocument.Parse(AlertPresets.RateBody("<", -3.0m));
 
-            json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
+    }
+
+    [Fact]
+    public void OnlyTheIdOfAPresetNamesOne()
+    {
+        AlertPresets.All.Should().OnlyContain(p => AlertPresets.Exists(p.Id));
+        AlertPresets.Exists("not_a_preset").Should().BeFalse();
     }
 }

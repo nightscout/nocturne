@@ -8,6 +8,7 @@
 import { DashboardVisibility } from "@nocturne/api-client";
 import { randomUUID } from "#lib/utils/index.js";
 import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
+import { newTextElement } from "./labels.svelte.js";
 import { DEFAULT_ELEMENT_COLOR } from "./utils";
 import {
   ELEMENT_INFO,
@@ -40,7 +41,7 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
     element.categories = [];
   }
   if (type === "text") {
-    element.text = "Label";
+    element.text = newTextElement();
   }
   if (type === "age" || type === "time") {
     element.style = { ...element.style, opacity: 0.7 };
