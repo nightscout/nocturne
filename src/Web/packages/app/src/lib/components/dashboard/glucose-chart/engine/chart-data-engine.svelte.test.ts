@@ -95,8 +95,8 @@ async function glucoseOf(options: ChartDataEngineOptions) {
 
 describe("chart data engine — realtime merge window", () => {
   it("reaches no further than a display-window consumer draws", async () => {
-    // The sidebar sparkline and the clock faces render `displayDateRange` and
-    // nothing wider, so readings outside it are points they would never draw.
+    // The sidebar sparkline renders `displayDateRange` and nothing wider, so
+    // readings outside it are points it would never draw.
     const sgvs = await glucoseOf({
       focusHours: 3,
       enablePredictions: false,
@@ -550,6 +550,13 @@ describe("chart data engine: refresh of a live window", () => {
   }
 
   const calls = () => vi.mocked(getChartData).mock.calls.length;
+  const spanHours = (call: number) => {
+    const { startTime, endTime } = vi.mocked(getChartData).mock.calls[call][0] as {
+      startTime: number;
+      endTime: number;
+    };
+    return (endTime - startTime) / HOUR;
+  };
 
   afterEach(() => {
     vi.useRealTimers();
@@ -682,6 +689,38 @@ describe("chart data engine: refresh of a live window", () => {
 
     expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
     expect(calls()).toBe(0);
+  });
+
+  it("clears the error of its own failed read when page data arrives", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const options = reactiveOptions(null);
+    const { engine } = await mount(
+      undefined,
+      undefined,
+      options,
+      remoteQueryError(new Error("down"))
+    );
+    expect(engine.chartDataError).not.toBeNull();
+
+    options.initialChartData = pageData(7);
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([7]);
+    expect(engine.chartDataError).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("reaches back six hours over page data, however wide the window drawn", async () => {
+    const options = reactiveOptions(pageData(7));
+    options.focusHours = 24;
+    const { store } = await mount(undefined, undefined, options);
+
+    store.boluses = [{ id: "new" }];
+    await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+    expect(calls()).toBe(1);
+    expect(spanHours(0)).toBe(6);
   });
 
   it("does not refresh for a change the store made before the data on its way landed", async () => {
@@ -846,13 +885,6 @@ describe("chart data engine: refresh of a live window", () => {
       }
       await vi.advanceTimersByTimeAsync(0);
     }
-    const spanHours = (call: number) => {
-      const { startTime, endTime } = vi.mocked(getChartData).mock.calls[call][0] as {
-        startTime: number;
-        endTime: number;
-      };
-      return (endTime - startTime) / HOUR;
-    };
 
     beforeEach(() => {
       vi.useFakeTimers();
@@ -980,7 +1012,7 @@ describe("chart data engine: refresh of a live window", () => {
     });
 
     it("counts the age of its data from its read, not from when the engine was made", async () => {
-      const options = own({ focusHours: 24, dateRange: { from: new Date(0), to: new Date(HOUR) } });
+      const options = own({ dateRange: { from: new Date(0), to: new Date(HOUR) } });
       const { store } = await mountOwn(options);
       vi.setSystemTime(Date.now() + 10 * HOUR);
       store.now = Date.now();
@@ -988,11 +1020,169 @@ describe("chart data engine: refresh of a live window", () => {
       await pass(store, SECOND);
       expect(calls()).toBe(2);
 
+      document.dispatchEvent(new Event("visibilitychange"));
+      await pass(store, 3 * SECOND);
+
+      expect(calls()).toBe(2);
+    });
+
+    const withBoluses = (...at: [minutesAgo: number, insulin: number][]) => {
+      const data = pageData(0);
+      data.bolusMarkers = at.map(([minutesAgo, units]) => ({
+        time: new Date(Date.now() - minutesAgo * MINUTE),
+        insulin: units,
+      })) as never;
+      return data;
+    };
+
+    it("shows a treatment added late, and drops a deleted one, to the oldest minute it draws", async () => {
+      const oldest = 12 * 60 - 1;
+      const { engine, store } = await mountOwn(
+        own({ focusHours: 12 }),
+        remoteQuery(() => withBoluses([10 * 60, 5], [1, 1]))
+      );
+      expect(insulin(engine)).toEqual([5, 1]);
+      const now = withBoluses([oldest, 3], [1, 1]);
+      vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => now)) as never);
+
+      store.noteTreatmentWrite();
+      await pass(store, 3 * SECOND);
+
+      expect(calls()).toBe(2);
+      expect(insulin(engine)).toEqual([3, 1]);
+      expect(vi.mocked(getChartData).mock.calls[1][0].endTime).toBeGreaterThanOrEqual(Date.now());
+    });
+
+    it("reaches back six hours when its own read is narrower", async () => {
+      const { store } = await mountOwn();
+
       store.boluses = [{ id: "new" }];
       await pass(store, 3 * SECOND);
 
+      expect(spanHours(1)).toBeCloseTo(6, 0);
+    });
+
+    it("takes a target range changed since its read", async () => {
+      const target = (targetLow: number) => {
+        const data = pageData(1);
+        data.thresholds = { ...data.thresholds, targetLow };
+        return data;
+      };
+      const { engine, store } = await mountOwn(
+        own(),
+        remoteQuery(() => target(90))
+      );
+      expect(engine.thresholds?.targetLow).toBe(90);
+      vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => target(100))) as never);
+
+      await pass(store, 5 * MINUTE + 10 * SECOND);
+
+      expect(engine.thresholds?.targetLow).toBe(100);
+    });
+
+    describe("when a wider read is abandoned before it lands", () => {
+      /** Asks for 12 hours, whose read never answers, runs `meanwhile`, and goes back to 3. */
+      async function abandonWiderRead(
+        options: ChartDataEngineOptions,
+        store: Store,
+        meanwhile = () => {}
+      ) {
+        vi.mocked(getChartData).mockImplementationOnce((() => pendingQuery()) as never);
+        const before = calls();
+        options.focusHours = 12;
+        await pass(store, SECOND);
+        expect(calls()).toBe(before + 1);
+        meanwhile();
+        options.focusHours = 3;
+        await pass(store, 3 * SECOND);
+        return calls() - before - 1;
+      }
+
+      it("asks again for a change whose refresh was still to start", async () => {
+        const options = own();
+        const { store } = await mountOwn(options);
+        store.boluses = [{ id: "new" }];
+        await pass(store, SECOND);
+
+        expect(await abandonWiderRead(options, store)).toBe(1);
+      });
+
+      it("asks again for a change whose refresh was out", async () => {
+        const options = own();
+        const { engine, store } = await mountOwn(options);
+        const slow = deferredQuery<Served>();
+        vi.mocked(getChartData).mockImplementationOnce((() => slow.query) as never);
+        store.boluses = [{ id: "new" }];
+        await pass(store, 3 * SECOND);
+
+        expect(await abandonWiderRead(options, store)).toBe(1);
+        slow.settle(pageData(99));
+        await pass(store, SECOND);
+        expect(insulin(engine)).toEqual([2]);
+      });
+
+      it("refreshes for a change made while that read was out", async () => {
+        const options = own();
+        const { store } = await mountOwn(options);
+
+        const reads = await abandonWiderRead(options, store, () => {
+          store.boluses = [{ id: "during" }];
+        });
+
+        expect(reads).toBe(1);
+      });
+
+      it("reads nothing more when a refresh had already brought the change", async () => {
+        const options = own();
+        const { store } = await mountOwn(options);
+        store.boluses = [{ id: "new" }];
+        await pass(store, 3 * SECOND);
+        expect(calls()).toBe(2);
+
+        expect(await abandonWiderRead(options, store)).toBe(0);
+      });
+
+      it("reads nothing more when a wider read had already brought the change", async () => {
+        const options = own({ focusHours: 1 });
+        const { store } = await mountOwn(options);
+        store.boluses = [{ id: "new" }];
+        await pass(store, SECOND);
+        options.focusHours = 3;
+        await pass(store, 3 * SECOND);
+        expect(calls()).toBe(2);
+
+        expect(await abandonWiderRead(options, store)).toBe(0);
+      });
+
+      it("refreshes for a change made while a named range was read and left", async () => {
+        const options = own();
+        const { store } = await mountOwn(options);
+        vi.mocked(getChartData).mockImplementationOnce((() => pendingQuery()) as never);
+        options.dateRange = { from: new Date(0), to: new Date(HOUR) };
+        await pass(store, SECOND);
+        expect(calls()).toBe(2);
+
+        store.boluses = [{ id: "during" }];
+        await pass(store, SECOND);
+        options.dateRange = undefined;
+        await pass(store, 3 * SECOND);
+
+        expect(calls()).toBe(3);
+        expect(spanHours(2)).toBeCloseTo(6, 0);
+      });
+    });
+
+    it("refreshes again when a change is undone while its refresh is out", async () => {
+      const { store } = await mountOwn();
+      vi.mocked(getChartData).mockImplementationOnce((() => pendingQuery()) as never);
+      store.boluses = [{ id: "new" }];
+      await pass(store, 3 * SECOND);
+      expect(calls()).toBe(2);
+
+      store.boluses = [];
+      await pass(store, 3 * SECOND);
+
       expect(calls()).toBe(3);
-      expect(spanHours(2)).toBe(6);
     });
 
     it("reads again for a wider lookback, and not for a narrower one", async () => {
@@ -1062,16 +1252,46 @@ describe("chart data engine: refresh of a live window", () => {
       expect(engine.chartDataError).toBeNull();
     });
 
-    it("reads the whole window after a sleep longer than the recent refresh reaches", async () => {
-      const { store } = await mountOwn(own({ focusHours: 24 }));
-      vi.setSystemTime(Date.now() + 10 * HOUR);
-      store.now = Date.now();
+    describe.each([
+      ["shorter than its window", 23],
+      ["longer than its window", 30],
+    ])("after a sleep %s", (_, hours) => {
+      async function wake(store: Store) {
+        vi.setSystemTime(Date.now() + hours * HOUR);
+        store.now = Date.now();
+        document.dispatchEvent(new Event("visibilitychange"));
+        await pass(store, 3 * SECOND);
+      }
 
-      document.dispatchEvent(new Event("visibilitychange"));
-      await pass(store, 3 * SECOND);
+      it("brings the whole window with one refresh", async () => {
+        const { engine, store } = await mountOwn(own({ focusHours: 24 }));
+        const woken = Date.now() + hours * HOUR;
+        const during = pageData(0);
+        during.bolusMarkers = [23, 1].map((hoursAgo) => ({
+          time: new Date(woken - hoursAgo * HOUR),
+          insulin: hoursAgo,
+        })) as never;
+        vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => during)) as never);
 
-      expect(calls()).toBe(2);
-      expect(spanHours(1)).toBeGreaterThanOrEqual(24);
+        await wake(store);
+
+        expect(calls()).toBe(2);
+        expect(spanHours(1)).toBeGreaterThanOrEqual(24);
+        expect(insulin(engine)?.slice(-2)).toEqual([23, 1]);
+      });
+
+      it("keeps the chart when that refresh fails", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const { engine, store } = await mountOwn(own({ focusHours: 24 }));
+        vi.mocked(getChartData).mockImplementationOnce((() =>
+          remoteQueryError(new Error("offline"))) as never);
+
+        await wake(store);
+
+        expect(calls()).toBe(2);
+        expect(engine.serverChartData).not.toBeNull();
+        expect(engine.chartDataError).toBeNull();
+      });
     });
   });
 
@@ -1121,6 +1341,18 @@ describe("chart data engine: refresh of a live window", () => {
       setVisibility("hidden");
       vi.setSystemTime(Date.now() + 10 * HOUR);
 
+      setVisibility("visible");
+      await vi.advanceTimersByTimeAsync(3 * SECOND);
+
+      expect(calls()).toBe(1);
+    });
+
+    it("does not refresh on becoming visible soon after a refresh", async () => {
+      await mount();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE + SECOND);
+      expect(calls()).toBe(1);
+
+      setVisibility("hidden");
       setVisibility("visible");
       await vi.advanceTimersByTimeAsync(3 * SECOND);
 

@@ -73,6 +73,21 @@ describe("readings the sensor marked invalid", () => {
   });
 });
 
+describe("replaceWindow thresholds", () => {
+  it("takes the fresh load's, so a target range set or removed since shows", () => {
+    const start = new Date("2026-08-29T10:00:00Z").getTime();
+    const targetAfter = (before: number | null, after: number | null) =>
+      replaceWindow(
+        chartData({ thresholds: thresholds({ targetLow: before }) }),
+        chartData({ thresholds: thresholds({ targetLow: after }) }),
+        start
+      ).thresholds.targetLow;
+
+    expect(targetAfter(90, 100)).toBe(100);
+    expect(targetAfter(90, null)).toBeNull();
+  });
+});
+
 describe("replaceWindow", () => {
   const T = (iso: string) => new Date(iso);
   const start = T("2026-08-29T10:00:00Z").getTime();

@@ -51,13 +51,12 @@ export interface ChartDataEngineOptions {
    * the first draw; the client's own status check still runs and has the last word.
    */
   initialPredictionsAvailable?: boolean | null;
-  demoMode?: boolean;
   /**
    * How wide a window the consumer draws, and so how far the realtime merge may reach. `"buffer"`
    * is `fullDataRange` — `dateRange` when one was named, the 48-hour buffer otherwise — which is
    * what `fullXDomain` spans and therefore what anything rendering the mini overview needs, however
    * it was fed. `"display"` is the visible window alone, for a consumer that renders nothing wider:
-   * the sidebar sparkline, the clock faces.
+   * the sidebar sparkline.
    *
    * Defaults to `"buffer"`: over-reaching costs points a chart declines to draw, where
    * under-reaching silently drops points it is drawing.
@@ -101,8 +100,6 @@ function hoursEndingAt(endMs: number, hours: number): { from: Date; to: Date } {
     to: new Date(endMs),
   };
 }
-
-const FETCH_INTERVAL_MS = 5 * 60 * 1000;
 
 function shiftDate(date: Date, ms: number): Date {
   return new Date(date.getTime() + ms);
@@ -199,19 +196,16 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   const dataRange = $derived(options.dataWindow === "display" ? displayDateRange : fullDataRange);
 
   // ---- Stable fetch range ----
-  // Fetch only the visible window when no dateRange is configured. The wider
-  // `fullDataRange` (48h) is used by the MiniOverview on the dashboard, which
-  // preloads data via SSR — so consumers that hit this fetch path (clock
-  // face) don't need the full buffer.
+  // Fetch only the visible window when no dateRange is configured. The rest of the
+  // 48-hour `fullDataRange` is drawn only by the overview, which shows glucose alone, and
+  // the realtime store's readings fill it.
   // Primitive deriveds, so the range object below is rebuilt only when a
   // rounded bound moves: `displayDateRange` is a fresh object every minute.
   const fetchRange = $derived(options.dateRange ? fullDataRange : displayDateRange);
   const fetchStart = $derived(
-    Math.floor(fetchRange.from.getTime() / FETCH_INTERVAL_MS) * FETCH_INTERVAL_MS
+    Math.floor(fetchRange.from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS
   );
-  const fetchEnd = $derived(
-    Math.ceil(fetchRange.to.getTime() / FETCH_INTERVAL_MS) * FETCH_INTERVAL_MS
-  );
+  const fetchEnd = $derived(Math.ceil(fetchRange.to.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS);
   const stableFetchRange = $derived(
     !isBrowser || isNaN(fetchStart) || isNaN(fetchEnd)
       ? null
@@ -293,10 +287,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     if (!range) return;
 
     let cancelled = false;
-    // This read brings every change up to now, so only a later one asks for a refresh.
-    untrack(() => {
-      if (realtimeStore.isReady) seenFingerprint = dataFingerprint;
-    });
+    // Once it lands, this read holds every change up to now, so only a later one asks for a refresh.
+    const readState = untrack(storeState);
 
     getChartData({
       startTime: range.startTime,
@@ -309,6 +301,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         chartDataError = null;
         ownReadHours = hours;
         refreshedAt = Date.now();
+        if (readState !== null) seenFingerprint = heldFingerprint = readState;
       })
       .catch((err) => {
         if (!cancelled) {
@@ -351,7 +344,10 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // A response is applied only while its sequence number is still current; adopting
   // page data, a newer refresh and teardown all bump it.
   let refreshSeq = 0;
+  // The last state acted on, and the last one a landed read holds. They differ while a refresh is
+  // still to land.
   let seenFingerprint: string | null = null;
+  let heldFingerprint: string | null = null;
   let skippedWhileHidden = false;
   // A frozen tab runs no timers, so it never records a skipped refresh; on return the age of
   // the window decides instead.
@@ -359,9 +355,24 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // svelte-ignore state_referenced_locally
   let seenInitialData = options.initialChartData;
 
+  // Null until the store's own initial load, which rewrites the arrays, is done. It is done once.
+  function storeState() {
+    return realtimeStore.isReady ? dataFingerprint : null;
+  }
+
   function recentWindow() {
-    const endTime = Math.ceil(Date.now() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
-    return { startTime: endTime - RECENT_REFRESH_HOURS * 60 * 60 * 1000, endTime };
+    const now = Date.now();
+    const endTime = Math.ceil(now / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
+    if (options.initialChartData) {
+      return { startTime: endTime - RECENT_REFRESH_HOURS * 60 * 60 * 1000, endTime };
+    }
+    // All of the engine's own read, its oldest minutes included, so that a late edit anywhere in
+    // it shows and a sleep of any length leaves no gap in the drawn window.
+    const { from } = hoursEndingAt(now, Math.max(RECENT_REFRESH_HOURS, ownReadHours ?? 0));
+    return {
+      startTime: Math.floor(from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS,
+      endTime,
+    };
   }
 
   function scheduleRefresh() {
@@ -380,17 +391,13 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     skippedWhileHidden = false;
 
     const { startTime, endTime } = recentWindow();
-    // After a longer sleep than the recent window reaches back, only the whole window closes the gap.
-    if (!options.initialChartData && startTime > refreshedAt) {
-      ownReadHours = null;
-      return;
-    }
-
+    const readState = storeState();
     const seq = ++refreshSeq;
     fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
       .then((recent) => {
         if (seq !== refreshSeq) return;
         refreshedAt = Date.now();
+        heldFingerprint = readState;
         const current = untrack(() => serverChartData);
         serverChartData = current ? replaceWindow(current, recent, startTime) : recent;
       })
@@ -405,6 +412,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     const next = options.initialChartData;
     if (!next || next === seenInitialData) return;
     seenInitialData = next;
+    chartDataError = null;
     refreshSeq++;
     refreshedAt = Date.now();
     const current = untrack(() => serverChartData);
@@ -417,7 +425,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     if (!isBrowser || dataFingerprint === null || !realtimeStore.isReady) return;
     // The store's own initial load rewrites these arrays; SSR data predates it by seconds.
     if (seenFingerprint === null) {
-      seenFingerprint = dataFingerprint;
+      seenFingerprint = heldFingerprint = dataFingerprint;
       return;
     }
     if (!holdsLiveWindow || dataFingerprint === seenFingerprint) return;
@@ -438,6 +446,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
 
     return () => {
       refreshSeq++;
+      // A refresh dropped here is asked for again when the window is held once more.
+      seenFingerprint = heldFingerprint;
       clearTimeout(debounceTimer);
       clearTimeout(fallbackTimer);
       document.removeEventListener("visibilitychange", onVisible);
