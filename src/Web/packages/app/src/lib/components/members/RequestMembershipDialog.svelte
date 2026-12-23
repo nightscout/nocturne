@@ -128,9 +128,7 @@
             />
           {/snippet}
         </FormField>
-        <p class="text-xs text-muted-foreground text-right">
-          {message.length}/500
-        </p>
+        <p class="text-xs text-muted-foreground text-right">{message.length}/500</p>
         <FormError issues={error} focusOnShow />
         <Dialog.Footer>
           <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>

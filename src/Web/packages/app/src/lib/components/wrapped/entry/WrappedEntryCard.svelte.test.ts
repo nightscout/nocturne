@@ -67,16 +67,16 @@ beforeEach(() => {
 
 describe("WrappedEntryCard", () => {
   it("offers the year in review while it is open", async () => {
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
-    await expect.element(card()).toHaveTextContent(/Your 2026 in review is ready/);
-    await expect.element(card()).toHaveTextContent(/See what went well in 2026\./);
+    await expect.element(card()).toMatchTextContent(/Your 2026 in review is ready/);
+    await expect.element(card()).toMatchTextContent(/See what went well in 2026\./);
     await expect.element(card().getByRole("link")).toHaveAttribute("href", "/wrapped");
   });
 
   it("asks nothing until the page is idle", async () => {
     remote.holdIdle = true;
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.poll(() => remote.waiting.length).toBe(1);
     expect(remote.asked).toBe(0);
@@ -89,14 +89,14 @@ describe("WrappedEntryCard", () => {
 
   it("still offers it when the coach marks cannot be read", async () => {
     remote.marksFail = true;
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.element(card()).toBeVisible();
   });
 
   it("stays away outside the window", async () => {
     remote.availability = { available: false, year: 2026, reason: "NotInWindow" };
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("WrappedEntryCard", () => {
 
   it("stays away when there is not enough data", async () => {
     remote.availability = { available: false, year: 2026, reason: "NotEnoughData" };
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
@@ -113,7 +113,7 @@ describe("WrappedEntryCard", () => {
 
   it("stays away once dismissed for that year", async () => {
     remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026", status: "dismissed" }];
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
@@ -121,15 +121,15 @@ describe("WrappedEntryCard", () => {
 
   it("comes back for a new year after the last one was dismissed", async () => {
     remote.marks = [{ id: "m1", markKey: "wrapped.entry.2025", status: "dismissed" }];
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
-    await expect.element(card()).toHaveTextContent(/Your 2026 in review is ready/);
+    await expect.element(card()).toMatchTextContent(/Your 2026 in review is ready/);
   });
 
   it("announces the final story after the year to date was dismissed", async () => {
     remote.availability = { ...open(), final: true };
     remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026", status: "dismissed" }];
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await card().getByRole("button", { name: "Dismiss year in review" }).click();
 
@@ -143,14 +143,14 @@ describe("WrappedEntryCard", () => {
   it("stays away once the final story was dismissed", async () => {
     remote.availability = { ...open(), final: true };
     remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026.final", status: "dismissed" }];
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.poll(() => remote.marksAsked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
   });
 
   it("hides at once on dismissal and keeps the dismissal for that year", async () => {
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await card().getByRole("button", { name: "Dismiss year in review" }).click();
 
@@ -164,7 +164,7 @@ describe("WrappedEntryCard", () => {
   it("comes back when the dismissal could not be saved", async () => {
     remote.updateStatus.mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await card().getByRole("button", { name: "Dismiss year in review" }).click();
 
@@ -173,7 +173,7 @@ describe("WrappedEntryCard", () => {
 
   it("does not ask for a review the viewer cannot read", async () => {
     appPage.data.effectivePermissions = ["glucose.read"];
-    render(WrappedEntryCard);
+    await render(WrappedEntryCard);
 
     await expect.element(card()).not.toBeInTheDocument();
     expect(remote.asked).toBe(0);

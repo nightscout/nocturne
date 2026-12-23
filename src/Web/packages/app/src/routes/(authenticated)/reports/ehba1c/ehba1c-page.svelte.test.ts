@@ -80,10 +80,10 @@ import { formatLocale } from "#lib/utils/formatting.js";
 import EHbA1cPage from "./+page.svelte";
 
 describe("eHbA1c chart tooltips", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     createLab.mockClear();
     applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-    render(EHbA1cPage, {});
+    await render(EHbA1cPage, {});
   });
 
   it("labels a hovered lab marker as Lab result and the curve as eHbA1c", async () => {
@@ -131,7 +131,9 @@ describe("eHbA1c chart tooltips", () => {
     await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
     await expect.element(page.getByText("Estimated A1c (eA1c)", { exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Result (mmol/mol)")).toBeVisible();
-    await expect.element(page.getByTestId("lab-marker").first()).toHaveTextContent("48.6 mmol/mol");
+    await expect
+      .element(page.getByTestId("lab-marker").first())
+      .toMatchTextContent("48.6 mmol/mol");
     await expect.element(page.getByRole("group", { name: /A1c units/i })).not.toBeInTheDocument();
   });
 
@@ -174,7 +176,7 @@ describe("eHbA1c chart tooltips", () => {
 describe("eHbA1c lab tooltip on a dense timeline", () => {
   const sparseLength = timelinePoints.length;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     for (let day = 6; day <= 95; day++) {
       const date = new Date(Date.UTC(2025, 0, day));
       timelinePoints.push({
@@ -187,7 +189,7 @@ describe("eHbA1c lab tooltip on a dense timeline", () => {
       });
     }
     applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-    render(EHbA1cPage, {});
+    await render(EHbA1cPage, {});
     return () => {
       timelinePoints.length = sparseLength;
     };
@@ -270,7 +272,7 @@ describe("lab result day", () => {
     "shows the day entered, and the day the server stored, for a viewer in %s",
     async (timeZone) => {
       await viewFrom(timeZone);
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
       await expect.element(page.getByText(longDate(2025, 1, 3), { exact: true })).toBeVisible();
 

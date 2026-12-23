@@ -466,11 +466,13 @@
                   id="member-role-{member.subjectId}-{role.id}"
                   checked={editingRoleIds.includes(role.id ?? "")}
                   disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                  aria-describedby={isOwnerRole(role.id) && ownerBlockedByEnd
-                    ? `member-owner-reason-${member.subjectId}`
-                    : summary
-                      ? `member-role-summary-${member.subjectId}-${role.id}`
-                      : undefined}
+                  aria-describedby={
+                    isOwnerRole(role.id) && ownerBlockedByEnd
+                      ? `member-owner-reason-${member.subjectId}`
+                      : summary
+                        ? `member-role-summary-${member.subjectId}-${role.id}`
+                        : undefined
+                  }
                   onCheckedChange={() => toggleRole(role.id ?? "")}
                 />
                 <label

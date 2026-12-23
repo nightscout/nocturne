@@ -6,7 +6,12 @@
 </script>
 
 <RadioGroup.Root bind:value aria-label="Path">
-  {#each [{ value: "fresh", title: "Start with a blank slate" }, { value: "migration", title: "Migrate Nightscout data" }] as option (option.value)}
+  {#each
+    [
+      { value: "fresh", title: "Start with a blank slate" },
+      { value: "migration", title: "Migrate Nightscout data" },
+    ] as option (option.value)
+  }
     <ChoiceCard value={option.value}>
       <span class="block">{option.title}</span>
       <span class="block text-sm text-muted-foreground">About {option.value}</span>

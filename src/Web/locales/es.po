@@ -7182,7 +7182,7 @@ msgstr "No hay seguimientos activos"
 msgid "Start a tracker from your definitions"
 msgstr "Inicia un seguimiento a partir de tus definiciones"
 
-#. 0: formatAge(instance.ageHours ?? 0); 1: formatDate( instance.startedAt )
+#. 0: formatAge(instance.ageHours ?? 0); 1: formatDate(instance.startedAt)
 #: src/lib/components/trackers/ActiveTrackersTab.svelte
 #, python-brace-format
 msgid "{0} old · Started {1} <0/>"
@@ -8219,13 +8219,13 @@ msgstr "Ordenar: añadidos recientemente"
 #. 0: current; 1: total
 #. 0: formatNumber(index + 1); 1: formatNumber(goals.length)
 #. 0: formatNumber(count.met); 1: formatNumber(count.judged)
-#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, [ "# event", "# events", ])
+#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])
 #. 0: b.count ?? 0; 1: of
 #. 0: tracked; 1: nights
 #. 0: state.filteredFoods.length; 1: state.foods.length
 #. 0: s?.nightCount ?? 0; 1: s?.daysInRange ?? 0
 #. 0: filteredRows.length; 1: allRows.length
-#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize( capacity.budgetBytes ?? 0 )
+#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize(capacity.budgetBytes ?? 0)
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
@@ -9450,7 +9450,7 @@ msgstr "Paso {0} de {1}"
 #~ msgid "Save & exit"
 #~ msgstr "Guardar y salir"
 
-#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart( 2, "0" )
+#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart(2, "0")
 #: src/routes/(unauthenticated)/start/+page@.svelte
 #, python-brace-format
 msgid "Step {0} / {1}"
@@ -13736,7 +13736,7 @@ msgstr "Glucosa eventual"
 msgid "Target BG"
 msgstr "Glucosa objetivo"
 
-#. 0: snapshot.basalIob.toFixed( 2 )
+#. 0: snapshot.basalIob.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #, python-brace-format
 msgid "basal {0}"
@@ -21265,7 +21265,7 @@ msgstr "No hay noche registrada"
 #~ msgid "Typical range{0} {1}–{2}%"
 #~ msgstr "Rango habitual{0} {1}–{2}%"
 
-#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs(Math.round(deepMinutesDelta))
+#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs( Math.round(deepMinutesDelta) )
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
 #, python-brace-format
 msgid "Deep sleep vs prior 7 nights: {0}{1}m"
@@ -21633,7 +21633,7 @@ msgstr "Ocultar el enlace"
 msgid "Show the link"
 msgstr "Mostrar el enlace"
 
-#. 0: formatDate( share?.lastAccessedAt )
+#. 0: formatDate(share?.lastAccessedAt)
 #: src/lib/components/members/PublicAccessCard.svelte
 #, python-brace-format
 msgid "Anyone you send this link to can open the read-only view without signing in. It stays hidden here until you show or copy it. Last viewed {0}."
@@ -22505,7 +22505,7 @@ msgstr "Alto {0}"
 msgid "Zone {0} ({1})"
 msgstr "Zona {0} ({1})"
 
-#. 0: formatPeriodLabel(point.periodStart); 1: Math.round( point.gri?.score ?? 0 )
+#. 0: formatPeriodLabel(point.periodStart); 1: Math.round(point.gri?.score ?? 0)
 #: src/lib/components/reports/GlycemicRiskIndexChart.svelte
 #, python-brace-format
 msgid "<0/> {0} · GRI {1}"
@@ -26282,7 +26282,7 @@ msgstr "Bolo automático (U)"
 #~ msgid "Automatic bolus {0}U"
 #~ msgstr ""
 
-#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: ( insulinStats?.automaticBolus ?? 0 ).toFixed(1)
+#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: (insulinStats?.automaticBolus ?? 0).toFixed(1)
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
 msgid "Bolus total: manual {0} U / automatic {1} U"
@@ -27447,7 +27447,7 @@ msgstr "{0} a {1}, n {2}"
 msgid "{0} of {1} returned to the start glucose"
 msgstr "{0} de {1} volvieron a la glucemia inicial"
 
-#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText( backToStartMgdl ); 3: bgLabel()
+#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText(backToStartMgdl); 3: bgLabel()
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #, python-brace-format
 msgid "{0} of {1} returned to within {2} {3} of the start glucose"
@@ -28316,7 +28316,7 @@ msgstr "Los ajustes temporales, los objetivos temporales o el ejercicio incluyen
 msgid "The bias, MAE and n do not include interrupted predictions."
 msgstr "El sesgo, el MAE y n no incluyen las predicciones interrumpidas."
 
-#. 0: spanHoursText( response.contextLookbackMs )
+#. 0: spanHoursText(response.contextLookbackMs)
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 #, python-brace-format
 msgid "The context of a prediction is what occurred in the {0} before it. <0/> <1/>"
@@ -28671,7 +28671,7 @@ msgstr "La relación de sensibilidad del propio algoritmo por hora, en Estado de
 msgid "Middle half"
 msgstr "Mitad central"
 
-#. 0: section.format( compared.observed ); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
+#. 0: section.format(compared.observed); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 #, python-brace-format
 msgid "{0}, n {1}, {2}"
@@ -32039,7 +32039,7 @@ msgstr "No hemos podido leer los ajustes de tu Nightscout, así que comprueba qu
 msgid "Example reading"
 msgstr "Lectura de ejemplo"
 
-#. 0: formatGlucoseRange( EXAMPLE_RANGE_MGDL[0], EXAMPLE_RANGE_MGDL[1], option.value )
+#. 0: formatGlucoseRange(EXAMPLE_RANGE_MGDL[0], EXAMPLE_RANGE_MGDL[1], option.value)
 #: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
 #, python-brace-format
 msgid "Example range: {0}"
@@ -34343,7 +34343,7 @@ msgstr "<0/> Solicitudes pendientes"
 msgid "Could not disable public access. Try again."
 msgstr "No se pudo desactivar el acceso público. Inténtalo de nuevo."
 
-#. 0: formatDate( share?.lastAccessedAt )
+#. 0: formatDate(share?.lastAccessedAt)
 #: src/lib/components/members/PublicAccessCard.svelte
 #, python-brace-format
 msgid "Anyone who already has your link can still open the read-only view without signing in. Nocturne can no longer show you what the link is. To get a link you can send, regenerate it. This stops the current link from working. Last viewed {0}."
@@ -39022,7 +39022,7 @@ msgstr "Canales de alerta"
 msgid "PlatformSettings"
 msgstr "Ajustes de la plataforma"
 
-#. 0: formatList( platforms )
+#. 0: formatList(platforms)
 #: src/lib/components/notifications/InstanceKeyChanged.svelte
 #, python-brace-format
 msgid "The instance key changed. Nocturne cannot read the saved credentials for {0}. Enter them again in the platform settings."
@@ -42478,7 +42478,7 @@ msgstr "Mensaje para el propietario"
 msgid "<0/> Send request"
 msgstr "<0/> Enviar solicitud"
 
-#. 0: formatClock( waitUntil )
+#. 0: formatClock(waitUntil)
 #: src/lib/components/tenants/SiteAddressCard.svelte
 msgid "You can change the address one time each hour. You can change it again at {0}."
 msgstr "Puedes cambiar la dirección una vez por hora. Podrás volver a cambiarla a las {0}."
@@ -46048,7 +46048,7 @@ msgstr "Datos limitados"
 msgid "No figure"
 msgstr "Sin valor"
 
-#. 0: formatMediumDateRange( new Date(reviewData.from), new Date(reviewData.to) )
+#. 0: formatMediumDateRange(new Date(reviewData.from), new Date(reviewData.to))
 #: src/lib/components/people/PeoplePage.svelte
 msgid "Statistics for {0}."
 msgstr "Estadísticas de {0}."
@@ -48856,7 +48856,7 @@ msgstr "Sugiere un rol que ya no está disponible"
 msgid "· Only the last 24 hours"
 msgstr "· Solo las últimas 24 horas"
 
-#. 0: formatMediumDate( accessEndDate(row.link.suggestion.accessEndsAt) )
+#. 0: formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "· Access ends by {0}"
 msgstr "· El acceso termina como muy tarde el {0}"
@@ -50553,7 +50553,7 @@ msgstr "Solo un propietario de este sitio puede cambiar el acceso de un equipo."
 msgid "You cannot give a team any role of this site, so you cannot change this access."
 msgstr "No puedes asignar al equipo ningún rol de este sitio, así que no puedes cambiar este acceso."
 
-#. 0: formatList( heldNotOffered.flatMap((r) => r.name ?? []) )
+#. 0: formatList(heldNotOffered.flatMap((r) => r.name ?? []))
 #: src/lib/components/members/TeamAccessEditForm.svelte
 msgid "The team has roles that you cannot give: {0}. If you save, the team loses them."
 msgstr "El equipo tiene roles que no puedes conceder: {0}. Si guardas, el equipo perderá esos roles."
@@ -55313,7 +55313,7 @@ msgstr "Cada objetivo usa su propio número de días, independientemente del per
 msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr "No puedes eliminar al último administrador de la plataforma. Primero asigna ese rol a otra persona."
 
-#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, [ "# day", "# days", ])
+#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, ["# day", "# days"])
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "{0}, last {1}"
 msgstr "{0}, último periodo de {1}"
@@ -55945,7 +55945,7 @@ msgstr[1] "Tu intervalo medio entre cambios es de # días"
 #~ msgid "Data collected from {0} device{1} over {2}"
 #~ msgstr "Datos recogidos de {0} dispositivo{1} durante {2}"
 
-#. 0: offer.deviceName; 1: daysText( days )
+#. 0: offer.deviceName; 1: daysText(days)
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
 msgstr "{0}: sin duración de uso especificada. El seguimiento utiliza una duración de uso habitual de {1}."
@@ -56755,7 +56755,7 @@ msgstr "Máxima: {0} {1}, {2}"
 msgid "Lowest {0} {1}, {2}"
 msgstr "Mínima: {0} {1}, {2}"
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "in range, {0} to {1} {2}, from midnight to midnight"
 msgstr "en rango, de {0} a {1} {2}, de medianoche a medianoche"
@@ -56782,7 +56782,7 @@ msgstr "<0/> en rango de principio a fin."
 msgid "Each column is one day of your year, a week to a row, as tall as its time in range. The bright ones never left {0} to {1} {2}."
 msgstr "Cada columna representa un día y su altura indica el tiempo en rango. Cada fila es una semana. Las columnas resaltadas corresponden a días enteros entre {0} y {1} {2}."
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "of the time in range, {0} to {1} {2}. Each dot is one day."
 msgstr "del tiempo en rango, de {0} a {1} {2}. Cada punto representa un día."
@@ -56831,7 +56831,7 @@ msgstr "<0/>Sin caminar"
 msgid "You went for a walk after <0>{0} meals</0>."
 msgstr "Saliste a caminar después de <0>{0} comidas</0>."
 
-#. 0: glucoseText( walks.smallerRiseMgdl ?? 0, view.unit ); 1: view.unitLabel
+#. 0: glucoseText(walks.smallerRiseMgdl ?? 0, view.unit); 1: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "After a walk, the rise after your meal was {0} {1} smaller."
 msgstr "Después de caminar, la subida tras la comida fue {0} {1} menor."
@@ -56983,7 +56983,7 @@ msgstr "Tu día más representativo fue el <0/>."
 msgid "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
 msgstr "Los puntos tenues muestran una muestra de tus lecturas del año por hora del día. La línea resaltada corresponde a ese día. Si tu año fuese un día, se vería así."
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText( fav.value ?? 0, view.unit )
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText(fav.value ?? 0, view.unit)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
 msgstr "Cada columna abarca {0} {1} y su altura indica el número de lecturas. La columna resaltada contiene {2}."
@@ -57025,7 +57025,7 @@ msgstr "Tu glucemia coincidió con la hora <0>{0} veces</0>."
 msgid "<0/> Each bright dot is one of them, at its time of day."
 msgstr "<0/> Cada punto brillante representa una coincidencia, situada a la hora en que ocurrió."
 
-#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText( (startMinute + 60) % 1440, view.hour12 ); 0: weekdayDateText(parseIsoDate(flat.date))
+#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText((startMinute + 60) % 1440, view.hour12); 0: weekdayDateText(parseIsoDate(flat.date))
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your flattest hour: <0>{0} to {1}</0> on {0}."
 msgstr "Tu hora más estable: <0>de {0} a {1}</0> del {0}."
@@ -57751,7 +57751,7 @@ msgstr "Cada columna abarca {0} {1} y su altura indica el número de lecturas. E
 msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
 msgstr "Cada columna representa un valor en {0} y su altura indica cuántas lecturas dieron ese valor. Las columnas resaltadas corresponden a valores con una cifra repetida dos veces."
 
-#. 0: numberText(example.length ?? 0); 1: shownText( example.value ?? 0, view.unit ); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText( dateOfDay(view, example.day) )
+#. 0: numberText(example.length ?? 0); 1: shownText(example.value ?? 0, view.unit); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText(dateOfDay(view, example.day))
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "The longest: {0} readings at {1} {2}, from {3} on {4}."
 msgstr "La racha más larga: {0} lecturas de {1} {2}, desde las {3} del {4}."
@@ -57765,7 +57765,7 @@ msgstr "Cinco lecturas seguidas, todas iguales. <0>{0} veces</0>."
 msgid "Each bright dash is a run of readings with no change, at its time of day. <0/>"
 msgstr "Cada raya resaltada representa una serie de lecturas sin cambios y se sitúa a la hora en que ocurrió. <0/>"
 
-#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText( NOON.hi, view.unit ); 3: view.unitLabel
+#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText(NOON.hi, view.unit); 3: view.unitLabel
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "At {0}, {1} to {2} {3}"
 msgstr "A las {0}, de {1} a {2} {3}"
@@ -58095,7 +58095,7 @@ msgstr[1] "# minutos o menos"
 msgid "The page counts only rises with extra loop insulin."
 msgstr "La página solo cuenta las subidas en las que el bucle administró insulina adicional."
 
-#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
+#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural(minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"]); 9: plural(minutes(rules.bolusAfterRiseMs), ["# minute", "# minutes"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "A logged meal has {0} g of carbs or more. Carb entries {1} after the first entry of a meal are part of that meal. A rise with no logged carbs is an increase of {2} {3} or more in {4} after glucose stays steady for {5}. No carbs are logged from {6} before the rise to {7} after it, and no carbs are on board. <0/> A manual bolus is near the start of a rise from {8} before the rise to {9} after it."
 msgstr "Una comida registrada contiene al menos {0} g de hidratos. Las entradas de hidratos hasta {1} después de la primera entrada de una comida se consideran parte de esa misma comida. Una subida sin hidratos registrados es un aumento de al menos {2} {3} en {4}, después de que la glucemia se haya mantenido estable durante {5}. No se han registrado hidratos desde {6} antes de la subida hasta {7} después, ni hay hidratos activos. <0/> Se considera que un bolus manual está cerca del inicio de la subida si se administró entre {8} antes y {9} después."
@@ -58108,7 +58108,7 @@ msgstr "{0} {1} y {2}. <0/> <1/> <2/>"
 #~ msgid "CGM readings cover {0}% of this range."
 #~ msgstr "Las lecturas del sensor cubren el {0}% de este intervalo."
 
-#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, [ "# bolus", "# boluses", ]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
+#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, ["# bolus", "# boluses"]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "{0}: {1} and {2}"
 msgstr "{0}: {1} y {2}"
@@ -58674,7 +58674,7 @@ msgstr "Tu servidor de Mastodon"
 msgid "Post on Mastodon"
 msgstr "Publicar en Mastodon"
 
-#. 0: dayMonthYearText( parseIsoDate(linkEndDay(link.year ?? year)) )
+#. 0: dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))
 #. 0: endDay
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
@@ -59005,7 +59005,7 @@ msgid_plural "# teams"
 msgstr[0] "# equipo"
 msgstr[1] "# equipos"
 
-#. 0: plural(ruleTeams.length, [ "# team", "# teams", ]); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
+#. 0: plural(ruleTeams.length, ["# team", "# teams"]); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
 #: src/lib/components/people/PeopleWall.svelte
 msgid "Flagged by Nocturne's fixed rules and the rules of {0}: {1}."
 msgstr "Las reglas fijas de Nocturne y las de {0} han marcado a esta persona. Equipos: {1}."
@@ -59174,7 +59174,7 @@ msgid_plural "# devices"
 msgstr[0] "# dispositivo"
 msgstr[1] "# dispositivos"
 
-#. 0: plural(allDevices.length, ["# device", "# devices"]); 1: plural( reportsParams.dayCount, ["# day", "# days"] )
+#. 0: plural(allDevices.length, ["# device", "# devices"]); 1: plural(reportsParams.dayCount, ["# day", "# days"])
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "Data collected from {0} over {1}"
 msgstr "Datos recogidos de {0} durante {1}"
@@ -59234,8 +59234,8 @@ msgid_plural "# entries"
 msgstr[0] "# entrada"
 msgstr[1] "# entradas"
 
-#. 0: mutations.length; 1: plural(mutationsTotal, [ "# entry", "# entries", ])
-#. 0: reads.length; 1: plural(readsTotal, [ "# entry", "# entries", ])
+#. 0: mutations.length; 1: plural(mutationsTotal, ["# entry", "# entries"])
+#. 0: reads.length; 1: plural(readsTotal, ["# entry", "# entries"])
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 msgid "Showing the {0} most recent of {1} in this range. Narrow the dates to see the rest."
@@ -59298,7 +59298,7 @@ msgstr[1] "# señales necesitan"
 msgid "Meal habits"
 msgstr "Hábitos alimentarios"
 
-#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, [ "# reading", "# readings", ]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, [ "# reading", "# readings", ]); 5: comparison.unpairedCountB
+#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, ["# reading", "# readings"]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, ["# reading", "# readings"]); 5: comparison.unpairedCountB
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 msgid "{0}: {1}, {2} unpaired. {3}: {4}, {5} unpaired."
 msgstr "{0}: {1}, {2} sin correspondencia. {3}: {4}, {5} sin correspondencia."
@@ -61979,7 +61979,7 @@ msgstr "Por ver"
 msgid "See what went well in 2026."
 msgstr "Descubre qué fue bien en 2026."
 
-#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "", connectorId ).label
+#. 0: getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Write-back needs an API secret. Enter one in the {0} field."
 msgstr "La escritura en el origen necesita un secreto de API. Introduce uno en el campo {0}."
@@ -62072,7 +62072,7 @@ msgstr "No se ha podido comprobar {0}"
 msgid "{0} is not valid"
 msgstr "{0} no es válido"
 
-#. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c)) )
+#. 0: formatList(categoriesIn(link.scopes).map((c) => dataCategoryName(c)))
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sees: {0}"
 msgstr "Puede ver: {0}"
@@ -63961,12 +63961,12 @@ msgstr "Muy bajo < {0}{1}"
 msgid "({0}) buffer"
 msgstr "margen de {0}"
 
-#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText(view.range.low, view.unit); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "That is {0} of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
 msgstr "Eso representa el {0} de las comidas con suficientes lecturas. Aquí tienes {1} de ellas. Durante las tres horas posteriores a cada una, la glucemia se mantuvo entre {2} y {3} {4}."
 
-#. 0: numberText( typical ); 1: onePlacePercent(pre.percent ?? 0)
+#. 0: numberText(typical); 1: onePlacePercent(pre.percent ?? 0)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1} of the meals you gave insulin for."
 msgstr "Cada punto representa una comida y su posición indica cuántos minutos antes de ella se administró la insulina. Lo habitual fue {0} minutos antes de comer. Eso ocurrió en el {1} de las comidas para las que administraste insulina."
@@ -63976,7 +63976,7 @@ msgstr "Cada punto representa una comida y su posición indica cuántos minutos 
 msgid "From {0} to {1}, glucose was in range {2} of the time."
 msgstr "Entre {0} y {1}, la glucemia estuvo en rango el {2} del tiempo."
 
-#. 0: wholePercent( slide.goldenHour.tirPercent ?? 0 )
+#. 0: wholePercent(slide.goldenHour.tirPercent ?? 0)
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0} of the time, more than in any other waking hour."
 msgstr "Una muestra de lecturas de todo el año, agrupadas por hora del día. Durante esta hora estuviste en rango el {0} del tiempo, más que en cualquier otra hora de vigilia."
@@ -66978,7 +66978,7 @@ msgstr "Quitar alimento"
 msgid ", no rate for each week"
 msgstr ", sin frecuencia semanal"
 
-#. 0: twoPlaces( event.perWeek )
+#. 0: twoPlaces(event.perWeek)
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid ", {0} each week"
 msgstr ", {0} por semana"
@@ -67738,7 +67738,7 @@ msgstr ""
 msgid "Re-import data?"
 msgstr ""
 
-#. 0: c.displayName ?? c.connectorId; 1: formatMediumDate( c.leavesDataBefore )
+#. 0: c.displayName ?? c.connectorId; 1: formatMediumDate(c.leavesDataBefore)
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: the re-import starts at about {1}. Data from before then is not changed."
 msgstr ""

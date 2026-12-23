@@ -316,29 +316,34 @@
                       <span class={band.combined ? "" : "font-medium"}>
                         {band.label}
                       </span>
-                      {#if band.range}<span
-                          class="text-xs text-muted-foreground"
-                          data-testid="agp-band-range"
-                        >
+                      {#if band.range}
+                        <span class="text-xs text-muted-foreground" data-testid="agp-band-range">
                           {band.range}
-                        </span>{/if}
+                        </span>
+                      {/if}
                     </dt>
                     <dd class="font-semibold tabular-nums" data-testid="agp-band-value">
                       {percent(hasReadings ? band.value : undefined)}
                     </dd>
                   </div>
-                  {#if band.goal}<p
+                  {#if band.goal}
+                    <p
                       class="text-xs text-muted-foreground print:text-2xs"
                       data-testid="agp-band-goal"
                     >
                       {band.goal}
-                    </p>{/if}
-                  {#if band.detail}<p class="text-xs text-muted-foreground print:text-2xs">
+                    </p>
+                  {/if}
+                  {#if band.detail}
+                    <p class="text-xs text-muted-foreground print:text-2xs">
                       {band.detail}
-                    </p>{/if}
-                  {#if band.personal}<p class="text-xs text-muted-foreground print:text-2xs">
+                    </p>
+                  {/if}
+                  {#if band.personal}
+                    <p class="text-xs text-muted-foreground print:text-2xs">
                       {band.personal}
-                    </p>{/if}
+                    </p>
+                  {/if}
                   {#if band.pin}<GoalPin goal={band.pin} decorative size="sm" class="mt-1" />{/if}
                 </div>
               {/each}

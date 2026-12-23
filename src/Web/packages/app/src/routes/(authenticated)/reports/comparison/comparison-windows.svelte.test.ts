@@ -40,7 +40,7 @@ describe("comparison preset windows", () => {
 
   it("run to the patient's today, not the browser's", async () => {
     urlParams.preset = "last14-prior14";
-    render(ComparisonPage);
+    await render(ComparisonPage);
     await vi.waitFor(() => expect(requested.length).toBeGreaterThan(0));
     expect(windows()).toEqual([
       { from: "1999-12-06", to: "1999-12-19" },
@@ -50,7 +50,7 @@ describe("comparison preset windows", () => {
 
   it("put the month presets on the patient's months", async () => {
     urlParams.preset = "thisMonth-lastMonth";
-    render(ComparisonPage);
+    await render(ComparisonPage);
     await vi.waitFor(() => expect(requested.length).toBeGreaterThan(0));
     expect(windows()).toEqual([
       { from: "1999-12-01", to: "1999-12-31" },

@@ -25,7 +25,7 @@ async function openPopover() {
 
 describe("LoopPill last enacted action", () => {
   it("leads an automatic bolus with its volume", async () => {
-    render(LoopPill, { data: loop({ type: "bolus", bolusVolume: 0.3 }) });
+    await render(LoopPill, { data: loop({ type: "bolus", bolusVolume: 0.3 }) });
 
     await openPopover();
     await expect.element(page.getByText("Automatic bolus")).toBeVisible();
@@ -33,21 +33,21 @@ describe("LoopPill last enacted action", () => {
   });
 
   it("says a temp basal was canceled", async () => {
-    render(LoopPill, { data: loop({ type: "cancel" }) });
+    await render(LoopPill, { data: loop({ type: "cancel" }) });
 
     await openPopover();
     await expect.element(page.getByText("Temp basal canceled")).toBeVisible();
   });
 
   it("says an automatic bolus came with a canceled temp basal", async () => {
-    render(LoopPill, { data: loop({ type: "cancel", bolusVolume: 0.3 }) });
+    await render(LoopPill, { data: loop({ type: "cancel", bolusVolume: 0.3 }) });
 
     await openPopover();
     await expect.element(page.getByText("0.3U (temp basal canceled)")).toBeVisible();
   });
 
   it("gives the IOB, COB and eventual glucose as items of their own", async () => {
-    render(LoopPill, {
+    await render(LoopPill, {
       data: {
         ...loop({ type: "temp_basal", rate: 1, duration: 30 }),
         iob: 1.234,
@@ -65,7 +65,7 @@ describe("LoopPill last enacted action", () => {
   });
 
   it("states the rate and duration of a started temp basal", async () => {
-    render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5, duration: 30 }) });
+    await render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5, duration: 30 }) });
 
     await openPopover();
     await expect.element(page.getByText("Temp basal started")).toBeVisible();
@@ -73,7 +73,7 @@ describe("LoopPill last enacted action", () => {
   });
 
   it("states the rate alone when the duration is not known", async () => {
-    render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5 }) });
+    await render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5 }) });
 
     await openPopover();
     await expect.element(page.getByText(/1\.50U\/h\s*$/)).toBeVisible();
@@ -82,7 +82,7 @@ describe("LoopPill last enacted action", () => {
 
 describe("LoopPill failed cycle", () => {
   it("shows the loop's own reason", async () => {
-    render(LoopPill, {
+    await render(LoopPill, {
       data: {
         ...loop({}),
         status: "error",
@@ -97,7 +97,7 @@ describe("LoopPill failed cycle", () => {
   });
 
   it("says that no reason is available", async () => {
-    render(LoopPill, {
+    await render(LoopPill, {
       data: { ...loop({}), status: "error", level: "urgent", failure: LoopFailureKind.Reported },
     });
 
@@ -106,7 +106,7 @@ describe("LoopPill failed cycle", () => {
   });
 
   it("says that the pump did not receive the command", async () => {
-    render(LoopPill, {
+    await render(LoopPill, {
       data: {
         ...loop({}),
         status: "error",
@@ -127,14 +127,14 @@ describe("LoopPill loop time", () => {
 
   it("follows the 24-hour preference", async () => {
     timeFormat.hydrate("24");
-    render(LoopPill, { data: { ...loop({}), lastLoopTime: at } });
+    await render(LoopPill, { data: { ...loop({}), lastLoopTime: at } });
 
     await expect.element(page.getByText(/14:30/)).toBeVisible();
   });
 
   it("follows the 12-hour preference", async () => {
     timeFormat.hydrate("12");
-    render(LoopPill, { data: { ...loop({}), lastLoopTime: at } });
+    await render(LoopPill, { data: { ...loop({}), lastLoopTime: at } });
 
     await expect.element(page.getByText(/2:30\s?PM/i)).toBeVisible();
   });

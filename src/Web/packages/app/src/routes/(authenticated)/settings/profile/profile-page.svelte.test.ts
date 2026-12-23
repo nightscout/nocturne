@@ -91,7 +91,7 @@ describe("settings/profile default", () => {
     ];
     namedDefault = { name: "Night" };
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
     expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
@@ -109,7 +109,7 @@ describe("settings/profile default", () => {
     ];
     namedDefault = { name: "night" };
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
     expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
@@ -119,7 +119,7 @@ describe("settings/profile default", () => {
     therapySettings = [therapy({ profileName: "Night", isDefault: true, carbsHr: 11 })];
     namedDefault = {};
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText("Select a profile to view its settings.")).toBeVisible();
     await expect.element(page.getByRole("link", { name: /Night/ })).toBeVisible();
@@ -136,7 +136,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeEnabled();
   });
@@ -148,7 +148,7 @@ describe("settings/profile delete", () => {
     ];
     select("default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
     await expect
@@ -159,7 +159,7 @@ describe("settings/profile delete", () => {
   it("blocks deleting the only profile and says why", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true })];
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
     await expect.element(page.getByText(/only profile\. Deleting it would leave/)).toBeVisible();
@@ -181,7 +181,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect
@@ -197,7 +197,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect.element(page.getByText(/Loop will send this profile again/)).toBeVisible();
@@ -210,7 +210,7 @@ describe("settings/profile delete", () => {
     ];
     select("Manual");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect.element(page.getByText(/Delete the profile/)).toBeVisible();
@@ -224,7 +224,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
     await page.getByRole("button", { name: "Delete profile" }).click();
 
@@ -238,7 +238,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText(/Synced from Nightscout Connector/)).toBeVisible();
   });
@@ -258,7 +258,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    const { container } = render(ProfilePage, {});
+    const { container } = await render(ProfilePage, {});
 
     await expect.element(page.getByText(/Synced from Glooko/)).toBeVisible();
     expect(container.textContent).not.toMatch(/Entered by Glooko/);
@@ -272,7 +272,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect
       .element(page.getByText(/Entered by Loop · Synced from Nightscout Connector/))
@@ -282,7 +282,7 @@ describe("settings/profile delete", () => {
   it("says carbs per hour is not set, with no unit, when the profile has none", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: undefined })];
 
-    const { container } = render(ProfilePage, {});
+    const { container } = await render(ProfilePage, {});
 
     await expect.element(page.getByText("Not set").first()).toBeVisible();
     await expect
@@ -295,7 +295,7 @@ describe("settings/profile delete", () => {
   it("shows the carbs per hour a profile has, with its unit", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: 30 })];
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText("30 g/hr").first()).toBeVisible();
     expect(page.getByText("Not set").elements()).toHaveLength(0);

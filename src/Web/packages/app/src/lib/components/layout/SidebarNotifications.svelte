@@ -159,9 +159,11 @@
           art="chat-bubble"
           size="compact"
           title={hiddenCount > 0 ? "No notifications in the bell" : "No active notifications"}
-          body={hiddenCount > 0
-            ? "Notifications you hid from the bell are on the notifications page."
-            : undefined}
+          body={
+            hiddenCount > 0
+              ? "Notifications you hid from the bell are on the notifications page."
+              : undefined
+          }
         >
           {#snippet action()}
             <a href={resolve("notifications")} class="text-xs text-primary hover:underline">

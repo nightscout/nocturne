@@ -24,19 +24,23 @@
   <Highlight
     x={(d) => d.time}
     y={(d) => ctx.layout.glucose.scale(d.sgv)}
-    points={hoveredWithoutReading
-      ? false
-      : hoveredInvalid
-        ? { class: "fill-muted-foreground" }
-        : true}
+    points={
+      hoveredWithoutReading ? false : hoveredInvalid ? { class: "fill-muted-foreground" } : true
+    }
     lines
-    onPointClick={ctx.inspection
-      ? (_e, { data }) =>
-          ctx.inspection!.inspect(
-            data.time,
-            { sgv: data.sgv, color: data.color, invalid: ctx.view.finders.isInvalidReading(data) },
-            data.dataSource
-          )
-      : undefined}
+    onPointClick={
+      ctx.inspection
+        ? (_e, { data }) =>
+            ctx.inspection!.inspect(
+              data.time,
+              {
+                sgv: data.sgv,
+                color: data.color,
+                invalid: ctx.view.finders.isInvalidReading(data),
+              },
+              data.dataSource
+            )
+        : undefined
+    }
   />
 </ChartClipPath>

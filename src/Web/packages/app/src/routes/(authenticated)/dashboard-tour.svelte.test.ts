@@ -145,7 +145,7 @@ describe.each([
 
   it("does not point the tour at the chart while the waiting-for-first-reading card may replace it", async () => {
     const tip = watchTip();
-    const screen = render(DashboardTourHarness, {
+    const screen = await render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: false },
     });
 
@@ -167,7 +167,7 @@ describe.each([
 
   it("gives a viewer who may not read glucose no chart step, which describes readings", async () => {
     const tip = watchTip();
-    render(DashboardTourHarness, {
+    await render(DashboardTourHarness, {
       props: {
         data: { ...pageData, effectivePermissions: ["treatments.read"] },
         currentReadingLoaded: false,
@@ -182,7 +182,7 @@ describe.each([
   });
 
   it("shows the chart step once the first reading draws the chart", async () => {
-    const screen = render(DashboardTourHarness, {
+    const screen = await render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: true },
     });
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();

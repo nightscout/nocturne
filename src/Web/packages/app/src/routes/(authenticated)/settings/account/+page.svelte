@@ -448,9 +448,11 @@
         removingId={isRemoving ?? undefined}
         justAddedId={recovered?.passkeyId}
         canRemove={canRemovePasskey}
-        cannotRemoveReason={lastPasskeyRequired
-          ? "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
-          : undefined}
+        cannotRemoveReason={
+          lastPasskeyRequired
+            ? "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
+            : undefined
+        }
         maxCredentials={maxPasskeys}
         readOnly={handedOff}
         onAdd={handleAddPasskey}

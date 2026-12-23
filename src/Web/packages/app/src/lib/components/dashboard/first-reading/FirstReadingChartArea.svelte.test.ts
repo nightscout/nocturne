@@ -45,7 +45,7 @@ describe("FirstReadingChartArea", () => {
   it("shows the chart and no empty state when data is already present", async () => {
     state.connectors = [];
 
-    render(FirstReadingChartArea, {
+    await render(FirstReadingChartArea, {
       chart,
       bypass: true,
       recentHistoryReady: false,
@@ -66,7 +66,7 @@ describe("FirstReadingChartArea", () => {
       },
     ];
 
-    render(FirstReadingChartArea, {
+    await render(FirstReadingChartArea, {
       chart,
       bypass: false,
       recentHistoryReady: true,
@@ -80,7 +80,7 @@ describe("FirstReadingChartArea", () => {
   it("shows the chart for a dormant uploader-only instance that has recent history", async () => {
     state.connectors = [];
 
-    render(FirstReadingChartArea, {
+    await render(FirstReadingChartArea, {
       chart,
       bypass: false,
       recentHistoryReady: true,
@@ -101,51 +101,51 @@ describe("FirstReadingChartArea", () => {
       },
     ];
 
-    render(CoachHarness, {
+    await render(CoachHarness, {
       bypass: false,
       recentHistoryReady: true,
       hasRecentHistory: false,
     });
 
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
-    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("no");
+    await expect.element(page.getByTestId("coach-eligible")).toMatchTextContent("no");
   });
 
   it("does not mark the chart coach-eligible while the first-reading check is loading", async () => {
     state.connectors = [];
 
-    render(CoachHarness, {
+    await render(CoachHarness, {
       bypass: false,
       recentHistoryReady: false,
       hasRecentHistory: false,
     });
 
     await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("no");
+    await expect.element(page.getByTestId("coach-eligible")).toMatchTextContent("no");
   });
 
   it("marks the chart coach-eligible once the first-reading check finds a reading", async () => {
     state.connectors = [];
 
-    render(CoachHarness, {
+    await render(CoachHarness, {
       bypass: false,
       recentHistoryReady: true,
       hasRecentHistory: true,
     });
 
-    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("yes");
+    await expect.element(page.getByTestId("coach-eligible")).toMatchTextContent("yes");
   });
 
   it("marks the chart coach-eligible when the chart is shown", async () => {
     state.connectors = [];
 
-    render(CoachHarness, {
+    await render(CoachHarness, {
       bypass: true,
       recentHistoryReady: false,
       hasRecentHistory: false,
     });
 
-    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("yes");
+    await expect.element(page.getByTestId("coach-eligible")).toMatchTextContent("yes");
   });
 
   describe("first reading arrival", () => {
@@ -182,7 +182,7 @@ describe("FirstReadingChartArea", () => {
       // whether the sunrise has loaded. A reading that lands first plays no sunrise.
       await import("#lib/watercolour/artwork.js");
       state.connectors = [waiting];
-      const screen = render(FirstReadingChartArea, {
+      const screen = await render(FirstReadingChartArea, {
         chart,
         bypass: false,
         recentHistoryReady: true,
@@ -218,7 +218,7 @@ describe("FirstReadingChartArea", () => {
       motion.reduced = false;
       resetWatercolour();
       state.connectors = [waiting];
-      const screen = render(FirstReadingChartArea, {
+      const screen = await render(FirstReadingChartArea, {
         chart,
         bypass: false,
         recentHistoryReady: true,
@@ -245,7 +245,7 @@ describe("FirstReadingChartArea", () => {
     it("plays nothing when data arrives before the empty state was ever shown", async () => {
       motion.reduced = false;
       state.connectors = [];
-      const screen = render(FirstReadingChartArea, {
+      const screen = await render(FirstReadingChartArea, {
         chart,
         bypass: false,
         recentHistoryReady: false,

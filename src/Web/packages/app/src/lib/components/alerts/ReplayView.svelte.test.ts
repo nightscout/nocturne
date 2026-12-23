@@ -49,7 +49,7 @@ describe("ReplayView chart", () => {
   it("starts playing once the chart has its data", async () => {
     getChartData.mockReturnValue(remoteQuery(() => transformed()));
 
-    render(Harness, { props: { result: window(0) } });
+    await render(Harness, { props: { result: window(0) } });
 
     await expect
       .element(page.getByRole("button", { name: "Pause", exact: true }))
@@ -60,11 +60,11 @@ describe("ReplayView chart", () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     getChartData.mockReturnValue(remoteQueryError(new Error("offline")));
 
-    render(Harness, { props: { result: window(0) } });
+    await render(Harness, { props: { result: window(0) } });
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The chart data could not be loaded.");
+      .toMatchTextContent("The chart data could not be loaded.");
     await expect
       .element(page.getByRole("button", { name: "Play", exact: true }))
       .toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("ReplayView chart", () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     getChartData.mockReset();
     getChartData.mockReturnValue(remoteQuery(() => transformed()));
-    const { rerender } = render(Harness, { props: { result: window(0) } });
+    const { rerender } = await render(Harness, { props: { result: window(0) } });
     await expect
       .element(page.getByRole("button", { name: "Pause", exact: true }))
       .toBeInTheDocument();
@@ -101,7 +101,7 @@ describe("ReplayView chart", () => {
         ? remoteQuery(() => transformed())
         : remoteQueryError(new Error("offline"))
     );
-    const { rerender } = render(Harness, { props: { result: window(0) } });
+    const { rerender } = await render(Harness, { props: { result: window(0) } });
     await expect
       .element(page.getByRole("button", { name: "Pause", exact: true }))
       .toBeInTheDocument();
@@ -110,7 +110,7 @@ describe("ReplayView chart", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The chart data could not be loaded.");
+      .toMatchTextContent("The chart data could not be loaded.");
     await expect
       .element(page.getByRole("button", { name: "Play", exact: true }))
       .toBeInTheDocument();

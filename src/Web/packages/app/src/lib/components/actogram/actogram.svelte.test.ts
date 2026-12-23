@@ -13,7 +13,7 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
     { targetLow: 100, targetHigh: 100 },
     { targetLow: 0, targetHigh: 0 },
   ])("renders readings with target bounds $targetLow / $targetHigh", async (targets) => {
-    render(Harness, { metric, ...targets });
+    await render(Harness, { metric, ...targets });
     const readings = page.getByTestId(metric === "steps" ? "step-reading" : "heart-rate-reading");
     const glucose = page.getByTestId("actogram-glucose-reading");
     const limits = page.getByTestId("actogram-target-limit");
@@ -34,7 +34,7 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
 
 describe("an actogram whose profile has no target", () => {
   it("draws no target limit and no target key", async () => {
-    render(Harness, { metric: "steps", targetLow: null, targetHigh: null });
+    await render(Harness, { metric: "steps", targetLow: null, targetHigh: null });
 
     await expect.element(page.getByTestId("actogram-glucose-reading").nth(1)).toBeInTheDocument();
     expect(page.getByTestId("actogram-target-limit").elements()).toHaveLength(0);
@@ -48,7 +48,9 @@ describe("keyboard navigation", () => {
 
   async function press(keys: string) {
     const onVisibleRangeChange = vi.fn();
-    render(Actogram, { props: { data: [], days, visibleCount: 5, onVisibleRangeChange, row } });
+    await render(Actogram, {
+      props: { data: [], days, visibleCount: 5, onVisibleRangeChange, row },
+    });
     await page.getByRole("toolbar").click();
     await userEvent.keyboard(keys);
     return onVisibleRangeChange;
@@ -83,7 +85,7 @@ describe("the rows", () => {
   it("are drawn a few a frame, in place from the start", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout"] });
     onTestFinished(() => void vi.useRealTimers());
-    render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
+    await render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
     flushSync();
 
     expect(page.getByTestId("actogram-row").elements()).toHaveLength(7);
@@ -101,7 +103,7 @@ describe("the rows", () => {
   it("are all in a print that starts before they are drawn", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout"] });
     onTestFinished(() => void vi.useRealTimers());
-    render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
+    await render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
     flushSync();
 
     window.dispatchEvent(new Event("beforeprint"));
@@ -118,7 +120,7 @@ describe("week buttons", () => {
 
   it("Older week shows older days and Newer week returns", async () => {
     const onVisibleRangeChange = vi.fn();
-    render(Actogram, {
+    await render(Actogram, {
       props: { data: [], days: newestFirst, visibleCount: 5, onVisibleRangeChange, row },
     });
     const firstVisible = () => onVisibleRangeChange.mock.calls.at(-1)![0] as ActogramDay;
@@ -143,7 +145,7 @@ describe("hour marks on DST rows", () => {
   };
 
   async function renderRow(hours: number, nextHours = 24) {
-    render(Actogram, {
+    await render(Actogram, {
       props: { data: [], days: [servedDay("2026-03-08", 0, hours, nextHours)], row },
     });
     await expect.element(page.getByTestId("actogram-dim-boundary")).toBeInTheDocument();
@@ -198,10 +200,10 @@ describe("hour marks on DST rows", () => {
 
 describe("an actogram's summary", () => {
   it("tells a screen reader how many days it draws and that each row covers 48 hours", async () => {
-    render(Harness, { metric: "steps", targetLow: 70, targetHigh: 180 });
+    await render(Harness, { metric: "steps", targetLow: 70, targetHigh: 180 });
 
     const summary = page.getByTestId("chart-summary").first();
     await expect.element(summary).toHaveClass("sr-only");
-    await expect.element(summary).toHaveTextContent(/one row for each of \d+ days.*48 hours/);
+    await expect.element(summary).toMatchTextContent(/one row for each of \d+ days.*48 hours/);
   });
 });

@@ -552,9 +552,11 @@
           <EmptyState
             art="plug"
             title="No connections"
-            body={canSetUp
-              ? "Add an app or a cloud account to send data to Nocturne."
-              : "Add an app to send data to Nocturne."}
+            body={
+              canSetUp
+                ? "Add an app or a cloud account to send data to Nocturne."
+                : "Add an app to send data to Nocturne."
+            }
           />
         {:else}
           {#if listedConnections.length > 0 || googleHealthConnection}
@@ -629,7 +631,9 @@
             </Collapsible.Trigger>
             <Collapsible.Content>
               <ul class="mt-3 divide-y border-y">
-                {#each otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)}
+                {#each
+                  otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
+                }
                   {@const canDelete = canManage && stream.canDelete === true}
                   <li>
                     <Item variant="row" onclick={canDelete ? () => openStream(stream) : undefined}>
@@ -647,8 +651,8 @@
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
                         >
                           <span>
-                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the last
-                            {windowDays} days
+                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the
+                            last {windowDays} days
                           </span>
                           <ConnectionTime label="Last record" at={stream.lastRecordAt} />
                         </span>
@@ -689,13 +693,15 @@
   uploaderApps={servicesOverview ? (servicesOverview.uploaderApps ?? []) : undefined}
   connectors={unconfiguredConnectors}
   listFailed={servicesFailed}
-  googleHealth={googleHealthOffered && !googleHealthConnection
-    ? {
-        status: googleHealth,
-        loading: googleHealthLoading,
-        failed: googleHealthFailed,
-      }
-    : null}
+  googleHealth={
+    googleHealthOffered && !googleHealthConnection
+      ? {
+          status: googleHealth,
+          loading: googleHealthLoading,
+          failed: googleHealthFailed,
+        }
+      : null
+  }
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onSelectUploader={openUploaderSetup}
   onCreateToken={() => {
@@ -727,12 +733,14 @@
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   signInRequired={handedOff}
   onQuickSync={triggerQuickSync}
-  onConnectorDetails={selectedConnectorStatus
-    ? () => {
-        showDetailDialog = false;
-        showConnectorDialog = true;
-      }
-    : undefined}
+  onConnectorDetails={
+    selectedConnectorStatus
+      ? () => {
+          showDetailDialog = false;
+          showConnectorDialog = true;
+        }
+      : undefined
+  }
   onDeleteStream={openStream}
 />
 

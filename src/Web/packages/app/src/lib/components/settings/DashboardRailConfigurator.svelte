@@ -191,9 +191,9 @@
         <ul class="space-y-2">
           {#each hiddenLegacyFallbacks as kind (kind)}
             <li class="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
-              <span class="text-sm text-muted-foreground"
-                >{legacyKindLabelWithNightscoutName(kind)}</span
-              >
+              <span class="text-sm text-muted-foreground">
+                {legacyKindLabelWithNightscoutName(kind)}
+              </span>
               <Button
                 variant="outline"
                 size="sm"

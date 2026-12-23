@@ -48,8 +48,10 @@
               <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.view.href is resolved in missing-therapy-setting.svelte.ts -->
               <a
                 href={copy.view.href}
-                class="font-medium text-foreground underline underline-offset-4">{copy.view.text}</a
+                class="font-medium text-foreground underline underline-offset-4"
               >
+                {copy.view.text}
+              </a>
               <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {/if}
           {/if}

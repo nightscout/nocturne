@@ -330,9 +330,7 @@
     <div class="space-y-2 print:hidden">
       <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
         <Calendar class="h-4 w-4" />
-        <span>
-          {formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}
-        </span>
+        <span>{formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{formatNumber(allRows.length)} records</span>
       </div>
@@ -374,7 +372,8 @@
                 placeholder="Search records..."
                 value={searchQuery}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setSearch(e.currentTarget.value)}
+                  setSearch(e.currentTarget.value)
+                }
               />
             </div>
           </div>
@@ -411,9 +410,7 @@
         {#if hasActiveFilters}
           <div class="mt-4 flex flex-wrap items-center gap-2 pt-4 border-t text-sm">
             <span class="text-muted-foreground">Showing:</span>
-            <span class="font-medium">
-              {filteredRows.length} of {allRows.length}
-            </span>
+            <span class="font-medium">{filteredRows.length} of {allRows.length}</span>
 
             {#if activeCategory !== "all"}
               <Badge

@@ -419,9 +419,7 @@
             </div>
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
               {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
-                <span>
-                  AID: {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}
-                </span>
+                <span>AID: {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}</span>
               {/if}
               {#if device.startDate}
                 <span>From {formatDate(device.startDate)}</span>
@@ -496,7 +494,12 @@
         </p>
       </div>
       <div class="space-y-2">
-        {#each deviceList.discoveredSources as source (JSON.stringify( [source.dataSource, source.device] ))}
+        {#each
+          deviceList.discoveredSources as source (JSON.stringify([
+            source.dataSource,
+            source.device,
+          ]))
+        }
           <div class="flex items-center justify-between rounded-lg border border-dashed p-3">
             <div class="space-y-1 min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">

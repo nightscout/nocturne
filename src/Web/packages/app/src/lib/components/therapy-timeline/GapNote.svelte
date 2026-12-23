@@ -21,10 +21,11 @@
 {#if length !== null}
   <p class="pt-1 text-xs text-muted-foreground">
     {#if drawing === "strip"}
-      In this strip, the glucose line breaks at each gap of {length} or more. It can hide shorter gaps.
-    {:else}
-      In the Glucose lane, the glucose line breaks at each gap of {length} or more. It can hide shorter
+      In this strip, the glucose line breaks at each gap of {length} or more. It can hide shorter
       gaps.
+    {:else}
+      In the Glucose lane, the glucose line breaks at each gap of {length} or more. It can hide
+      shorter gaps.
     {/if}
   </p>
 {/if}

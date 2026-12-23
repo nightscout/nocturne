@@ -128,9 +128,9 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
         {#if invalid}
-          <span class="text-3xl font-bold text-muted-foreground"
-            >{bgText(glucoseValue, glucoseUnits)}</span
-          >
+          <span class="text-3xl font-bold text-muted-foreground">
+            {bgText(glucoseValue, glucoseUnits)}
+          </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline">Sensor error</Badge>
         {:else}
@@ -165,8 +165,9 @@
     <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
-        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-        >
+        <span class="font-medium">
+          {bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}
+        </span>
       {/if}
 
       {#if iob != null}

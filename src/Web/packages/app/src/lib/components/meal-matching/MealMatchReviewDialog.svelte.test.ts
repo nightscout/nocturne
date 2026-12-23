@@ -38,9 +38,9 @@ const match: SuggestedMealMatch = {
   consumedAt: new Date(1_700_000_000_000).toISOString(),
 };
 
-function open() {
+async function open() {
   const onComplete = vi.fn();
-  render(MealMatchReviewDialog, {
+  await render(MealMatchReviewDialog, {
     open: true,
     onOpenChange: vi.fn(),
     match,
@@ -51,7 +51,7 @@ function open() {
 
 describe("MealMatchReviewDialog", () => {
   it("has the server refresh the suggestions and the meals when a match is accepted", async () => {
-    const { onComplete } = open();
+    const { onComplete } = await open();
 
     await page.getByRole("button", { name: "Accept" }).click();
 
@@ -60,7 +60,7 @@ describe("MealMatchReviewDialog", () => {
   });
 
   it("has the server refresh the suggestions when a match is dismissed", async () => {
-    const { onComplete } = open();
+    const { onComplete } = await open();
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 

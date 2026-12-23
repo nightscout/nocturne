@@ -23,14 +23,14 @@ async function textsIn(container: HTMLElement, expected: string) {
 
 describe("chart track labels", () => {
   it("renders the IOB/COB label on the IOB/COB track", async () => {
-    const { container } = render(Harness, { track: "iobCob" });
+    const { container } = await render(Harness, { track: "iobCob" });
     await textsIn(container, "IOB/COB");
   });
 });
 
 describe("prediction overlay labels", () => {
   it("renders the prediction error label", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       track: "predictions",
       predictionError: "upstream down",
     });
@@ -38,7 +38,7 @@ describe("prediction overlay labels", () => {
   });
 
   it("renders the boundary failure label for a render-time throw", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       track: "predictions",
       predictionData: {
         timestamp: new Date("2026-01-01T00:00:00Z"),
@@ -88,7 +88,7 @@ describe("GlucoseResponseChart annotations", () => {
   ];
 
   it("renders the centre label plus peak and nadir readouts", async () => {
-    const { container } = render(GlucoseResponseChart, {
+    const { container } = await render(GlucoseResponseChart, {
       glucoseData,
       centerTime: new Date("2026-01-01T00:30:00Z"),
       thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
@@ -103,7 +103,7 @@ describe("GlucoseResponseChart annotations", () => {
   it("positions the annotations inside the plot area", async () => {
     // x/y used to be handed the raw epoch millis and mg/dL, which put every
     // annotation billions of pixels off canvas.
-    const { container } = render(GlucoseResponseChart, {
+    const { container } = await render(GlucoseResponseChart, {
       glucoseData,
       centerTime: new Date("2026-01-01T00:30:00Z"),
       thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },

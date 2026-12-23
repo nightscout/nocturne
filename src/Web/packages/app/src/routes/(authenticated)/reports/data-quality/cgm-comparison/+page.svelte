@@ -102,7 +102,8 @@
     {#if devices.length < 2}
       <Card>
         <CardContent variant="muted" class="pt-6">
-          Two registered CGMs need readings in this range to compare. This range has {devices.length}.
+          Two registered CGMs need readings in this range to compare. This range has
+          {devices.length}.
         </CardContent>
       </Card>
     {:else}
@@ -178,8 +179,7 @@
             <CardTitle class="text-base">Agreement</CardTitle>
             <CardDescription>
               {comparison.deviceAName} against the reference {comparison.deviceBName}, readings
-              matched within
-              {comparison.toleranceMinutes} minutes.
+              matched within {comparison.toleranceMinutes} minutes.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -209,8 +209,7 @@
                 </div>
                 <div>
                   <dt class="text-xs text-muted-foreground">
-                    Within {bgText(15)}
-                    {bgLabel()} or 15%
+                    Within {bgText(15)} {bgLabel()} or 15%
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">
                     {percent(metrics.within15Percent)}
@@ -223,14 +222,10 @@
               </p>
             {/if}
             <p class="mt-4 text-xs text-muted-foreground">
-              {comparison.deviceAName}: {plural(comparison.readingCountA ?? 0, [
-                "# reading",
-                "# readings",
-              ])}, {comparison.unpairedCountA}
-              unpaired. {comparison.deviceBName}: {plural(comparison.readingCountB ?? 0, [
-                "# reading",
-                "# readings",
-              ])},
+              {comparison.deviceAName}:
+              {plural(comparison.readingCountA ?? 0, ["# reading", "# readings"])},
+              {comparison.unpairedCountA} unpaired. {comparison.deviceBName}:
+              {plural(comparison.readingCountB ?? 0, ["# reading", "# readings"])},
               {comparison.unpairedCountB} unpaired.
             </p>
           </CardContent>

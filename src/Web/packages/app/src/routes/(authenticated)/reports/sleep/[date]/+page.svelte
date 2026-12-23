@@ -125,7 +125,7 @@
       {#if timeSpan}
         <!-- The printed header's period already carries the time span. -->
         <p class="text-muted-foreground tabular-nums">
-          <span class="print:hidden">{timeSpan} · </span>{subtitleDetail}
+          <span class="print:hidden">{timeSpan} ·</span>{subtitleDetail}
         </p>
       {/if}
     </div>
