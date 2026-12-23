@@ -8,6 +8,8 @@ let set_args: unknown[];
 let range_writes: unknown[];
 let set_impl: () => Promise<unknown>;
 let therapy_settings: { profileName: string; isDefault?: boolean; isExternallyManaged?: boolean }[];
+let default_profile_name: string | undefined;
+let summary_error: Error | undefined;
 
 const choices: TargetGroupState["choices"] = [
   {
@@ -46,9 +48,16 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
-  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const { remoteCommand, remoteQuery, remoteQueryError } =
+    await import("#lib/test-stubs/remote-resource.js");
   return {
-    getProfileSummary: () => remoteQuery(() => ({ therapySettings: therapy_settings })),
+    getProfileSummary: () =>
+      summary_error
+        ? remoteQueryError(summary_error)
+        : remoteQuery(() => ({
+            therapySettings: therapy_settings,
+            defaultProfileName: default_profile_name,
+          })),
     createTargetRangeSchedule: remoteCommand((args) => {
       range_writes.push(args);
       return Promise.resolve({});
@@ -70,7 +79,9 @@ describe("TargetGroupCard", () => {
     set_args = [];
     range_writes = [];
     set_impl = () => Promise.resolve({});
-    therapy_settings = [{ profileName: "Default" }, { profileName: "Weekend", isDefault: true }];
+    therapy_settings = [{ profileName: "Default" }, { profileName: "Weekend" }];
+    default_profile_name = "Weekend";
+    summary_error = undefined;
   });
 
   it("offers the groups the API gives, marks the one in force and states each group's goals", async () => {
@@ -128,7 +139,7 @@ describe("TargetGroupCard", () => {
   });
 
   it("says why the range cannot change when another app manages the default profile", async () => {
-    therapy_settings = [{ profileName: "Weekend", isDefault: true, isExternallyManaged: true }];
+    therapy_settings = [{ profileName: "Weekend", isExternallyManaged: true }];
     renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
@@ -141,6 +152,7 @@ describe("TargetGroupCard", () => {
 
   it("offers no write when there is no profile to write to", async () => {
     therapy_settings = [];
+    default_profile_name = undefined;
     renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
@@ -150,6 +162,25 @@ describe("TargetGroupCard", () => {
     expect(page.getByRole("button", { name: "Use the consensus range" }).elements()).toHaveLength(
       0
     );
+  });
+
+  it.each([
+    ["the server names no default profile", () => (default_profile_name = undefined)],
+    ["the named profile is not in the list", () => (default_profile_name = "Night")],
+    ["the name differs in case", () => (default_profile_name = "weekend")],
+    ["the profiles do not load", () => (summary_error = new Error("down"))],
+  ])("offers no write and says why when %s", async (_, arrange) => {
+    therapy_settings = [{ profileName: "Default" }, { profileName: "Weekend", isDefault: true }];
+    arrange();
+    renderCard();
+
+    await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
+
+    await expect.element(page.getByText(/We could not find your default profile/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Use the consensus range" }).elements()).toHaveLength(
+      0
+    );
+    expect(range_writes).toEqual([]);
   });
 
   it("states a failed save and makes no offer", async () => {
