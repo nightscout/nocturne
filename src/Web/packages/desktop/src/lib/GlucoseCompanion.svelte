@@ -154,7 +154,7 @@
         </p>
         {#if openUrl}
           <!-- Plain anchor opens in the default handler; no Tauri opener plugin wired up. -->
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's device-flow verification URL, not a route of this app -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- the server's device-flow verification URL, not a route of this app -->
           <a
             href={openUrl}
             target="_blank"
@@ -163,6 +163,7 @@
           >
             {openUrl}
           </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         {/if}
         <p class="text-muted-foreground text-center text-xs">
           Code expires in {expiryMinutes} minute{expiryMinutes === 1 ? "" : "s"}.
