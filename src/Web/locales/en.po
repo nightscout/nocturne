@@ -9213,7 +9213,6 @@ msgstr "Import"
 #~ msgid "Welcome home"
 #~ msgstr "Welcome home"
 
-#: src/routes/(unauthenticated)/setup/SetupClosed.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Get Started - Nocturne"
 msgstr "Get Started - Nocturne"
@@ -14915,6 +14914,7 @@ msgstr "Visit GitHub"
 #. 0: value.toFixed(2)
 #. 0: m
 #. 0: (point.profileBasalRate ?? 0).toFixed(2)
+#. 0: d.extendedBolusRate.toFixed(2)
 #. 0: d.basalRate.toFixed(2)
 #. 0: d.scheduledBasalRate.toFixed(2)
 #. 0: data.injection.estimatedRate
@@ -14924,6 +14924,7 @@ msgstr "Visit GitHub"
 #: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
@@ -48462,14 +48463,14 @@ msgstr "Nocturne can copy the history from a Nightscout site, or start with no d
 #~ msgid "Show recovery codes"
 #~ msgstr "Show recovery codes"
 
-#~ msgid "You are signed in. Your account had no recovery codes, so we made them now."
-#~ msgstr "You are signed in. Your account had no recovery codes, so we made them now."
+#: src/lib/components/auth/FirstRecoveryCodes.svelte
+msgid "You are signed in. Your account had no recovery codes, so we made them now."
+msgstr "You are signed in. Your account had no recovery codes, so we made them now."
 
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Your passkey is saved, but setup did not finish. Sign in with the passkey you made to continue."
 msgstr "Your passkey is saved, but setup did not finish. Sign in with the passkey you made to continue."
 
-#: src/routes/(unauthenticated)/setup/SetupClosed.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Go to sign in"
 msgstr "Go to sign in"
@@ -66893,6 +66894,9 @@ msgstr "Counted as given all at once, because its details are not known. The IOB
 msgid "Extended bolus: {0}"
 msgstr "Extended bolus: {0}"
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Extended bolus"
 msgstr "Extended bolus"
@@ -66925,25 +66929,16 @@ msgstr "Below the range of the sensor"
 msgid "Above the range of the sensor"
 msgstr "Above the range of the sensor"
 
-#: src/lib/test-stubs/AccountCreation.test-stub.svelte
-msgid "Stub: attempt"
-msgstr "Stub: attempt"
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/navigation/settings-navigation.svelte.ts
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "Chat accounts"
+msgstr "Chat accounts"
 
-#: src/lib/test-stubs/AccountCreation.test-stub.svelte
-msgid "Stub: account made"
-msgstr "Stub: account made"
-
-#: src/lib/test-stubs/ConnectorSetupComplete.test-stub.svelte
-msgid "Stub: connector saved"
-msgstr "Stub: connector saved"
-
-#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
-msgid "Stub: choose dexcom"
-msgstr "Stub: choose dexcom"
-
-#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
-msgid "Stub: choose xdrip"
-msgstr "Stub: choose xdrip"
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "Link a chat account to get alerts and data in Discord and other chat apps."
+msgstr "Link a chat account to get alerts and data in Discord and other chat apps."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Enter a therapy profile."
@@ -66978,36 +66973,13 @@ msgstr "This profile was imported without basal rates."
 msgid "This profile was imported without a target range."
 msgstr "This profile was imported without a target range."
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/alerts/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
-msgid "Chat accounts"
-msgstr "Chat accounts"
-
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Link a chat account to receive alerts and use the Nocturne bot"
 msgstr "Link a chat account to receive alerts and use the Nocturne bot"
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Link a chat account to get alerts and data in Discord and other chat apps."
-msgstr "Link a chat account to get alerts and data in Discord and other chat apps."
-
-#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
-msgid "Setup is already complete. Sign in instead."
-msgstr "Setup is already complete. Sign in instead."
-
-#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
-msgid "This account is not a member."
-msgstr "This account is not a member."
-
-#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
-msgid "Sign-in failed. Try again."
-msgstr "Sign-in failed. Try again."
-
-#: src/lib/components/admin/IntegrationsTabContent.svelte
-msgid "The saved value cannot be read. Enter it again."
-msgstr "The saved value cannot be read. Enter it again."
+#: src/lib/components/auth/redeem-retry.svelte.ts
+msgid "Too many attempts. Wait a minute and try again."
+msgstr "Too many attempts. Wait a minute and try again."
 
 #: src/lib/components/alerts/AutoResolveOverlapWarning.svelte
 msgid "The closing condition can be true at the same time as the conditions of the alert. The alert can then close as soon as it starts."
@@ -67051,21 +67023,9 @@ msgstr "Carbs needed: {0} g"
 msgid "{0}, limit {1} {2} ({3})"
 msgstr "{0}, limit {1} {2} ({3})"
 
-#: src/lib/components/auth/FirstRecoveryCodes.svelte
-msgid "Your account had no recovery codes, so we made them now."
-msgstr "Your account had no recovery codes, so we made them now."
-
-#: src/lib/components/auth/RecoveryCodes.svelte
-msgid "Leave without saving your codes?"
-msgstr "Leave without saving your codes?"
-
-#: src/lib/components/auth/RecoveryCodes.svelte
-msgid "You will not see them again."
-msgstr "You will not see them again."
-
-#: src/lib/components/auth/redeem-retry.svelte.ts
-msgid "Too many attempts. Wait a minute and try again."
-msgstr "Too many attempts. Wait a minute and try again."
+#: src/lib/components/admin/IntegrationsTabContent.svelte
+msgid "The saved value cannot be read. Enter it again."
+msgstr "The saved value cannot be read. Enter it again."
 
 #. 0: profileName
 #: src/lib/components/patient/TargetGroupCard.svelte
@@ -67209,21 +67169,46 @@ msgstr "Each low target must not be above its high target."
 msgid "Each value must be zero or more."
 msgstr "Each value must be zero or more."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
-msgstr "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "We could not change the default profile."
+msgstr "We could not change the default profile."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
-msgstr "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
+msgstr "A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "On the old server, stop the installer from starting Nocturne when the server restarts, and from changing your DuckDNS record: <0/>"
-msgstr "On the old server, stop the installer from starting Nocturne when the server restarts, and from changing your DuckDNS record: <0/>"
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Enter a profile"
+msgstr "Enter a profile"
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token, and then keeps it current."
-msgstr "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token, and then keeps it current."
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Imported from Nightscout"
+msgstr "Imported from Nightscout"
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Managed by another app"
+msgstr "Managed by another app"
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change an imported profile in Nocturne. If an app manages these settings, change them in the app. To change them here, copy the profile."
+msgstr "You cannot change an imported profile in Nocturne. If an app manages these settings, change them in the app. To change them here, copy the profile."
+
+#. 0: origin.sourceName
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change this profile in Nocturne. Change these settings in {0}. To enter your own values here, copy the profile."
+msgstr "You cannot change this profile in Nocturne. Change these settings in {0}. To enter your own values here, copy the profile."
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change this profile in Nocturne. Change these settings in the app that sent them. To enter your own values here, copy the profile."
+msgstr "You cannot change this profile in Nocturne. Change these settings in the app that sent them. To enter your own values here, copy the profile."
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "The values below are not the values of the app. They were entered in Nocturne. Nocturne calculates with them because the app sent a version with an earlier date."
+msgstr "The values below are not the values of the app. They were entered in Nocturne. Nocturne calculates with them because the app sent a version with an earlier date."
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "<0/> Copy to my own profile"
+msgstr "<0/> Copy to my own profile"
 
 #: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
 msgid "Nocturne could not check the link. Wait a minute and try again."
@@ -67269,50 +67254,21 @@ msgstr "Could not sign you in"
 msgid "Nocturne could not check the recovery code or link. Wait a minute and try again."
 msgstr "Nocturne could not check the recovery code or link. Wait a minute and try again."
 
-#: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
-msgid "Sign in to continue setup"
-msgstr "Sign in to continue setup"
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
+msgstr "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "We could not change the default profile."
-msgstr "We could not change the default profile."
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
+msgstr "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
-msgstr "A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the old server, stop the installer from starting Nocturne when the server restarts, and from changing your DuckDNS record: <0/>"
+msgstr "On the old server, stop the installer from starting Nocturne when the server restarts, and from changing your DuckDNS record: <0/>"
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "Enter a profile"
-msgstr "Enter a profile"
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "Imported from Nightscout"
-msgstr "Imported from Nightscout"
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "Managed by another app"
-msgstr "Managed by another app"
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "You cannot change an imported profile in Nocturne. If an app manages these settings, change them in the app. To change them here, copy the profile."
-msgstr "You cannot change an imported profile in Nocturne. If an app manages these settings, change them in the app. To change them here, copy the profile."
-
-#. 0: origin.sourceName
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "You cannot change this profile in Nocturne. Change these settings in {0}. To enter your own values here, copy the profile."
-msgstr "You cannot change this profile in Nocturne. Change these settings in {0}. To enter your own values here, copy the profile."
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "You cannot change this profile in Nocturne. Change these settings in the app that sent them. To enter your own values here, copy the profile."
-msgstr "You cannot change this profile in Nocturne. Change these settings in the app that sent them. To enter your own values here, copy the profile."
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "The values below are not the values of the app. They were entered in Nocturne. Nocturne calculates with them because the app sent a version with an earlier date."
-msgstr "The values below are not the values of the app. They were entered in Nocturne. Nocturne calculates with them because the app sent a version with an earlier date."
-
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "<0/> Copy to my own profile"
-msgstr "<0/> Copy to my own profile"
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token, and then keeps it current."
+msgstr "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token, and then keeps it current."
 
 #: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Link a chat account to query glucose and receive alerts through the Nocturne bot."

@@ -548,6 +548,19 @@ public class SettingsEvidenceCalculatorTests
     }
 
     [Fact]
+    public void AnExtendedBolusDeliveredAsATempBasal_KeepsTheBlockAfterItFromBeingFasting()
+    {
+        var week = new Week();
+        var before = week.At(3, 2) - 3 * Hour - 50 * Minute;
+        week.Basal = t => t >= before && t < before + 30 * Minute ? (2, BasalDeliveryOrigin.ExtendedBolus) : (1.5, BasalDeliveryOrigin.Algorithm);
+
+        var block = BasalBlock(week.Run(), 2);
+
+        Rejected(block, SettingsEvidenceRule.ManualBolus).Should().Be(1);
+        block.N.Should().Be(6);
+    }
+
+    [Fact]
     public void TheCarbsAndBolusLookback_ReachFourAndFiveHoursBeforeTheBlock_NotTheDia()
     {
         var week = new Week();

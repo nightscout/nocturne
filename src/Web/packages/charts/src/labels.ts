@@ -23,6 +23,7 @@ export interface ChartLabels {
   basal: string;
   autoBasal: string;
   tempBasal: string;
+  extendedBolus: string;
   scheduled: string;
   scheduledBasal: string;
   suspended: string;
