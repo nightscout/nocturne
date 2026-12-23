@@ -908,7 +908,7 @@ export class RealtimeStore {
     if (!recordType) return;
     if (STATUS_RECORD_TYPES.includes(recordType)) this.statusRevision++;
     // The charts draw what a snapshot reports, and no list holds one.
-    if (recordType === "apsSnapshot") this.treatmentRevision++;
+    if (recordType === "apsSnapshot" || recordType === "pumpSnapshot") this.treatmentRevision++;
     if (recordType === "pumpSnapshot") this.scheduleDecompositionRefresh();
     const list = RECORD_TYPE_LISTS[recordType];
     if (!list) return;

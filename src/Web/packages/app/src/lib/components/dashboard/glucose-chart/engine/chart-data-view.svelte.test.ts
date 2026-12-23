@@ -304,9 +304,31 @@ describe("createStaticChartView", () => {
       },
       null,
     ],
+    [
+      "from its end when it has ended, though the pump syncs",
+      {
+        lastPumpSyncMills: TO - MINUTE,
+        pumpModeSpans: [{ startMills: at(60), endMills: at(70), state: "Suspended" }],
+      },
+      at(70),
+    ],
+    [
+      "from its end when it has just ended, with no known sync",
+      { pumpModeSpans: [{ startMills: at(-600), endMills: TO - 5 * MINUTE, state: "Automatic" }] },
+      TO - 5 * MINUTE,
+    ],
   ])("dates an old pump mode %s", (_, dto, expected) => {
     const engine = engineFor({ pumpModeSpans: OPEN_MODE, ...dto });
     expect(engine.pumpModeLastKnownMills).toBe(expected);
+  });
+
+  it("reads the newest of two open pump modes, in whichever order they come", () => {
+    const spans = [
+      { startMills: at(-600), state: "Automatic" },
+      { startMills: TO - 10 * MINUTE, state: "Suspended" },
+    ];
+    expect(engineFor({ pumpModeSpans: spans }).currentPumpMode).toBe("Suspended");
+    expect(engineFor({ pumpModeSpans: spans.toReversed() }).currentPumpMode).toBe("Suspended");
   });
 
   it("gives a past window's mode no age", () => {

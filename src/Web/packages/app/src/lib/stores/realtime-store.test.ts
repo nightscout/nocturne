@@ -988,7 +988,7 @@ describe("RealtimeStore native record broadcasts", () => {
     }
   );
 
-  it("bumps both revisions for a write of the page's own and for a loop snapshot", () => {
+  it("bumps both revisions for a write of the page's own and for a loop or pump snapshot", () => {
     const store = makeStore();
 
     store.noteTreatmentWrite();
@@ -996,6 +996,9 @@ describe("RealtimeStore native record broadcasts", () => {
 
     store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1" } });
     expect([store.treatmentRevision, store.statusRevision]).toEqual([2, 2]);
+
+    store.handleCreate({ colName: "device", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([3, 3]);
     store.destroy();
   });
 
