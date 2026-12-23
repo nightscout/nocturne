@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Connectors.Dexcom.Services;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -302,6 +303,103 @@ public class DexcomConnectorServiceSyncTests
         glucose.Verify(
             g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>A read that failed for good is not an answer of no new readings.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ShareRefusesTheRead_FailsAndCountsNothing()
+    {
+        var service = Service((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)));
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.ItemsSynced.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AnAnswerThatDoesNotParse_FailsAndCountsNothing()
+    {
+        var service = Service((_, _) => Task.FromResult(Json("<html></html>")));
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+        result.ItemsSynced.Should().BeEmpty();
+    }
+
+    /// <summary>Share sends a trend as a number or as a name.</summary>
+    [Theory]
+    [InlineData("1", GlucoseDirection.DoubleUp)]
+    [InlineData("4", GlucoseDirection.Flat)]
+    [InlineData("6", GlucoseDirection.SingleDown)]
+    [InlineData("\"FortyFiveDown\"", GlucoseDirection.FortyFiveDown)]
+    [InlineData("\"DoubleUp\"", GlucoseDirection.DoubleUp)]
+    [InlineData("12", GlucoseDirection.NotComputable)]
+    [InlineData("\"Sideways\"", GlucoseDirection.NotComputable)]
+    [InlineData("null", GlucoseDirection.NotComputable)]
+    public async Task SyncDataAsync_ReadsTheTrend(string trend, GlucoseDirection expected)
+    {
+        var (_, stored) = await SyncAsync(_ => Json(
+            $$"""[{"WT":"Date(1781956800000)","Value":120,"Trend":{{trend}}}]"""));
+
+        stored.Should().ContainSingle().Which.Direction.Should().Be(expected);
+    }
+
+    /// <summary>39 is what Share sends for LOW, so it is kept.</summary>
+    [Fact]
+    public async Task SyncDataAsync_EntriesWithoutAValueOrATime_AreNotReadings()
+    {
+        var (_, stored) = await SyncAsync(_ => Json(
+            """
+            [{"WT":"Date(1781956800000)","Value":39,"Trend":4},
+             {"WT":"Date(1781957100000)","Value":0,"Trend":4},
+             {"WT":"Date(1781957400000)","Trend":4},
+             {"WT":"soon","Value":120,"Trend":4},
+             {"Value":121,"Trend":4}]
+            """));
+
+        stored.Should().ContainSingle().Which.Should().Match<SensorGlucose>(sg =>
+            sg.Mgdl == 39 && sg.Mills == 1781956800000);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareIsBusyOnce_AsksAgain()
+    {
+        var (result, stored) = await SyncAsync(call => call == 1
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") }
+            : Json("""[{"WT":"Date(1781956800000)","Value":120,"Trend":4}]"""));
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareStaysBusy_FailsTheRunAfterEveryAttempt()
+    {
+        var calls = 0;
+        var (result, _) = await SyncAsync(call =>
+        {
+            calls = call;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+
+        result.Success.Should().BeFalse();
+        calls.Should().Be(3);
+    }
+
+    private static async Task<(SyncResult Result, IReadOnlyList<SensorGlucose> Stored)> SyncAsync(
+        Func<int, HttpResponseMessage> answer)
+    {
+        var store = new StoringConnectorPublisher();
+        var calls = 0;
+        var service = Service((_, _) => Task.FromResult(answer(++calls)), store);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        return (result, [.. store.Stored.Values.OfType<SensorGlucose>()]);
     }
 
     private static readonly DateTimeOffset Instant = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);

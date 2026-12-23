@@ -7,9 +7,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// <summary>
 /// A migration that writes a table write-back sends (<see cref="WriteBackWrites.Sendable"/>) says what it does
 /// to rows write-back already sent (<see cref="WriteBackEffectAttribute"/>): a step that is not a person's
-/// write emits no write-back event, so the upstream keeps the copy it was sent
-/// (<c>docs/postgres/write-back-effect.md</c>). Jobs and startup data passes are held to the same rule by the
-/// API tests' <c>WriteBackEffectJobGuardTests</c>.
+/// write emits no write-back event, so the upstream keeps the copy it was sent. Jobs and startup data passes are
+/// held to the same rule by the API tests' <c>WriteBackEffectJobGuardTests</c>.
 /// <para>
 /// It reads a migration's source through <see cref="MigrationSourceFiles.UpAndItsSql"/>, the text
 /// <see cref="MigrationOverlapDeclarationGuardTests"/> reads: the class without <c>Down</c>, so the SQL a constant,
@@ -48,7 +47,7 @@ public class WriteBackEffectDeclarationGuardTests
 
         string.Join("\n", undeclared).Should().BeEmpty(
             "a migration whose Up writes a table write-back sends carries [WriteBackEffect(kind, \"reason\")]; "
-            + "see docs/postgres/write-back-effect.md");
+            + "see WriteBackEffect");
     }
 
     [Fact]
@@ -75,7 +74,7 @@ public class WriteBackEffectDeclarationGuardTests
         offenders.Should().BeEmpty(
             "a migration that writes legacy_id, original_id or a fingerprint of a sendable table is "
             + "TouchesNoSentRow, ChangesIdentityKeepingUpstreamResolvable or, for a known gap that cites its issue, "
-            + "LosesSentIdentity; see docs/postgres/write-back-effect.md");
+            + "LosesSentIdentity; see WriteBackEffect");
     }
 
     [Theory]
@@ -246,7 +245,7 @@ public class WriteBackEffectDeclarationGuardTests
                 && WriteBackWrites.RefusesLoss(declared.Effect, WriteBackWrites.InMigration(Read(id)).Identity))
             .ToList();
 
-        offenders.Should().BeEmpty("LosesSentIdentity records a step that writes an identity column; see docs/postgres/write-back-effect.md");
+        offenders.Should().BeEmpty("LosesSentIdentity records a step that writes an identity column; see WriteBackEffect");
     }
 
     [Fact]

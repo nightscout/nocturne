@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import { LineChart, Tooltip } from "layerchart";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -38,8 +38,13 @@
   import { bgLabel, formatLongDate, bgText } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import {
+    setReportPrintMeta,
+    setReportPrintPreparation,
+  } from "#lib/components/reports/print/report-print.svelte.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import { reportToday, reportYear } from "#lib/reports/report-day.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { CHART_TEXTURES, patternClass, type TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -233,11 +238,21 @@
 
   function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
     return Promise.all(
-      (years?.length ? years : [new Date().getFullYear()]).map((year) =>
+      (years?.length ? years : [Number(reportToday().slice(0, 4))]).map((year) =>
         fresh(getEHbA1cTimeline({ year }))
       )
     );
   }
+
+  let excludedTime = $state<ExcludedTimeNotice>();
+  let settled!: () => void;
+  const loaded = new Promise<void>((resolve) => (settled = resolve));
+  // The note reads the years only once the page has read which years there are.
+  setReportPrintPreparation(async () => {
+    await loaded;
+    await tick();
+    await excludedTime?.settle();
+  });
 
   async function loadAll() {
     loading = true;
@@ -258,6 +273,7 @@
       console.error("Failed to load eHbA1c timeline:", err);
     } finally {
       loading = false;
+      settled();
     }
   }
 
@@ -399,6 +415,10 @@
 </script>
 
 <div class="@container space-y-6">
+  <ExcludedTimeNotice
+    bind:this={excludedTime}
+    periods={timelines.flatMap(({ year }) => (year === undefined ? [] : [reportYear(year)]))}
+  />
   <Card.Root>
     <Card.Header class="flex flex-row flex-wrap items-start justify-between gap-4">
       <div>

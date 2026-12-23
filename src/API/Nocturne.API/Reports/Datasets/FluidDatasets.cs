@@ -102,7 +102,7 @@ internal sealed class FluidIntakeDataset : ReportDataset<FluidIntakeParameters>
         {
             Rows = rows,
             Summary = sentence,
-            Facts = [new ReportFact("Total", total.ToString("0", CultureInfo.InvariantCulture), "mL", null, ["fluid"])],
+            Facts = [ReportFacts.Figure("Total", (double)total, "mL", "0").Of("fluid")],
             Sentence = sentence,
             SentenceAbout = ["fluid"],
             Context = context,
@@ -130,7 +130,7 @@ internal sealed class FluidIntakeDataset : ReportDataset<FluidIntakeParameters>
             Rows = [row],
             Summary = $"Fluid from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = perDay is { } value
-                ? [new ReportFact("Fluid per day", value.ToString("0", CultureInfo.InvariantCulture), "mL", $"{byDay.Count} days with fluid in {ReportFacts.Number(days)}", [PerDayField])]
+                ? [ReportFacts.Figure("Fluid per day", value, "mL", "0", $"{byDay.Count} days with fluid in {new ReportNumber(days)}").Of(PerDayField)]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(records.Count, "fluid record")}.",

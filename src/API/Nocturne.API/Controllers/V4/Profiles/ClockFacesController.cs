@@ -48,6 +48,14 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     public const string FaceNotFoundCode = "clock_face_not_found";
 
+    /// <summary>
+    /// Carries the random id a page made for its screen, which only tells two screens on one link apart.
+    /// A header, as request logs and traces record a query, and read by hand rather than bound, as the
+    /// remote function generator takes no header and an id that does not parse must not cost the clock
+    /// its reading.
+    /// </summary>
+    public const string ScreenHeader = "X-Clock-Screen";
+
     /// <summary>The 404 a public read of a face answers when no face has the id.</summary>
     internal static ObjectResult FaceNotFound(ControllerBase controller) =>
         controller.ProblemWithCode(
@@ -160,7 +168,7 @@ public class ClockFacesController : ControllerBase
         }
 
         var heartbeat = visible is { } shown
-            ? _clockFaceService.RecordHeartbeatAsync(clockFace, shown, HttpContext.RequestAborted)
+            ? _clockFaceService.RecordHeartbeatAsync(clockFace, ScreenId(), shown, HttpContext.RequestAborted)
             : Task.CompletedTask;
         try
         {
@@ -171,6 +179,9 @@ public class ClockFacesController : ControllerBase
             await heartbeat;
         }
     }
+
+    private Guid? ScreenId() =>
+        Guid.TryParse(Request.Headers[ScreenHeader], out var screen) ? screen : null;
 
     private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(ClockFace clockFace)
     {

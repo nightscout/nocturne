@@ -377,6 +377,22 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     }
 
     [Fact]
+    public async Task A_rule_that_can_be_evaluated_leaves_the_notice_of_another_rule_standing()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        var enabled = Enabled(run.Rule(Broken), run.Rule(Valid, id: run.OtherRuleId));
+
+        await run.CheckAsync(process, enabled, CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+        await run.CheckAsync(process, enabled, CancellationToken.None);
+        await run.CheckAsync(process, enabled, CancellationToken.None);
+
+        run.VerifySent(Times.Once());
+        (await run.StandingAsync()).Should().Equal(notice);
+    }
+
+    [Fact]
     public async Task A_disabled_rule_whose_body_cannot_be_evaluated_is_not_told()
     {
         var run = await SeedAsync();
@@ -454,6 +470,25 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.ExcursionsAsync()).Should().ContainSingle(e => e.AlertRuleId == run.RuleId)
             .Which.UnevaluableConditionVersion.Should().Be(
                 UnevaluableRuleNotice.PartsVersionOf(run.AutoResolving(Valid, SchemaOneAutoResolve), [AutoResolveIssue]));
+    }
+
+    [Fact]
+    public async Task A_rule_whose_auto_resolve_reads_a_deleted_rule_is_told_once_until_it_is_edited()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        var reading = run.AutoResolving(Valid, AlertStateTrees.NotFiring(Guid.NewGuid()));
+
+        await run.CheckAsync(process, Enabled(reading), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(reading), CancellationToken.None);
+
+        run.VerifySentPartly(Times.Once());
+        (await run.StandingAsync()).Should().ContainSingle();
+
+        await run.CheckAsync(process, Enabled(run.AutoResolving(Valid, AlertStateTrees.NotFiring(run.RuleId))), CancellationToken.None);
+
+        run.VerifySentPartly(Times.Once());
+        (await run.StandingAsync()).Should().BeEmpty();
     }
 
     [Fact]
@@ -646,6 +681,20 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var instance = (await run.InstancesAsync()).Should().ContainSingle().Subject;
         run.Log.Messages.Should().Contain(
             $"Notice {instance.Id} sent that no level 0 channel sends for alert rule {run.RuleId}");
+    }
+
+    [Fact]
+    public async Task Each_rule_with_no_level_0_channel_that_sends_is_told_although_another_rule_was()
+    {
+        var run = await SeedAsync();
+        run.ChannelsOf = id => [Webhook(id, 0, stopsAt: Ended), Webhook(id, 1)];
+        var process = run.Process();
+        await run.CheckAsync(process, Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        await run.CheckAsync(process, Enabled(run.Rule(Valid), run.Rule(Valid, id: run.OtherRuleId)), CancellationToken.None);
+
+        VerifySentNoLevelZeroChannel(run, Times.Exactly(2));
+        (await run.ExcursionsAsync()).Select(e => e.AlertRuleId).Should().BeEquivalentTo([run.RuleId, run.OtherRuleId]);
     }
 
     [Fact]
@@ -1161,6 +1210,12 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     private const string NotForecastAndHigh =
         """{"schema_version": 2, "child": {"type": "composite", "composite": {"operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}""";
 
+    private const string OrOfTheForecastAlone =
+        """{"schema_version": 2, "operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}]}""";
+
+    private const string NotSustainedForecastAndHigh =
+        """{"schema_version": 2, "child": {"type": "sustained", "sustained": {"minutes": 10, "child": {"type": "composite", "composite": {"operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}}}""";
+
     private const string EmptyComposite = """{"schema_version": 2, "operator": "and", "conditions": []}""";
 
     private const string ForecastSnooze =
@@ -1212,19 +1267,33 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     }
 
     [NativeFact]
-    public async Task A_rule_that_is_not_an_and_with_the_forecast_can_still_fire_so_is_told_at_info()
+    public async Task A_rule_whose_or_holds_the_forecast_alone_cannot_fire_so_is_told_at_its_severity()
     {
         var run = await SeedAsync();
         run.ForecastLacks(MissingTherapySetting.Sensitivity);
 
         await run.CheckAsync(
-            run.Process(), Enabled(run.Forecasting(NotForecastAndHigh, AlertConditionType.Not)), CancellationToken.None);
+            run.Process(), Enabled(run.Forecasting(OrOfTheForecastAlone, AlertConditionType.Composite)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeTheory]
+    [InlineData(NotForecastAndHigh)]
+    [InlineData(NotSustainedForecastAndHigh)]
+    public async Task A_rule_that_is_not_an_and_with_the_forecast_can_still_fire_so_is_told_at_info(string body)
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(body, AlertConditionType.Not)), CancellationToken.None);
 
         run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Info);
     }
 
     [NativeFact]
-    public async Task A_forecast_rule_beside_a_rule_without_the_forecast_is_still_told()
+    public async Task A_forecast_rule_is_told_and_the_rule_without_the_forecast_beside_it_is_not()
     {
         var run = await SeedAsync();
         run.ForecastLacks(MissingTherapySetting.Sensitivity);
@@ -1233,6 +1302,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             run.Process(), Enabled(run.Rule(Valid, id: run.OtherRuleId), run.Forecasting()), CancellationToken.None);
 
         run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+        (await run.ExcursionsAsync()).Should().ContainSingle().Which.AlertRuleId.Should().Be(run.RuleId);
     }
 
     [NativeFact]

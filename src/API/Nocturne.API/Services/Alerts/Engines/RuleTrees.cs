@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Alerts.Engines;
 /// <summary>One leaf of a rule's condition tree as the engine reads it.</summary>
 /// <param name="Kind">The leaf's kind, or null for one this host does not know.</param>
 /// <param name="Params">The operands the engine decoded, or JSON null when there are none.</param>
-internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElement Params)
+/// <param name="Path">The leaf's condition path (docs/alerts/engine-semantics.md §2.3).</param>
+internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElement Params, string Path = "")
 {
     /// <summary>The operand <paramref name="name"/> as a GUID, or null when absent or not one.</summary>
     public Guid? GuidParam(string name) =>
@@ -99,6 +100,22 @@ internal static class RuleTrees
     /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
     public static IReadOnlyList<ConditionLeaf> Leaves(AlertConditionType type, string conditionParams) =>
         Describe(type, conditionParams, null).Body;
+
+    /// <summary>The leaves of the auto-resolve tree <paramref name="autoResolveParams"/>, null for none.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> AutoResolveLeaves(string? autoResolveParams) =>
+        string.IsNullOrWhiteSpace(autoResolveParams)
+            ? []
+            : Describe(AlertConditionType.Composite, "{}", autoResolveParams).All;
+
+    /// <summary>The leaves of the smart-snooze list <paramref name="conditions"/>, under its reserved root.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> SnoozeLeaves(JsonElement conditions)
+    {
+        var root = AlertConditionTypeNames.ToWireString(AlertConditionType.Composite);
+        return [.. Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
+            .Select(leaf => leaf with { Path = AlertConditionTypeNames.SnoozePathRoot + leaf.Path[root.Length..] })];
+    }
 
     /// <summary>
     /// Whether the body stored as <paramref name="conditionParams"/> cannot be true while every leaf of
@@ -282,7 +299,8 @@ internal static class RuleTrees
                 ? AlertConditionTypeNames.FromWireString(k.GetString()!)
                 : null;
             var operands = node.TryGetProperty("params", out var p) ? p.Clone() : default;
-            leaves.Add(new ConditionLeaf(kind, operands));
+            var path = node.TryGetProperty("path", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString()! : "";
+            leaves.Add(new ConditionLeaf(kind, operands, path));
             return;
         }
 

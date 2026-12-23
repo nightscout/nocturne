@@ -24,6 +24,7 @@ public class CreateReservoirReportRequestValidator : AbstractValidator<CreateRes
     /// </summary>
     public CreateReservoirReportRequestValidator()
     {
+        RuleFor(x => x.RecordId).ChosenRecordId();
         RuleFor(x => x.Units).GreaterThan(0).LessThanOrEqualTo(1000);
         // A future-dated report would become the newest anchor and suppress real
         // readings until overtaken; allow only small clock skew.

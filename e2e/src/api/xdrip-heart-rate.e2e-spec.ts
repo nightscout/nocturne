@@ -54,7 +54,7 @@ describe("xDrip+ heart-rate upload", () => {
   it("answers an error, not 200, when a reading fails to store", async () => {
     const at = Date.now() - 60 * MINUTE + 456;
 
-    const res = await tenant.api.request("POST", "/api/v1/activity", [{ ...xDripHeartRate(at, 70), device: "d".repeat(300) }]);
+    const res = await tenant.api.request("POST", "/api/v1/activity", [{ ...xDripHeartRate(at, 70), data_source: "d".repeat(300) }]);
 
     expect(res.status).toBe(500);
     expect(await storedAt([at])).toEqual([]);

@@ -1283,3 +1283,8 @@ export function dayKindLabels(): Record<string, string> {
     carbs: "Days by total carbs",
   };
 }
+
+/** Shown when a signal is asked for in a view the chart it is added to cannot take. */
+export function notOnThisChart(): string {
+  return "This chart cannot show it.";
+}

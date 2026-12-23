@@ -289,6 +289,12 @@ internal class TreatmentService : ITreatmentService
         _decomposer.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.GetClosedSpansFromSourceAsync(source, from, before, after, limit, cancellationToken);
+
+    /// <inheritdoc />
     /// <remarks>Write-back is told nothing: the source took the treatments back itself.</remarks>
     public async Task<int> DeleteFromSourceAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)

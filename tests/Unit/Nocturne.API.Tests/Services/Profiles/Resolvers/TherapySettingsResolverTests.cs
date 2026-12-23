@@ -250,6 +250,18 @@ public class TherapySettingsResolverTests : IDisposable
         TherapySettingsResolver.SnapshotDia(new ProfileActivationSnapshot { Dia = dia }).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(7, 7)]
+    [InlineData(0, 6)]
+    public void SnapshotDia_IsItsInsulins_ElseItsOwn(double insulinDia, double expected)
+    {
+        TherapySettingsResolver.SnapshotDia(new ProfileActivationSnapshot
+        {
+            Dia = 6,
+            Insulin = new TreatmentInsulinContext { InsulinName = "Fiasp", Dia = insulinDia, Peak = 55 },
+        }).Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetActionTime_AnActivationWithoutADia_FallsThroughToThePrimaryInsulin()
     {

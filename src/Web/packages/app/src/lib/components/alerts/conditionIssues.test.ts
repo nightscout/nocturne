@@ -345,6 +345,18 @@ describe("repeat issues", () => {
   });
 });
 
+describe("storedConditionIssuesMessage for a deleted rule", () => {
+  it("says which part of the rule uses a rule that does not exist", () => {
+    const gone = { ...issue("not_found", "alert_id"), scope: "auto_resolve" };
+    expect(storedConditionIssuesMessage([gone], false)).toBe(
+      "The auto-resolve conditions of this rule cannot run as set. An alert-state condition uses a rule that does not exist."
+    );
+    expect(storedConditionIssuesMessage([gone], true)).toContain(
+      "Choose another rule, or remove the condition."
+    );
+  });
+});
+
 describe("conditionIssueSentence", () => {
   it("gives the sentence for a reason and field", () => {
     expect(conditionIssueSentence("margin_under_sustained", "clear_margin", true)).toBe(
