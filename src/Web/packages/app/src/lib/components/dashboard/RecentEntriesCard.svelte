@@ -53,13 +53,14 @@
         {#each recentEntries as entry, i (entry._id || `${entry.mills}-${i}`)}
           {@const directionInfo = getDirectionInfo(entry.direction)}
           {@const Icon = directionInfo.icon}
+          {@const side = rangeSideOf(entry.outsideSensorRange)}
           <li class="flex items-center justify-between py-2.5">
             <div class="flex items-center gap-2 @md:gap-3">
               <div>
                 <div class="font-medium tabular-nums">
                   {#if entry.sgv}
-                    {shownGlucose(entry.sgv, rangeSideOf(entry.outsideSensorRange), units)}
-                    {#if !rangeSideOf(entry.outsideSensorRange)}
+                    {shownGlucose(entry.sgv, side, units)}
+                    {#if !side}
                       {unitLabel}
                     {/if}
                   {/if}
@@ -73,7 +74,11 @@
               </div>
             </div>
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              {#if entry.delta !== undefined}
+              {#if
+                entry.delta !== undefined &&
+                !side &&
+                !rangeSideOf(recentEntries[i + 1]?.outsideSensorRange)
+              }
                 {formatGlucoseDelta(entry.delta, units)}
               {:else}
                 —

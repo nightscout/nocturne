@@ -78,8 +78,9 @@ public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock, Tande
 
     /// <summary>
     /// The value to publish for a reading: the LOW (39) / HIGH (401) sentinel for special or
-    /// out-of-range statuses, the raw display value otherwise, or null to skip. A sentinel always comes with
-    /// the side of the sensor's range it stands for, as it is never the value the pump recorded. The raw
+    /// out-of-range statuses, the raw display value otherwise, or null to skip. The side
+    /// of the sensor's range comes only from the pump's own special-high or special-low status: a precise
+    /// status does not say it, whatever the value. The raw
     /// glucoseValueStatus values (0 precise, 1 special-high, 2 special-low) are consistent across
     /// the G6/G7/FSL2/FSL3 schemas even though each names its enum members differently.
     /// </summary>
@@ -90,8 +91,8 @@ public sealed class TandemCgmMapper(ILogger logger, TandemPumpClock clock, Tande
         {
             1 => (GlucoseValueHigh, SensorRangeSide.Above),
             2 => (GlucoseValueLow, SensorRangeSide.Below),
-            0 when display < GlucoseLimitLow => (GlucoseValueLow, SensorRangeSide.Below),
-            0 when display > GlucoseLimitHigh => (GlucoseValueHigh, SensorRangeSide.Above),
+            0 when display < GlucoseLimitLow => (GlucoseValueLow, null),
+            0 when display > GlucoseLimitHigh => (GlucoseValueHigh, null),
             // Other/absent status with no usable display value (e.g. G7's "Do Not Show"): skip
             // rather than publish a 0 reading.
             _ when display <= 0 => null,

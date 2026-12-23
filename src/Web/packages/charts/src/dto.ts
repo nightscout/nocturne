@@ -46,6 +46,7 @@ export interface GlucosePointDto {
   direction?: string | undefined;
   dataSource?: string | undefined;
   startsRun?: boolean;
+  outsideSensorRange?: string | undefined;
 }
 
 export interface BolusMarkerDto {

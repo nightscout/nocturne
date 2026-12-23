@@ -4,6 +4,7 @@
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import { time, bgText } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
     glucoseAxisMaxOrFloor,
     highestGlucose,
@@ -18,6 +19,7 @@
     sgv: number;
     color: string;
     startsRun?: boolean;
+    outsideSensorRange?: string;
   }
 
   interface Props {
@@ -170,7 +172,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(peakPoint.sgv, glucoseUnits)}
+            {shownGlucose(peakPoint.sgv, rangeSideOf(peakPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 
@@ -183,7 +185,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(nadirPoint.sgv, glucoseUnits)}
+            {shownGlucose(nadirPoint.sgv, rangeSideOf(nadirPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 

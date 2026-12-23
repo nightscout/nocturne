@@ -228,7 +228,7 @@ export class TitleFaviconService {
       // Flash ON - show warning state
       const statusLabel = STATUS_LABELS[this.currentStatus];
       if (statusLabel) {
-        document.title = `${statusLabel} - ${this.titleValue()}`;
+        document.title = this.currentSide ? statusLabel : `${statusLabel} - ${this.titleValue()}`;
       }
 
       // Update favicon with alarm color

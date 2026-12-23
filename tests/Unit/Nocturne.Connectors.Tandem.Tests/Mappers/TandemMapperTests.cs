@@ -45,12 +45,12 @@ public class TandemMapperTests
     [Theory]
     [InlineData(1, 0, 401, SensorRangeSide.Above)]
     [InlineData(2, 38, 39, SensorRangeSide.Below)]
-    [InlineData(0, 0, 39, SensorRangeSide.Below)]
-    [InlineData(0, 401, 401, SensorRangeSide.Above)]
+    [InlineData(0, 0, 39, null)]
+    [InlineData(0, 401, 401, null)]
     [InlineData(0, 40, 40, null)]
     [InlineData(0, 400, 400, null)]
     [InlineData(6, 39, 39, null)]
-    public void CgmMapper_says_which_side_of_the_sensors_range_a_sentinel_stands_for(
+    public void CgmMapper_takes_the_side_of_the_sensors_range_from_the_pumps_status_and_never_from_the_value(
         ushort status, ushort display, double mgdl, SensorRangeSide? side)
     {
         var blob = TandemEventBuilder.ToBase64(

@@ -33,6 +33,8 @@ export interface InspectedGlucose {
   color: string;
   /** The sensor marked the reading invalid. */
   invalid?: boolean;
+  /** As `GlucosePoint.outsideSensorRange`. */
+  outsideSensorRange?: string;
 }
 
 /**

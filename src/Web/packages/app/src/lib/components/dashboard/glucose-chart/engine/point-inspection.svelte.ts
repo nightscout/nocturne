@@ -10,6 +10,7 @@ import {
 } from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 
 // ===== Types =====
 
@@ -106,7 +107,9 @@ export function createPointInspection(
 
     const opts: InspectionPickerOption[] = [];
 
-    const reading = `${bgText(glucosePoint.sgv, glucoseUnits())} ${bgLabel(glucoseUnits())}`;
+    const side = rangeSideOf(glucosePoint.outsideSensorRange);
+    const value = shownGlucose(glucosePoint.sgv, side, glucoseUnits());
+    const reading = side ? value : `${value} ${bgLabel(glucoseUnits())}`;
     opts.push({
       type: "glucose",
       label: "Glucose",
@@ -196,8 +199,12 @@ export function createPointInspection(
           }
         : undefined,
       nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
-      // A delta from an invalid reading measures the sensor's error, not a change in glucose.
-      previousGlucoseValue: point.invalid ? undefined : prevPoint?.sgv,
+      // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
+      // sensor's range measures its stand-in: neither is a change in glucose.
+      previousGlucoseValue:
+        point.invalid || point.outsideSensorRange || prevPoint?.outsideSensorRange
+          ? undefined
+          : prevPoint?.sgv,
       dataSource,
     };
 
@@ -219,7 +226,11 @@ export function createPointInspection(
   function inspectFromTrack(time: Date): void {
     const nearest = finders.findSeriesValue(glucoseData(), time);
     const point = nearest
-      ? { sgv: nearest.sgv, color: nearest.color }
+      ? {
+          sgv: nearest.sgv,
+          color: nearest.color,
+          outsideSensorRange: nearest.outsideSensorRange,
+        }
       : { sgv: 0, color: "var(--color-muted)" };
     gatherContext(time, point, nearest?.dataSource);
   }

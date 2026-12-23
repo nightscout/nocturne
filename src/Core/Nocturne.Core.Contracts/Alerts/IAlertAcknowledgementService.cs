@@ -15,7 +15,6 @@ public interface IAlertAcknowledgementService
     /// </summary>
     /// <param name="tenantId">The tenant whose alerts should be acknowledged.</param>
     /// <param name="acknowledgedBy">Identifier of the user or system performing the acknowledgement.</param>
-    /// <param name="ct">The cancellation token.</param>
     /// <param name="origin">What the client said about where the acknowledgement came from, if anything.</param>
     Task AcknowledgeAllAsync(
         Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null);
@@ -45,7 +44,6 @@ public interface IAlertAcknowledgementService
     /// auto-ack-on-trigger flow which immediately follows an <c>alert_dispatch</c> for the same
     /// excursion the FE has not yet rendered.
     /// </param>
-    /// <param name="ct">The cancellation token.</param>
     /// <param name="origin">
     /// What the client said about where the acknowledgement came from, if anything. A mute keeps none of it.
     /// </param>

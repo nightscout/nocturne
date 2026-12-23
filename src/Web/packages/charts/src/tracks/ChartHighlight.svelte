@@ -37,6 +37,7 @@
                 sgv: data.sgv,
                 color: data.color,
                 invalid: ctx.view.finders.isInvalidReading(data),
+                outsideSensorRange: data.outsideSensorRange,
               },
               data.dataSource
             )

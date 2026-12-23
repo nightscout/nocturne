@@ -187,6 +187,7 @@ public class ChartDataService : IChartDataService
                 Direction = r.Direction?.ToWireString(),
                 DataSource = r.DataSource ?? r.Device,
                 StartsRun = runStarts[i],
+                OutsideSensorRange = r.OutsideSensorRange,
             })
             .ToList();
     }

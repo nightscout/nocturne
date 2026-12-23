@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChartLabels } from "./labels.js";
 import type { GlucoseUnits } from "./format.js";
 import { transformChartData } from "./transform.js";
-import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+import { bgCheckTooltipRow, invalidReadingTooltipRow, readingValue } from "./tooltip-rows.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
 import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
@@ -141,5 +141,30 @@ describe("invalidReadingTooltipRow", () => {
         color: "",
       })
     ).toBeUndefined();
+  });
+});
+
+describe("readingValue", () => {
+  const labels = { belowSensorRange: "LOW", aboveSensorRange: "HIGH" } as ChartLabels;
+  const chart = { labels, glucoseUnits: "mg/dl" as GlucoseUnits, format };
+
+  it("is the word for a reading past the sensor's range, which the transform keeps", () => {
+    const [low, high, plain] = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [
+        { time: at(0).getTime(), sgv: 39, outsideSensorRange: "Below" },
+        { time: at(5).getTime(), sgv: 401, outsideSensorRange: "Above" },
+        { time: at(10).getTime(), sgv: 401 },
+      ],
+    }).glucoseData;
+
+    expect([low, high, plain].map((r) => readingValue(chart, r))).toEqual([
+      "LOW",
+      "HIGH",
+      "401 mg/dL",
+    ]);
   });
 });

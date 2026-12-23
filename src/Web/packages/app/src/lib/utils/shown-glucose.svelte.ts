@@ -12,9 +12,9 @@ export function rangeSideOf(text: string | null | undefined): SensorRangeSide | 
 }
 
 /**
- * A reading's value as every surface shows it: LOW or HIGH, as the CGM shows it, when glucose was
- * past what the sensor can measure, and else the number in `units`. The number stored with such a
- * reading is a stand-in, so it is not shown, and the word takes no unit.
+ * The text of a reading's value: LOW or HIGH, as the CGM shows it, when glucose was past what the
+ * sensor can measure, and else the number in `units`. The number stored with such a reading is a
+ * stand-in, so it is not shown, and the word takes no unit.
  */
 export function shownGlucose(
   mgdl: number,

@@ -98,6 +98,30 @@ public class OutsideSensorRangeIntegrationTests(ApiIntegrationTestFixture fixtur
             .Should().Be(change);
     }
 
+    [Fact]
+    public async Task The_change_across_a_low_is_not_known()
+    {
+        await UploadAsync(11, 60, null);
+        await UploadAsync(6, 39, "Below");
+        await UploadAsync(1, 50, null);
+
+        (await GetAsync("/api/v4/summary")).GetProperty("current").TryGetProperty("delta", out var delta);
+
+        delta.ValueKind.Should().NotBe(JsonValueKind.Number, "60 to 50 would read as a fall, and glucose has just risen");
+    }
+
+    [Fact]
+    public async Task The_chart_is_given_it()
+    {
+        await UploadAsync(6, 401, "Above");
+        await UploadAsync(1, 380, null);
+
+        var chart = await GetAsync(
+            $"/api/v4/ChartData/dashboard?startTime={Now.AddHours(-1).ToUnixTimeMilliseconds()}&endTime={Now.ToUnixTimeMilliseconds()}");
+
+        chart.GetProperty("glucoseData").EnumerateArray().Select(SideOf).Should().Equal("Above", null);
+    }
+
     [Theory]
     [InlineData("<", 70, 39, "Below")]
     [InlineData(">", 250, 401, "Above")]

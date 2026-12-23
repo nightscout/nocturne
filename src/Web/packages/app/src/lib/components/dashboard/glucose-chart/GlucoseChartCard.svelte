@@ -455,6 +455,7 @@
       bind:open={glucoseInspectionDialog.open}
       timestamp={inspection.timestamp}
       glucoseValue={inspection.glucosePoint.sgv}
+      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
       glucoseColor={inspection.glucosePoint.color}
       invalid={inspection.glucosePoint.invalid}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
@@ -528,6 +529,7 @@
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
+      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}

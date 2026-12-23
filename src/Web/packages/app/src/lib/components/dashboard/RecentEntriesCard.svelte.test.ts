@@ -33,15 +33,27 @@ describe("RecentEntriesCard", () => {
   it("lists LOW or HIGH, with no unit, for a reading past the sensor's range", async () => {
     await render(Harness, {
       entries: [
-        { _id: "a", type: "sgv", sgv: 401, mills: Date.now(), outsideSensorRange: "Above" },
-        { _id: "b", type: "sgv", sgv: 401, mills: Date.now() - 300_000 },
+        { _id: "0", type: "sgv", sgv: 390, delta: -11, mills: Date.now() + 1 },
+        {
+          _id: "a",
+          type: "sgv",
+          sgv: 401,
+          delta: 0,
+          mills: Date.now(),
+          outsideSensorRange: "Above",
+        },
+        { _id: "b", type: "sgv", sgv: 401, delta: 7, mills: Date.now() - 300_000 },
       ],
     });
 
     const rows = page.getByRole("listitem");
-    await expect.element(rows.nth(0)).toMatchTextContent("HIGH");
-    await expect.element(rows.nth(0)).not.toMatchTextContent(/401|mg\/dL/);
-    await expect.element(rows.nth(1)).toMatchTextContent(/401\s+mg\/dL/);
+    await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
+    await expect.element(rows.nth(1)).not.toMatchTextContent(/401|mg\/dL/);
+    await expect.element(rows.nth(2)).toMatchTextContent(/401\s+mg\/dL/);
+    // No change to or from it, whatever the uploader sent.
+    await expect.element(rows.nth(0)).toMatchTextContent("—");
+    await expect.element(rows.nth(1)).toMatchTextContent("—");
+    await expect.element(rows.nth(2)).toMatchTextContent("+7");
   });
 
   describe("while the readings have a gap", () => {

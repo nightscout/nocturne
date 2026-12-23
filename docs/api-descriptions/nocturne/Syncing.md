@@ -51,10 +51,10 @@ Clients that integrate over the REST API supply their own stable identifier on e
 
 Use this when **you** control the writer and can guarantee a stable ID that survives retries.
 
-A pump and an app can both report the same dose. Nocturne links the two records and lists one. To delete by key:
+A pump and an app can both report the same bolus or carbs. Nocturne links the two records and lists one. To delete by key:
 
 - `DELETE .../by-sync-id` deletes the dose: your record and every copy of it from other sources.
-- `DELETE .../by-sync-id/own` withdraws only your record. A copy from another source stays and counts. Boluses, carb intakes and basal injections have this operation. Use it when your app replaces its own provisional record with the one from the pump.
+- `DELETE .../by-sync-id/own` withdraws only your record. A copy from another source stays and counts. Boluses and carb intakes have this operation. Basal injections have it too, but two reports of one basal injection are not linked: both are listed until you withdraw yours. Use it when your app replaces its own provisional record with the one from the pump.
 
 After either one, a create with the same key does not bring the record back.
 

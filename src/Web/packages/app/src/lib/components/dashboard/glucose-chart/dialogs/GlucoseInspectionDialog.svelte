@@ -12,6 +12,7 @@
     time,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { chartSpanStateLabel } from "../chart-labels.svelte";
@@ -26,12 +27,20 @@
     timestamp: Date;
     glucoseValue: number;
     glucoseColor: string;
+    /** The side of the sensor's range the reading was past, so the value is a stand-in. */
+    outsideSensorRange?: string;
     /** The sensor marked the reading invalid: it has no range and no delta. */
     invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     iob?: number;
@@ -57,6 +66,7 @@
     timestamp,
     glucoseValue,
     glucoseColor,
+    outsideSensorRange,
     invalid = false,
     direction,
     previousGlucoseValue,
@@ -82,6 +92,7 @@
     glucoseUnits,
   }: Props = $props();
 
+  const side = $derived(rangeSideOf(outsideSensorRange));
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
   const aps = useApsPrediction(
@@ -138,9 +149,11 @@
             class="text-3xl font-bold text-(--glucose-color)"
             style:--glucose-color={glucoseColor}
           >
-            {bgText(glucoseValue, glucoseUnits)}
+            {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
-          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          {#if !side}
+            <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          {/if}
           {#if rangeStatus}
             <Badge variant="outline" class={rangeBadgeClass}>
               {rangeStatus}

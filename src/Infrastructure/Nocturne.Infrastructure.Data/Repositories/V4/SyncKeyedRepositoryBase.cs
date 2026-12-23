@@ -61,16 +61,7 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
             ctx, ctx.Set<TEntity>(), dataSource, syncIdentifier, DuplicateDelete.EveryCopy, origin, ct);
     }
 
-    /// <summary>
-    /// Soft-deletes only <paramref name="dataSource"/>'s own record under
-    /// <paramref name="syncIdentifier"/>. Unlike <see cref="DeleteBySyncIdentifierAsync(string, string, WriteOrigin, CancellationToken)"/>,
-    /// a copy another source reported survives and becomes its group's primary.
-    /// </summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier.</param>
-    /// <param name="origin">Whether the write is live or a backfill import.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The number of records soft-deleted.</returns>
+    /// <inheritdoc cref="Core.Contracts.V4.Repositories.IBolusRepository.WithdrawBySyncIdentifierAsync"/>
     public async Task<int> WithdrawBySyncIdentifierAsync(
         string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
     {

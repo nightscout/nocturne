@@ -224,7 +224,13 @@ public sealed class ClockFaceDataService(
         {
             Thresholds = read.Thresholds,
             GlucoseGapLimitMinutes = read.GlucoseGapLimitMinutes,
-            GlucoseData = [.. read.GlucoseData.Select(p => new GlucosePointDto { Time = p.Time, Sgv = p.Sgv, StartsRun = p.StartsRun })],
+            GlucoseData =
+            [
+                .. read.GlucoseData.Select(p => new GlucosePointDto
+                {
+                    Time = p.Time, Sgv = p.Sgv, StartsRun = p.StartsRun, OutsideSensorRange = p.OutsideSensorRange,
+                }),
+            ],
         };
 
         if (any(c => c.ShowBolus))

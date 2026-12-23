@@ -314,4 +314,24 @@ public class AlertAcknowledgeEndpointTests
                 It.IsAny<Guid>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    [Fact]
+    public async Task Acknowledge_PassesTheAppAndTheTimeOfTheRequest_ForOneAlertAndForAll()
+    {
+        var excursionId = await SeedExcursionAsync();
+        var givenAt = new DateTimeOffset(2026, 9, 3, 13, 0, 0, TimeSpan.FromHours(10));
+        var request = new AcknowledgeRequest { App = "Phone app", GivenAt = givenAt };
+        var origin = new AcknowledgementOrigin("Phone app", new DateTime(2026, 9, 3, 3, 0, 0, DateTimeKind.Utc));
+
+        await CreateController().AcknowledgeExcursion(excursionId, request, Receipts, CancellationToken.None);
+        await CreateController().Acknowledge(request, Receipts, CancellationToken.None);
+
+        _acknowledgementServiceMock.Verify(
+            s => s.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(), true,
+                It.IsAny<CancellationToken>(), origin),
+            Times.Once);
+        _acknowledgementServiceMock.Verify(
+            s => s.AcknowledgeAllAsync(_tenantId, It.IsAny<string>(), It.IsAny<CancellationToken>(), origin), Times.Once);
+    }
 }

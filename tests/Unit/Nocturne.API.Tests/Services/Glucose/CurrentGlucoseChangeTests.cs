@@ -106,6 +106,15 @@ public class CurrentGlucoseChangeTests
     }
 
     [Fact]
+    public async Task IsUnknown_AcrossALow_WhoseStandInReadsAsAnErrorCode()
+    {
+        var low = Reading(5, 39);
+        low.OutsideSensorRange = SensorRangeSide.Below;
+
+        (await ChangeOf(Reading(0, 50), low, Reading(10, 60))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task IsKnown_WhenOnlyAnOlderReadingWasPastTheSensorsRange()
     {
         var older = Reading(12, 401);

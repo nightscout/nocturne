@@ -63,6 +63,28 @@ describe("inspection dialogs in the chart's units", () => {
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows a reading %s the sensor's range as the word, with no unit",
+    async (side, value, word) => {
+      await render(GlucoseInspectionDialog, {
+        ...shared,
+        glucoseValue: value,
+        outsideSensorRange: side,
+        glucoseColor: "green",
+        hasDeliveryContext: false,
+        hasTreatmentContext: false,
+      });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText(word, { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText(String(value))).not.toBeInTheDocument();
+      await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+    }
+  );
+
   it("shows the loop decision's glucose in the units given, not the viewer's", async () => {
     await render(DeliveryInspectionDialog, {
       ...shared,

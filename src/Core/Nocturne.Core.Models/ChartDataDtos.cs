@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -252,6 +253,10 @@ public class GlucosePointDto
     /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 
     /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
     internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>

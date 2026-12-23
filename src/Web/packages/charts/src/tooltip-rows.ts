@@ -9,6 +9,16 @@ interface TooltipRow {
   color: string;
 }
 
+/** The value of `reading` in the person's unit, or the word for a reading past the sensor's range. */
+export function readingValue(
+  chart: Pick<GlucoseChartContext, "labels" | "glucoseUnits" | "format">,
+  reading: Pick<GlucosePoint, "sgv" | "outsideSensorRange">
+): string {
+  if (reading.outsideSensorRange === "Below") return chart.labels.belowSensorRange;
+  if (reading.outsideSensorRange === "Above") return chart.labels.aboveSensorRange;
+  return `${glucoseText(reading.sgv, chart.glucoseUnits, chart.format.locale)} ${glucoseUnitLabel(chart.glucoseUnits)}`;
+}
+
 /** The fingerstick reading near `time`, written as the glucose row is. */
 export function bgCheckTooltipRow(
   chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits" | "format">,

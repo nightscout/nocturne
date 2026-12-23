@@ -31,6 +31,8 @@ export interface GlucosePoint {
    * it, so the line starts here.
    */
   startsRun?: boolean;
+  /** `Below` or `Above` when glucose was past what the sensor can measure, so `sgv` is a stand-in. */
+  outsideSensorRange?: string;
   color: string;
 }
 

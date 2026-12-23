@@ -152,12 +152,12 @@ public class BasalInjectionController(
     }
 
     /// <summary>
-    /// Withdraw your own copy of a basal injection, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// Withdraw your own record of a basal injection, found by its external sync identifier (dataSource + syncIdentifier pair).
     /// </summary>
     /// <remarks>
-    /// Use this when another source also reported the same basal injection, for example the pump. Only the record with this
-    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
-    /// `DELETE by-sync-id` deletes every copy.
+    /// Only the record with this `dataSource` and `syncIdentifier` is deleted. Basal injections from two sources are
+    /// not linked, so this does the same as `DELETE by-sync-id`. It is here so that an app can withdraw each kind of
+    /// dose in one way.
     ///
     /// A withdrawn record does not come back: a create with the same key returns `409`.
     /// </remarks>

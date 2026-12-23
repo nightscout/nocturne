@@ -15,7 +15,12 @@
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
   import { hasReading } from "./marker-hover.js";
-  import { bgCheckTooltipRow, fluidTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+  import {
+    bgCheckTooltipRow,
+    fluidTooltipRow,
+    invalidReadingTooltipRow,
+    readingValue,
+  } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -115,7 +120,7 @@
       {#if hasReading(data) && !hoveredInvalid}
         <Tooltip.Item
           label={labels.glucose}
-          value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
+          value={readingValue(ctx, data)}
           color={ctx.view.thresholds ? "var(--glucose-in-range)" : GLUCOSE_NEUTRAL_COLOR}
           class="text-popover-foreground font-bold"
         />
