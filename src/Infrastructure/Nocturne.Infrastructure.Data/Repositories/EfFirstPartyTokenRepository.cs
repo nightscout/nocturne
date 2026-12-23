@@ -300,12 +300,30 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
             WITH unheld AS (
                 SELECT t.id FROM refresh_tokens t
                 WHERE t.expires_at < {cutoff}
-                  AND (t.replaced_by_token_id IS NOT NULL
-                       OR EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL))
+                  AND (EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL)
+                       OR EXISTS (SELECT 1 FROM refresh_tokens newer WHERE newer.subject_id = t.subject_id
+                                    AND (newer.expires_at, newer.id) > (t.expires_at, t.id)))
                 ORDER BY t.expires_at
                 LIMIT {batchSize}
                 FOR UPDATE OF t SKIP LOCKED)
             DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Reaches and skips rows as <see cref="PruneExpiredAsync"/> does.</remarks>
+    public async Task<int> ClearExpiredClientDetailsAsync(DateTime cutoff, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM refresh_tokens
+                WHERE expires_at < {cutoff} AND (ip_address IS NOT NULL OR user_agent IS NOT NULL)
+                FOR UPDATE SKIP LOCKED)
+            UPDATE refresh_tokens t SET ip_address = NULL, user_agent = NULL, updated_at = now()
+            FROM unheld u WHERE t.id = u.id
             """,
             ct);
     }

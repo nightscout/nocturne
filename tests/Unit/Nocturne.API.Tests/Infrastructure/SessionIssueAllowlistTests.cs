@@ -106,7 +106,8 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService._repository"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RefreshTokenService"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenCleanupJob.cs: RefreshTokenCleanupJob.RunAsync"] =
-                "deletes only: rows that expired longer ago than the job's retention (PruneExpiredAsync)",
+                "deletes, or clears the client details of, rows that expired longer ago than the job's retention "
+                + "(PruneExpiredAsync, ClearExpiredClientDetailsAsync)",
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService._sessions"] = DemoReset,
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService.DemoTenantService"] = DemoReset,
             [Api + "Hubs/HubCredentialVerifier.cs: HubCredentialVerifier.HasSessionAsync"] =

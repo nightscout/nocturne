@@ -6,6 +6,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>
 /// OAuth refresh tokens. One grant can have multiple active refresh tokens
 /// (same app on two devices). Refresh tokens are rotated on each use.
+/// Expired rows are deleted by <c>OAuthRefreshTokenCleanupJob</c>.
 /// </summary>
 [Table("oauth_refresh_tokens")]
 public class OAuthRefreshTokenEntity : ITenantScoped

@@ -4,8 +4,8 @@ using Nocturne.Core.Contracts.Jobs;
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Removes refresh tokens that expired longer ago than <see cref="Retention"/>, with the address and
-/// user agent each one holds. <c>refresh_tokens</c> is not tenant-scoped, so this is one platform job.
+/// Removes refresh tokens that expired longer ago than <see cref="Retention"/>, and the address and
+/// user agent of the few that are kept. <c>refresh_tokens</c> is not tenant-scoped, so this is one platform job.
 /// </summary>
 public class RefreshTokenCleanupJob(ILogger<RefreshTokenCleanupJob> logger) : IScheduledJob
 {
@@ -26,18 +26,35 @@ public class RefreshTokenCleanupJob(ILogger<RefreshTokenCleanupJob> logger) : IS
         var cutoff = run.StartedAt.UtcDateTime - Retention;
         var tokens = run.Services.GetRequiredService<IFirstPartyTokenRepository>();
 
+        var deleted = await DeleteInBatchesAsync(token => tokens.PruneExpiredAsync(cutoff, BatchSize, token), ct);
+        var cleared = await tokens.ClearExpiredClientDetailsAsync(cutoff, ct);
+
+        if (deleted > 0 || cleared > 0)
+        {
+            logger.LogInformation(
+                "Removed {RefreshTokens} expired refresh tokens and cleared the client details of {KeptTokens} kept ones",
+                deleted, cleared);
+        }
+
+        return JobOutcome.Resume(null, run.StartedAt + Interval);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="deleteBatch"/>, which deletes up to <see cref="BatchSize"/> rows in a
+    /// transaction of its own, until a batch comes back short, and returns how many rows went.
+    /// </summary>
+    internal static async Task<int> DeleteInBatchesAsync(
+        Func<CancellationToken, Task<int>> deleteBatch, CancellationToken ct)
+    {
         var deleted = 0;
         int batch;
         do
         {
-            batch = await tokens.PruneExpiredAsync(cutoff, BatchSize, ct);
+            batch = await deleteBatch(ct);
             deleted += batch;
         }
         while (batch == BatchSize);
 
-        if (deleted > 0)
-            logger.LogInformation("Removed {RefreshTokens} expired refresh tokens", deleted);
-
-        return JobOutcome.Resume(null, run.StartedAt + Interval);
+        return deleted;
     }
 }

@@ -1,7 +1,6 @@
 using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -1214,41 +1213,37 @@ public class SubjectRepository : ISubjectRepository
             return false;
 
         const string adopted = "Adopted as the setup owner";
-        var committing = false;
-        var committed = await db.Database.CreateExecutionStrategy().ExecuteAsync((object?)null, async (_, _, _) =>
+        var committed = await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
-            committing = false;
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             // The membership it adds names the holder and the holder's sessions end, so the holder's row
             // comes, exclusively, before the setup and membership locks (MembershipLock): a deletion of the
             // holder either finishes first, and the retry finds no holder, or waits for this commit.
-            await db.LockSubjectRowAsync(holderId, ct);
+            await db.LockSubjectRowAsync(holderId, token);
 
             var tenantId = await db.Tenants.AsNoTracking()
-                .Where(t => t.Slug == tenantSlug).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+                .Where(t => t.Slug == tenantSlug).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(token);
             // Still serializable: the setup lock orders setup stores only, and the holder's and the
             // created subject's rows are read by predicates that other writers take no lock for. The
             // snapshot is taken before the lock is granted, so a store that committed in between
             // fails this transaction's write of the tenant row as a serialization failure, and the
             // retry reads the ended record.
-            if (tenantId is null || !await db.ClaimSetupAsync(tenantId.Value, createdId, ct))
+            if (tenantId is null || !await db.ClaimSetupAsync(tenantId.Value, createdId, token))
                 return false;
 
-            var holder = await AdoptableBySetup(db, identityId).FirstOrDefaultAsync(s => s.Id == holderId, ct);
+            var holder = await AdoptableBySetup(db, identityId).FirstOrDefaultAsync(s => s.Id == holderId, token);
             var memberships = await db.TenantMembers.Include(m => m.MemberRoles)
-                .Where(m => m.SubjectId == createdId).Take(2).ToListAsync(ct);
+                .Where(m => m.SubjectId == createdId).Take(2).ToListAsync(token);
             if (holder is null || memberships.Count != 1)
                 return false;
 
             var created = await Unclaimed(db, identityId: null, ownerOf: tenantId)
-                .FirstOrDefaultAsync(s => s.Id == createdId, ct);
-            if (created is null || await NamedByTenantRowsAsync(db, createdId, ct))
+                .FirstOrDefaultAsync(s => s.Id == createdId, token);
+            if (created is null || await NamedByTenantRowsAsync(db, createdId, token))
                 return false;
 
             var now = Now;
             var moved = memberships[0];
-            await db.LockMembershipsAsync([(moved.TenantId, createdId), (moved.TenantId, holderId)], ct);
+            await db.LockMembershipsAsync([(moved.TenantId, createdId), (moved.TenantId, holderId)], token);
             var held = new NewTenantMember(
                 moved.TenantId, holderId, moved.MemberRoles.Select(mr => mr.TenantRoleId).ToList(),
                 moved.DirectPermissions?.ToList(), moved.Label, moved.Username, moved.LimitTo24Hours,
@@ -1257,14 +1252,14 @@ public class SubjectRepository : ISubjectRepository
                 How = MembershipJoinHow.Setup,
                 By = null,
             };
-            await TenantMembershipRepository.StageRemoveAsync(db, moved, MembershipEndHow.System, ct);
-            await TenantMembershipRepository.StageAddAsync(db, held, ct);
+            await TenantMembershipRepository.StageRemoveAsync(db, moved, MembershipEndHow.System, token);
+            await TenantMembershipRepository.StageAddAsync(db, held, token);
             holder.Name = created.Name;
             holder.Username = created.Username;
             var heldRoleIds = db.SubjectRoles.Where(r => r.SubjectId == holderId).Select(r => r.RoleId);
             var passedRoles = await db.SubjectRoles.AsNoTracking()
                 .Where(r => r.SubjectId == createdId && !heldRoleIds.Contains(r.RoleId))
-                .ToListAsync(ct);
+                .ToListAsync(token);
             foreach (var role in passedRoles)
             {
                 db.SubjectRoles.Add(new SubjectRoleEntity
@@ -1275,29 +1270,18 @@ public class SubjectRepository : ISubjectRepository
                     AssignedById = role.AssignedById,
                 });
             }
-            await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, holderId, adopted, ct);
-            await db.SaveChangesAsync(ct);
+            await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, holderId, adopted, token);
+            await db.SaveChangesAsync(token);
 
             db.Subjects.Remove(created);
             AuthAuditRows.StageSubjectDeleted(db, createdId, actorId: holderId);
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(token);
 
-            committing = true;
-            await tx.CommitAsync(ct);
             return true;
         },
-        async (_, _, _) =>
-        {
-            // A commit that reported failure but landed: a replay would find the created subject gone and
-            // refuse. The holder was a member of no tenant, so with that subject gone a membership here is
-            // the adoption's.
-            var landed = committing
-                && !await db.Subjects.AnyAsync(s => s.Id == createdId, ct)
-                && await db.TenantMembers.AnyAsync(
-                    m => m.SubjectId == holderId && m.Tenant!.Slug == tenantSlug, ct);
-            return new ExecutionResult<bool>(landed, landed);
-        },
-        ct);
+        standsWithoutCheck: moved => !moved,
+        isolationLevel: IsolationLevel.Serializable,
+        ct: ct);
 
         // Ends a sign-in the adoption's snapshot missed (MembershipLock). If this fails, the adoption stands,
         // and a retry of setup is refused as already complete and does not come back here.

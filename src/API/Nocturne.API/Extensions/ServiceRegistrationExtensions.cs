@@ -716,6 +716,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
         services.AddScheduledJob<RefreshTokenCleanupJob>();
+        services.AddScheduledJob<OAuthRefreshTokenCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
         services.AddHostedService<AuthorizationSeedService>();
