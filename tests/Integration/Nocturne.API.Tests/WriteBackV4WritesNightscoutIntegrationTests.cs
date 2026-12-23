@@ -367,6 +367,63 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
     }
 
+    /// <summary>The larger bolus of a group is served with its carbs, so a person's that is larger goes up with them.</summary>
+    [Theory]
+    [InlineData(1, 1.5, 0)]
+    [InlineData(7, 8, 40)]
+    public async Task ABolusAPersonAddsToAPumpConnectorsMeal_IsSentWithoutItsBolus(double units, double edited, double carbs)
+    {
+        var group = Guid.CreateVersion7();
+        await using (var scope = OpenScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            (await treatments.PublishBolusesAsync(
+                [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 6, DataSource = "pump", LegacyId = "pump-1", CorrelationId = group }],
+                "pump", WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishCarbIntakesAsync(
+                [new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = "pump", LegacyId = "pump-2", CorrelationId = group }],
+                "pump", WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var bolus = await CreateV4Async(Boluses, BolusOf(units, group));
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(edited, group));
+
+        var sent = await TreatmentUpstreamAsync();
+        Number(sent, "insulin").Should().Be(edited);
+        (Number(sent, "carbs") ?? 0).Should().Be(carbs);
+
+        await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The carbs were served with another bolus, and the document that still holds them is the deleted one's. Up to
+    /// 15.0.6 it has to go first when it is of the same time and event type.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public async Task ADeleteOfTheBolusMovedCarbsCameFrom_WhoseRewriteNightscoutRefused_LeavesThem(int minutes)
+    {
+        var meal = And(Dated(_at), d =>
+        {
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 25;
+        });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(meal));
+        var original = (string)(await OneV4Async(Boluses))["id"]!;
+        var carbs = (string)(await OneV4Async(Carbs))["id"]!;
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, And(BolusOf(4, group), d => d["timestamp"] = Iso(_at.AddMinutes(minutes))));
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(25, group));
+        _upstream.Refuses = write => write.Method != "DELETE";
+
+        await DeleteAsync($"/api/v4/{Boluses}/{original}");
+
+        (await TreatmentsUpstreamAsync()).Sum(d => Number(d, "carbs") ?? 0).Should().Be(IsOldest && minutes == 0 ? 0 : 25);
+    }
+
     /// <summary>
     /// The bolus's document is still on its way when the carbs commit, and lands after whatever the carbs' request sends
     /// meanwhile.

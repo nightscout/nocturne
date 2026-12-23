@@ -114,8 +114,9 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <remarks>
     /// In that order, so a failure between the two leaves both documents, and the next edit removes the one left
-    /// behind. The exception is a document of the same time and event type, which is removed first: up to 15.0.6 a
-    /// POST upserts onto it and is refused for the <c>_id</c> it would change. The identifier of a document cannot be changed
+    /// behind. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
+    /// a POST stores it, which is removed first: there a POST upserts onto it and is refused for the <c>_id</c> it
+    /// would change. The identifier of a document cannot be changed
     /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
     /// </remarks>
     public async Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
@@ -147,7 +148,7 @@ public class NightscoutTreatmentWriteBackSink(
             await RemoveAsync(config, copy, ct);
 
         bool IsInItsWay(UpstreamCopy copy) =>
-            Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
+            copy.IsStringId && Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
     }
 
     /// <summary>Whether write-back created <paramref name="copy"/>, held of the record <paramref name="key"/> names.</summary>

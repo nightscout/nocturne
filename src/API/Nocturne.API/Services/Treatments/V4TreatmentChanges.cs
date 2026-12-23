@@ -20,8 +20,8 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
     public ConcurrentDictionary<Guid, Row> Deleted { get; } = new();
     public ConcurrentDictionary<Guid, byte> Created { get; } = new();
 
-    /// <summary>The correlation ids a record left, whose meals are then others.</summary>
-    public ConcurrentDictionary<Guid, byte> LeftGroups { get; } = new();
+    /// <summary>The correlation ids a record left, whose meals are then others, each with the record.</summary>
+    public ConcurrentDictionary<(Guid Group, Guid Record), byte> LeftGroups { get; } = new();
 
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
@@ -42,7 +42,7 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
 
         Written[row.Id] = row;
         if (left is { } group)
-            LeftGroups[group] = 0;
+            LeftGroups[(group, row.Id)] = 0;
     }
 
     /// <summary>Says the foods of a carb intake were written, which no repository reports.</summary>
