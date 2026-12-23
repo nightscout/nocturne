@@ -440,7 +440,10 @@ internal static class WidgetSummaryReadScopeGuard
             data.Predictions = null;
             data.Thresholds = null;
             if (data.Loop is { } cycle)
+            {
                 cycle.EventualBg = null;
+                cycle.EventualBgIsEstimate = false;
+            }
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))

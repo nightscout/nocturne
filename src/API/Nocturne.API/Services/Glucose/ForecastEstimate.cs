@@ -16,6 +16,9 @@ internal static class ForecastEstimate
 
     private const int MaxReadings = 60;
 
+    /// <summary>A loop can write its start to the whole second, just before the reading it started from.</summary>
+    private const long WholeSecondMills = 999;
+
     /// <summary>
     /// Whether the newest of <paramref name="readings"/>, or one within <see cref="Lookback"/> before it, is a stand-in.
     /// </summary>
@@ -43,7 +46,7 @@ internal static class ForecastEstimate
                     Type = "sgv",
                     Count = MaxReadings,
                     FromMills = computedAtMills - (long)Lookback.TotalMilliseconds,
-                    ToMills = computedAtMills,
+                    ToMills = computedAtMills + WholeSecondMills,
                 },
                 ct));
         }

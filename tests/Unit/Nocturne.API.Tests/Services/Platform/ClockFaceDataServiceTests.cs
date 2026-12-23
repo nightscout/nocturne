@@ -29,6 +29,13 @@ public class ClockFaceDataServiceTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 28, 6, 0, 0, TimeSpan.Zero));
     private readonly Mock<IPredictionService> _predictions = new(MockBehavior.Strict);
 
+    public ClockFaceDataServiceTests()
+    {
+        _predictions.Setup(p => p.MarkEstimateAsync(It.IsAny<GlucosePredictionResponse>(), It.IsAny<CancellationToken>()))
+            .Callback((GlucosePredictionResponse forecast, CancellationToken _) => forecast.IsEstimate = true)
+            .Returns(Task.CompletedTask);
+    }
+
     private ClockFaceDataService Service() => new(
         _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object,
         _glucose.Object, _statistics.Object, _trackers.Object,
@@ -221,10 +228,6 @@ public class ClockFaceDataServiceTests
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = [.. Enumerable.Range(0, 48).Select(i => 100.0 + i)] },
             });
-
-        _predictions.Setup(p => p.MarkEstimateAsync(It.IsAny<GlucosePredictionResponse>(), It.IsAny<CancellationToken>()))
-            .Callback((GlucosePredictionResponse forecast, CancellationToken _) => forecast.IsEstimate = true)
-            .Returns(Task.CompletedTask);
 
         var data = await Service().ReadAsync(
             Face(new ClockElement { Type = "forecast", MinutesAhead = minutesAhead }),

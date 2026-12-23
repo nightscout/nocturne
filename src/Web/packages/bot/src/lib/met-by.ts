@@ -39,7 +39,9 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
       : offset < 0
         ? `${fact} minus ${formatGlucose(-offset, unit)}`
         : fact;
-  return `, limit ${formatGlucose(point.limit, unit)} (${source})`;
+  const side = point.limitFact === AlertLimitFact.LatestGlucose ? point.outsideSensorRange : undefined;
+  if (side && offset === 0) return `, limit ${readingText({ mgdl: point.limit, outsideSensorRange: side }, unit)} (${source})`;
+  return `, limit ${side ? "(estimate) " : ""}${formatGlucose(point.limit, unit)} (${source})`;
 }
 
 /**

@@ -62,7 +62,13 @@ function forecastLabel(): string {
 function withLimit(met: string, point: AlertMetPoint): string {
   if (!point.limitFact || point.limit === undefined) return met;
   const source = factLimitPhrase(point.limitFact, point.limitOffset ?? 0);
-  return `${met}, limit ${bgText(point.limit)} ${bgLabel()} (${source})`;
+  const fromStandIn =
+    point.limitFact === AlertLimitFact.LatestGlucose ? point.outsideSensorRange : undefined;
+  if (fromStandIn && !point.limitOffset)
+    return `${met}, limit ${shownGlucose(point.limit, fromStandIn)} (${source})`;
+  return fromStandIn
+    ? `${met}, limit (estimate) ${bgText(point.limit)} ${bgLabel()} (${source})`
+    : `${met}, limit ${bgText(point.limit)} ${bgLabel()} (${source})`;
 }
 
 const numberOrNone = (value: unknown): number | undefined =>

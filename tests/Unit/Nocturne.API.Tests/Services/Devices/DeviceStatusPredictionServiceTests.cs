@@ -144,7 +144,7 @@ public class DeviceStatusPredictionServiceTests
         forecast.IsEstimate.Should().BeTrue();
         forecast.Predictions.Default.Should().Equal(100, 105, 110);
         asked!.Type.Should().Be("sgv");
-        asked.ToMills.Should().Be(at, "a reading after the loop ran is not behind its forecast");
+        asked.ToMills.Should().Be(at + 999, "a loop that writes whole seconds starts just before its reading, and a later one is not behind its forecast");
         asked.FromMills.Should().BeLessThan(at);
     }
 

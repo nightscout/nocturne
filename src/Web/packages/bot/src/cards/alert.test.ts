@@ -560,6 +560,16 @@ describe("a reading past the sensor's range", () => {
     expect([...cardTexts(card), ...cardFields(card)].join(" ")).not.toContain("401");
   });
 
+  it.each([
+    [undefined, "limit HIGH (latest glucose)"],
+    [-30, "limit (estimate) 371 mg/dL (latest glucose minus 30 mg/dL)"],
+  ])("marks a limit taken from it, offset %s", (limitOffset, text) => {
+    const limit = 401 + (limitOffset ?? 0);
+    const metBy = [{ kind: "predicted", curve: "iob", value: 360, limit, limitFact: "latest_glucose", limitOffset, outsideSensorRange: "Above" }];
+
+    expect(cardFields(AlertCard({ payload: { ...past, metBy } })).join(" ")).toContain(text);
+  });
+
   it("is HIGH on the glucose card", () => {
     const card = GlucoseCard({
       reading: { mgdl: 401, mills: Date.now(), direction: GlucoseDirection.Flat, outsideSensorRange: SensorRangeSide.Above },
