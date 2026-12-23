@@ -161,6 +161,23 @@ public class CurrentBasalReaderRunningTests
         }
     }
 
+    [Theory]
+    [InlineData(null, 29, 3)]
+    [InlineData(50, 60, 10)]
+    public async Task A_recorded_resume_after_more_than_24_hours_leaves_nothing_unknown(
+        int? openTemp, double suspended, double resumed)
+    {
+        TempBasal[] temps = openTemp is { } hoursAgo ? [Temp(hoursAgo)] : [];
+        PumpDeliveryStores.HoldTempBasals(_temps, temps);
+        SuspendedFrom(suspended, resumed);
+
+        foreach (var at in new[] { Now, Now.AddDays(30) })
+        {
+            (await Reader().ReadRunningAsync(at, CancellationToken.None))
+                .Should().Be(new RunningTempBasal(null, IsUnknown: false), at.ToString("O"));
+        }
+    }
+
     [Fact]
     public async Task A_schedule_that_cannot_be_read_leaves_a_suspension_at_0_with_no_scheduled_rate()
     {

@@ -187,7 +187,8 @@ public sealed class CurrentBasalReader(
     /// </summary>
     /// <remarks>
     /// Read again around the newest record unless the records at <paramref name="now"/> hold all that could still run
-    /// when it started, so that the answer stays the same until a new record comes.
+    /// when it started, so that the answer stays the same until a new record comes. The clip runs to
+    /// <paramref name="now"/>, since a suspension can have a recorded end after more than the longest run.
     /// </remarks>
     private async Task<bool> EndedOnlyByTheCapAsync(
         List<TempBasal> tempBasals, PumpSuspensions suspensions, long now, CancellationToken cancellationToken)
@@ -207,13 +208,12 @@ public sealed class CurrentBasalReader(
             return false;
         }
 
-        var at = Math.Min(now, newestStart + CapMills);
         if (newestStart < ActingWindowStart(now))
         {
-            (tempBasals, suspensions) = await ReadRecordsAsync(newestStart, at, cancellationToken);
+            (tempBasals, suspensions) = await ReadRecordsAsync(newestStart, now, cancellationToken);
         }
 
-        var last = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, at).MaxBy(p => p.EndMills);
+        var last = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, now).MaxBy(p => p.EndMills);
         if (last is not { EndMills: { } end } || end != last.RecordStartMills + CapMills || newestStart >= end)
         {
             return false;
