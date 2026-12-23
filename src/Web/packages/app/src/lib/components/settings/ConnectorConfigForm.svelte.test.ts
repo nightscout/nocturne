@@ -28,6 +28,31 @@ const schemaWithSecretProp = {
 };
 
 describe("ConnectorConfigForm", () => {
+  it("tells a person on the Eversense form which account it needs before they save", async () => {
+    render(ConnectorConfigForm, {
+      props: {
+        connectorId: "eversense",
+        storedConfiguration: {},
+        schema: {
+          type: "object",
+          properties: {
+            username: { type: "string" },
+            patientUsername: { type: "string" },
+            server: { type: "string", enum: ["US", "OUS"], default: "US" },
+          },
+          required: ["username"],
+          secrets: [],
+        },
+        configuration: {},
+        onSave: vi.fn(),
+      },
+    });
+
+    await expect.element(page.getByText(/Eversense NOW account that follows/)).toBeVisible();
+    await expect.element(page.getByText("Patient username (optional)")).toBeVisible();
+    await expect.element(page.getByText("United States (US)")).toBeVisible();
+  });
+
   it("renders string fields with labels", async () => {
     render(ConnectorConfigForm, {
       props: {
