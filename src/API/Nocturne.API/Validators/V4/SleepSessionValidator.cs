@@ -22,6 +22,7 @@ public class SleepSessionValidator : AbstractValidator<SleepSession>
         RuleFor(x => x.SourceDevice).MaximumLength(ColumnLengths.SleepSession.SourceDevice);
         RuleFor(x => x.SourceApp).MaximumLength(ColumnLengths.SleepSession.SourceApp);
         RuleFor(x => x.OriginalId).MaximumLength(ColumnLengths.SleepSession.OriginalId);
+        RuleFor(x => x.DataSource).MaximumLength(RecordColumnLengths.Provenance);
         RuleFor(x => x.StartTime).TimestampRequired();
         RuleFor(x => x.EndTime).NotBefore(x => x.StartTime);
         RuleForEach(x => x.Stages).NotNull().ChildRules(stage =>

@@ -553,6 +553,8 @@ public class TreatmentsController : ControllerBase
     private List<Treatment> PrepareTreatments(List<Treatment> treatments)
     {
         var processed = _documentProcessingService.ProcessDocuments(treatments).ToList();
+        foreach (var treatment in processed)
+            TakeEventTime(treatment);
 
         foreach (var treatment in processed.Where(t => string.IsNullOrWhiteSpace(t.EventType)))
         {
@@ -566,5 +568,23 @@ public class TreatmentsController : ControllerBase
         }
 
         return processed;
+    }
+
+    /// <summary>
+    /// Dates a treatment at its <c>eventTime</c>, which the Care Portal sends beside the time it saves at, and drops the
+    /// field. Nightscout does so in its v1 writes only, so a stored document that holds both keeps its <c>created_at</c>.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers 500 for one that does not parse. The treatment keeps its own time here.
+    /// </remarks>
+    private static void TakeEventTime(Treatment treatment)
+    {
+        if (UploaderTimestamp.TryParse(treatment.EventTime, out var at))
+        {
+            treatment.Mills = at.ToUnixTimeMilliseconds();
+            treatment.Created_at = IsoTimestamp.Format(at);
+        }
+
+        treatment.EventTime = null;
     }
 }

@@ -21,7 +21,6 @@ public static class WrappedPeriod
 /// </summary>
 /// <param name="Year">The year the story covers, or while closed the year whose window opens next.</param>
 /// <param name="Open">Whether a story of <paramref name="Year"/> can be read today.</param>
-/// <param name="Final">The period is over, so the story no longer changes. True whenever the story is open.</param>
 /// <param name="From">The first local date covered (<see cref="WrappedPeriod.FirstDay"/>).</param>
 /// <param name="To">The last local date covered, inclusive (<see cref="WrappedPeriod.LastDay"/>).</param>
 /// <param name="OpensOn">1 December of <paramref name="Year"/>.</param>
@@ -29,7 +28,6 @@ public static class WrappedPeriod
 public sealed record WrappedOpening(
     int Year,
     bool Open,
-    bool Final,
     DateOnly From,
     DateOnly To,
     DateOnly OpensOn,
@@ -37,14 +35,11 @@ public sealed record WrappedOpening(
 {
     /// <summary>
     /// The instants the story reads, <c>[from, to)</c>: from local midnight on <see cref="From"/> to local midnight
-    /// after <see cref="To"/>, or to <paramref name="nowUtc"/> while the period is still running.
+    /// after <see cref="To"/>.
     /// </summary>
-    public (DateTime FromUtc, DateTime ToUtc) Instants(TimeZoneInfo zone, DateTime nowUtc)
-    {
-        var from = TimeZoneHelper.ConvertTimeToUtc(From.ToDateTime(TimeOnly.MinValue), zone);
-        var end = TimeZoneHelper.ConvertTimeToUtc(To.AddDays(1).ToDateTime(TimeOnly.MinValue), zone);
-        return (from, Final || end <= nowUtc ? end : nowUtc);
-    }
+    public (DateTime FromUtc, DateTime ToUtc) Instants(TimeZoneInfo zone) =>
+        (TimeZoneHelper.ConvertTimeToUtc(From.ToDateTime(TimeOnly.MinValue), zone),
+            TimeZoneHelper.ConvertTimeToUtc(To.AddDays(1).ToDateTime(TimeOnly.MinValue), zone));
 }
 
 /// <summary>The Wrapped calendar in the tenant's zone, read off <see cref="TimeProvider"/>.</summary>
@@ -69,6 +64,6 @@ public sealed class WrappedCalendar(TimeProvider time)
     };
 
     private static WrappedOpening Of(int year, bool open) =>
-        new(year, open, open, WrappedPeriod.FirstDay(year), WrappedPeriod.LastDay(year),
+        new(year, open, WrappedPeriod.FirstDay(year), WrappedPeriod.LastDay(year),
             new DateOnly(year, OpensMonth, 1), new DateOnly(year + 1, ClosesMonth, 31));
 }

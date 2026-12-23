@@ -24,7 +24,7 @@ public interface ITreatmentFoodService
     );
 
     /// <summary>
-    /// Add a new food breakdown entry.
+    /// Add a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
     Task<TreatmentFood> AddAsync(
         TreatmentFood entry,

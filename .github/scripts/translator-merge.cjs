@@ -17,6 +17,8 @@ const MARKER = "<!-- nocturne-translator-merge -->";
 const CLA_CONTEXT = "license/cla";
 const MAX_LISTED_PROBLEMS = 20;
 const LAND_ATTEMPTS = 3;
+// In a commit message on main these would stop its workflows, the image publish among them.
+const SKIP_CI = /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/gi;
 // The Wuchale whose loading rules itemKey and readCatalog copy; web-static fails when another is
 // installed, so they are checked again on an upgrade.
 const WUCHALE_VERSION = "0.25.8";
@@ -263,7 +265,7 @@ async function blobText({ github, owner, repo, sha }) {
  * `{ landed: sha }`, `{ refused: message }`, or `{ raced: true }` when the default branch moved
  * before the commit was written.
  */
-async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha, pr, core }) {
+async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha, pr, core, moveBranch }) {
   const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `heads/${defaultBranch}` });
   const mainSha = ref.object.sha;
 
@@ -320,18 +322,19 @@ async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mer
     parentSha: mainSha,
     files: [{ path, content: nextText }],
     message: [
-      `${pr.title} (#${pr.number})`,
+      `${pr.title.replace(SKIP_CI, "").trim()} (#${pr.number})`,
       "",
       `Landed by translator-merge: ${login} is the allowlisted translator for ${path}.`,
       "",
       `Co-authored-by: ${login} <${pr.user.id}+${login}@users.noreply.github.com>`,
     ].join("\n"),
     reason: `only ${path} changed, and #${pr.number} passed the tests`,
+    moveBranch,
   });
   return landed ? { landed, dropped, skipped } : { raced: true };
 }
 
-async function landIfEligible({ github, context, core, pr, allowlist, headSha }) {
+async function landIfEligible({ github, context, core, pr, allowlist, headSha, moveBranch }) {
   const { owner, repo } = context.repo;
   const defaultBranch = context.payload.repository.default_branch;
   const prNumber = pr.number;
@@ -371,7 +374,7 @@ async function landIfEligible({ github, context, core, pr, allowlist, headSha })
 
   let outcome = { raced: true };
   for (let attempt = 0; attempt < LAND_ATTEMPTS && outcome.raced; attempt++) {
-    outcome = await landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha: diff.merge_base_commit.sha, pr, core });
+    outcome = await landOnce({ github, owner, repo, defaultBranch, path, headSha, mergeBaseSha: diff.merge_base_commit.sha, pr, core, moveBranch });
   }
   if (outcome.raced) throw new Error(`#${prNumber}: ${defaultBranch} kept moving; run this workflow again`);
   if (outcome.refused) return comment(`Not merged automatically: ${outcome.refused}`);
@@ -403,8 +406,9 @@ async function landIfEligible({ github, context, core, pr, allowlist, headSha })
  * Finds the open pull requests into the default branch whose head is the commit and repository
  * Tests passed on, and lands those an allowlisted translator opened. Returns whether anything
  * landed. A run on a draft succeeds without any test, so the run must hold a passed `tests-passed`.
+ * `moveBranch` is landCommit's.
  */
-async function run({ github, context, core, allowlist, headSha, headRepository, runId }) {
+async function run({ github, context, core, allowlist, headSha, headRepository, runId, moveBranch }) {
   const { owner, repo } = context.repo;
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, per_page: 100 });
   if (!jobs.some((job) => job.name === "tests-passed" && job.conclusion === "success")) {
@@ -420,7 +424,7 @@ async function run({ github, context, core, allowlist, headSha, headRepository, 
   }
   let landed = false;
   for (const pr of prs) {
-    if ((await landIfEligible({ github, context, core, pr, allowlist, headSha })) === true) landed = true;
+    if ((await landIfEligible({ github, context, core, pr, allowlist, headSha, moveBranch })) === true) landed = true;
   }
   return landed;
 }

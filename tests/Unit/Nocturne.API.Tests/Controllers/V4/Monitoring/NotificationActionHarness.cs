@@ -110,7 +110,7 @@ internal sealed class NotificationActionHarness
     public IEnumerable<(Guid Id, NotificationArchiveReason Reason)> Archives =>
         Repository.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationRepository.ArchiveAsync))
-            .Select(i => ((Guid)i.Arguments[0], (NotificationArchiveReason)i.Arguments[1]));
+            .Select(i => (Assert.IsType<Guid>(i.Arguments[0]), Assert.IsType<NotificationArchiveReason>(i.Arguments[1])));
 
     /// <summary>
     /// Declares <c>declared</c>'s scopes, and records each run with the result a test sets in

@@ -59,6 +59,8 @@ public class GlookoProfilePumpOwnerSyncTests
     {
         public List<Profile> Profiles { get; } = [];
 
+        public bool ProfilesLand { get; init; } = true;
+
         public int Activations { get; private set; }
 
         public SyncResult Result { get; private set; } = null!;
@@ -103,9 +105,21 @@ public class GlookoProfilePumpOwnerSyncTests
                     It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(),
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>((p, _, _, _) => Profiles.AddRange(p))
-                .ReturnsAsync(true);
+                .ReturnsAsync(ProfilesLand);
             return publisher;
         }
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task An_ssv2_profile_is_counted_only_when_its_save_succeeded(bool lands, int counted)
+    {
+        var run = await new Run(new InMemoryConnectorStateStore()) { ProfilesLand = lands }.Ssv2Async(Ssv2Page(Ssv2Snapshot("pump-a")));
+
+        run.Profiles.Should().ContainSingle();
+        run.Result.Success.Should().Be(lands, string.Join("; ", run.Result.Errors));
+        run.Result.ItemsSynced[SyncDataType.Profiles].Should().Be(counted);
     }
 
     [Fact]
