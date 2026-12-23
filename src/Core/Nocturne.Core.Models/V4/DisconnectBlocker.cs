@@ -8,7 +8,7 @@ namespace Nocturne.Core.Models.V4;
 [JsonConverter(typeof(JsonStringEnumConverter<DisconnectBlocker>))]
 public enum DisconnectBlocker
 {
-    /// <summary>The tenant has not enabled the Nightscout connector.</summary>
+    /// <summary>The tenant's Nightscout connector does not run: it is off, was never set up, or its settings cannot be read.</summary>
     ConnectorNotConfigured,
 
     /// <summary>The connector has not yet synced historical data.</summary>

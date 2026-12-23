@@ -624,7 +624,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     {
         await using var scope = OpenScope();
         await scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>().SaveConfigurationAsync(
-            Connector, JsonSerializer.SerializeToDocument(new { enabled = false, url = _upstream.Url, writeBackEnabled = on }));
+            Connector, JsonSerializer.SerializeToDocument(new { enabled = true, url = _upstream.Url, writeBackEnabled = on }));
     }
 
     [Fact]

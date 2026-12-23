@@ -764,11 +764,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
             inner.ReceiveAsync(buffer, cancellationToken);
 
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
-            relay.FailSends
-                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-                : relay.HangSends
-                    ? new TaskCompletionSource().Task
-                    : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+            SendAsync((ReadOnlyMemory<byte>)buffer, messageType, endOfMessage, cancellationToken).AsTask();
 
         public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
             relay.FailSends
