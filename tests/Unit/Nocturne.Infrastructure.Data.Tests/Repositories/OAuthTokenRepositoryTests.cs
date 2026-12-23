@@ -349,6 +349,43 @@ public class OAuthTokenRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASweepDeletesARefreshTokenOnlyOnceItHasExpired_WhateverBecameOfIt()
+    {
+        var cutoff = Now.AddHours(-1);
+        var before = cutoff.AddMinutes(-1);
+        var grace = new RefreshReuseGrace(TimeSpan.FromSeconds(10), 1);
+        var repo = Repository();
+        await repo.StoreRefreshTokenAsync(Token("expired") with { ExpiresAt = before }, CancellationToken.None);
+        var expiredRotated = await repo.StoreRefreshTokenAsync(Token("expired-rotated") with { ExpiresAt = before }, CancellationToken.None);
+        await repo.RedeemRefreshTokenAsync(
+            expiredRotated, Token("its-replacement") with { ExpiresAt = cutoff }, grace, before, CancellationToken.None);
+        var reused = await repo.StoreRefreshTokenAsync(Token("reused"), CancellationToken.None);
+        await repo.RedeemRefreshTokenAsync(reused, Token("used"), grace, before.AddDays(-60), CancellationToken.None);
+        var used = await repo.FindRefreshTokenAsync("used", CancellationToken.None);
+        await repo.RedeemRefreshTokenAsync(used!.Id, Token("current"), grace, before.AddDays(-50), CancellationToken.None);
+        var otherGrant = Guid.CreateVersion7();
+        await using (var other = _db.CreateContext(_otherTenant))
+        {
+            other.OAuthGrants.Add(new OAuthGrantEntity
+            {
+                Id = otherGrant, SubjectId = _subject, Scopes = ["glucose.read"], GrantType = "direct",
+            });
+            await other.SaveChangesAsync();
+        }
+
+        await Repository(_otherTenant).StoreRefreshTokenAsync(
+            Token("other-site", _otherTenant, otherGrant) with { ExpiresAt = before }, CancellationToken.None);
+
+        var deleted = await Repository(_otherTenant).DeleteExpiredAsync(_tenant, cutoff, CancellationToken.None);
+
+        deleted.Should().Be(new ExpiredTokenDeletion(DeviceCodes: 0, AuthorizationCodes: 0, RefreshTokens: 2));
+        await using var check = _db.CreateContext(Guid.Empty);
+        (await check.OAuthRefreshTokens.IgnoreQueryFilters().Select(t => t.TokenHash).ToListAsync())
+            .Should().BeEquivalentTo("its-replacement", "reused", "used", "current", "other-site");
+        (await repo.JudgeRefreshTokenAsync(reused, grace, Now, CancellationToken.None)).Should().Be(RefreshTokenStanding.Reused);
+    }
+
+    [Fact]
     public async Task DeletingExpiredCodesIsPinnedToTheTenantGiven()
     {
         var cutoff = Now.AddHours(-1);
@@ -359,9 +396,9 @@ public class OAuthTokenRepositoryTests : IDisposable
         await Repository(_otherTenant).StoreDeviceCodeAsync(
             new NewDeviceCode("app", "other-device", "MNPQRSTV", ["glucose.read"], cutoff.AddMinutes(-1), 5), CancellationToken.None);
 
-        var deleted = await Repository(_otherTenant).DeleteExpiredCodesAsync(_tenant, cutoff, CancellationToken.None);
+        var deleted = await Repository(_otherTenant).DeleteExpiredAsync(_tenant, cutoff, CancellationToken.None);
 
-        deleted.Should().Be(new ExpiredCodeDeletion(DeviceCodes: 1, AuthorizationCodes: 1));
+        deleted.Should().Be(new ExpiredTokenDeletion(DeviceCodes: 1, AuthorizationCodes: 1, RefreshTokens: 0));
         await using var check = _db.CreateContext(Guid.Empty);
         (await check.OAuthAuthorizationCodes.IgnoreQueryFilters().Select(c => c.CodeHash).ToListAsync()).Should().Equal("live");
         (await check.OAuthDeviceCodes.IgnoreQueryFilters().Select(d => d.DeviceCodeHash).ToListAsync()).Should().Equal("other-device");

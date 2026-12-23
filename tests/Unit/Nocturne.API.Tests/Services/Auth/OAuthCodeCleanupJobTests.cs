@@ -196,6 +196,30 @@ public class OAuthCodeCleanupJobTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_DeletesTheTenantsRefreshTokensExpiredBeyondTheBuffer()
+    {
+        await using (var db = _db.CreateContext(_tenantA))
+        {
+            var grant = new OAuthGrantEntity
+            {
+                Id = Guid.CreateVersion7(), SubjectId = _subjectId, Scopes = ["glucose.read"], GrantType = "app",
+            };
+            db.OAuthGrants.Add(grant);
+            db.OAuthRefreshTokens.AddRange(
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "long-expired", ExpiresAt = LongAgo },
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "just-expired", ExpiresAt = DateTime.UtcNow.AddMinutes(-1) },
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(_tenantA);
+
+        await using var check = _db.CreateContext(_tenantA);
+        (await check.OAuthRefreshTokens.Select(t => t.TokenHash).ToListAsync())
+            .Should().BeEquivalentTo("just-expired", "live");
+    }
+
+    [Fact]
     public async Task RunAsync_KeepsTheScalarClient()
     {
         await ClientAsync(_tenantA, "scalar", LongAgo, ScalarAuthProvider.ScalarSoftwareId);

@@ -322,7 +322,9 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// Runs only over a unit of work, where the owner has staged the grants' revocation on the same
     /// context: the two save together, so no token is revoked under a grant that stays live, and the
     /// grants' <c>RevokedAt</c>, unsaved at this point, cannot be in the predicate. The token's own
-    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. Tracked rows rather
+    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. An expired token is left
+    /// out, since <see cref="DeleteExpiredAsync"/> may delete it before the save, which would fail the
+    /// revocation of the grant. Tracked rows rather
     /// than a bulk update: the callers' tests run on the EF InMemory provider, which has no
     /// <c>ExecuteUpdate</c>.
     /// </remarks>
@@ -336,7 +338,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
 
         var ids = grantIds.ToList();
         var tokens = await db.OAuthRefreshTokens
-            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null)
+            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null && t.ExpiresAt > now)
             .ToListAsync(ct);
         foreach (var token in tokens)
         {
@@ -465,7 +467,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// Pinned because the sweep runs from a hosted service, whose root-resolved factory reads as no
     /// tenant and under FORCE ROW LEVEL SECURITY would see none of the rows.
     /// </remarks>
-    public virtual async Task<ExpiredCodeDeletion> DeleteExpiredCodesAsync(
+    public virtual async Task<ExpiredTokenDeletion> DeleteExpiredAsync(
         Guid tenantId, DateTime cutoff, CancellationToken ct)
     {
         await using var db = await OpenForTenantAsync(tenantId, ct);
@@ -475,7 +477,10 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         var authorizationCodes = await db.OAuthAuthorizationCodes
             .Where(c => c.ExpiresAt < cutoff)
             .ExecuteDeleteAsync(ct);
-        return new ExpiredCodeDeletion(deviceCodes, authorizationCodes);
+        var refreshTokens = await db.OAuthRefreshTokens
+            .Where(t => t.ExpiresAt < cutoff)
+            .ExecuteDeleteAsync(ct);
+        return new ExpiredTokenDeletion(deviceCodes, authorizationCodes, refreshTokens);
     }
 
     private static IQueryable<OAuthRefreshTokenEntity> TokensWithGrant(NocturneDbContext db) =>
