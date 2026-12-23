@@ -23,15 +23,16 @@ public sealed class AlertOrchestratorSupersessionTests
     private static readonly DateTime At = new(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
     private static readonly AlertRuleSnapshot Lower = Rule("low");
     private static readonly AlertRuleSnapshot Higher = Rule("urgent low");
+    private static readonly AlertRuleSnapshot Mutable = Rule("low too", AlertRuleSeverity.Warning);
 
-    private readonly List<(Guid Rule, IReadOnlySet<Guid> Open)> _evaluated = [];
+    private readonly List<(Guid Rule, IReadOnlySet<Guid> Open, IReadOnlySet<Guid> Muted)> _evaluated = [];
     private readonly HashSet<Guid> _closing = [];
     private readonly HashSet<Guid> _resuming = [];
     private readonly Mock<IAlertSupersessionCheck> _check = new();
 
-    private static AlertRuleSnapshot Rule(string name) =>
+    private static AlertRuleSnapshot Rule(string name, AlertRuleSeverity severity = AlertRuleSeverity.Critical) =>
         new(Guid.NewGuid(), Tenant, name, AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
-            AlertRuleSeverity.Critical, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null);
+            severity, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null);
 
     private AlertOrchestrator Orchestrator(AlertSupersession stored)
     {
@@ -41,7 +42,7 @@ public sealed class AlertOrchestratorSupersessionTests
                 It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((AlertRuleSnapshot rule, SensorContext _, AlertEngineOptions options, CancellationToken _) =>
             {
-                _evaluated.Add((rule.Id, options.Supersession!.Open));
+                _evaluated.Add((rule.Id, options.Supersession!.Open, options.Supersession.Muted));
                 return new AlertEngineEvaluation
                 {
                     Transition = _closing.Contains(rule.Id)
@@ -73,14 +74,46 @@ public sealed class AlertOrchestratorSupersessionTests
             new ListLogger<AlertOrchestrator>());
     }
 
-    private static AlertSupersession Relation(params Guid[] open) =>
-        new(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher.Id] = [Lower.Id] }, open.ToHashSet());
+    private static AlertSupersession Relation(params Guid[] open) => Relation(Higher, open);
+
+    private static AlertSupersession Relation(AlertRuleSnapshot higher, params Guid[] open) =>
+        new(new Dictionary<Guid, IReadOnlyList<Guid>> { [higher.Id] = [Lower.Id] },
+            new[] { higher, Lower }.ToDictionary(r => r.Id, r => r.Severity),
+            open.ToHashSet(), new HashSet<Guid>());
 
     private Task PassAsync(AlertOrchestrator orchestrator, params AlertRuleSnapshot[] rules) =>
+        PassAsync(orchestrator, new HashSet<DndScope>(), rules);
+
+    private static Task PassAsync(
+        AlertOrchestrator orchestrator, IReadOnlySet<DndScope> dnd, params AlertRuleSnapshot[] rules) =>
         orchestrator.EvaluateRulesAsync(
             rules, rules.Select(r => r.Id).ToHashSet(),
-            CanonicalAlertEvaluator.ContextFor(new SensorGlucose { Timestamp = At, CreatedAt = At, Mgdl = 50 }, default),
+            CanonicalAlertEvaluator.ContextFor(new SensorGlucose { Timestamp = At, CreatedAt = At, Mgdl = 50 }, default)
+                with
+            { ActiveDndScopes = dnd },
             null, CancellationToken.None);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_opening_Do_Not_Disturb_mutes_is_open_and_muted_for_the_rules_after_it(bool dnd)
+    {
+        await PassAsync(
+            Orchestrator(Relation(Mutable)), dnd ? new HashSet<DndScope> { DndScope.All } : new HashSet<DndScope>(),
+            Lower, Mutable);
+
+        _evaluated[1].Open.Should().BeEquivalentTo([Mutable.Id]);
+        _evaluated[1].Muted.Should().BeEquivalentTo(dnd ? [Mutable.Id] : Array.Empty<Guid>());
+    }
+
+    [Fact]
+    public async Task An_opening_that_pierces_Do_Not_Disturb_is_not_muted()
+    {
+        await PassAsync(Orchestrator(Relation()), new HashSet<DndScope> { DndScope.All }, Lower, Higher);
+
+        _evaluated[1].Open.Should().BeEquivalentTo([Higher.Id]);
+        _evaluated[1].Muted.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task A_rule_is_evaluated_after_the_rule_that_supersedes_it_and_reads_its_opening()

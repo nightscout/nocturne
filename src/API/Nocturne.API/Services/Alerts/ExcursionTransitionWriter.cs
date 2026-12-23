@@ -241,7 +241,7 @@ internal static class ExcursionTransitionWriter
         {
             case ExcursionTransitionType.ExcursionOpened:
                 var opened = await repository.CreateExcursionAsync(
-                    ruleId, now, decision.Silent ? now : null, decision.Post?.RenotifyFrom, ct);
+                    ruleId, now, decision.Silence, decision.Post?.RenotifyFrom, ct);
                 logger.LogInformation(
                     "Excursion {ExcursionId} opened for alert rule {AlertRuleId}", opened.Id, ruleId);
                 activeId = opened.Id;

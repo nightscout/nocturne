@@ -967,6 +967,9 @@ public partial class AnalyticsReadScopeGuardTests
     private static CurrentTherapyStateResponse TherapyState() => new()
     {
         CurrentPumpMode = PumpModeState.Manual,
+        PumpModeStartMills = 1_000,
+        PumpValuesMills = 3_000,
+        PumpLastReportedMills = 2_000,
         SensitivityPercent = 90,
         Reservoir = 42,
         PumpBatteryPercent = 80,
@@ -981,6 +984,9 @@ public partial class AnalyticsReadScopeGuardTests
         var data = CurrentTherapyStateReadScopeGuard.Redact(TherapyState(), Granted(Scope.DevicesRead));
 
         data.CurrentPumpMode.Should().Be(PumpModeState.Manual);
+        data.PumpModeStartMills.Should().Be(1_000);
+        data.PumpValuesMills.Should().Be(3_000);
+        data.PumpLastReportedMills.Should().Be(2_000);
         data.Reservoir.Should().Be(42);
         data.PumpBatteryPercent.Should().Be(80);
         data.PumpBatteryVoltage.Should().Be(1.4);
@@ -995,6 +1001,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
@@ -1106,6 +1115,9 @@ public partial class AnalyticsReadScopeGuardTests
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         stateSpans.Verify(s => s.GetStateSpansAsync(
             It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),

@@ -772,7 +772,9 @@ public partial class TenantOverviewService : ITenantOverviewService
         {
             pump = await services.GetRequiredService<IPumpSnapshotRepository>()
                 .GetLatestAsync(asOf: null, ct);
-            devices = new TenantOverviewDevices(pump?.Reservoir, pump?.BatteryPercent, pump?.Timestamp);
+            devices = new TenantOverviewDevices(
+                pump?.Reservoir, pump?.BatteryPercent,
+                pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
         }
 
         var thresholds = _classifier.ResolveThresholds(

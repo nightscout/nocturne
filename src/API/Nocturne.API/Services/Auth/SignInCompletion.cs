@@ -10,13 +10,19 @@ namespace Nocturne.API.Services.Auth;
 /// Finishes a sign-in once a method has proved who the subject is: admission, the second-factor
 /// gate, the session, last-login and the <see cref="AuthAuditEventType.Login"/> row, in that order.
 /// It answers with a <see cref="SignInOutcome"/> and writes no cookie; the caller hands the outcome
-/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>.
+/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>. Every sign-in a person makes ends here, one
+/// that enrols a first passkey too (<see cref="PasskeyEnrolment"/>).
 /// </summary>
 /// <remarks>
 /// Admission runs before the gate so a non-member is never minted a step-up token, and is answered
 /// as a non-member whatever factors they hold. A remote account (<see cref="SubjectKind.Remote"/>)
 /// is refused before either: it signs in on its home server, and no method here is one of its own. So is
 /// a subject whose row is not found.
+/// <para>
+/// An attempt names the factor its method proved. The session is stored only while the subject still holds
+/// that factor and the authenticator or trusted device beside it (<see cref="SignInProof"/>). A removed factor
+/// refuses the sign-in; a removed device alone sends it through the gate again.
+/// </para>
 /// <para>
 /// Every step after the session can fail and nothing here catches it: the caller gets no outcome,
 /// so no cookie is written, and the refresh token the session stored is never delivered.

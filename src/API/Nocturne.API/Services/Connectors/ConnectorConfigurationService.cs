@@ -943,7 +943,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <remarks>
     /// To clear error fields, pass special values:
     /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
-    /// - A healthy write that passes neither a message nor a reason clears the reason
+    /// - A healthy write that passes neither a message nor a reason clears both
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -957,16 +957,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default
     )
     {
+        var clearsError = lastErrorReason is null && isHealthy == true && lastErrorMessage is null;
         var config = await _configurations.RecordHealthAsync(
             connectorName,
             new ConnectorHealthUpdate(
                 LastSyncAttempt: lastSyncAttempt,
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
-                ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
-                ClearLastErrorReason: lastErrorReason is null
-                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
+                ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),
