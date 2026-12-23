@@ -10,13 +10,22 @@ import * as note from "#lib/api/generated/notes.generated.remote.js";
 import * as deviceEvent from "#lib/api/generated/deviceEvents.generated.remote.js";
 import * as basalInjection from "#lib/api/generated/basalInjections.generated.remote.js";
 
-const REMOTES: Record<EntryCategoryId, Pick<typeof bolus, "remove" | "restore">> = {
-  bolus: { remove: bolus.remove, restore: bolus.restore },
-  carbs: { remove: carbs.remove, restore: carbs.restore },
-  bgCheck: { remove: bgCheck.remove, restore: bgCheck.restore },
-  note: { remove: note.remove, restore: note.restore },
-  deviceEvent: { remove: deviceEvent.remove, restore: deviceEvent.restore },
-  basalInjection: { remove: basalInjection.remove, restore: basalInjection.restore },
+interface EntryCommands {
+  remove: (id: string) => Promise<unknown>;
+  restore: (id: string) => Promise<unknown>;
+}
+
+/** Each call is written out, as `remote-invalidation-guard.test.ts` reads who calls a command. */
+const REMOTES: Record<EntryCategoryId, EntryCommands> = {
+  bolus: { remove: (id) => bolus.remove(id), restore: (id) => bolus.restore(id) },
+  carbs: { remove: (id) => carbs.remove(id), restore: (id) => carbs.restore(id) },
+  bgCheck: { remove: (id) => bgCheck.remove(id), restore: (id) => bgCheck.restore(id) },
+  note: { remove: (id) => note.remove(id), restore: (id) => note.restore(id) },
+  deviceEvent: { remove: (id) => deviceEvent.remove(id), restore: (id) => deviceEvent.restore(id) },
+  basalInjection: {
+    remove: (id) => basalInjection.remove(id),
+    restore: (id) => basalInjection.restore(id),
+  },
 };
 
 /** One stored record, with the amount that names it when its kind has one. */
