@@ -303,9 +303,10 @@ internal static class ModelConventions
         foreach (var edited in modelBuilder.Model.GetEntityTypes()
                      .Where(e => typeof(IPersonEditedEntity).IsAssignableFrom(e.ClrType)).ToList())
         {
-            modelBuilder.Entity(edited.ClrType).Property<string[]?>(nameof(IPersonEditedEntity.EditedFields))
+            modelBuilder.Entity(edited.ClrType).Property<string[]>(nameof(IPersonEditedEntity.EditedFields))
                 .HasConversion(EditedFieldsConverter, EditedFieldsComparer)
-                .HasColumnType("text");
+                .HasColumnType("text")
+                .IsRequired(false);
         }
     }
 
