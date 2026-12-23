@@ -33,6 +33,7 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { profileSourceName } from "#lib/utils/profile-manager.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
@@ -309,9 +310,7 @@
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
-                          {getDataSourceDisplayName(profileTherapy?.dataSource) ??
-                            profileTherapy?.enteredBy ??
-                            "External"}
+                          {profileSourceName(profileTherapy) ?? "External"}
                         </Badge>
                       {/if}
                     </div>
@@ -337,13 +336,19 @@
       {#if selectedProfileName && therapy}
         {@const blockedReason = deleteBlockedReason(profileNames, therapy.isDefault === true)}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
-        {@const relayedBy = sourceName ?? therapy.enteredBy}
+        {@const relayedBy = profileSourceName(therapy)}
         {@const showEnteredBy =
           !!therapy.enteredBy && therapy.enteredBy.toLowerCase() !== sourceName?.toLowerCase()}
         {#if therapy.isExternallyManaged}
           <Alert.Root>
             <Lock class="h-4 w-4" />
-            <Alert.Title>Managed by {relayedBy ?? "an external source"}</Alert.Title>
+            <Alert.Title>
+              {#if relayedBy}
+                Managed by {relayedBy}
+              {:else}
+                Managed by an external source
+              {/if}
+            </Alert.Title>
             <Alert.Description>
               This profile is read-only because it is synced from an external device or service.
               Changes to therapy settings must be made on the source device.
@@ -467,14 +472,22 @@
             <Alert.Root>
               <RefreshCw class="h-4 w-4" />
               <Alert.Title>
-                {relayedBy ?? "The source device"} will send this profile again
+                {#if relayedBy}
+                  {relayedBy} will send this profile again
+                {:else}
+                  The source device will send this profile again
+                {/if}
               </Alert.Title>
               <Alert.Description>
                 <div class="space-y-2">
                   <p>
-                    This profile is synced from {relayedBy ?? "an external source"}. Deleting it
-                    here does not stop it being sent, so it can reappear the next time that source
-                    syncs.
+                    {#if relayedBy}
+                      This profile is synced from {relayedBy}. Deleting it here does not stop it
+                      being sent, so it can reappear the next time that source syncs.
+                    {:else}
+                      This profile is synced from an external source. Deleting it here does not stop
+                      it being sent, so it can reappear the next time that source syncs.
+                    {/if}
                   </p>
                   <p>
                     To keep it from coming back, turn off profile syncing for that source, or remove

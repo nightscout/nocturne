@@ -27,10 +27,43 @@ export interface WindowListOptions<T> {
   };
 }
 
-/** `records`, newest first, with no more than `cap` of them. */
-export function newestCapped<T extends { mills?: number }>(records: T[], cap: number): T[] {
-  return records.sort((a, b) => (b.mills || 0) - (a.mills || 0)).slice(0, cap);
+/** The period a missed read leaves unproven: rows with a time in it may be missing. */
+export interface ReadGap {
+  readonly fromMs: number;
+  /** Infinity while nothing proves that rows arrive again. */
+  readonly toMs: number;
 }
+
+type RecordId<T> = (row: T) => string | undefined;
+
+/**
+ * Sorts `rows` in place as the server does: by time, then by the uuid of the stored record, latest
+ * first. The text of a lowercase uuid sorts as PostgreSQL sorts the uuid. When a row has no record
+ * id, nothing says where it goes among the rows of its time, so those keep the order given.
+ */
+export function newestFirst<T extends { mills?: number }>(rows: T[], recordId: RecordId<T>): T[] {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this sort; nothing renders from it
+  const unordered = new Set(rows.filter((row) => !recordId(row)).map((row) => row.mills || 0));
+  return rows.sort((a, b) => {
+    const mills = b.mills || 0;
+    const later = mills - (a.mills || 0);
+    if (later !== 0 || unordered.has(mills)) return later;
+    const [idA, idB] = [recordId(a) ?? "", recordId(b) ?? ""];
+    return idA === idB ? 0 : idA < idB ? 1 : -1;
+  });
+}
+
+/** `rows` as {@link newestFirst} sorts them, with no more than `cap` of them. */
+export function newestCapped<T extends { mills?: number }>(
+  rows: T[],
+  cap: number,
+  recordId: RecordId<T> = () => undefined
+): T[] {
+  return newestFirst(rows, recordId).slice(0, cap);
+}
+
+/** The id of the record behind `entry`, whose own `_id` can be the uploader's. */
+export const entryRecordId = (entry: Entry): string | undefined => entry.recordId;
 
 /**
  * The newest rows of one kind, kept from reads and live events, and the period those reads cover.
@@ -46,11 +79,20 @@ export abstract class WindowList<T extends { mills?: number }> {
   rows = $state.raw<T[]>([]);
 
   /**
-   * Whether the list lacks what a read missed: one that failed, or one refused after an earlier
-   * read answered. Only a later read that answers clears it. A list refused from the start is not
-   * failed, since its reader may never see it.
+   * What the list lacks after a read it missed: one that failed, or one refused after an earlier
+   * read answered. Only a later read that answers clears it. A list refused from the start has
+   * none, since its reader may never see it.
+   *
+   * It starts at the point reads have brought every row up to. It ends when the latest missed read
+   * was asked for, but only while {@link feedArrived} says that live events bring what came after. A
+   * refused list has no such end, and after {@link loseFeed} there is none until a read answers.
    */
-  failed = $state(false);
+  gap = $state.raw<ReadGap | null>(null);
+
+  /** Whether the list has a {@link gap}. */
+  get failed(): boolean {
+    return this.gap !== null;
+  }
 
   /** Whether the latest read was refused, so asking again soon is of no use. */
   refused = false;
@@ -77,6 +119,11 @@ export abstract class WindowList<T extends { mills?: number }> {
    */
   wholeDue = false;
 
+  /** When the latest missed read was asked for. */
+  private missedMs = 0;
+  /** The latest read asked for before the live feed was lost; null once a later one answered. */
+  private feedLostAfter: number | null = null;
+
   private inFlight = 0;
   /** The live changes while a read is in flight, each with the latest read asked before it. */
   private arrived: { after: number; change: (rows: T[]) => T[] }[] = [];
@@ -88,6 +135,14 @@ export abstract class WindowList<T extends { mills?: number }> {
 
   /** Finds the row of `rows` that is the one given, by the list's own identity. */
   protected abstract finder(rows: readonly T[]): (row: T) => T | undefined;
+
+  /** The uuid the server orders rows of one time by. */
+  protected abstract recordId(row: T): string | undefined;
+
+  /** `rows` in the list's order, within its cap. */
+  protected ordered(rows: T[]): T[] {
+    return newestCapped(rows, this.options.cap, (row) => this.recordId(row));
+  }
 
   /** Whether the list's read serves rows of this kind, so that its answer can show one is gone. */
   protected serves: (row: T) => boolean = () => true;
@@ -115,11 +170,13 @@ export abstract class WindowList<T extends { mills?: number }> {
     this.inFlight++;
     return rows.then((answer) => () => {
       try {
-        if (answer === null || answer === "refused") return this.miss(nth, answer === "refused");
+        if (answer === null || answer === "refused") {
+          return this.miss(nth, nowMs, answer === "refused");
+        }
         return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole });
       } catch (error) {
         console.error(`Failed to merge ${this.options.name}:`, error);
-        return this.miss(nth, false);
+        return this.miss(nth, nowMs, false);
       } finally {
         if (--this.inFlight === 0) this.arrived = [];
       }
@@ -130,13 +187,37 @@ export abstract class WindowList<T extends { mills?: number }> {
   add(added: T[]): void {
     this.change((rows) => {
       const unseen = this.unseen(rows, added);
-      return unseen.length === 0 ? rows : newestCapped([...rows, ...unseen], this.options.cap);
+      return unseen.length === 0 ? rows : this.ordered([...rows, ...unseen]);
     });
   }
 
   /** Marks a list no read has answered as failed. */
   failUnread(): void {
-    if (this.coveredTo === null) this.failed = true;
+    if (this.coveredTo === null) this.openGap(Date.now());
+  }
+
+  private openGap(missedMs: number): void {
+    this.missedMs = Math.max(missedMs, this.gap ? this.missedMs : 0);
+    this.gap = { fromMs: this.readUpTo, toMs: Infinity };
+  }
+
+  /** Ends the gap at the missed read, for a live event that came after it. */
+  feedArrived(): void {
+    const { gap } = this;
+    if (!gap || Number.isFinite(gap.toMs) || this.refused) return;
+    if (this.inFlight > 0 || this.feedLostAfter !== null) return;
+    this.gap = { ...gap, toMs: this.missedMs };
+  }
+
+  /** Takes back the end of the gap while no live event says that the feed still runs. */
+  feedSilent(): void {
+    if (this.gap && Number.isFinite(this.gap.toMs)) this.gap = { ...this.gap, toMs: Infinity };
+  }
+
+  /** The live feed may have missed rows, which only a read asked for from now on can bring. */
+  loseFeed(): void {
+    this.feedLostAfter = this.reads;
+    this.feedSilent();
   }
 
   /** The point up to which reads have brought every row: an uploader can store rows late. */
@@ -177,11 +258,12 @@ export abstract class WindowList<T extends { mills?: number }> {
   }
 
   /** Marks the list for a read that brought no answer. It added no rows. */
-  private miss(nth: number, refused: boolean): number {
+  private miss(nth: number, askedMs: number, refused: boolean): number {
     if (nth < this.lastAnswered || nth < this.lastMissed) return 0;
     this.lastMissed = nth;
     this.refused = refused;
-    this.failed = !refused || this.coveredTo !== null;
+    if (refused && this.coveredTo === null) this.gap = null;
+    else this.openGap(askedMs);
     return 0;
   }
 
@@ -227,9 +309,12 @@ export abstract class WindowList<T extends { mills?: number }> {
       this.wholeOwed = Math.max(this.wholeOwed, nth);
       this.wholeDue = true;
     }
+    if (this.feedLostAfter !== null && nth > this.feedLostAfter) this.feedLostAfter = null;
     if (nth > this.lastMissed) {
-      this.failed = false;
+      this.gap = null;
       this.refused = false;
+    } else if (this.gap) {
+      this.gap = { ...this.gap, fromMs: this.readUpTo };
     }
     return first ? 0 : added;
   }
@@ -249,7 +334,7 @@ export abstract class WindowList<T extends { mills?: number }> {
       return deepEqual(known, row) ? known : row;
     });
     const kept = this.rows.filter((row) => !matched.has(row) && !(this.serves(row) && covers(row)));
-    const rows = newestCapped([...answered, ...kept], this.options.cap);
+    const rows = this.ordered([...answered, ...kept]);
     if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
       this.rows = rows;
     }
@@ -280,6 +365,10 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
     return (row) => byId.get(row.id);
   }
 
+  protected recordId(row: T): string | undefined {
+    return row.id;
+  }
+
   /**
    * Applies one native record broadcast and returns whether it changed the rows. A create or update
    * replaces the record by id; one stamped over a day ago is outside the list's window, so it is
@@ -296,7 +385,7 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
       const others = rows.filter((record) => record.id !== id);
       return added.length === 0 && others.length === rows.length
         ? rows
-        : newestCapped([...added, ...others], this.options.cap);
+        : this.ordered([...added, ...others]);
     });
     return this.rows !== before;
   }
@@ -317,16 +406,18 @@ export class GlucoseList extends WindowList<Entry> {
       (row._id ? byId.get(row._id) : undefined) ?? byReading.get(entryReadingIdentity(row));
   }
 
+  protected recordId(row: Entry): string | undefined {
+    return entryRecordId(row);
+  }
+
   /** The read answers sensor readings only; meter and calibration entries arrive live. */
   protected override serves = (row: Entry): boolean => row.type === "sgv";
 
-  /** Adds live creates, given oldest first; the latest leads among readings of one time. */
+  /** Adds live creates, given oldest first; the latest leads where no record id gives an order. */
   addCreated(created: Entry[]): void {
     this.change((rows) => {
       const additions = this.unseen(rows, created);
-      return additions.length === 0
-        ? rows
-        : newestCapped([...additions.reverse(), ...rows], this.options.cap);
+      return additions.length === 0 ? rows : this.ordered([...additions.reverse(), ...rows]);
     });
   }
 
@@ -336,8 +427,8 @@ export class GlucoseList extends WindowList<Entry> {
     const held = this.rows.some(named);
     this.change((rows) => {
       const index = rows.findIndex(named);
-      if (index !== -1) return rows.with(index, doc);
-      return held ? newestCapped([doc, ...rows], this.options.cap) : rows;
+      if (index !== -1) return this.ordered(rows.with(index, doc));
+      return held ? this.ordered([doc, ...rows]) : rows;
     });
     return held;
   }

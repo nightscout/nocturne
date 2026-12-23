@@ -41,7 +41,7 @@ vi.mock(
   async () => import("#lib/test-stubs/EmptyYearPanel.test-stub.svelte")
 );
 
-import YearOverviewPage from "./+page.svelte";
+import YearOverviewPage from "./YearOverview.test-harness.svelte";
 
 const storageKey = () => "nocturne-year-overview-colors";
 const stored = () => JSON.parse(window.localStorage.getItem(storageKey())!);
@@ -88,6 +88,7 @@ async function setWindow(min: number, max: number, metric = "TDD") {
 describe("year overview page color focus integration", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 1) });
     window.localStorage.clear();
     applyPreferences({ yearOverviewColors: {} });
     glucoseUnits.current = "mg/dl";
@@ -132,6 +133,7 @@ describe("year overview page color focus integration", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });

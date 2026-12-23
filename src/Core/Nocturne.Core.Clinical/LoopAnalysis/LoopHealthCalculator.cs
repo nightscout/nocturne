@@ -15,7 +15,7 @@ public sealed record LoopHealthInputs
     /// Every cycle in the range and the temp lookback before it, with the nearest cycle beyond each
     /// end, so a gap that straddles an end is bounded by the cycles either side of it.
     /// </summary>
-    public IReadOnlyList<ApsLoopCycle> Cycles { get; init; } = [];
+    public IReadOnlyList<ApsSuggestedLoopCycle> Cycles { get; init; } = [];
 
     public required NetInsulinAboveSchedule Insulin { get; init; }
 
@@ -116,12 +116,12 @@ public static class LoopHealthCalculator
     /// time the masks left out.
     /// </summary>
     private static LoopHealthUnknown Unknown(
-        LoopHealthRange range, List<ApsLoopCycle> inRange, LoopHealthUnknownReason? capUnknown)
+        LoopHealthRange range, List<ApsSuggestedLoopCycle> inRange, LoopHealthUnknownReason? capUnknown)
     {
         var none = inRange.Count == 0;
         var oref = inRange.Where(c => IsOref(c.AidAlgorithm)).ToList();
         var loop = inRange.Any(c => c.AidAlgorithm == AidAlgorithm.Loop);
-        LoopHealthUnknownReason Oref(Func<ApsLoopCycle, bool> recorded) =>
+        LoopHealthUnknownReason Oref(Func<ApsSuggestedLoopCycle, bool> recorded) =>
             none ? LoopHealthUnknownReason.NoCyclesInRange
             : oref.Count == 0 ? LoopHealthUnknownReason.NotRecordedByThisSystem
             : !oref.Any(recorded) ? LoopHealthUnknownReason.NoReasonRecorded
@@ -146,7 +146,7 @@ public static class LoopHealthCalculator
     }
 
     /// <summary>Time between two cycles no further apart than <see cref="LoopGapMs"/>.</summary>
-    private static IntervalSet Looping(List<ApsLoopCycle> cycles) =>
+    private static IntervalSet Looping(List<ApsSuggestedLoopCycle> cycles) =>
         IntervalSet.Of(cycles.Zip(cycles.Skip(1))
             .Where(pair => pair.Second.Mills - pair.First.Mills <= LoopGapMs)
             .Select(pair => new MillsInterval(pair.First.Mills, pair.Second.Mills)));
@@ -175,7 +175,7 @@ public static class LoopHealthCalculator
     /// cycle closes it whether or not its suggestion was stored. Loop records nothing it decided apart from what
     /// it enacted, so only an enacted cycle shows it closed (<see cref="ApsLoopCycle.EnactedClosedLoop"/>).
     /// </summary>
-    private static List<long> ClosedLoopCycles(List<ApsLoopCycle> cycles)
+    private static List<long> ClosedLoopCycles(List<ApsSuggestedLoopCycle> cycles)
     {
         var closed = new List<long>();
         var orefClosed = false;
@@ -199,7 +199,7 @@ public static class LoopHealthCalculator
     }
 
     private static LoopHealthActivity Activity(
-        LoopHealthInputs inputs, List<ApsLoopCycle> cycles, HourGrid grid, long from, long to)
+        LoopHealthInputs inputs, List<ApsSuggestedLoopCycle> cycles, HourGrid grid, long from, long to)
     {
         var closed = grid.New();
         var pump = grid.New();
@@ -248,7 +248,7 @@ public static class LoopHealthCalculator
     /// the range ends leaves a gap from its last cycle until the newest glucose reading or temp
     /// basal record, whichever is later, within the range: past that the data ends, not the loop.
     /// </summary>
-    private static LoopHealthGaps LoopGaps(LoopHealthInputs inputs, List<ApsLoopCycle> cycles, HourGrid grid, long from, long to)
+    private static LoopHealthGaps LoopGaps(LoopHealthInputs inputs, List<ApsSuggestedLoopCycle> cycles, HourGrid grid, long from, long to)
     {
         var gaps = cycles.Zip(cycles.Skip(1))
             .Where(pair => pair.Second.Mills - pair.First.Mills > LoopGapMs)
@@ -305,14 +305,14 @@ public static class LoopHealthCalculator
     /// that held for the most algorithm temp time, judged by each temp's own system.
     /// </param>
     private static LoopHealthMaxBasal MaxBasal(
-        LoopHealthInputs inputs, List<ApsLoopCycle> cycles, HourGrid grid, long from, long to,
+        LoopHealthInputs inputs, List<ApsSuggestedLoopCycle> cycles, HourGrid grid, long from, long to,
         out LoopHealthUnknownReason? unknown)
     {
         var unanalysed = false;
         var uncapped = new Dictionary<LoopHealthUnknownReason, double>();
         var enacted = cycles.Where(c => c.Enacted && c.EnactedRate is not null).ToList();
         var cyclesInRange = cycles.Any(c => c.Mills >= from && c.Mills < to);
-        var byId = new Dictionary<Guid, ApsLoopCycle>(cycles.Count);
+        var byId = new Dictionary<Guid, ApsSuggestedLoopCycle>(cycles.Count);
         foreach (var cycle in cycles)
             byId.TryAdd(cycle.Id, cycle);
         var algorithmTime = grid.New();
@@ -368,11 +368,11 @@ public static class LoopHealthCalculator
     /// </summary>
     private static bool? AtCap(
         long tempStart,
-        ApsLoopCycle? recordedSetter,
+        ApsSuggestedLoopCycle? recordedSetter,
         double rate,
-        List<ApsLoopCycle> cycles,
+        List<ApsSuggestedLoopCycle> cycles,
         bool cyclesInRange,
-        List<ApsLoopCycle> enacted,
+        List<ApsSuggestedLoopCycle> enacted,
         StepTimeline<double>? loopMaximum,
         out LoopHealthUnknownReason why)
     {
@@ -400,9 +400,9 @@ public static class LoopHealthCalculator
         return setter is { HasReason: true } ? OrefReason.Parse(setter.LimitReason).CappedAtMaxSafeBasal : null;
     }
 
-    private static ApsLoopCycle? NearestSetter(long tempStart, double rate, List<ApsLoopCycle> enacted)
+    private static ApsSuggestedLoopCycle? NearestSetter(long tempStart, double rate, List<ApsSuggestedLoopCycle> enacted)
     {
-        ApsLoopCycle? setter = null;
+        ApsSuggestedLoopCycle? setter = null;
         for (var i = SortedSearch.FirstEndingAfter(enacted, tempStart - SetterWindowMs - 1, static c => c.Mills);
              i < enacted.Count && enacted[i].Mills <= tempStart + SetterWindowMs;
              i++)
@@ -425,7 +425,7 @@ public static class LoopHealthCalculator
     /// It is at <c>max_iob</c> where its reason says so, or where IOB is within
     /// <see cref="MaxIobToleranceU"/> of the newest <c>max_iob</c> a reason has reported so far.
     /// </summary>
-    private static LoopHealthShare? AtMaxIob(List<ApsLoopCycle> cycles, HourGrid grid)
+    private static LoopHealthShare? AtMaxIob(List<ApsSuggestedLoopCycle> cycles, HourGrid grid)
     {
         var oref = grid.New();
         var atMax = grid.New();
@@ -465,7 +465,7 @@ public static class LoopHealthCalculator
         };
     }
 
-    private static LoopHealthShare? SuggestedNotEnacted(List<ApsLoopCycle> cycles, HourGrid grid)
+    private static LoopHealthShare? SuggestedNotEnacted(List<ApsSuggestedLoopCycle> cycles, HourGrid grid)
     {
         var suggested = grid.New();
         var notEnacted = grid.New();
@@ -483,7 +483,7 @@ public static class LoopHealthCalculator
         return any ? grid.Share(notEnacted, suggested) : null;
     }
 
-    private static LoopHealthLimits Limits(LoopHealthInputs inputs, List<ApsLoopCycle> cycles, long from, long to)
+    private static LoopHealthLimits Limits(LoopHealthInputs inputs, List<ApsSuggestedLoopCycle> cycles, long from, long to)
     {
         var loop = inputs.LoopMaximumBasalRate?.Steps.LastOrDefault(s => s.Start < to && s.End > from);
         return new LoopHealthLimits

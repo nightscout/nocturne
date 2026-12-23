@@ -101,10 +101,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> updated,
         IReadOnlyList<TModel> deleted,
         IReadOnlyCollection<Guid> hidden,
+        IReadOnlyCollection<Guid> joined,
         WriteOrigin origin,
         CancellationToken ct) =>
         _changes?.PublishAsync(
-            new RecordsChanged([new RecordTypeChange(typeof(TModel), origin, created, updated, deleted) { Hidden = hidden }]), ct)
+            new RecordsChanged(
+                [new RecordTypeChange(typeof(TModel), origin, created, updated, deleted) { Hidden = hidden, Joined = joined }]), ct)
         ?? Task.CompletedTask;
 
     /// <summary>
@@ -141,7 +143,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
     /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
     /// holds it, so its entry is announced as that pull.
-    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>.
+    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, and <c>joined</c> <see cref="RecordTypeChange.Joined"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -152,9 +154,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel>? vacated = null,
         IReadOnlyList<TModel>? promoted = null,
         bool reannounced = false,
-        IReadOnlyCollection<Guid>? hidden = null)
+        IReadOnlyCollection<Guid>? hidden = null,
+        IReadOnlyCollection<Guid>? joined = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], origin, ct);
+        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], origin, ct);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -971,7 +974,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
         var moves = await DedupCommittedAsync([entity], [], ct);
         var created = ToDomain(entity);
-        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden);
+        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined);
         await AnnounceShownAsync(moves, [], origin, ct);
         await AnnouncePromotedAsync(promoted, [entity.Id], origin, ct);
         return created;
@@ -1174,7 +1177,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 [],
                 origin, ct,
                 vacated: split.Vacated,
-                hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)));
+                hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
+                joined: moves.Joined);
             await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
         }
 
@@ -1548,8 +1552,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 if (linked is null)
                     return CopyMoves.None;
                 return recordType == RecordType.SensorGlucose
-                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Concat(updated).Select(e => e.Id))], linked.Promoted)
-                    : new CopyMoves(linked.Hidden, linked.Promoted);
+                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Concat(updated).Select(e => e.Id))], linked.Promoted, linked.Joined)
+                    : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1561,15 +1565,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             await ReportWrittenAsync();
         }
-    }
-
-    /// <summary>The records linking an insert left hidden, and the stored ones it made reads show.</summary>
-    private readonly record struct CopyMoves(IReadOnlyCollection<Guid> Hidden, IReadOnlyCollection<Guid> Promoted)
-    {
-        public static CopyMoves None { get; } = new([], []);
-
-        /// <summary><see cref="Hidden"/> with <paramref name="copies"/>, whose flags were read before the linking.</summary>
-        public IReadOnlyCollection<Guid> HiddenWith(IEnumerable<Guid> copies) => [.. Hidden.Union(copies.Except(Promoted))];
     }
 
     /// <summary>The rows of <paramref name="written"/> that reads hide as copies.</summary>
@@ -1782,7 +1777,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [],
                     origin, ct,
                     vacated: upserts.Vacated,
-                    hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)));
+                    hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
+                    joined: moves.Joined);
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, origin, ct);
                 await AnnouncePromotedAsync(
                     promoted,

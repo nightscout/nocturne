@@ -65,6 +65,7 @@ vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";
+import TakeoverOverSheetHarness from "./TakeoverOverSheetHarness.test.svelte";
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 
 /** The alarm the takeover tracks: alarm-state made its two at import, before any render. */
@@ -327,5 +328,36 @@ describe("CriticalAlertTakeover", () => {
     await userEvent.keyboard("{Escape}");
 
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  });
+
+  describe("while a sheet is open on a phone", () => {
+    beforeEach(() => page.viewport(390, 844));
+    afterEach(() => page.viewport(414, 896));
+
+    it.each([
+      { button: "Acknowledge", recorded: () => calls.acks },
+      { button: "Snooze for 15 minutes", recorded: () => calls.snoozes },
+    ])("takes a press on $button", async ({ button, recorded }) => {
+      await render(TakeoverOverSheetHarness);
+      // The sheet's scroll lock turns pointer events off on the body.
+      await expect.poll(() => document.body.style.pointerEvents).toBe("none");
+      activeAlerts = [excursion("a")];
+      flushSync();
+      await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+      await page.getByRole("button", { name: button }).click({ timeout: 3000 });
+
+      expect(recorded()).toHaveLength(1);
+    });
+
+    it("takes the same press with the sheet closed", async () => {
+      await render(TakeoverOverSheetHarness, { sheetOpen: false });
+      activeAlerts = [excursion("a")];
+      flushSync();
+
+      await page.getByRole("button", { name: "Acknowledge" }).click({ timeout: 3000 });
+
+      expect(calls.acks).toHaveLength(1);
+    });
   });
 });

@@ -37,6 +37,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private readonly Dictionary<string, int> _offered = [];
     private readonly Dictionary<string, List<object>> _redated = [];
     private readonly List<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> _tempBasalPublishes = [];
+    private readonly List<IReadOnlyList<TempBasal>> _tempBasalCompletions = [];
     private readonly List<Func<string, SourcePosition?>?> _positionReaders = [];
     private readonly object _gate = new();
 
@@ -74,6 +75,18 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             lock (_gate) return [.. _tempBasalPublishes];
         }
     }
+
+    /// <summary>The records of each temp basal completion. The rows of <see cref="Stored"/> are left as they are.</summary>
+    public IReadOnlyList<IReadOnlyList<TempBasal>> TempBasalCompletions
+    {
+        get
+        {
+            lock (_gate) return [.. _tempBasalCompletions];
+        }
+    }
+
+    /// <summary>Whether a temp basal completion reports that the store failed.</summary>
+    public bool FailCompletions { get; set; }
 
     /// <summary>The <c>reconcile</c> argument of each temp basal publish.</summary>
     public IReadOnlyList<bool> Reconciles => [.. TempBasalPublishes.Select(publish => publish.Reconcile)];
@@ -233,6 +246,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> CompleteTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) { lock (_gate) _tempBasalCompletions.Add([.. records]); return Task.FromResult(!FailCompletions); }
     public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);
     public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default) => Redate(records);
@@ -247,6 +261,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
     {
         lock (_gate)

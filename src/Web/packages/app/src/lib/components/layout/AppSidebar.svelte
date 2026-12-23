@@ -137,7 +137,8 @@
     })
   );
 
-  // Track which collapsible menus are open
+  // Which collapsible menus are open. A menu nobody has opened has no entry and renders no items:
+  // they would come ahead of the current reading in the document and make up most of it.
   let openMenus = $state<Record<string, boolean>>({});
 
   const isActive = (item: NavItem | NavLink): boolean => {
@@ -188,10 +189,17 @@
     class="flex flex-row items-center justify-between p-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
   >
     <div class="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
-      <img src="/logos/nocturne.png" alt="Nocturne" class="h-8 w-8 rounded-lg dark:block hidden" />
+      <!-- Lazy, so the browser skips the one the theme hides. -->
+      <img
+        src="/logos/nocturne.png"
+        alt="Nocturne"
+        loading="lazy"
+        class="h-8 w-8 rounded-lg dark:block hidden"
+      />
       <img
         src="/logos/nocturne-light.png"
         alt="Nocturne"
+        loading="lazy"
         class="h-8 w-8 rounded-lg dark:hidden block"
       />
       <span class="text-lg font-bold">Nocturne</span>
@@ -299,24 +307,26 @@
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
                 <Collapsible.Content>
-                  <Sidebar.MenuSub>
-                    {#each item.children as child (child.href)}
-                      <Sidebar.MenuSubItem>
-                        {#if child.href === "/alerts/dnd"}
-                          <SidebarDndToggle visible={openMenus[item.id] === true} />
-                        {:else}
-                          <Sidebar.MenuSubButton href={child.href} isActive={isActive(child)}>
-                            {@render edge(isActive(child))}
-                            <child.icon class="h-4 w-4" />
-                            <span>{child.title}</span>
-                            {#if child.href === "/setup"}
-                              <SetupOpenCount />
-                            {/if}
-                          </Sidebar.MenuSubButton>
-                        {/if}
-                      </Sidebar.MenuSubItem>
-                    {/each}
-                  </Sidebar.MenuSub>
+                  {#if openMenus[item.id] !== undefined}
+                    <Sidebar.MenuSub>
+                      {#each item.children as child (child.href)}
+                        <Sidebar.MenuSubItem>
+                          {#if child.href === "/alerts/dnd"}
+                            <SidebarDndToggle visible={openMenus[item.id] === true} />
+                          {:else}
+                            <Sidebar.MenuSubButton href={child.href} isActive={isActive(child)}>
+                              {@render edge(isActive(child))}
+                              <child.icon class="h-4 w-4" />
+                              <span>{child.title}</span>
+                              {#if child.href === "/setup"}
+                                <SetupOpenCount />
+                              {/if}
+                            </Sidebar.MenuSubButton>
+                          {/if}
+                        </Sidebar.MenuSubItem>
+                      {/each}
+                    </Sidebar.MenuSub>
+                  {/if}
                 </Collapsible.Content>
               </Collapsible.Root>
             {:else}

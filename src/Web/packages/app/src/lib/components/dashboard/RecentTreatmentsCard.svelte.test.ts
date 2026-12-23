@@ -1,10 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentTreatmentsCardHarness.test.svelte";
 
-const FAILED = "Could not load the recent entries. Reload the page to try again.";
+const FAILED = "Could not load the recent entries.";
 
 describe("RecentTreatmentsCard", () => {
   it("loads the entry dialog when a treatment row is first clicked", async () => {
@@ -45,5 +47,52 @@ describe("RecentTreatmentsCard", () => {
 
     await expect.element(page.getByRole("button", { name: /Carbs/ })).toBeVisible();
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
+  });
+
+  describe("while a list has a gap", () => {
+    const NOTICE = "Could not load all data.";
+    const held = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `bolus-${i}`,
+        insulin: 1 + i,
+        mills: Date.now() - (i + 1) * 10 * 60_000,
+      }));
+    const rows = () => page.getByRole("listitem");
+
+    it.each(["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const)(
+      "says so beside the rows it lists, until a read of the %s covers the gap",
+      async (failed) => {
+        let store!: RealtimeStore;
+        await render(Harness, { failed, boluses: held(2), onstore: (s) => (store = s) });
+
+        await expect.element(page.getByText(NOTICE)).toBeVisible();
+        expect(rows().elements()).toHaveLength(2);
+
+        setListRead(store, failed, "loaded");
+
+        await vi.waitFor(() => expect(page.getByText(NOTICE).elements()).toHaveLength(0));
+        expect(rows().elements()).toHaveLength(2);
+      }
+    );
+
+    it("says nothing when the gap ended before the oldest row of a full list", async () => {
+      await render(Harness, { failed: "carbIntakes", boluses: held(5), gapEndedMinutesAgo: 60 });
+
+      await expect.element(rows().first()).toBeVisible();
+      expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+    });
+
+    it("shows an error, not the empty state, with no row, whenever the gap ended", async () => {
+      await render(Harness, { failed: "carbIntakes", gapEndedMinutesAgo: 25 * 60 });
+
+      await expect.element(page.getByText(FAILED)).toBeVisible();
+      expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+    });
+
+    it("says so when the gap can hide a row of the day a short list covers", async () => {
+      await render(Harness, { failed: "carbIntakes", boluses: held(2), gapEndedMinutesAgo: 60 });
+
+      await expect.element(page.getByText(NOTICE)).toBeVisible();
+    });
   });
 });

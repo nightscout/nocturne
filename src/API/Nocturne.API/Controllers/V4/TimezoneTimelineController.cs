@@ -176,7 +176,6 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("device-clock")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     public async Task<ActionResult<DeviceClockDiagnostics>> GetDeviceClock(
         [FromServices] IDeviceClockService deviceClock,
         CancellationToken cancellationToken)

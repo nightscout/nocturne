@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
 
 const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
@@ -291,6 +292,31 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(0.01);
     } finally {
       glucoseUnits.current = "mg/dl";
+    }
+  });
+
+  it("says how to correct a margin inside “for at least” only to a reader who can change it", async () => {
+    const leaf: ConditionNode = {
+      type: "threshold",
+      threshold: { operator: "<", value: 70, clear_margin: 5 },
+    };
+    const wrong = () =>
+      page.getByText(/A condition inside “for at least” cannot have a clear margin\./);
+    const fix = () => page.getByText(/Remove the margin or the “for at least”\./);
+    try {
+      pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+      const { unmount } = await render(RuleBuilderLeafEditor, {
+        props: { node: leaf, underSustained: true },
+      });
+      await expect.element(fix()).toBeVisible();
+      unmount();
+
+      pageState.data = { effectivePermissions: ["alerts.read"] };
+      await render(RuleBuilderLeafEditor, { props: { node: leaf, underSustained: true } });
+      await expect.element(wrong()).toBeVisible();
+      expect(fix().elements()).toHaveLength(0);
+    } finally {
+      pageState.data = {};
     }
   });
 
@@ -680,7 +706,11 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
 });
 
 describe("RuleBuilderLeafEditor with the forecast off", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
   afterEach(() => {
+    pageState.data = {};
     forecast.missingSetting = null;
   });
 

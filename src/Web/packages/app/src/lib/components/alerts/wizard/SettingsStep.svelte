@@ -120,7 +120,7 @@
       <NumberField
         id="alert-level"
         label="Alert when there are no readings for"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.timeout_minutes ?? 0}
         onChange={(v) => (payload.timeout_minutes = v)}
       />
@@ -139,7 +139,7 @@
       <NumberField
         id="alert-within"
         label="In the next"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.within_minutes ?? 0}
         onChange={(v) => (payload.within_minutes = v)}
       />
@@ -200,7 +200,7 @@
         <NumberField
           id="alert-level"
           label={ageLabel}
-          suffix="days"
+          suffix={/* @wc-include */ "days"}
           step={0.5}
           value={payload.minutes ?? 0}
           toDisplay={() => String(ageDays(leaf))}
@@ -221,7 +221,7 @@
       <NumberField
         id="alert-level"
         label={ageLabel}
-        suffix="days"
+        suffix={/* @wc-include */ "days"}
         step={0.5}
         value={payload.minutes ?? 0}
         toDisplay={() => String(ageDays(leaf))}
@@ -233,7 +233,7 @@
       <NumberField
         id="alert-level"
         label="Alert when the loop has not run for more than"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.minutes ?? 0}
         onChange={(v) => (payload.minutes = v)}
       />
@@ -334,5 +334,5 @@
     </div>
   {/if}
 
-  <AdvancedSection bind:editor />
+  <AdvancedSection bind:editor canEdit />
 </div>

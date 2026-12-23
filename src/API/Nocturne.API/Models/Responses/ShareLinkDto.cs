@@ -30,7 +30,10 @@ public class ShareLinkDto
     /// </summary>
     public bool CanReveal { get; set; }
 
-    /// <summary>When true the public view shows full history; when false, only the last 24 hours.</summary>
+    /// <summary>
+    /// When true the public view shows full history; when false, only the last 24 hours. False while no link is
+    /// active, since a new link starts with the last 24 hours whatever the one before it showed.
+    /// </summary>
     public bool FullHistory { get; set; }
 
     /// <summary>
@@ -46,6 +49,14 @@ public class ShareLinkDto
     public List<string> ShareableScopes { get; set; } =
         [.. Nocturne.Core.Models.Authorization.Scope.PublicShareScopes.Order(StringComparer.Ordinal)];
 
+    /// <summary>
+    /// The data categories a new link shares when public access is turned on:
+    /// <see cref="Nocturne.Core.Models.Authorization.Scope.DefaultPublicShareScopes"/>. Making a new link while one is
+    /// active keeps <see cref="Scopes"/> instead.
+    /// </summary>
+    public List<string> NewLinkScopes { get; set; } =
+        [.. Nocturne.Core.Models.Authorization.Scope.DefaultPublicShareScopes];
+
     /// <summary>When the share link was last accessed, or null if never (or not yet recorded).</summary>
     public DateTime? LastAccessedAt { get; set; }
 
@@ -60,4 +71,11 @@ public class ShareLinkDto
     /// take a category away from it but not add one. Set by the plain read only.
     /// </summary>
     public bool CallerMayNotAddScopes { get; set; }
+
+    /// <summary>
+    /// The categories of <see cref="ShareableScopes"/> that the caller cannot share, since a caller can only share the
+    /// categories they can read. While the link shares one of them, or a new link would, the caller cannot show the
+    /// link, make a new one or give it full history. Set by the plain read only.
+    /// </summary>
+    public List<string> CallerMayNotShareScopes { get; set; } = [];
 }

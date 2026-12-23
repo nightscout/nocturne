@@ -6,7 +6,7 @@
   import { formatClock } from "#lib/utils/formatting.js";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { toast } from "svelte-sonner";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { permissionGatedMutationError } from "#lib/forms/index.js";
@@ -57,9 +57,7 @@
 
   // Every write on this page — rule toggle/delete/test-fire, acknowledge, and
   // clearing the manual mute — is gated on alerts.readwrite server-side.
-  const canManageAlerts = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
-  );
+  const canManageAlerts = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   const NEEDS_ALERTS_READWRITE = "Changing alerts requires the alerts.readwrite permission.";
   const mutationError = (err: unknown) => permissionGatedMutationError(err, NEEDS_ALERTS_READWRITE);
@@ -172,7 +170,7 @@
     goto(resolve("alerts/new"));
   }
 
-  function editRule(rule: AlertRuleResponse): void {
+  function openRule(rule: AlertRuleResponse): void {
     goto(resolve(`alerts/${rule.id}`));
   }
 </script>
@@ -400,7 +398,11 @@
             art="alarm-bell"
             variant="outline"
             title="No alerts yet"
-            body="Add an alert so Nocturne can notify you when glucose goes out of range."
+            body={
+              canManageAlerts
+                ? "Add an alert so Nocturne can notify you when glucose goes out of range."
+                : "There are no alert rules, so Nocturne does not notify you when glucose goes out of range."
+            }
             action={canManageAlerts ? newRuleAction : undefined}
           />
           {#snippet newRuleAction()}
@@ -416,7 +418,7 @@
                 isDeleting={deletingRuleId === rule.id}
                 isTesting={testingRuleIds.includes(rule.id ?? "")}
                 onToggleEnabled={() => handleToggleRule(rule.id ?? "")}
-                onEdit={() => editRule(rule)}
+                onOpen={() => openRule(rule)}
                 onDelete={() => handleDeleteRule(rule.id ?? "")}
                 onTestFire={() => handleTestFire(rule)}
                 resolveAlertName={(id) => ruleNamesById.get(id)}

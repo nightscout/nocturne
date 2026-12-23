@@ -708,6 +708,30 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
+  it("receives a reading without the id of its record, in the delta and in its category's room", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const creates: unknown[] = [];
+    client.on('create', (payload: unknown) => creates.push(payload));
+    relay.handleStorageCreate({
+      colName: 'entries',
+      doc: { _id: 'e1', recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', type: 'sgv', sgv: 120, date: 1000 },
+    });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
+    expect(creates).toHaveLength(1);
+    expect(creates[0]).toMatchObject({ colName: 'entries', doc: { _id: 'e1', sgv: 120 } });
+    expect(creates[0]).not.toHaveProperty('doc.recordId');
+    await server.stop();
+  });
+
   it('names the collection of a native V4 write that carries no v1 document', async () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
@@ -2162,6 +2186,21 @@ describe('SocketIOServer storage category fan-out', () => {
     },
   );
 
+  it('sends the web app the id of the record behind a reading', async () => {
+    const { server, port } = await listening();
+    try {
+      const member = await browser(port, grant(true, { categories: ['entries'] }));
+      const event = { colName: 'entries', doc: { _id: 'e1', recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', sgv: 120 } };
+
+      server.broadcastStorageEvent('create', event, 'rhys');
+
+      await latestIs(member, 'create', event);
+      expect(member).toEqual([{ event: 'create', payload: event }]);
+    } finally {
+      await server.stop();
+    }
+  });
+
   /** Every event the bridge relays to a tenant, storage events of each category and the tenant-wide ones. */
   function broadcastEverything(server: SocketIOServer) {
     server.broadcastStorageEvent('create', bolus, 'rhys');
@@ -2440,6 +2479,21 @@ describe('SocketIOServer v3 /storage broadcast fan-out', () => {
     server.broadcastStorageEvent('create', { colName: 'entries', beyondClockSkew: true, doc: { sgv: 300 } }, 'rhys');
 
     expect(emitted).toEqual([{ colName: 'entries', doc: { sgv: 300 } }]);
+    server.getIO()!.close();
+  });
+
+  it.each(['create', 'update', 'delete'] as const)('fans a %s out to /storage without the id of its record', async (eventType) => {
+    const server = await startedServer();
+    const storageNsp = server.getIO()!.of('/storage');
+
+    const emitted: unknown[] = [];
+    vi.spyOn(storageNsp, 'to').mockReturnValue({ emit: (_event: string, payload: unknown) => emitted.push(payload) } as never);
+    const event = { colName: 'entries', doc: { recordId: '0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f', sgv: 120 } };
+
+    server.broadcastStorageEvent(eventType, event, 'rhys');
+
+    expect(emitted).toEqual([{ colName: 'entries', doc: { sgv: 120 } }]);
+    expect(event.doc).toHaveProperty('recordId');
     server.getIO()!.close();
   });
 

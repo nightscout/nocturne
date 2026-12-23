@@ -77,7 +77,7 @@
 {/snippet}
 
 {#snippet overrideStart(span: DisplaySpan, x: number, y: number)}
-  {@render textStart(x, y, span.state)}
+  {@render textStart(x, y, span.state && ctx.labels.spanState(span.state))}
 {/snippet}
 
 {#snippet profileStart(span: DisplaySpan, x: number, y: number)}

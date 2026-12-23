@@ -1,7 +1,18 @@
 import { render } from "vitest-browser-svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
 import NoiseClusterStrips from "./NoiseClusterStrips.svelte";
+import NoiseDayChart from "./NoiseDayChart.svelte";
 import type { DayBucket } from "./buckets";
+
+const tenant = vi.hoisted(() => ({ thresholds: null as ChartThresholds | null }));
+vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
+  tenantChartThresholds: () => ({
+    get current() {
+      return tenant.thresholds;
+    },
+  }),
+}));
 
 const day = (dateMs: number, readings: number[]): DayBucket => ({
   dateMs,
@@ -12,7 +23,33 @@ const day = (dateMs: number, readings: number[]): DayBucket => ({
   clusterCount: 0,
 });
 
+const referenceLines = (container: HTMLElement) =>
+  container.querySelectorAll('svg line[class*="stroke-muted-foreground/25"]').length;
+
 describe("NoiseClusterStrips", () => {
+  beforeEach(() => {
+    tenant.thresholds = null;
+  });
+
+  it.each([
+    ["strip", NoiseClusterStrips, { buckets: [day(1, [100, 150])] }],
+    ["day chart", NoiseDayChart, { bucket: day(1, [100, 150]), detailed: true }],
+  ] as const)(
+    "draws the low and high lines of the %s only once they are known",
+    async (_, component, props) => {
+      const unknown = await render(component as typeof NoiseDayChart, props as never);
+      await expect
+        .poll(() => unknown.container.querySelectorAll("svg path.fill-none").length)
+        .toBe(1);
+      expect(referenceLines(unknown.container)).toBe(0);
+      await unknown.unmount();
+
+      tenant.thresholds = resolveChartThresholds({ low: 80, high: 160 });
+      const known = await render(component as typeof NoiseDayChart, props as never);
+      await expect.poll(() => referenceLines(known.container)).toBe(2);
+    }
+  );
+
   it("draws every day against one ceiling, with no therapy state in the store", async () => {
     const { container } = await render(NoiseClusterStrips, {
       buckets: [day(1, [100, 150]), day(2, [100, 380])],

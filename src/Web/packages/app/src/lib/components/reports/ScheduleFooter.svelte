@@ -76,19 +76,21 @@
       )
     )
   );
+
+  function changeTitle(info: ScheduleChangeInfo): string {
+    const count = plural(info.changeCount ?? 0, [
+      "# change during this period",
+      "# changes during this period",
+    ]);
+    return info.lastChangedAt
+      ? `Changed ${formatNumericDate(new Date(info.lastChangedAt))} (${count})`
+      : `Changed on an unknown date (${count})`;
+  }
 </script>
 
 {#snippet changeIndicator(info: ScheduleChangeInfo | undefined)}
   {#if info?.changedDuringPeriod}
-    <span
-      class="inline-flex items-center text-muted-foreground ml-1"
-      title="Changed {info.lastChangedAt
-        ? formatNumericDate(new Date(info.lastChangedAt))
-        : 'during period'} ({plural(info.changeCount ?? 0, [
-        '# change during this period',
-        '# changes during this period',
-      ])})"
-    >
+    <span class="inline-flex items-center text-muted-foreground ml-1" title={changeTitle(info)}>
       <History class="w-3 h-3" />
     </span>
   {/if}

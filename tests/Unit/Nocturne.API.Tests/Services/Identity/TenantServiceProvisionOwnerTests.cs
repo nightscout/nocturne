@@ -4,6 +4,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -179,6 +180,64 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
                 "Google", "google-sub", "https://accounts.google.com/", "owner@gmail.com", SubjectId: null));
 
         result.SubjectId.Should().Be(linked);
+        await using var check = _db.CreateContext();
+        (await check.AuthAuditLog.AnyAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked))
+            .Should().BeFalse("the identity was linked before");
+    }
+
+    /// <remarks>Its row is locked after Public's, which the order allows whatever its id, since no one else can see it.</remarks>
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000001")]
+    [InlineData("ffffffff-ffff-ffff-ffff-ffffffffffff")]
+    public async Task A_new_owner_and_the_Public_subject_both_become_members_whichever_id_is_lower(string owner)
+    {
+        var publicSubject = await SeedPublicAsync();
+
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.test", Passkey(Guid.Parse(owner)), oidcIdentity: null);
+
+        (await MembersAsync(result.TenantId)).Should().BeEquivalentTo([Guid.Parse(owner), publicSubject]);
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000001")]
+    [InlineData("ffffffff-ffff-ffff-ffff-ffffffffffff")]
+    public async Task An_existing_owner_and_the_Public_subject_both_become_members_whichever_id_is_lower(string owner)
+    {
+        var publicSubject = await SeedPublicAsync();
+        await using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = Guid.Parse(owner), Name = "Existing", IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
+        var created = await Provisioner().CreateWithOwnerAsync("alpha", "Alpha", Guid.Parse(owner));
+
+        (await MembersAsync(created.Id)).Should().BeEquivalentTo([Guid.Parse(owner), publicSubject]);
+    }
+
+    private async Task<Guid> SeedPublicAsync()
+    {
+        await using var db = _db.CreateContext();
+        if (await db.Subjects.FirstOrDefaultAsync(s => s.IsSystemSubject && s.Name == PublicSubjectFilter.PublicSubjectName) is { } seeded)
+            return seeded.Id;
+
+        var subject = new SubjectEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Name = PublicSubjectFilter.PublicSubjectName,
+            IsActive = true,
+            IsSystemSubject = true,
+        };
+        db.Subjects.Add(subject);
+        await db.SaveChangesAsync();
+        return subject.Id;
+    }
+
+    private async Task<List<Guid>> MembersAsync(Guid tenant)
+    {
+        await using var db = _db.CreateContext(tenant);
+        return await db.TenantMembers.AsNoTracking().Where(m => m.TenantId == tenant).Select(m => m.SubjectId).ToListAsync();
     }
 
     [Fact]
@@ -241,6 +300,9 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
 
         (await LinkedProviderAsync(result.SubjectId)).Should().Be(served);
         await using var db = _db.CreateContext();
+        var row = await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked);
+        row.TargetSubjectId.Should().Be(result.SubjectId);
+        row.TenantId.Should().Be(result.TenantId);
         (await db.OidcProviders.CountAsync()).Should().Be(2);
     }
 

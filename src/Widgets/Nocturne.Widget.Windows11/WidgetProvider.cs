@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,8 +23,13 @@ namespace Nocturne.Widget.Windows11;
 public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 {
     private readonly Dictionary<string, WidgetInfo> _activeWidgets = new();
-    private readonly Dictionary<string, string> _templateCache = new();
+    private readonly ConcurrentDictionary<string, string> _templateCache = new();
     private readonly object _widgetLock = new();
+
+    // Held from the check of the link and the reading of the kept loop page to the end of the update, so that an
+    // older card cannot follow a newer one. Never taken on a thread the Widgets host calls on: the host may not
+    // finish an update before its own call returns. See UpdateWidget.
+    private readonly object _pushLock = new();
 
     private ICredentialStore? _credStore;
     private INocturneApiClient? _api;
@@ -258,6 +264,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         }
 
         EnsureLive();
+        RefreshLiveWidgets(fromKept: true);
         UpdateWidget(widgetId);
     }
 
@@ -305,9 +312,13 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         UpdateWidget(widgetId);
     }
 
-    private void UpdateWidget(string widgetId)
+    /// <summary>
+    /// Draws the widget on the thread pool. The stores can answer without a wait, so a draw started on the
+    /// caller's thread could reach <see cref="_pushLock"/> on it.
+    /// </summary>
+    private void UpdateWidget(string widgetId, bool fromKept = false)
     {
-        _ = UpdateWidgetAsync(widgetId);
+        _ = Task.Run(() => UpdateWidgetAsync(widgetId, fromKept));
     }
 
     /// <summary>
@@ -341,15 +352,18 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         }
 
         _live.ReadFinished += OnReadFinished;
+        _live.BasalEnded += OnBasalEnded;
     }
 
     /// <summary>
-    /// Redraws after a failed read too, so that the age on the cards grows. The glucose file is written only from
-    /// a new summary: its readers take its write as news.
+    /// Redraws after a failed read too, so that the age on the cards grows. The loop cards are also drawn from their
+    /// kept pages, so that a basal the new summary replaced does not stay until the loop request ends. The glucose
+    /// file is written only from a new summary: its readers take its write as news.
     /// </summary>
     private void OnReadFinished(SummaryRead read) =>
         _ = Task.Run(async () =>
         {
+            RefreshLiveWidgets(fromKept: true);
             RefreshLiveWidgets();
             if (read is { Succeeded: true, Latest: { } latest })
             {
@@ -357,27 +371,31 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             }
         });
 
+    private void OnBasalEnded() => _ = Task.Run(() => RefreshLiveWidgets(fromKept: true));
+
     /// <summary>
-    /// Pushes a fresh update to every active, connected widget (i.e. not mid-setup).
+    /// Pushes a fresh update to every active, connected widget (i.e. not mid-setup). With
+    /// <paramref name="fromKept"/>, only to the loop cards, from the page each of them shows and with no request.
     /// </summary>
-    private void RefreshLiveWidgets()
+    private void RefreshLiveWidgets(bool fromKept = false)
     {
         List<string> ids;
         lock (_widgetLock)
         {
             ids = _activeWidgets.Values
                 .Where(w => w.IsActive && w.CustomizationMode == CustomizationState.None)
+                .Where(w => !fromKept || w.DefinitionId == WidgetDefinitionIds.Loop)
                 .Select(w => w.WidgetId)
                 .ToList();
         }
 
         foreach (var id in ids)
         {
-            UpdateWidget(id);
+            UpdateWidget(id, fromKept);
         }
     }
 
-    private async Task UpdateWidgetAsync(string widgetId)
+    private async Task UpdateWidgetAsync(string widgetId, bool fromKept)
     {
         try
         {
@@ -393,6 +411,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
             string template;
             JsonObject dataNode;
+            LiveLink? link = null;
 
             switch (widgetInfo.CustomizationMode)
             {
@@ -445,12 +464,23 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                     break;
 
                 default:
+                    link = _live.Link;
                     var hasCredentials = await _credentialStore.HasCredentialsAsync();
 
                     if (!hasCredentials)
                     {
                         template = GetSetupTemplate();
                         dataNode = new JsonObject();
+                    }
+                    else if (link is null)
+                    {
+                        // Push could not tell that a sign-out came while this card was read.
+                        return;
+                    }
+                    else if (widgetInfo.DefinitionId == WidgetDefinitionIds.Loop)
+                    {
+                        await UpdateLoopWidgetAsync(widgetInfo, link, fromKept);
+                        return;
                     }
                     else if (await BuildAuthenticatedContentAsync(widgetInfo) is { } content)
                     {
@@ -463,18 +493,33 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                     break;
             }
 
-            var updateOptions = new WidgetUpdateRequestOptions(widgetId)
-            {
-                Template = template,
-                Data = dataNode.ToJsonString(),
-                CustomState = widgetInfo.CustomState ?? string.Empty,
-            };
-
-            WidgetManager.GetDefault().UpdateWidget(updateOptions);
+            Push(widgetInfo, link, () => (template, dataNode));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to update widget {WidgetId}", widgetId);
+        }
+    }
+
+    /// <summary>
+    /// Shows what <paramref name="build"/> returns, unless that is null or <paramref name="link"/> has ended. A
+    /// setup card has no link.
+    /// </summary>
+    private void Push(WidgetInfo widgetInfo, LiveLink? link, Func<(string Template, JsonObject Data)?> build)
+    {
+        lock (_pushLock)
+        {
+            if ((link is not null && link != _live.Link) || build() is not { } card)
+            {
+                return;
+            }
+
+            WidgetManager.GetDefault().UpdateWidget(new WidgetUpdateRequestOptions(widgetInfo.WidgetId)
+            {
+                Template = card.Template,
+                Data = card.Data.ToJsonString(),
+                CustomState = widgetInfo.CustomState ?? string.Empty,
+            });
         }
     }
 
@@ -813,17 +858,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var summaryAge = (long)snapshot.Age.TotalMilliseconds;
         var summaryStale = TimeAgoHelper.IsStaleMilliseconds(summaryAge);
 
-        // Active-alarm banner (suppressed while the alarm is silenced)
-        var alarm = summary.Alarm;
-        var hasAlarm = alarm is not null && !alarm.IsSilenced;
-        data["hasAlarm"] = hasAlarm;
-        data["alarmMessage"] = (hasAlarm, summaryStale) switch
-        {
-            (false, _) => "",
-            (true, false) => alarm!.Message,
-            (true, true) => $"{alarm!.Message} (Updated {TimeAgoHelper.FormatMilliseconds(summaryAge)})",
-        };
-        data["alarmColor"] = IsUrgentAlarm(alarm) ? "Attention" : "Warning";
+        var shown = snapshot.ShownAlarm;
+        data["hasAlarm"] = shown is not null;
+        data["alarmMessage"] = shown?.Text ?? "";
+        data["alarmColor"] = IsUrgentAlarm(shown?.Alarm) ? "Attention" : "Warning";
 
         // IOB, COB, and trend sparkline for Medium and Large
         if (size is "medium" or "large")
@@ -846,7 +884,8 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// <summary>
     /// Builds the Adaptive Card template and bound data for an authenticated widget, dispatching by
     /// widget type. Each focused widget pulls only the data it shows from its dedicated endpoint.
-    /// Null while the first summary read is running: the widget is updated when it finishes.
+    /// Null while the first summary read is running: the widget is updated when it finishes. The loop card has
+    /// its own path, <see cref="UpdateLoopWidgetAsync"/>.
     /// </summary>
     private async Task<(string Template, JsonObject Data)?> BuildAuthenticatedContentAsync(WidgetInfo widgetInfo)
     {
@@ -856,7 +895,6 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             WidgetDefinitionIds.Tir => await BuildTirContentAsync("TirTemplate.json"),
             WidgetDefinitionIds.TirStacked => await BuildTirContentAsync("TirStackedTemplate.json"),
             WidgetDefinitionIds.Ages => await BuildAgesContentAsync(),
-            WidgetDefinitionIds.Loop => await BuildLoopContentAsync(),
             // The glucose widget is one definition rendered at three sizes (also the safe default).
             WidgetDefinitionIds.Glucose => await BuildGlucoseContentAsync(widgetInfo.Size),
             _ => await BuildGlucoseContentAsync(widgetInfo.Size),
@@ -976,16 +1014,31 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         });
     }
 
-    private async Task<(string, JsonObject)> BuildLoopContentAsync()
+    /// <summary>
+    /// Draws a loop card, with <paramref name="fromKept"/> without a request. The card is built inside
+    /// <see cref="Push"/> from the page and the summary kept at that moment, so of two draws at the same time the
+    /// last one shown has the newest of both, whichever began first.
+    /// </summary>
+    private async Task UpdateLoopWidgetAsync(WidgetInfo widgetInfo, LiveLink link, bool fromKept)
     {
-        var page = await _apiClient.GetLoopStatusAsync();
-        if (page is null)
+        if (!fromKept)
         {
-            return ConnectionError();
+            await link.ReadLoopPageAsync(widgetInfo.WidgetId, _apiClient.GetLoopStatusAsync);
         }
 
-        var snapshot = page.Data?.FirstOrDefault();
         var settings = await _settingsStore.GetAsync();
+        Push(widgetInfo, link, () => BuildLoopContent(link.LoopPageOf(widgetInfo.WidgetId), settings.Unit, fromKept));
+    }
+
+    /// <summary>With no page the card shows the error of its request, or stays as it is when none was made.</summary>
+    private (string, JsonObject)? BuildLoopContent(LoopPage? page, GlucoseUnit unit, bool fromKept)
+    {
+        if (page is null)
+        {
+            return fromKept ? null : ConnectionError();
+        }
+
+        var snapshot = page.Cycle;
         var data = new JsonObject { ["hasLoop"] = snapshot is not null, ["refreshIcon"] = RefreshIcon.DataUri };
 
         if (snapshot is not null)
@@ -998,10 +1051,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             data["loopStatus"] = snapshot.Enacted ? "Looping" : "Open loop";
             data["loopColor"] = loopStale ? "Attention" : (snapshot.Enacted ? "Good" : "Warning");
             data["lastRun"] = TimeAgoHelper.FormatMilliseconds(ageMs);
-            data["tempBasal"] = snapshot.Enacted && snapshot.EnactedRate is { } r ? $"{r:0.##} U/hr" : "";
-            data["iob"] = snapshot.Iob is { } iob ? $"{iob:0.##} U" : "--";
-            data["eventualBg"] = snapshot.EventualBg is { } ev
-                ? GlucoseFormatHelper.FormatValue(ev, settings.Unit)
+            data["basal"] = BasalFormatHelper.FormatNow(_live.LastRead?.Latest);
+            data["iob"] = !page.IsStale && snapshot.Iob is { } iob ? $"{iob:0.##} U" : "--";
+            data["eventualBg"] = !page.IsStale && snapshot.EventualBg is { } ev
+                ? GlucoseFormatHelper.FormatValue(ev, unit)
                 : "--";
         }
 

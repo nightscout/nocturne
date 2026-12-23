@@ -2,6 +2,7 @@
   import { Tooltip, getChartContext } from "layerchart";
   import { cn } from "@nocturne/ui/utils";
   import { profileSpanName } from "./view/profile-activation.js";
+  import { GLUCOSE_NEUTRAL_COLOR } from "./colors.js";
   import { BasalDeliveryOrigin, ChartSpanKind } from "./enums.js";
   import {
     formatCarbDisplay,
@@ -115,7 +116,7 @@
         <Tooltip.Item
           label={labels.glucose}
           value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
-          color="var(--glucose-in-range)"
+          color={ctx.view.thresholds ? "var(--glucose-in-range)" : GLUCOSE_NEUTRAL_COLOR}
           class="text-popover-foreground font-bold"
         />
       {/if}
@@ -161,7 +162,7 @@
       {/if}
       {#if showDeviceEvents && nearbyDeviceEvent}
         <Tooltip.Item
-          label={nearbyDeviceEvent.eventType}
+          label={nearbyDeviceEvent.eventType && labels.deviceEvent(nearbyDeviceEvent.eventType)}
           value={nearbyDeviceEvent.notes || ""}
           color={nearbyDeviceEvent.color}
           class="font-medium"
@@ -263,7 +264,7 @@
       {#if showPumpModes && activePumpMode}
         <Tooltip.Item
           label={labels.pumpMode}
-          value={activePumpMode.state}
+          value={activePumpMode.state && labels.spanState(activePumpMode.state)}
           color={activePumpMode.color}
           class="font-medium"
         />
@@ -282,7 +283,7 @@
       {#if showOverrideSpans && activeOverride}
         <Tooltip.Item
           label={labels.override}
-          value={activeOverride.state}
+          value={activeOverride.state && labels.spanState(activeOverride.state)}
           color={activeOverride.color}
           class="font-medium"
         />
@@ -297,8 +298,12 @@
       {#if showActivitySpans}
         {#each activeActivities as activity (activity.id)}
           <Tooltip.Item
-            label={activity.kind === ChartSpanKind.Sleep ? labels.sleep : (activity.category ?? "")}
-            value={activity.state}
+            label={
+              activity.kind === ChartSpanKind.Sleep
+                ? labels.sleep
+                : activity.category && labels.spanCategory(activity.category)
+            }
+            value={activity.state && labels.spanState(activity.state)}
             color={activity.color}
             class="font-medium"
           />
@@ -306,7 +311,7 @@
       {/if}
       {#if showAlarms && nearbySystemEvent}
         <Tooltip.Item
-          label={nearbySystemEvent.eventType}
+          label={nearbySystemEvent.eventType && labels.systemEvent(nearbySystemEvent.eventType)}
           value={nearbySystemEvent.description || nearbySystemEvent.code || ""}
           color={nearbySystemEvent.color}
           class="font-medium"

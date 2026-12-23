@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
 import { goto } from "$app/navigation";
+import { page as pageState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import {
   InAppNotificationType,
@@ -109,6 +110,15 @@ describe("SidebarNotifications", () => {
     expect(page.getByText("No active notifications").elements()).toHaveLength(0);
   });
 
+  it("says that the notifications it lists may not be all when their read failed", async () => {
+    await render(Harness, { notifications: [changeSite], failed: true });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    await expect.element(page.getByText("Could not load all data.")).toBeVisible();
+  });
+
   it("shows the empty state when the notifications loaded with none", async () => {
     await render(Harness, { notifications: [] });
 
@@ -121,6 +131,10 @@ describe("SidebarNotifications", () => {
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+    onTestFinished(() => {
+      pageState.data = {};
+    });
     await render(Harness, {
       notifications: [
         {

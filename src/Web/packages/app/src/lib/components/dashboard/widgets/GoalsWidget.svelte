@@ -150,7 +150,7 @@
     <div
       class="flex flex-col gap-3"
       role="region"
-      aria-roledescription="carousel"
+      aria-roledescription={/* @wc-include */ "carousel"}
       aria-label="Goals"
       {onkeydown}
       data-testid="goals-widget"
@@ -160,7 +160,7 @@
         id="goals-widget-slide"
         class="touch-pan-y"
         role="group"
-        aria-roledescription="slide"
+        aria-roledescription={/* @wc-include */ "slide"}
         aria-label="{formatNumber(index + 1)} of {formatNumber(goals.length)}"
         aria-live="polite"
         {onpointerdown}

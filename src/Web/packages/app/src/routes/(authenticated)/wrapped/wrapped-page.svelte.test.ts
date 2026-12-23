@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
+import { restingStyle } from "#lib/test-stubs/resting-style.js";
 import { page as pageState } from "$app/state";
 import {
   WrappedArchetype,
@@ -128,9 +129,9 @@ function luminance([r, g, b]: readonly number[]): number {
   return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
 }
 
-/** The WCAG contrast of an element's words on its own background, which must be opaque. */
-function ownContrast(el: Element): number {
-  const style = getComputedStyle(el);
+/** The WCAG contrast of a control's words on its own background, which must be opaque, at rest. */
+async function ownContrast(el: Element): Promise<number> {
+  const style = await restingStyle(el);
   const back = painted(style.backgroundColor);
   expect(back[3], "an opaque background").toBe(255);
   const [a, b] = [luminance(painted(style.color)), luminance(back)].sort((x, y) => y - x);
@@ -280,7 +281,7 @@ describe("wrapped page", () => {
         expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 
         for (const button of [page.getByRole("button", { name: "Share your card" }), year]) {
-          expect(ownContrast(button.element())).toBeGreaterThanOrEqual(4.5);
+          expect(await ownContrast(button.element())).toBeGreaterThanOrEqual(4.5);
         }
       } finally {
         await page.viewport(414, 896);

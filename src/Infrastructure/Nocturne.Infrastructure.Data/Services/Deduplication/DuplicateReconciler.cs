@@ -282,8 +282,9 @@ public sealed class DuplicateReconciler(
     /// are read, since the canonical ids passed there are no more than that, and again by the record
     /// ids <see cref="MergePrimariesAsync"/> reads info for, which with members are more than the
     /// primaries. The setting lasts the transaction, so whichever call is first to reach
-    /// <see cref="ArrayFilterPlans.HashedArrayLength"/> covers the rest. A reconcile batch and the state
-    /// span repair pass lists bounded by a run of candidates or by a day of spans, and are not planned.
+    /// <see cref="ArrayFilterPlans.HashedArrayLength"/> covers the rest. A reconcile batch is sized by its
+    /// candidates, which are as many as its links. The state span repair passes lists bounded by a day of
+    /// spans, and is not planned.
     /// </remarks>
     internal async Task<int> MergeAllAsync(RecordType recordType, CancellationToken ct)
     {
@@ -325,6 +326,7 @@ public sealed class DuplicateReconciler(
         // query to a slice of runs of candidates plus the window either side. This keeps the
         // candidate path bounded by the primaries in the slices around the candidates rather than
         // by all primaries.
+        await db.PlanForEachArrayAsync(candidateCanonicalIds.Count, ct);
         var candidatePrimaries = await PrimariesOf(db, recordTypeStr, candidateCanonicalIds).ToListAsync(ct);
 
         if (candidatePrimaries.Count == 0)
@@ -1106,6 +1108,7 @@ public sealed class DuplicateReconciler(
             .Select(lr => new ReconcileCursor(lr.SysCreatedAt, lr.Id))
             .ToListAsync(ct);
 
+        await db.PlanForEachArrayAsync(page.Count, ct);
         var deleted = page.Count > 0
             ? await SingletonsAmong(db, page.Select(p => p.Id)).ExecuteDeleteAsync(ct)
             : 0;

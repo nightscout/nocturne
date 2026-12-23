@@ -48,6 +48,18 @@ describe("AddressComposer", () => {
     await expect.element(page.getByText("Checking the address...")).toBeVisible();
   });
 
+  it("sizes an empty field to its placeholder", async () => {
+    await render(AddressComposer, {
+      props: { value: "", baseDomain: "example.org", availability: { state: "empty" } },
+    });
+
+    const field = page.getByRole("textbox");
+    await expect.element(field).toBeVisible();
+    const input = field.element() as HTMLInputElement;
+    expect(input.placeholder).not.toBe("");
+    expect(input.closest("[data-value]")?.getAttribute("data-value")).toBe(input.placeholder);
+  });
+
   it("names the server address so it is not used by mistake", async () => {
     await render(AddressComposer, {
       props: { value: "", baseDomain: "example.org", availability: { state: "empty" } },

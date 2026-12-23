@@ -134,7 +134,7 @@
   function evidenceText(e: DeviceEvidence): string {
     const detail =
       e.source === DeviceEvidenceSource.AlgorithmStatus
-        ? (labelFor(aidAlgorithmLabels, e.detail) ?? e.detail)
+        ? (labelFor(aidAlgorithmLabels(), e.detail) ?? e.detail)
         : e.detail;
     return `${evidenceLabels[e.source!]}: ${detail}`;
   }
@@ -299,7 +299,7 @@
                   onValueChange={(v) => (algorithmPick = v)}
                 >
                   <Select.Trigger id="aid-app">
-                    {labelFor(aidAlgorithmLabels, algorithmValue) ?? "Not set"}
+                    {labelFor(aidAlgorithmLabels(), algorithmValue) ?? "Not set"}
                   </Select.Trigger>
                   <Select.Content>
                     {#each algorithmOptions as algorithm (algorithm)}
@@ -308,7 +308,7 @@
                         label={
                           algorithm === AidAlgorithm.None
                             ? "None (manual mode)"
-                            : aidAlgorithmLabels[algorithm]
+                            : aidAlgorithmLabels()[algorithm]
                         }
                       />
                     {/each}

@@ -68,6 +68,20 @@ public static class SourceFilter
             _ => throw new ArgumentOutOfRangeException(nameof(selector), selector, null),
         };
 
+    /// <summary>The rows <paramref name="selector"/> names, by <see cref="For{TEntity}(string)"/> or <see cref="WrittenBy{TEntity}"/>.</summary>
+    public static Expression<Func<TEntity, bool>> Named<TEntity>(RecordSelector selector)
+        where TEntity : ISourcedEntity, IWriterStamped
+        => For<TEntity>(selector, For<TEntity>);
+
+    /// <summary>The rows <see cref="Named{TEntity}"/> leaves out.</summary>
+    public static Expression<Func<TEntity, bool>> NotNamed<TEntity>(RecordSelector selector)
+        where TEntity : ISourcedEntity, IWriterStamped
+        => Not(Named<TEntity>(selector));
+
+    /// <summary>The rows <paramref name="predicate"/> leaves out.</summary>
+    public static Expression<Func<TEntity, bool>> Not<TEntity>(Expression<Func<TEntity, bool>> predicate)
+        => Expression.Lambda<Func<TEntity, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
+
     /// <summary>
     /// The rows of <paramref name="rows"/> that <paramref name="selector"/> names: a source's as the
     /// union of its <paramref name="sourceParts"/>, so each part is read off its own index as a read of

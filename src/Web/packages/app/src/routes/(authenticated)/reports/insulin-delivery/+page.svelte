@@ -160,7 +160,12 @@
 
     <FigureStrip
       figures={[
-        { label: "Avg TDD", value: (insulinStats.tdd ?? 0).toFixed(1), unit: "units/day" },
+        {
+          label: "Avg TDD",
+          value: (insulinStats.tdd ?? 0).toFixed(1),
+          // @wc-include
+          unit: "units/day",
+        },
         {
           label: "Basal",
           value: percentFigure(insulinStats.basalPercent ?? 0, 0),
@@ -170,11 +175,13 @@
           label: "Bolus",
           value: percentFigure(insulinStats.bolusPercent ?? 0, 0),
           note: `${(insulinStats.totalBolus ?? 0).toFixed(1)}U total`,
+          // @wc-include
           detail: `manual ${(insulinStats.manualBolus ?? 0).toFixed(1)} U / automatic ${(insulinStats.automaticBolus ?? 0).toFixed(1)} U`,
         },
         {
           label: "Boluses/Day",
           value: (insulinStats.bolusesPerDay ?? 0).toFixed(1),
+          // @wc-include
           note: `avg ${(insulinStats.avgBolus ?? 0).toFixed(1)}U each`,
         },
         {

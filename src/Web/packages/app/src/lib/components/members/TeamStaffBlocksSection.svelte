@@ -75,8 +75,12 @@
               <div class="min-w-0 space-y-1">
                 <p class="truncate text-sm font-medium">{name}</p>
                 <p class="text-xs text-muted-foreground">
-                  Stopped by {block.blockedByName ?? "a deleted member"} ·
-                  {formatMediumDateTime(block.blockedAt)}
+                  {#if block.blockedByName}
+                    Stopped by {block.blockedByName}
+                  {:else}
+                    Stopped by a deleted member
+                  {/if}
+                  · {formatMediumDateTime(block.blockedAt)}
                 </p>
               </div>
               {#if canDecide}

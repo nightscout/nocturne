@@ -120,7 +120,7 @@
             <Textarea
               {...field}
               name="message"
-              placeholder="e.g. I'm Sarah's endocrinologist"
+              placeholder="For example, I am Sarah's endocrinologist"
               maxlength={500}
               rows={3}
               bind:value={message}

@@ -116,7 +116,8 @@ internal static class RelayPrimaryRepick
 
     /// <summary>
     /// The slice's one audit row, written for the job's system actor although system mutations write
-    /// none otherwise: the owner asked for the repick to be on record. Counts only, never a record.
+    /// none but a soft delete's summary: the owner asked for the repick to be on record. Counts only,
+    /// never a record.
     /// Uncancellable, so a slice that stops still records what it moved.
     /// </summary>
     private static async Task AuditAsync(NocturneDbContext db, IReadOnlyDictionary<RecordType, int> moved)

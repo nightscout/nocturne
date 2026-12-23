@@ -304,19 +304,22 @@ describe("TeamAccessCard refusals of a staff decision", () => {
     expect(onStale).toHaveBeenCalled();
   });
 
-  it("words a refusal of the staff setting", async () => {
-    mocks.setTeamStaffRule.mockRejectedValue(refusal(403, "team_staff_decision_not_owner"));
+  it.each([
+    [
+      403,
+      "team_staff_decision_not_owner",
+      "Only an owner of this site can decide which staff of a team can see this site.",
+    ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
+  ])("words a %i %s of the staff setting", async (status, code, sentence) => {
+    mocks.setTeamStaffRule.mockRejectedValue(refusal(status, code));
     await show();
 
     await page.getByRole("radio", { name: /I trust the whole team/ }).click();
     await page.getByRole("button", { name: "Change setting" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Change setting" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toMatchTextContent(
-        "Only an owner of this site can decide which staff of a team can see this site."
-      );
+    await expect.element(page.getByRole("alert")).toMatchTextContent(sentence);
   });
 });
 
@@ -351,6 +354,7 @@ describe("TeamAccessCard refusals of an edit", () => {
       "The access cannot last longer than your own access. Choose an earlier end date.",
     ],
     [400, "team_access_end_invalid", "The end date must be in the future. Choose a later date."],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("words a %i %s on the card and keeps the form open", async (status, code, sentence) => {
     mocks.editTeamAccess.mockRejectedValue(refusal(status, code));
     await show();

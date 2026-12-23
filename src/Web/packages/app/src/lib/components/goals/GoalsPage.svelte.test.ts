@@ -273,8 +273,8 @@ describe("the Goals page", () => {
       .element(page.getByTestId("goal-trajectory-card"))
       .toMatchTextContent("Last 14 days, each week");
     const record = page.getByTestId("goal-record");
-    await expect.element(record).toMatchTextContent("Reached at most 4%.");
-    await expect.element(record).toMatchTextContent("You set at most 4%.");
+    await expect.element(record).toMatchTextContent("Reached a goal: At most 4%.");
+    await expect.element(record).toMatchTextContent("You set a goal: At most 4%.");
     expect(asked.requests.at(-1)).toMatchObject({ goalId: TBR, field: "timeBelow", days: 14 });
   });
 
@@ -325,10 +325,10 @@ describe("the Goals page", () => {
     const entries = page.getByTestId("goal-record").getByRole("listitem");
     await expect
       .element(entries.first())
-      .toMatchTextContent("You agreed to at least 60% by Mar 1, 2027.");
+      .toMatchTextContent("You agreed to a goal: At least 60% by Mar 1, 2027.");
     await expect
       .element(entries.last())
-      .toMatchTextContent("Dr. Lena Ortiz proposed at least 60% by Mar 1, 2027.");
+      .toMatchTextContent("Dr. Lena Ortiz proposed a goal: At least 60% by Mar 1, 2027.");
   });
 
   it("shows the record of each goal the selected goal follows under its own, newest first", async () => {
@@ -370,11 +370,11 @@ describe("the Goals page", () => {
     await expect
       .poll(lines)
       .toEqual([
-        "You agreed to at least 60%.",
-        "Dr. Lena Ortiz proposed at least 60%.",
-        "You set a next step after at least 50%.",
-        "Reached at least 50%.",
-        "You set at least 50%.",
+        "You agreed to a goal: At least 60%.",
+        "Dr. Lena Ortiz proposed a goal: At least 60%.",
+        "You set a next step after a goal: At least 50%.",
+        "Reached a goal: At least 50%.",
+        "You set a goal: At least 50%.",
       ]);
   });
 
@@ -412,7 +412,7 @@ describe("the Goals page's proposals", () => {
     await expect
       .element(line)
       .toMatchTextContent(
-        `Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL. The goal is at most 30% by Apr 1, 2027, for the last 14 days. Proposed ${formatMediumDate("2026-11-27T09:00:00Z")}.`
+        `Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL. Goal: At most 30% by Apr 1, 2027, for the last 14 days. Proposed ${formatMediumDate("2026-11-27T09:00:00Z")}.`
       );
     const above = line.element().compareDocumentPosition(page.getByRole("tablist").element());
     expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -730,7 +730,7 @@ describe("the Goals page's trajectory", () => {
       .toMatchTextContent(
         "18 mg/dL above the goal. Up less than 1 mg/dL from the previous 14 days."
       );
-    await expect.element(page.getByTestId("goal-record")).toMatchTextContent("at most 153 mg/dL.");
+    await expect.element(page.getByTestId("goal-record")).toMatchTextContent("At most 153 mg/dL.");
     await page.getByRole("button", { name: "Past goals (1)" }).click();
     await expect.element(page.getByTestId("past-goals")).toMatchTextContent("At most 153 mg/dL.");
     expect(page.getByTestId("goals-page").element().textContent).not.toContain("153.1");

@@ -35,6 +35,23 @@ describe("SiteChangeImpactChart x axis", () => {
   });
 });
 
+describe("SiteChangeImpactChart without enough site changes", () => {
+  const none: SiteChangeImpactAnalysis = { hasSufficientData: false, siteChangeCount: 0 };
+
+  it("says how many it found", async () => {
+    await render(Harness, { props: { analysis: none, width: 480 } });
+
+    await expect.element(page.getByText(/Currently found: 0/)).toBeVisible();
+  });
+
+  it("does not report a count to a reader whose access leaves them out", async () => {
+    await render(Harness, { props: { analysis: none, width: 480, canReadSiteChanges: false } });
+
+    await expect.element(page.getByText("Site changes hidden")).toBeVisible();
+    expect(page.getByText(/Currently found/).query()).toBeNull();
+  });
+});
+
 describe("SiteChangeImpactChart glucose axis", () => {
   afterEach(() => {
     glucoseUnits.current = "mg/dl";

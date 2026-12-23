@@ -11,6 +11,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -78,11 +79,16 @@ public class GuestLinkController : ControllerBase
                 request.Label,
                 baseUrl,
                 ceiling.Scopes,
+                HttpContext.MemberCaller(),
                 request.Scopes,
                 limitTo24Hours: ceiling.HistoryClamped,
                 ct: ct);
 
             return Ok(result);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.SharingGuest, () => CreateGuestLink(request, ct));
         }
         catch (MemberAccessChangedException)
         {

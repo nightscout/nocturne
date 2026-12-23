@@ -32,7 +32,7 @@
   import StripKey, { type StripKeyItem } from "./StripKey.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { hourOfSlot } from "./loop-health-view";
-  import { atMinute } from "./daily-profile-view";
+  import { atMinute, twoPlaces } from "./daily-profile-view";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
   import {
     breakdownLines,
@@ -40,7 +40,6 @@
     countAxisEnd,
     countTick,
     countText,
-    perWeekText,
     eventName,
     exerciseSessionsText,
     hourBars,
@@ -214,7 +213,13 @@
                 <p class="text-sm tabular-nums">
                   <span class="font-medium">
                     {plural(event.count ?? 0, ["# time", "# times"])}
-                  </span><span class="text-muted-foreground">, {perWeekText(event)}</span>
+                  </span><span class="text-muted-foreground">
+                    {#if event.perWeek == null}
+                      , no rate for each week
+                    {:else}
+                      , {twoPlaces(event.perWeek)} each week
+                    {/if}
+                  </span>
                 </p>
               </div>
               {@render comparedLine(event)}

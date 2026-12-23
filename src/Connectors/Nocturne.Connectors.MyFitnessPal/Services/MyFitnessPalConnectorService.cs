@@ -118,7 +118,14 @@ public class MyFitnessPalConnectorService
 
         var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, cancellationToken);
 
-        var foodEntryImports = _mapper.Map(read.Entries, clock, from, to, mealNames);
+        var withoutCarbs = new List<string>();
+        var foodEntryImports = _mapper.Map(read.Entries, clock, from, to, mealNames, withoutCarbs);
+        if (withoutCarbs.Count > 0)
+        {
+            result.ItemsUnreadable += withoutCarbs.Count;
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
+        }
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,

@@ -5,8 +5,10 @@
   import {
     displayedGlucose,
     keepSummaryFresh,
+    keptSummary,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
   import { authInterceptorState } from "#lib/api/auth-interceptor.js";
@@ -34,6 +36,7 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
+  import ServedAtGuard from "#lib/components/layout/ServedAtGuard.svelte";
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
@@ -83,12 +86,29 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  // svelte-ignore state_referenced_locally
+  if (data.canViewRealtimeData) {
+    realtimeStore.firstReading ??= page.data.firstReading ?? null;
+    realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+  }
+  if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally
   if (browser && data.canViewRealtimeData) realtimeStore.initialize();
-  // The server refuses the summary to a public share, so asking again would only repeat the refusal.
-  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && !data.isShareHost);
+  // The server refuses the summary to a share with none of these, so asking would only repeat the refusal.
+  const shareSummaryScopes = ["glucose.read", "treatments.read", "devices.read"];
+  const summaryServed = $derived(
+    !data.isShareHost ||
+      shareSummaryScopes.some((scope) => satisfiesScope(data.effectivePermissions, scope))
+  );
+  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && summaryServed);
+  // The document's summary is judged by this device's clock, which only a new document confirms, and
+  // it must not return once the page has had its own.
+  $effect(() => {
+    if (keptSummary() || !data.canViewRealtimeData || !isNewDocument(page.data.servedAt))
+      realtimeStore.firstSummary = null;
+  });
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(
@@ -257,6 +277,7 @@
   });
 </script>
 
+<ServedAtGuard servedAt={page.data.servedAt} />
 <InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider

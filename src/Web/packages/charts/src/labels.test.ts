@@ -20,6 +20,10 @@ function labels(): ChartLabels {
     alarms: (count) => (count === 1 ? "1 Alarm" : `${count} Alarme`),
     scheduledTrackers: (count) => `${count} Tracker`,
     mealPeriod: (period) => `Mahlzeit ${period}`,
+    deviceEvent: (type) => `Gerät ${type}`,
+    systemEvent: (type) => `System ${type}`,
+    spanCategory: (category) => `Aktivität ${category}`,
+    spanState: (state) => `Zustand ${state}`,
   } as ChartLabels;
 }
 
@@ -39,5 +43,16 @@ describe("chart labels as data", () => {
     expect(copy.alarms(1)).toBe("1 Alarm");
     expect(copy.alarms(3)).toBe("3 Alarme");
     expect(copy.mealPeriod("Lunch")).toBe("Mahlzeit Lunch");
+    expect(copy.deviceEvent("PodChange")).toBe("Gerät PodChange");
+    expect(copy.systemEvent("Info")).toBe("System Info");
+    expect(copy.spanCategory("Travel")).toBe("Aktivität Travel");
+    expect(copy.spanState("EaseOff")).toBe("Zustand EaseOff");
+    expect(copy.spanState("Nap")).toBe("Zustand Nap");
+  });
+
+  it("keep a span state that is its source's own words", () => {
+    const copy = deserializeChartLabels(serializeChartLabels(labels()));
+
+    expect(copy.spanState("Exercise (Timed)")).toBe("Exercise (Timed)");
   });
 });

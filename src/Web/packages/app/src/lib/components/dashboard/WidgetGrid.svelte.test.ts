@@ -14,12 +14,12 @@ const { store } = vi.hoisted(() => {
       connectionPresentation: "pending",
       connectionError: null,
       connectionStats: { messageCount: 0 },
-      timeSinceUpdate: "",
       entries: [],
       carbIntakes: [],
       trackerInstances: [],
       trackerDefinitions: [],
       readFailed: () => false,
+      lacksRowsSince: () => false,
     },
   };
 });
@@ -41,6 +41,9 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 
 import WidgetGrid from "./WidgetGrid.svelte";
 
+/** Imported with the grid, so they show no placeholder while a component loads. */
+const WITH_THE_GRID: TopWidgetId[] = [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd];
+
 const cellHeights = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>("[data-slot=card] section")].map(
     (cell) => cell.getBoundingClientRect().height
@@ -59,7 +62,8 @@ describe("WidgetGrid", () => {
         await page.viewport(width, 900);
         // render() mounts before its first await, by which time the components may have loaded.
         const rendering = render(WidgetGrid, { widgets });
-        expect(page.getByText("Loading").elements()).toHaveLength(widgets.length);
+        const loaded = widgets.filter((id) => !WITH_THE_GRID.includes(id));
+        expect(page.getByText("Loading").elements()).toHaveLength(loaded.length);
         const placeholderHeights = cellHeights(document.body);
         const { container, unmount } = await rendering;
 

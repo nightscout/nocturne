@@ -163,7 +163,11 @@
               size="touch-sm"
               class="shrink-0 self-start @md:self-center"
               data-revoke
-              aria-label={`Revoke the link ${row.link.label ?? "with no label"}`}
+              aria-label={
+                row.link.label
+                  ? `Revoke the link ${row.link.label}`
+                  : "Revoke the link with no label"
+              }
               disabled={revokingId !== null}
               onclick={() => (sharedStill(row) ? (confirming = row) : revoke(row))}
             >
@@ -195,13 +199,16 @@
 >
   {#snippet description()}
     {@const left = confirming ? usesLeft(confirming) : null}
-    {#if left === null}
-      Revoke the link {confirming?.link.label ?? "with no label"}? No one else can use it. People
-      who already used it keep their place.
+    {#if confirming?.link.label}
+      Revoke the link {confirming.link.label}?
     {:else}
-      Revoke the link {confirming?.link.label ?? "with no label"}?
-      {plural(left, ["# more person can use it.", "# more people can use it."])} People who already
-      used it keep their place.
+      Revoke the link with no label?
     {/if}
+    {#if left === null}
+      No one else can use it.
+    {:else}
+      {plural(left, ["# more person can use it.", "# more people can use it."])}
+    {/if}
+    People who already used it keep their place.
   {/snippet}
 </ConfirmDialog>

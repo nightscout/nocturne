@@ -44,6 +44,8 @@
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
   interface Props {
+    /** The connector the form is for, so its fields can use the words that only it needs. */
+    connectorId?: string;
     schema: JsonSchema;
     /**
      * The form takes the configuration it mounts with as the saved one, so mount it once that has
@@ -89,6 +91,7 @@
   }
 
   let {
+    connectorId,
     schema,
     configuration = $bindable(),
     secrets = $bindable({}),
@@ -455,7 +458,7 @@
 {/snippet}
 
 {#snippet secretField(name: string)}
-  {@const secretMeta = getPropertyMeta(name)}
+  {@const secretMeta = getPropertyMeta(name, connectorId)}
   {@const propSchema = schema.properties[name]}
   <div class="space-y-2" data-connector-field={name}>
     <Label>
@@ -507,7 +510,7 @@
 {/snippet}
 
 {#snippet addressField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
+  {@const meta = getPropertyMeta(propName, connectorId)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
   {@const unread = isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
@@ -582,7 +585,7 @@
 {/snippet}
 
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
+  {@const meta = getPropertyMeta(propName, connectorId)}
   <div class="space-y-2" data-connector-field={propName}>
     {#if isAddress(propSchema)}
       {@render addressField(propName, propSchema)}
@@ -603,7 +606,7 @@
           {#if lacksNeededSecret(propName, propSchema)}
             <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
               Write-back needs an API secret. Enter one in the
-              {getPropertyMeta(propSchema["x-needsSecret"] ?? "").label} field.
+              {getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label} field.
             </p>
           {/if}
         </div>

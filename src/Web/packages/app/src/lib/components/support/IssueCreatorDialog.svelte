@@ -516,7 +516,7 @@
                   <Input
                     id="issue-cgm"
                     bind:value={cgmSource}
-                    placeholder="e.g., Dexcom G7, Libre 3..."
+                    placeholder="For example, Dexcom G7, Libre 3"
                   />
                 </div>
                 <div class="space-y-2">
@@ -524,7 +524,7 @@
                   <Input
                     id="issue-timerange"
                     bind:value={timeRange}
-                    placeholder="e.g., Last 24 hours, April 25..."
+                    placeholder="For example, last 24 hours, April 25"
                   />
                 </div>
               </div>

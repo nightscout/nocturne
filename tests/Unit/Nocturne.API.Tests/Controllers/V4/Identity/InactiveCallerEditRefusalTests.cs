@@ -59,6 +59,7 @@ public sealed class InactiveCallerEditRefusalTests
 
         IActionResult[] results =
         [
+            await controller.UpdateMember(id, new UpdateMemberRequest { ClearAccessEnd = true }, cache, TimeProvider.System, default),
             await controller.SetMemberRoles(id, new SetMemberRolesRequest([Guid.CreateVersion7()]), cache, default),
             await controller.SetMemberPermissions(id, new SetMemberPermissionsRequest([Scope.FullAccess]), cache, default),
             await controller.SetMemberLimitTo24Hours(id, new SetMemberLimitTo24HoursRequest(false), cache, default),

@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { GLUCOSE_NEUTRAL_COLOR } from "@nocturne/charts/core";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { flushIdle, resetIdle } from "#lib/test-stubs/when-idle.js";
 import { chartLineColorMode } from "#lib/stores/appearance-store.svelte.js";
@@ -224,6 +225,21 @@ describe("AppSidebar", () => {
     await expect.element(page.getByRole("link", { name: "Wrapped New" })).not.toBeInTheDocument();
   });
 
+  it("renders a group's items once it is opened, and keeps them when it closes", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(Harness, { user: MEMBER });
+    await expect.element(group("Reports")).toBeVisible();
+    const items = () => document.querySelectorAll('[data-slot="sidebar-menu-sub-item"]').length;
+    expect(items()).toBe(0);
+
+    await group("Reports").click();
+    await expect.poll(items).toBeGreaterThan(0);
+    const opened = items();
+
+    await group("Reports").click();
+    expect(items()).toBe(opened);
+  });
+
   it("reads the Do not disturb state the first time the alerts group opens", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
@@ -300,17 +316,15 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("draws the glucose sparkline in the viewer's line colour mode, with no therapy state in the store", async () => {
+  it("draws the glucose sparkline in one neutral colour, with no therapy state in the store", async () => {
     chartLineColorMode.current = "threshold";
     try {
       const { container } = await render(Harness, {});
 
-      await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
-          stop.getAttribute("stop-color")
-        );
-        expect(stopColors).toContain("var(--glucose-in-range)");
-      });
+      await vi.waitFor(() =>
+        expect(container.querySelector(`path[stroke="${GLUCOSE_NEUTRAL_COLOR}"]`)).not.toBeNull()
+      );
+      expect(container.querySelectorAll("linearGradient")).toHaveLength(0);
     } finally {
       chartLineColorMode.current = "continuous";
     }

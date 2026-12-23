@@ -229,7 +229,7 @@
           <Input
             id="invite-label"
             type="text"
-            placeholder="e.g. Mom, Endocrinologist"
+            placeholder="For example, Mom, Endocrinologist"
             bind:value={inviteLabel}
           />
         </div>

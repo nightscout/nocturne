@@ -26,6 +26,7 @@ public class AccessRequestService(
         DateTime? accessEndsAt,
         IReadOnlyCollection<string> granterScopes,
         Guid? decidedBySubjectId,
+        CallerStanding? caller,
         CancellationToken ct = default)
     {
         var subject = await subjects.GetAsync(subjectId, ct);
@@ -90,6 +91,7 @@ public class AccessRequestService(
                             token);
                     }
                 },
+                caller,
                 ct));
         }
         catch (RefusedCommitException<ApproveAccessRequestOutcome> refused)

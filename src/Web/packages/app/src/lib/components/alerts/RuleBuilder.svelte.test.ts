@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import RuleBuilder from "./RuleBuilder.svelte";
 import { defaultPayload, ensureCompositeRoot, type ConditionNode, type RulePurpose } from "./types";
 import { addLeaf } from "./ruleTree";
@@ -21,6 +22,12 @@ vi.mock("#lib/api/predictions.remote.js", async () => {
         missingSetting: forecast.missingSetting,
       })),
   };
+});
+
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const profileInUse = { name: "Default", isExternallyManaged: false };
+  return { getActivationStatus: () => remoteQuery(() => ({ profileInUse })) };
 });
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
@@ -104,7 +111,11 @@ describe("RuleBuilder clear margin", () => {
 });
 
 describe("RuleBuilder with the forecast off", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
   afterEach(() => {
+    pageState.data = {};
     forecast.missingSetting = null;
     forecast.use = "none";
     forecast.asked = [];

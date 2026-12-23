@@ -22,6 +22,8 @@
     options?: AlertRuleSettingOptionsResponse;
     /** Why a save was refused over the interval, until the interval changes. */
     intervalRefusal?: string;
+    /** Whether the reader can change the rule. */
+    canEdit: boolean;
   }
 
   let {
@@ -29,6 +31,7 @@
     channels = $bindable(),
     options,
     intervalRefusal,
+    canEdit,
   }: Props = $props();
 
   const DEFAULT_INTERVAL_MINUTES = 15;
@@ -347,7 +350,10 @@
         </ul>
         {#if channels.length > 0 && firstAlertChannels === 0}
           <p class="text-xs text-destructive" data-testid="alert-repeat-no-first-alert">
-            The first alert goes to no channel. Set one channel to level 0.
+            The first alert goes to no channel.
+            {#if canEdit}
+              Set one channel to level 0.
+            {/if}
           </p>
         {:else if firstAlertFallsBack}
           <p class="text-xs text-status-warning" data-testid="alert-repeat-first-alert-falls-back">

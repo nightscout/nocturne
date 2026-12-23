@@ -140,6 +140,19 @@ describe("RolesSection", () => {
       .toMatchTextContent("A role with this name already exists. Use a different name.");
   });
 
+  it("keeps the typed name when a team that has the role changed at the same time", async () => {
+    updateImpl = async () => error(409, "English detail", { code: "team_changed_meanwhile" });
+
+    await openEditAndRename("Night");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByRole("alert"))
+      .toMatchTextContent("A team that has this role changed at the same time. Try again.");
+    await expect.element(dialog.getByLabelText("Name")).toHaveValue("Night");
+  });
+
   it("does not carry a refused create's message into the next create", async () => {
     createImpl = async () => error(400, REFUSAL);
 

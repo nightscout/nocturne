@@ -330,9 +330,43 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
   };
 }
 
-function propertyMetaFor(key: string): PropertyMeta | undefined {
+/** Words that replace the shared ones on one connector's form, by lowercase connector id. */
+function connectorPropertyLabels(
+  connectorId: string
+): Partial<Record<ConnectorPropertyKeyName, Partial<PropertyLabels>>> {
+  switch (connectorId.toLowerCase()) {
+    case "eversense":
+      return {
+        Username: {
+          description:
+            "Enter the email address of an Eversense NOW account that follows the person who wears the sensor. Eversense NOW is the app that family and friends use to see the readings. Nocturne does not read data from Eversense DMS, the Eversense reports website.",
+        },
+        PatientUsername: {
+          label: "Patient username (optional)",
+          description:
+            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the email address of the person whose data you want.",
+        },
+        Server: {
+          description:
+            "The country of the Eversense account: the United States, or any other country",
+          optionLabels: {
+            US: "United States (US)",
+            OUS: "Outside the United States (OUS)",
+          },
+        },
+      };
+    default:
+      return {};
+  }
+}
+
+function propertyMetaFor(key: string, connectorId: string | undefined): PropertyMeta | undefined {
   if (!isConnectorPropertyKey(key)) return undefined;
-  return { ...propertyLabels()[key], ...connectorPropertyMeta[key] };
+  return {
+    ...propertyLabels()[key],
+    ...(connectorId ? connectorPropertyLabels(connectorId)[key] : undefined),
+    ...connectorPropertyMeta[key],
+  };
 }
 
 /**
@@ -351,10 +385,13 @@ export function formatPropertyName(name: string): string {
  * names) and camelCase (schema property keys).
  *
  * @param key The property key to look up
+ * @param connectorId The connector whose form shows the property, for words that only it uses
  * @returns PropertyMeta with label, description, and category
  */
-export function getPropertyMeta(key: string): PropertyMeta {
-  const meta = propertyMetaFor(key) ?? propertyMetaFor(key.charAt(0).toUpperCase() + key.slice(1));
+export function getPropertyMeta(key: string, connectorId?: string): PropertyMeta {
+  const meta =
+    propertyMetaFor(key, connectorId) ??
+    propertyMetaFor(key.charAt(0).toUpperCase() + key.slice(1), connectorId);
   if (meta) return meta;
 
   return {

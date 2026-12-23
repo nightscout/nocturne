@@ -1,5 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { formatLongDate, relativeAge } from "#lib/utils/formatting.js";
@@ -17,6 +19,7 @@
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
   import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
+  import type { ProfileManagerReader } from "#lib/utils/missing-therapy-setting.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
   import { plural } from "#lib/utils/plural.js";
@@ -24,9 +27,11 @@
   interface Props {
     notification: InAppNotificationDto;
     onAction?: (actionId: string) => void;
+    /** For the notice that a forecast is off; the browser extension has none to give. */
+    profileManager?: ProfileManagerReader;
   }
 
-  let { notification, onAction }: Props = $props();
+  let { notification, onAction, profileManager }: Props = $props();
 
   // Get button variant based on action variant string
   function getButtonVariant(
@@ -54,9 +59,10 @@
     notification.type === InAppNotificationType.AlertChannelNotSending
   );
   const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
+  const canOpenRule = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read"));
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
-      resolveNotificationLabel(notification.subtitle)
+      resolveNotificationLabel(notification.subtitle, page.data.effectivePermissions)
   );
   const forecastOffSetting = $derived.by(() => {
     const setting = notification.metadata?.["missingSetting"]?.toString();
@@ -222,7 +228,7 @@
     {:else if forecastOffSetting}
       <div class="text-xs mt-0.5 opacity-75">
         <p>This rule uses the glucose forecast.</p>
-        <ForecastOffNote setting={forecastOffSetting} />
+        <ForecastOffNote setting={forecastOffSetting} {profileManager} />
       </div>
     {:else if notification.subtitle}
       <p class="text-xs mt-0.5 opacity-75">
@@ -240,7 +246,7 @@
         Open the team
       </Button>
     {/if}
-    {#if channelNotice && noticeRuleId}
+    {#if channelNotice && noticeRuleId && canOpenRule}
       <Button
         variant="outline"
         size="sm"

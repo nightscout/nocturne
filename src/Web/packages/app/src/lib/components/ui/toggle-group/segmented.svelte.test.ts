@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
+import { restingStyle } from "#lib/test-stubs/resting-style.js";
 import SegmentedHarness from "./SegmentedHarness.test.svelte";
 
 function colorOf(className: string): string {
@@ -27,8 +28,8 @@ describe("a segmented toggle group", () => {
         const unselected = page.getByRole("radio", { name: "Review" });
         await expect.element(unselected).toHaveAttribute("aria-checked", "false");
 
-        expect(getComputedStyle(unselected.element()).color).toBe(colorOf(expected));
-        const selected = getComputedStyle(page.getByRole("radio", { name: "Now" }).element());
+        expect((await restingStyle(unselected.element())).color).toBe(colorOf(expected));
+        const selected = await restingStyle(page.getByRole("radio", { name: "Now" }).element());
         expect(Number(selected.fontWeight)).toBeGreaterThanOrEqual(600);
         expect(Number(getComputedStyle(unselected.element()).fontWeight)).toBeLessThan(600);
         expect(selected.boxShadow).toContain(colorOf("text-muted-foreground"));

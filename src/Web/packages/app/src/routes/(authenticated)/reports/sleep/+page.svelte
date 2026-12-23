@@ -183,6 +183,7 @@
     figures.push({
       label: "Nights tracked",
       value: `${s?.nightCount ?? 0} of ${s?.daysInRange ?? 0}`,
+      // @wc-include
       unit: "nights",
       note: nightsTrackedCaption,
     });
@@ -222,13 +223,14 @@
         label: "Dawn rise",
         value: bgDelta(s.meanDawnRiseMg, true),
         unit: bgLabel(),
-        note: withDelta("avg pre-wake change", dawnDelta),
+        note: withDelta(/* @wc-include */ "avg pre-wake change", dawnDelta),
       });
     }
     if (s?.meanTirPct != null) {
       figures.push({
         label: "Overnight lows",
         value: (s.totalHypoCount ?? 0).toString(),
+        // @wc-include
         unit: "lows",
         note: lowsCaption,
       });

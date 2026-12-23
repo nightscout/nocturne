@@ -1,6 +1,7 @@
 <script lang="ts" module>
   export interface MemberChanges {
-    access?: { roleIds: string[]; permissions: string[] };
+    roleIds?: string[];
+    permissions?: string[];
     limitTo24Hours?: boolean;
     /** The new end instant, or null to remove the end. */
     accessEndsAt?: string | null;
@@ -175,14 +176,16 @@
     })
   );
 
-  const isAccessDirty = $derived(
-    JSON.stringify([...editingRoleIds].sort()) !== JSON.stringify([...originalRoleIds].sort()) ||
-      JSON.stringify([...editingPermissions].sort()) !==
-        JSON.stringify([...originalPermissions].sort())
+  const areRolesDirty = $derived(
+    JSON.stringify([...editingRoleIds].sort()) !== JSON.stringify([...originalRoleIds].sort())
+  );
+  const arePermissionsDirty = $derived(
+    JSON.stringify([...editingPermissions].sort()) !==
+      JSON.stringify([...originalPermissions].sort())
   );
   const isLimitDirty = $derived(editingLimitTo24Hours !== originalLimitTo24Hours);
   const isEndDirty = $derived(editingEndDay !== originalEndDay);
-  const isDirty = $derived(isAccessDirty || isLimitDirty || isEndDirty);
+  const isDirty = $derived(areRolesDirty || arePermissionsDirty || isLimitDirty || isEndDirty);
 
   function isOwnerRole(roleId: string | undefined): boolean {
     return (
@@ -234,9 +237,8 @@
 
   function handleSave() {
     onSave({
-      access: isAccessDirty
-        ? { roleIds: editingRoleIds, permissions: editingPermissions }
-        : undefined,
+      roleIds: areRolesDirty ? editingRoleIds : undefined,
+      permissions: arePermissionsDirty ? editingPermissions : undefined,
       limitTo24Hours: isLimitDirty ? editingLimitTo24Hours : undefined,
       accessEndsAt: isEndDirty
         ? editingEndDay === ""
@@ -402,8 +404,11 @@
               </Button>
             {/snippet}
             {#snippet description()}
-              Remove {member.name ?? "this member"} from the tenant? They will lose access to all
-              tenant data.
+              {#if member.name}
+                Remove {member.name} from the tenant? They will lose access to all tenant data.
+              {:else}
+                Remove this member from the tenant? They will lose access to all tenant data.
+              {/if}
             {/snippet}
           </ConfirmDialog>
         {/if}

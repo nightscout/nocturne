@@ -161,6 +161,24 @@ describe("displayedGlucose", () => {
     expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([150, 52, GlucoseStatus.High]);
   });
 
+  it("never gives a reading it returned to the other reading's change, and reads its own again", async () => {
+    const pair = mount();
+    reading(1_000_000, 100);
+    summaryLands(1_000_000, GlucoseStatus.InRange, 2);
+    await vi.advanceTimersByTimeAsync(0);
+    reading(1_000_000, 150);
+    await vi.advanceTimersByTimeAsync(0);
+    reading(1_000_000, 100);
+    holder.refresh.mockClear();
+
+    summaryLands(1_000_000, GlucoseStatus.High, 52, 150);
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([100, null, undefined]);
+    expect(holder.refresh).toHaveBeenCalledTimes(1);
+
+    summaryLands(1_000_000, GlucoseStatus.InRange, 2);
+    expect([pair.currentBG, pair.bgDelta, pair.status]).toEqual([100, 2, GlucoseStatus.InRange]);
+  });
+
   it("shows a corrected value with no change or status once the hold expires", () => {
     const pair = mount();
     reading(1_000_000, 100);

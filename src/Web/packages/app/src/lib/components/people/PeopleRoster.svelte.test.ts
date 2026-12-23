@@ -533,6 +533,7 @@ describe("PeopleRoster trackers", () => {
       trackers: [
         { id: "t1", name: "Sensor", ageHours: 50, urgency: NotificationUrgency.Info },
         { id: "t2", name: "Clinic visit", hoursUntilEvent: 30, urgency: NotificationUrgency.Warn },
+        { id: "t3", name: "Lab visit", hoursUntilEvent: -2, urgency: NotificationUrgency.Info },
       ],
     });
     people[1] = makePerson({ slug: "person1", trackers: [] });
@@ -541,6 +542,7 @@ describe("PeopleRoster trackers", () => {
     const cell = rowOf("person0").getByTestId("trackers-cell");
     await expect.element(cell).toMatchTextContent(/Sensor\s*2d 2h/);
     await expect.element(cell).toMatchTextContent(/Warning:\s*Clinic visit\s*in 1d 6h/);
+    await expect.element(cell).toMatchTextContent(/Lab visit\s*overdue/);
     expect(rowOf("person1").getByTestId("trackers-cell").element().textContent?.trim()).toBe("");
   });
 

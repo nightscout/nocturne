@@ -175,6 +175,9 @@
     const next = scale.boundaries.filter((_, i) => i !== index);
     onBoundariesChange(next.length ? next : null);
   }
+
+  const focusLabel = (index: number) =>
+    index === 0 ? `${metricLabel} focus minimum` : `${metricLabel} focus maximum`;
 </script>
 
 <div
@@ -232,7 +235,7 @@
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
               typeWindow(index, event)
             }
-            aria-label={`${metricLabel} focus ${index === 0 ? "minimum" : "maximum"}`}
+            aria-label={focusLabel(index)}
             aria-invalid={invalid === "window"}
             size="xs"
             class={[
@@ -284,7 +287,7 @@
             {#if thumb.index < 2}
               <Slider.Thumb
                 index={thumb.index}
-                aria-label={`${metricLabel} focus ${thumb.index === 0 ? "minimum" : "maximum"}`}
+                aria-label={focusLabel(thumb.index)}
                 aria-valuetext={`${formatted(thumb.value)}${tail}`}
                 class="relative z-10 block h-7 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
               />

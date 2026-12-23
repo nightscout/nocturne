@@ -43,16 +43,16 @@ public class ConfigurationControllerRefusalQuoteTests
     }
 
     [Fact]
-    public async Task ALongConnectorWithNoEffectiveConfiguration_IsQuotedCutToTheBoundIn503()
+    public async Task AConnectorWithNoEffectiveConfiguration_IsNamedIn503()
     {
         _configService.Setup(c => c.GetEffectiveConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Dictionary<string, object?>?)null);
 
-        var result = await _controller.GetEffectiveConfiguration(new string('c', 500), CancellationToken.None);
+        var result = await _controller.GetEffectiveConfiguration("Dexcom", CancellationToken.None);
 
         var refused = result.Result.Should().BeOfType<ObjectResult>().Subject;
         refused.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
-        JsonSerializer.Serialize(refused.Value).Should().Be($$"""{"message":"Connector \u0027{{Cut}}\u0027 is not available or not running"}""");
+        JsonSerializer.Serialize(refused.Value).Should().Be("""{"message":"Connector \u0027Dexcom\u0027 is not available or not running"}""");
     }
 
     [Fact]

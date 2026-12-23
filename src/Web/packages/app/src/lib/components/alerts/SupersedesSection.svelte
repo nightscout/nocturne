@@ -72,8 +72,7 @@
             <Label for="supersedes-{id}" variant="option">{rule.name ?? unnamedLabel()}</Label>
             {#if isBlocked}
               <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
-                This alert already replaces the alert you are editing, directly or through other
-                alerts.
+                That alert already replaces this alert, directly or through other alerts.
               </p>
             {/if}
           </div>

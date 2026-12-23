@@ -96,6 +96,15 @@ describe("LoopPill failed cycle", () => {
     await expect.element(page.getByText("Missing glucose")).toBeVisible();
   });
 
+  it("says that no reason is available", async () => {
+    await render(LoopPill, {
+      data: { ...loop({}), status: "error", level: "urgent", failure: LoopFailureKind.Reported },
+    });
+
+    await page.getByRole("button", { name: /AAPS · error/ }).click();
+    await expect.element(page.getByText("No reason available")).toBeVisible();
+  });
+
   it("says that the pump did not receive the command", async () => {
     await render(LoopPill, {
       data: {

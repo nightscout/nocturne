@@ -63,7 +63,6 @@ public class ProfileActivationsController : ControllerBase
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(IReadOnlyList<ProfileActivationDto>), StatusCodes.Status200OK)]

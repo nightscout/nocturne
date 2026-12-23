@@ -26,11 +26,13 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     public async Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        await AddAsync(db, record, ct);
+        var isDemoSubject = await db.Subjects.AnyAsync(s => s.Id == record.SubjectId && s.IsDemoSubject, ct);
+        await AddAsync(db, record, isDemoSubject, ct);
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task AddAsync(NocturneDbContext db, RefreshTokenRecord record, CancellationToken ct)
+    private static async Task AddAsync(
+        NocturneDbContext db, RefreshTokenRecord record, bool isDemoSubject, CancellationToken ct)
     {
         // A demo tenant's visitor account is shared: anyone can obtain a session for it without
         // signing up, and GET /api/v4/account/sessions lists every session for the subject —
@@ -44,15 +46,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         // app's first automatic token refresh put the real client address back within one
         // access-token lifetime of any visit. Scrubbing at the single row-creating sink means no
         // path can repopulate them, including one added later.
-        var isDemoSubject = await db.Subjects
-            .AsNoTracking()
-            .Where(s => s.Id == record.SubjectId)
-            .Select(s => (bool?)s.IsDemoSubject)
-            .FirstOrDefaultAsync(ct);
-
-        var scrub = isDemoSubject is true;
-
-        if (scrub)
+        if (isDemoSubject)
             await TrimDemoSessionsAsync(db, record.SubjectId, ct);
 
         var entity = new RefreshTokenEntity
@@ -62,8 +56,8 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
             SubjectId = record.SubjectId,
             OidcSessionId = record.OidcSessionId,
             DeviceDescription = record.DeviceDescription,
-            IpAddress = scrub ? null : record.IpAddress,
-            UserAgent = scrub ? null : record.UserAgent,
+            IpAddress = isDemoSubject ? null : record.IpAddress,
+            UserAgent = isDemoSubject ? null : record.UserAgent,
             IssuedAt = record.IssuedAt,
             ExpiresAt = record.ExpiresAt,
             LoginCodeId = record.LoginCodeId,
@@ -89,7 +83,8 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     /// visitor looping refresh holds are bounded by that window rather than by the cap. Concurrent
     /// callers can each observe a count under the cap and each insert, so the true ceiling is the
     /// cap plus the number of simultaneous writers: bounded, which is the property being bought
-    /// here.
+    /// here. A surplus row another transaction holds is left for the next caller
+    /// (<see cref="MembershipLock"/>).
     /// </para>
     /// </remarks>
     private static async Task TrimDemoSessionsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
@@ -129,9 +124,19 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
         // a transaction the trim commits ahead of the insert, which loses nothing: every row it
         // deletes is one the cap displaces anyway.
-        await db.RefreshTokens
-            .Where(t => doomed.Contains(t.Id))
-            .ExecuteDeleteAsync(ct);
+        if (!db.Database.IsNpgsql())
+        {
+            await db.RefreshTokens.Where(t => doomed.Contains(t.Id)).ExecuteDeleteAsync(ct);
+            return;
+        }
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM refresh_tokens WHERE id = ANY({doomed.ToArray()}) FOR UPDATE SKIP LOCKED)
+            DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
     }
 
     /// <inheritdoc />
@@ -150,28 +155,6 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task RevokeAsync(
-        Guid tokenId,
-        string reason,
-        Guid? replacedByTokenId = null,
-        CancellationToken ct = default)
-    {
-        await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.RefreshTokens
-            .Where(t => t.Id == tokenId)
-            .FirstOrDefaultAsync(ct);
-
-        if (entity is null)
-            return;
-
-        entity.RevokedAt = DateTime.UtcNow;
-        entity.RevokedReason = reason;
-        entity.ReplacedByTokenId = replacedByTokenId;
-
-        await db.SaveChangesAsync(ct);
-    }
-
-    /// <inheritdoc />
     public async Task<bool> TryRotateAsync(
         Guid tokenId,
         RefreshTokenRecord successor,
@@ -182,6 +165,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         return await db.ExecuteInTransactionAsync(
             async token =>
             {
+                var isDemoSubject = await db.LockSubjectRowSharedReadingDemoAsync(successor.SubjectId, token);
                 var now = DateTime.UtcNow;
 
                 // Single atomic UPDATE ... WHERE id = @id AND revoked_at IS NULL. The database admits
@@ -203,7 +187,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
                 if (affected != 1)
                     return false;
 
-                await AddAsync(db, successor, token);
+                await AddAsync(db, successor, isDemoSubject, token);
                 await db.SaveChangesAsync(token);
                 return true;
             },
@@ -213,116 +197,78 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> RevokeAllForSubjectAsync(
+    public Task<int> RevokeAllForSubjectAsync(
         Guid subjectId,
         string reason,
-        CancellationToken ct = default)
-    {
-        await using var db = await _contexts.CreateAsync(ct);
-        var revoked = await StageRevokeAllForSubjectAsync(db, subjectId, reason, ct);
-        await db.SaveChangesAsync(ct);
-        return revoked;
-    }
+        CancellationToken ct = default) =>
+        RevokeLiveAsync(subjectId, reason, _ => true, ct);
 
     /// <summary>
     /// Marks every active token of the subject revoked on <paramref name="db"/>, unsaved, so a
-    /// caller can commit the revocation with its own writes.
+    /// caller can commit the revocation with its own writes. Holds the subject's row
+    /// (<see cref="MembershipLock"/>), so the caller has not taken it shared.
     /// </summary>
-    internal static async Task<int> StageRevokeAllForSubjectAsync(
-        NocturneDbContext db, Guid subjectId, string reason, CancellationToken ct)
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static Task<int> StageRevokeAllForSubjectAsync(
+        NocturneDbContext db, Guid subjectId, string reason, CancellationToken ct) =>
+        StageRevokeAsync(db, subjectId, reason, _ => true, ct);
+
+    private static async Task<int> StageRevokeAsync(
+        NocturneDbContext db, Guid subjectId, string reason, Func<RefreshTokenEntity, bool> ends, CancellationToken ct)
     {
-        var tokens = await db.RefreshTokens
-            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null)
-            .ToListAsync(ct);
+        await db.LockSubjectRowAsync(subjectId, ct);
+
+        // Locked as they are read, so the prune or a demo sign-in's trim, which take no lock on the
+        // subject, cannot delete one before the save, which would fail it.
+        var unrevoked = db.Database.IsNpgsql()
+            ? db.RefreshTokens.FromSql(
+                $"SELECT * FROM refresh_tokens WHERE subject_id = {subjectId} AND revoked_at IS NULL FOR UPDATE")
+            : db.RefreshTokens.Where(t => t.SubjectId == subjectId && t.RevokedAt == null);
+        var live = await unrevoked.ToListAsync(ct);
 
         var now = DateTime.UtcNow;
-        foreach (var token in tokens)
+        var ended = live.Where(ends).ToList();
+        foreach (var token in ended)
         {
             token.RevokedAt = now;
             token.RevokedReason = reason;
         }
 
-        return tokens.Count;
+        return ended.Count;
     }
 
-    /// <inheritdoc />
-    public async Task<int> RevokeByOidcSessionAsync(
-        string oidcSessionId,
-        string reason,
-        CancellationToken ct = default)
+    private async Task<int> RevokeLiveAsync(
+        Guid subjectId, string reason, Func<RefreshTokenEntity, bool> ends, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var tokens = await db.RefreshTokens
-            .Where(t => t.OidcSessionId == oidcSessionId && t.RevokedAt == null)
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-        foreach (var token in tokens)
-        {
-            token.RevokedAt = now;
-            token.RevokedReason = reason;
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        return tokens.Count;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var revoked = await StageRevokeAsync(db, subjectId, reason, ends, token);
+                await db.SaveChangesAsync(token);
+                return revoked;
+            },
+            standsWithoutCheck: revoked => revoked == 0,
+            ct: ct);
     }
 
     /// <inheritdoc />
-    public async Task<int> RevokeSessionForSubjectAsync(
+    public Task<int> RevokeSessionForSubjectAsync(
         Guid subjectId,
         string sessionId,
         string reason,
-        CancellationToken ct = default)
-    {
-        await using var db = await _contexts.CreateAsync(ct);
-
-        var tokens = await db.RefreshTokens
-            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null)
-            .Where(RefreshTokenEntity.InSession(sessionId))
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-        foreach (var token in tokens)
-        {
-            token.RevokedAt = now;
-            token.RevokedReason = reason;
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        return tokens.Count;
-    }
+        CancellationToken ct = default) =>
+        RevokeLiveAsync(subjectId, reason, RefreshTokenEntity.InSession(sessionId).Compile(), ct);
 
     /// <inheritdoc />
-    public async Task<int> RevokeOtherSessionsForSubjectAsync(
+    public Task<int> RevokeOtherSessionsForSubjectAsync(
         Guid subjectId,
         string currentSessionId,
         string reason,
         CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync(ct);
         var isCurrent = RefreshTokenEntity.InSession(currentSessionId).Compile();
-
-        var tokens = await db.RefreshTokens
-            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null)
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-        var count = 0;
-        foreach (var token in tokens)
-        {
-            if (isCurrent(token))
-                continue;
-
-            token.RevokedAt = now;
-            token.RevokedReason = reason;
-            count++;
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        return count;
+        return RevokeLiveAsync(subjectId, reason, token => !isCurrent(token), ct);
     }
 
     /// <inheritdoc />
@@ -342,9 +288,21 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     public async Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.RefreshTokens
-            .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
-            .ExecuteDeleteAsync(ct);
+        if (!db.Database.IsNpgsql())
+        {
+            return await db.RefreshTokens
+                .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
+                .ExecuteDeleteAsync(ct);
+        }
+
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM refresh_tokens WHERE expires_at < {cutoff} OR revoked_at < {cutoff}
+                FOR UPDATE SKIP LOCKED)
+            DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
     }
 
     /// <inheritdoc />
@@ -390,9 +348,15 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     public async Task<int> DeleteAllForSubjectAsync(Guid subjectId, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreatePlatformAsync(ct);
-        return await db.RefreshTokens
-            .Where(t => t.SubjectId == subjectId)
-            .ExecuteDeleteAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                return await db.RefreshTokens
+                    .Where(t => t.SubjectId == subjectId)
+                    .ExecuteDeleteAsync(token);
+            },
+            ct: ct);
     }
 
     private static RefreshTokenRecord ToRecord(RefreshTokenEntity entity) =>

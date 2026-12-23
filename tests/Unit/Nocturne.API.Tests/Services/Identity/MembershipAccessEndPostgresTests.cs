@@ -97,7 +97,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             new NewOAuthGrant(null, seeded.Guest, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "old uploader", grantHash, null, null, false),
             CancellationToken.None);
 
-        (await Service(seeded.Contexts, Sessions()).AddMemberAsync(seeded.Tenant, seeded.Guest, [seeded.CaretakerRole])).Should().BeTrue();
+        (await Service(seeded.Contexts, Sessions()).AddMemberAsync(seeded.Tenant, seeded.Guest, [seeded.CaretakerRole], caller: null)).Should().BeTrue();
 
         var rows = await MembershipRowsAsync(seeded);
         rows.Should().ContainSingle().Which.Should().Match<(DateTime? AccessEndsAt, Guid Id)>(
@@ -111,7 +111,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
     {
         var seeded = await SeedAsync("live", Now.UtcDateTime.AddDays(1));
 
-        (await Service(seeded.Contexts, Sessions()).AddMemberAsync(seeded.Tenant, seeded.Guest, [seeded.CaretakerRole])).Should().BeFalse();
+        (await Service(seeded.Contexts, Sessions()).AddMemberAsync(seeded.Tenant, seeded.Guest, [seeded.CaretakerRole], caller: null)).Should().BeFalse();
 
         (await MembershipRowsAsync(seeded)).Should().ContainSingle().Which.AccessEndsAt.Should().Be(Now.UtcDateTime.AddDays(1));
     }
@@ -277,7 +277,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             TestDirectMembership.Build(state.Seeded.Contexts, new FakeTimeProvider(Now)));
 
         var result = await service.ApproveRequestAsync(
-            requestId, tenant, [state.Seeded.CaretakerRole], Guid.NewGuid(), [Scope.FullAccess], accessEndsAt: null);
+            requestId, tenant, [state.Seeded.CaretakerRole], Guid.NewGuid(), [Scope.FullAccess], accessEndsAt: null, caller: null);
 
         result.Error.Should().Be("Request is no longer pending.");
         await ShouldBeUntouchedAsync(state);
@@ -702,7 +702,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var anothers = await GuestLinkAsync(seeded, otherMember, owner, expiresAt, sessions);
         var otherTenant = await GuestLinkAsync(elsewhere, seeded.Guest, elsewhere.Guest, expiresAt);
 
-        (await Service(seeded.Contexts, sessions).RemoveMemberAsync(seeded.Tenant, seeded.Guest, allows: null)).Ok.Should().BeTrue();
+        (await Service(seeded.Contexts, sessions).RemoveMemberAsync(seeded.Tenant, seeded.Guest, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await LinkAsync(seeded, made)).RevokedAt.Should().NotBeNull();
         (await LinkAsync(seeded, madeOnTheirOwnData)).RevokedAt.Should().NotBeNull();
@@ -773,7 +773,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         (await reader.ReadAsync(anothersToken, CancellationToken.None)).Should().NotBeNull();
         routes.Count.Should().Be(2, "both routes are held in memory before the removal");
 
-        (await Service(seeded.Contexts, Sessions(), routes).RemoveMemberAsync(seeded.Tenant, seeded.Guest, allows: null)).Ok.Should().BeTrue();
+        (await Service(seeded.Contexts, Sessions(), routes).RemoveMemberAsync(seeded.Tenant, seeded.Guest, allows: null, caller: null)).Ok.Should().BeTrue();
 
         routes.Count.Should().Be(1, "the removed member's route is evicted after the commit");
         (await reader.ReadAsync(token, CancellationToken.None)).Should().BeNull();
@@ -810,13 +810,12 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
 
         await using (var unit = await DbUnitOfWork.OpenForTenantAsync(seeded.Contexts, seeded.Tenant))
         {
-            var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-            var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Guest, CancellationToken.None))!;
             await FluentActions.Awaiting(() => unit.CommitAsync(async ct =>
             {
-                await MembershipRemoval.StageAsync(unit, members, Revocation(), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime, ct);
+                (await MembershipRemovals.StageAsync(unit, Revocation(), seeded.Tenant, seeded.Guest, Now.UtcDateTime, ct))
+                    .Outcome.Should().Be(OwnerGuardedChange.Changed);
                 throw new InvalidOperationException("rolled back");
-            })).Should().ThrowAsync<InvalidOperationException>();
+            })).Should().ThrowAsync<InvalidOperationException>().WithMessage("rolled back");
         }
 
         (await LinkAsync(seeded, link)).RevokedAt.Should().BeNull();
@@ -832,7 +831,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var owner = await NewOwnerAsync(seeded, "remove-last-owner-owner");
         var (wrapped, token) = await WrappedLinkAsync(seeded, owner, WrappedSlideKind.Cover);
 
-        var result = await Service(seeded.Contexts, Sessions()).RemoveMemberAsync(seeded.Tenant, owner, allows: null);
+        var result = await Service(seeded.Contexts, Sessions()).RemoveMemberAsync(seeded.Tenant, owner, allows: null, caller: null);
 
         result.Ok.Should().BeFalse();
         result.ErrorDescription.Should().Be(TenantOwnerFilter.LastOwnerRefusal);

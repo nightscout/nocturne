@@ -137,6 +137,7 @@ public class MembershipRequestService : IMembershipRequestService
         Guid requestId, Guid tenantId, List<Guid> roleIds,
         Guid decidedBySubjectId, IReadOnlyCollection<string> granterScopes,
         DateTime? accessEndsAt,
+        CallerStanding? caller,
         bool limitTo24Hours = false,
         CancellationToken ct = default)
     {
@@ -197,6 +198,7 @@ public class MembershipRequestService : IMembershipRequestService
                             token))
                         throw new RefusedCommitException<DecideMembershipRequestResult>(NoLongerPending);
                 },
+                caller,
                 ct));
         }
         catch (RefusedCommitException<DecideMembershipRequestResult> refused)

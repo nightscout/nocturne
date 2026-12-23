@@ -308,7 +308,8 @@ public class MyFitnessPalConnectorServiceTests
                         "id": "entry-1",
                         "date": "{{Today}}",
                         "consumedAt": "12:00:00",
-                        "quantity": 1
+                        "quantity": 1,
+                        "consumedNutrientSet": { "totalCarbohydrates": 15 }
                       },
                       "syncEdgeInfo": { "operation": "UPSERT" }
                     }
@@ -325,7 +326,8 @@ public class MyFitnessPalConnectorServiceTests
                         "id": "entry-old",
                         "date": "{{date}}",
                         "consumedAt": "12:00:00",
-                        "quantity": 1
+                        "quantity": 1,
+                        "consumedNutrientSet": { "totalCarbohydrates": 15 }
                       },
                       "syncEdgeInfo": { "operation": "UPSERT" }
                     }

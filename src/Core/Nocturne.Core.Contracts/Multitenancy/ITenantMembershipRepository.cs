@@ -84,6 +84,12 @@ public interface ITenantMembershipRepository
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>
+    /// <paramref name="member"/> as a change to them is judged: the Public member with the limit of its link
+    /// (<see cref="TenantMemberRecord.WithLimitOfLink"/>), anyone else as they are.
+    /// </summary>
+    Task<TenantMemberRecord> WithLimitOfLinkAsync(TenantMemberRecord member, CancellationToken ct);
+
+    /// <summary>
     /// What membership <paramref name="memberId"/> grants, keyed on the membership alone, which is
     /// not an authorization decision: the caller has established that the id belongs to its tenant.
     /// Null when the scope's reader cannot reach it. Read as the scope's reader, having no tenant to pin.
@@ -158,22 +164,16 @@ public interface ITenantMembershipRepository
     /// <paramref name="read"/> to <paramref name="wanted"/> (<see cref="PermissionEdit.Onto"/>).
     /// Refused when that leaves the direct reason with neither a role nor a permission.
     /// </summary>
-    /// <param name="allows">
-    /// Whether the caller may edit the member, who holds a direct reason, as read under that lock; null when
-    /// nothing about the member bounds the caller.
-    /// </param>
     Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
         Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now,
-        Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
+        CancellationToken ct);
 
     /// <summary>
     /// Sets the 24-hour history limit of the membership's direct reason and stamps it updated at
-    /// <paramref name="now"/>; false when there is no such membership, it holds no direct reason or
-    /// <paramref name="allows"/> refuses it.
+    /// <paramref name="now"/>; false when there is no such membership or it holds no direct reason.
     /// </summary>
-    /// <param name="allows">As on <see cref="EditDirectPermissionsAsync"/>.</param>
     Task<bool> SetLimitTo24HoursAsync(
-        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, Func<TenantMemberRecord, bool>? allows, CancellationToken ct);
+        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, CancellationToken ct);
 
     /// <summary>Sets the membership's per-tenant sign-in name.</summary>
     Task<bool> SetUsernameAsync(Guid tenantId, Guid memberId, string? username, CancellationToken ct);
@@ -183,7 +183,7 @@ public interface ITenantMembershipRepository
     /// <paramref name="addedRoleIds"/>, and stamps it updated at <paramref name="now"/>, in one save;
     /// false when there is no such membership or it holds no direct reason.
     /// </summary>
-    /// <remarks>Does not check for the last owner. For a membership a person holds, use <see cref="ITenantService.ReplaceMemberRolesAsync"/>.</remarks>
+    /// <remarks>Does not check for the last owner. For a membership a person holds, use <see cref="ITenantService.ChangeMemberAsync"/>.</remarks>
     Task<bool> ReplaceRolesAsync(
         Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
         DateTime now, CancellationToken ct);
@@ -293,7 +293,9 @@ public interface ITenantMembershipRepository
     /// site's owners lock and team access lock. Each holder's row is projected from its reasons in force
     /// at <paramref name="now"/>.
     /// </summary>
-    Task<RoleChangeOutcome> DeleteRoleAsync(Guid tenantId, Guid roleId, DateTime now, CancellationToken ct);
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the deletion was judged on.</exception>
+    Task<RoleChangeOutcome> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, DateTime now, CancellationToken ct);
 
     /// <summary>Stores the tenant's seed roles whose slugs it does not have yet.</summary>
     Task SeedRolesAsync(Guid tenantId, CancellationToken ct);

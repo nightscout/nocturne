@@ -3,13 +3,13 @@ using System.Reflection;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Validators;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.API.Validators.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
+using static Nocturne.API.Tests.Validators.V4.V4ActionBodies;
 
 namespace Nocturne.API.Tests.Validators.V4;
 
@@ -43,7 +43,7 @@ public class ValidatorColumnCapTests
         ["GoalNextStep"] = ["Goal"],
         ["PageView"] = ["PageViewCount"],
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
-        ["Activity"] = ["StateSpan"],
+        ["Activity"] = ["StateSpan", "HeartRate", "StepCount"],
         ["CarbIntakeFood"] = ["TreatmentFood"],
         ["Notification"] = ["InAppNotification"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
@@ -72,7 +72,6 @@ public class ValidatorColumnCapTests
     {
         ["CreateStateSpanRequest.OriginalId"] = "LegacyId",
         ["UpsertActivityRequest.Type"] = "State",
-        ["UpsertActivityRequest.EnteredBy"] = "Source",
         ["UpsertHeartRateRequest.App"] = "EnteredBy",
         ["UpsertStepCountRequest.App"] = "EnteredBy",
         ["UpsertFluidIntakeRequest.App"] = "EnteredBy",
@@ -324,33 +323,6 @@ public class ValidatorColumnCapTests
             .SelectMany(a => Carried(a.Body))
             .Select(c => c.Type)
             .Where(t => !checkedTypes.Contains(t))];
-    }
-
-    private static IEnumerable<(string Action, Type Body)> ActionBodies() =>
-        typeof(CreateBolusRequestValidator).Assembly.GetTypes()
-            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(ControllerBase).IsAssignableFrom(t)
-                        && t.Namespace?.StartsWith("Nocturne.API.Controllers.V4", StringComparison.Ordinal) == true)
-            .SelectMany(c => c.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .SelectMany(m => m.GetParameters()
-                    .Where(p => p.IsDefined(typeof(FromBodyAttribute), inherit: true))
-                    .Select(p => (Action: $"{c.Name}.{m.Name}", Body: ElementTypeOf(p.ParameterType)))))
-            .Where(a => IsCarriedType(a.Body))
-            .Distinct();
-
-    private static bool IsCarriedType(Type type) =>
-        type is { IsClass: true } && type != typeof(string) && type.Namespace?.StartsWith("Nocturne", StringComparison.Ordinal) == true;
-
-    private static Type ElementTypeOf(Type body)
-    {
-        if (body.IsArray)
-        {
-            return body.GetElementType()!;
-        }
-
-        var enumerable = body != typeof(string)
-            ? body.GetInterfaces().Append(body).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            : null;
-        return enumerable?.GetGenericArguments()[0] ?? body;
     }
 
     /// <summary>

@@ -6,8 +6,14 @@ import { page as pageState } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubItem } from "#lib/api/index.js";
 
-const state = vi.hoisted(() => ({ items: [] as unknown[] }));
+const state = vi.hoisted(() => ({
+  items: [] as unknown[],
+  profileInUse: undefined as object | undefined,
+}));
 
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
+  getActivationStatus: () => remoteQuery(() => ({ profileInUse: state.profileInUse })),
+}));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () =>
     remoteQuery(() => ({
@@ -46,6 +52,8 @@ const lasting: SetupHubItem = {
 const children = createRawSnippet(() => ({ render: () => "<p>step</p>" }));
 
 beforeEach(() => {
+  state.profileInUse = { name: "Default", isExternallyManaged: false };
+  pageState.data.effectivePermissions = ["*"];
   state.items = [lasting, { key: "Sharing", state: "Open", canSetAside: true }];
 });
 
@@ -86,6 +94,35 @@ describe("the guided page of a lasting item", () => {
       .toBeVisible();
     await expect.element(page.getByText(/marked\s+done/)).not.toBeInTheDocument();
     await expect.element(page.getByRole("link", { name: /Open settings/ })).not.toBeInTheDocument();
+  });
+
+  it("names the app that manages the profile and did not send a setting, with a link to view it", async () => {
+    state.profileInUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
+
+    const gaps = page.getByTestId("therapy-setting-gaps");
+    await expect
+      .element(gaps)
+      .toMatchTextContent(
+        "No carb ratio. MyLife manages this profile and did not send a carb ratio. View the therapy profile. Not known without it:"
+      );
+    expect(gaps.getByRole("link", { name: "No carb ratio." }).elements()).toHaveLength(0);
+    await expect
+      .element(gaps.getByRole("link", { name: "No insulin action time." }))
+      .toHaveAttribute("href", expect.stringContaining("/setup/devices"));
+  });
+
+  it("only links to the profile while it is not known who manages it", async () => {
+    state.profileInUse = undefined;
+    await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
+
+    const gaps = page.getByTestId("therapy-setting-gaps");
+    await expect
+      .element(gaps)
+      .toMatchTextContent("No carb ratio. View the therapy profile. Not known without it:");
+    await expect
+      .element(gaps.getByRole("link", { name: "View the therapy profile." }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
   });
 
   it("says no setting is missing once the server no longer lists it", async () => {

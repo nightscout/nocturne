@@ -62,6 +62,23 @@ describe("TrackersWidget", () => {
     store.failedLists = [];
   });
 
+  it("says that the trackers it lists may not be all, until a read answers", async () => {
+    store.now = NOW;
+    store.trackerDefinitions = [definition("a", "Sensor")];
+    store.trackerInstances = [instance("i-a", "a", NOW - HOUR)];
+    store.failedLists = ["trackers"];
+    await renderWidget();
+
+    await expect.element(page.getByText("Sensor")).toBeVisible();
+    await expect.element(page.getByText("Could not load all data.")).toBeVisible();
+
+    store.failedLists = [];
+
+    await vi.waitFor(() =>
+      expect(page.getByText("Could not load all data.").elements()).toHaveLength(0)
+    );
+  });
+
   it("shows the empty state when the trackers loaded with none", async () => {
     store.trackerDefinitions = [];
     store.trackerInstances = [];

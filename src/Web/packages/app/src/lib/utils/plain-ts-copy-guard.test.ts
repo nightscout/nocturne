@@ -6,7 +6,7 @@ import ts from "typescript";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
-import { directives, extractable } from "../test-utils/wuchale-extract";
+import { directives, extractable, isDeveloperCall } from "../test-utils/wuchale-extract";
 
 /**
  * Wuchale reads `.svelte` and `.svelte.{js,ts}` files and the `+page` and `+layout` modules. A
@@ -42,13 +42,12 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
   "lib/components/patient/device-catalog.ts": [LABEL_MODULES, 4],
-  "lib/components/patient/labels.ts": [LABEL_MODULES, 13],
   "lib/components/reports/custom/workspace/produced-specs.ts": [LABEL_MODULES, 1],
   "lib/components/reports/score-card-status.ts": [LABEL_MODULES, 1],
   "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
   "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
   "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 48],
+  "lib/utils/notification-labels.ts": [LABEL_MODULES, 52],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
   "hooks.client.ts": [SERVER_SENTENCES, 1],
   "hooks.server.ts": [SERVER_SENTENCES, 3],
@@ -96,29 +95,6 @@ const sentence = (text: string) => {
     .filter((token) => WORD.test(token));
   return words.length >= 2 || (words.length === 1 && SENTENCE_WORD.test(words[0]));
 };
-
-function isDeveloperCall(literal: ts.Node): boolean {
-  let node = literal;
-  while (
-    node.parent &&
-    (ts.isParenthesizedExpression(node.parent) || ts.isBinaryExpression(node.parent))
-  ) {
-    node = node.parent;
-  }
-  const parent = node.parent;
-  if (parent && ts.isCallExpression(parent) && parent.arguments.includes(node as ts.Expression)) {
-    const callee = parent.expression;
-    return (
-      ts.isPropertyAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      callee.expression.text === "console"
-    );
-  }
-  if (parent && ts.isNewExpression(parent) && parent.arguments?.includes(node as ts.Expression)) {
-    return /Error$/.test(parent.expression.getText());
-  }
-  return false;
-}
 
 function sentences(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];

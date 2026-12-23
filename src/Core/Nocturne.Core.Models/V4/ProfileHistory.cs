@@ -153,6 +153,13 @@ public class ProfileLoopPoint
 
     /// <summary>The scheduled sensitivity at the cycle divided by <see cref="SensitivityRatio"/>, in mg/dL per U.</summary>
     public double Sensitivity { get; set; }
+
+    /// <summary>
+    /// Whether the time since the point before this one is a loop gap, as Loop health counts one, so the
+    /// line starts here instead of joining it: the sensitivity between the two is not known. False for the
+    /// first point.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>
@@ -187,6 +194,13 @@ public class GlucoseTracePoint
     public double Min { get; set; }
 
     public double Max { get; set; }
+
+    /// <summary>
+    /// Whether a gap in the readings, as <see cref="GlucosePointDto.StartsRun"/> judges one, of at least a
+    /// bucket's length ends at this bucket, so the line starts here instead of joining the bucket before.
+    /// False for the first bucket.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>The sensor glucose of a window.</summary>

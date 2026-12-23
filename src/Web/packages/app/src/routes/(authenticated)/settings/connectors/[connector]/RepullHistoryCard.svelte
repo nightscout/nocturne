@@ -27,6 +27,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
 
@@ -220,6 +221,7 @@
               deleted={result.itemsSkipped}
               refused={result.itemsRefused}
               unreadable={result.itemsUnreadable}
+              dosesUnreadable={result.dosesUnreadable}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />
           </Alert.Description>
@@ -236,12 +238,14 @@
     onConfirm={runRepull}
   >
     {#snippet description()}
-      This downloads
-      {selectedDataTypes.length === dataTypes.length
-        ? "every kind of data"
-        : `${selectedDataTypes.length} kind(s) of data`}
-      from {fromDate} up to now. It runs while you wait and can take several minutes, so keep this
-      tab open until it finishes.
+      {#if selectedDataTypes.length === dataTypes.length}
+        This downloads every kind of data from {fromDate} up to now.
+      {:else}
+        This downloads
+        {plural(selectedDataTypes.length, ["# kind of data", "# kinds of data"])} from {fromDate} up
+        to now.
+      {/if}
+      It runs while you wait and can take several minutes, so keep this tab open until it finishes.
     {/snippet}
   </ConfirmDialog>
 {/if}

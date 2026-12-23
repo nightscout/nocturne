@@ -88,7 +88,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
             var result = await new AccessRequestService(
                     Subjects(s.Tenant), Members(s.Tenant), Roles(), TimeProvider.System,
                     NullLogger<AccessRequestService>.Instance, TestDirectMembership.Build(Contexts(s.Tenant, interceptors), TimeProvider.System))
-                .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, null, ["*"], null, Ct);
+                .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, null, ["*"], null, caller: null, Ct);
             return result.Outcome == ApproveAccessRequestOutcome.Approved;
         }
 
@@ -98,7 +98,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
                 new TenantRepository(Contexts(s.Tenant)), Members(s.Tenant), Subjects(s.Tenant), Contexts(s.Tenant, interceptors),
                 Roles(), Mock.Of<IInAppNotificationService>(), Mock.Of<IAuthAuditService>(), TimeProvider.System,
                 NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off, TestDirectMembership.Build(Contexts(s.Tenant, interceptors), TimeProvider.System))
-            .ApproveRequestAsync(requestId, s.Tenant, [s.Caretaker], Guid.NewGuid(), ["*"], accessEndsAt: null, ct: Ct);
+            .ApproveRequestAsync(requestId, s.Tenant, [s.Caretaker], Guid.NewGuid(), ["*"], accessEndsAt: null, caller: null, ct: Ct);
         return decided.Success;
     }
 

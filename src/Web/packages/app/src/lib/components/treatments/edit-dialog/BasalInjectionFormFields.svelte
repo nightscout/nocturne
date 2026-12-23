@@ -10,7 +10,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     value: Partial<CreateBasalInjectionRequest>;
@@ -66,7 +66,7 @@
             <div>{insulin.name}</div>
             <div class="text-xs text-muted-foreground">
               {(insulin.insulinCategory
-                ? insulinCategoryLabels[insulin.insulinCategory]
+                ? insulinCategoryLabels()[insulin.insulinCategory]
                 : undefined) ?? insulin.insulinCategory}
             </div>
           </div>

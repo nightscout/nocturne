@@ -187,7 +187,18 @@ public class WrappedLinksController(
             return Refuse(WrappedLinkProblemCodes.InvalidImage);
 
         var uploads = new WrappedLinkUploads(await ReadAsync(card, ct), await ReadAsync(preview, ct));
-        var result = await links.CreateAsync(kind, year, slideKind, uploads, CallerOf(subject), ct);
+        WrappedLinkResult result;
+        try
+        {
+            result = await links.CreateAsync(kind, year, slideKind, uploads, CallerOf(subject), HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return (ActionResult)await this.JudgeAgainAsync(
+                lowered, Scope.SharingManage,
+                async () => (await CreateAsync(kind, year, slideKind, card, preview, ct)).Result!);
+        }
+
         if (result.Refusal is { } code)
             return Refuse(code);
 

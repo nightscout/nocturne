@@ -236,7 +236,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -255,7 +256,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "UTC-04:00", Source = ConnectorTimeZoneSource.ConnectorOffset,
+                Id = "UTC-04:00",
+                Source = ConnectorTimeZoneSource.ConnectorOffset,
             });
     }
 
@@ -315,7 +317,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/Los_Angeles", Source = ConnectorTimeZoneSource.TenantTimeline,
+                Id = "America/Los_Angeles",
+                Source = ConnectorTimeZoneSource.TenantTimeline,
             });
     }
 
@@ -386,7 +389,8 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor[ConnectorTimeZone.VendorStateKey] =
             JsonSerializer.SerializeToNode(new ConnectorTimeZone
             {
-                Id = "America/Chicago", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/Chicago",
+                Source = ConnectorTimeZoneSource.TenantZone,
             })!;
 
         await fixture.RunAsync();
@@ -415,7 +419,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -1231,6 +1236,31 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(20);
         fixture.Publisher.BolusCalculations.Should().ContainSingle()
             .Which.InsulinRecommendationForCarbs.Should().Be(3.33);
+    }
+
+    [Theory]
+    [InlineData("2026-05-14T00:02:00", SyncDataType.Boluses, 1)]
+    [InlineData("2026-05-14T00:02:00", SyncDataType.CarbIntake, 0)]
+    [InlineData("2026-05-13T19:00:00", SyncDataType.Boluses, 0)]
+    public async Task A_bolus_with_no_delivered_amount_is_counted_by_the_window_and_the_type_it_belongs_to(
+        string completedAt, SyncDataType type, int counted)
+    {
+        var fixture = new Fixture(
+            pumperJson: PumperJson.Replace("2026-05-14T00:01:00", "2026-05-12T00:00:00"),
+            pumpLogsJson: StraddlingBolusJson
+                .Replace("\"insulinDelivered\": 3.53, ", "")
+                .Replace("2026-05-14T00:02:00\", \"eventProperties", completedAt + "\", \"eventProperties"));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = Utc(2026, 5, 14, 0, 0, 0),
+            To = Utc(2026, 5, 15, 0, 0, 0),
+            DataTypes = [type],
+        });
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(counted);
+        fixture.Publisher.Boluses.Should().BeEmpty();
     }
 
     /// <summary>
@@ -2142,6 +2172,9 @@ public partial class TandemE2eSyncTests
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }
+        public Task<bool> CompleteTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
         public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];
@@ -2185,6 +2218,9 @@ public partial class TandemE2eSyncTests
 
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+
+        public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
 
         public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());

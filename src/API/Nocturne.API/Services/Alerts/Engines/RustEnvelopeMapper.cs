@@ -246,6 +246,7 @@ internal static class RustEnvelopeMapper
             ActiveTempBasal = ctx.ActiveTempBasal is { } tbasal
                 ? new WireTempBasal(tbasal.Rate, tbasal.ScheduledRate, Utc(tbasal.StartedAt)!.Value)
                 : null,
+            ActiveTempBasalUnknown = ctx.ActiveTempBasalUnknown ? true : null,
             UploaderBatteryPercent = ctx.UploaderBatteryPercent,
             TransmitterVoltageA = ctx.TransmitterVoltageA,
             TransmitterVoltageB = ctx.TransmitterVoltageB,
@@ -444,6 +445,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
         [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
         [JsonPropertyName("active_temp_basal")] public WireTempBasal? ActiveTempBasal { get; init; }
+        [JsonPropertyName("active_temp_basal_unknown")] public bool? ActiveTempBasalUnknown { get; init; }
         [JsonPropertyName("uploader_battery_percent")] public decimal? UploaderBatteryPercent { get; init; }
         [JsonPropertyName("transmitter_voltage_a")] public decimal? TransmitterVoltageA { get; init; }
         [JsonPropertyName("transmitter_voltage_b")] public decimal? TransmitterVoltageB { get; init; }

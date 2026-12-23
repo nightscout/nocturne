@@ -376,7 +376,7 @@ internal sealed class RecurringEventsContext
         Meals = MergeMeals(carbs);
         _rises = [.. inputs.Rises.Distinct().Order()];
         Exercise = [.. inputs.Exercise.Where(e => e.End > e.Start).OrderBy(e => e.Start)];
-        SiteChanges = [.. EventAnchors.Merged(inputs.SiteChanges, EventAnchorKind.SiteChange).Select(a => a.Mills)];
+        SiteChanges = [.. EventAnchors.MergedInstants(inputs.SiteChanges)];
     }
 
     public bool MealRulesChecked { get; }
@@ -408,7 +408,7 @@ internal sealed class RecurringEventsContext
     /// <summary>The exercise intervals as recorded, by start; overlapping ones are not merged.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; }
 
-    /// <summary>One instant per site change, its first record (<see cref="EventAnchors.Merged"/>).</summary>
+    /// <summary>One instant per site change, its first record (<see cref="EventAnchors.MergedInstants"/>).</summary>
     public long[] SiteChanges { get; }
 
     /// <summary>Whether an occurrence dated <paramref name="mills"/> counts: in the range and in its analysed time.</summary>

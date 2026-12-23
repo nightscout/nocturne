@@ -71,6 +71,12 @@ public sealed record TenantMemberRecord(
             EffectivePermissions().Concat(HeldReasons.SelectMany(r => r.EffectivePermissions(SubjectKind))).ToHashSet(),
             LimitTo24Hours && HeldReasons.All(r => r.LimitTo24Hours));
 
+    /// <summary>
+    /// The Public member with the history limit its link has. A link that is off counts as one with the 24-hour
+    /// limit, whatever limit is stored, since turning it on writes that limit.
+    /// </summary>
+    public TenantMemberRecord WithLimitOfLink(bool linkOn) => linkOn ? this : this with { LimitTo24Hours = true };
+
     /// <summary>Whether the membership's effective permissions satisfy <paramref name="required"/>.</summary>
     public bool Holds(string required) =>
         Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
@@ -254,9 +260,6 @@ public enum DirectPermissionEditOutcome
 
     /// <summary>The direct reason has no role, and the edit would leave it with no permission either.</summary>
     LeavesNoAccess,
-
-    /// <summary>The caller may not make the edit to the member as they are now, so nothing was changed.</summary>
-    NotAllowed,
 }
 
 /// <summary>What a role edit or deletion found.</summary>
@@ -322,6 +325,64 @@ public sealed record PlatformAdminMembership(Guid SubjectId, Guid TenantId, stri
 /// platform admins there are, so the caller can tell how many have no tenant to be told in.
 /// </summary>
 public sealed record PlatformAdminDirectory(IReadOnlyList<PlatformAdminMembership> Memberships, int ActivePlatformAdmins);
+
+/// <summary>A change to what a member's direct reason gives, made as a whole or not at all. A part it does not name stays as it is.</summary>
+public sealed record MemberChange
+{
+    public IReadOnlyCollection<Guid> RemovedRoleIds { get; init; } = [];
+
+    public IReadOnlyCollection<Guid> AddedRoleIds { get; init; } = [];
+
+    /// <summary>Null leaves the direct permissions as they are.</summary>
+    public MemberPermissionsChange? DirectPermissions { get; init; }
+
+    /// <summary>Null leaves the 24-hour limit as it is.</summary>
+    public bool? LimitTo24Hours { get; init; }
+
+    /// <summary>Null leaves the end as it is; an end of null clears it.</summary>
+    public MemberAccessEnd? AccessEnd { get; init; }
+
+    /// <summary>What of the change <paramref name="direct"/> does not give already; null when that is nothing.</summary>
+    public MemberChange? Beyond(TenantMemberReasonRecord direct)
+    {
+        var roles = direct.Roles.Select(r => r.RoleId).ToHashSet();
+        var permissions = direct.DirectPermissions ?? [];
+        var left = this with
+        {
+            RemovedRoleIds = [.. RemovedRoleIds.Where(roles.Contains)],
+            AddedRoleIds = [.. AddedRoleIds.Where(id => !roles.Contains(id))],
+            DirectPermissions = DirectPermissions is { } edit && !permissions.ToHashSet().SetEquals(edit.Onto(permissions)) ? edit : null,
+            LimitTo24Hours = LimitTo24Hours == direct.LimitTo24Hours ? null : LimitTo24Hours,
+            AccessEnd = AccessEnd is { } end && end.EndsAt != direct.AccessEndsAt ? end : null,
+        };
+        return left is
+        {
+            RemovedRoleIds.Count: 0, AddedRoleIds.Count: 0, DirectPermissions: null, LimitTo24Hours: null, AccessEnd: null,
+        }
+            ? null
+            : left;
+    }
+}
+
+/// <summary>An edit of direct permissions from what the editor read to the whole set they asked for.</summary>
+public sealed record MemberPermissionsChange(IReadOnlyList<string> Read, IReadOnlyList<string> Wanted)
+{
+    /// <summary>The set the edit leaves when <paramref name="current"/> is stored (<see cref="PermissionEdit.Onto"/>).</summary>
+    public IReadOnlyList<string> Onto(IReadOnlyList<string> current) => PermissionEdit.Onto(current, Read, Wanted);
+}
+
+/// <param name="EndsAt">When the direct reason ends, in UTC; null when it does not.</param>
+public sealed record MemberAccessEnd(DateTime? EndsAt);
+
+/// <summary>What a <see cref="MemberChange"/> is judged on.</summary>
+/// <param name="Member">
+/// The member, who holds a direct reason, before the change; the Public member with the limit of its link
+/// (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
+/// </param>
+/// <param name="AddedRolePermissions">The permissions of each role the change adds; a role the tenant does not have is not in it.</param>
+/// <param name="Now">The instant the change is made at.</param>
+public sealed record MemberChangeBasis(
+    TenantMemberRecord Member, IReadOnlyList<IReadOnlyList<string>> AddedRolePermissions, DateTime Now);
 
 /// <summary>What removing a membership's direct reason did.</summary>
 /// <param name="Outcome">Whether it was removed, or why not.</param>

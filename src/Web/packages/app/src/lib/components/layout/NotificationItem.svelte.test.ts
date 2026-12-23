@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
@@ -44,6 +44,13 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
 }
 
 describe("NotificationItem alert channel notice", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("titles, words and links a stopped channel", async () => {
     await render(NotificationItem, {
       notification: notice("stopped", { stopsAt: STOP, destinationLabel: "Family hook" }),
@@ -84,6 +91,51 @@ describe("NotificationItem alert channel notice", () => {
 
     await expect.element(page.getByText("An alert channel has no recipient")).toBeVisible();
     expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem alert channel notice for a reader who cannot open the rule", () => {
+  it("states the channel and offers no link", async () => {
+    await render(NotificationItem, { notification: notice("no_recipient") });
+
+    await expect.element(page.getByText("Low: Webhook has no recipient.")).toBeVisible();
+    expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem rule notice", () => {
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it.each([
+    {
+      granted: ["alerts.readwrite"],
+      instruction: " Open the rule, check its settings, and save it.",
+    },
+    { granted: ["alerts.read"], instruction: "" },
+  ])("words the notice for a reader with $granted", async ({ granted, instruction }) => {
+    pageState.data = { effectivePermissions: granted };
+    await render(NotificationItem, {
+      notification: {
+        id: "r1",
+        type: InAppNotificationType.AlertUnevaluable,
+        urgency: NotificationUrgency.Urgent,
+        title: "Urgent low",
+        subtitle: NotificationLabel.AlertUnevaluableSubtitle,
+        createdAt: new Date().toISOString(),
+        shownInBell: true,
+        raisedOnDevice: true,
+      } as InAppNotificationDto,
+    });
+
+    await expect
+      .element(
+        page.getByText(`This rule cannot run as set, so it sends no alerts.${instruction}`, {
+          exact: true,
+        })
+      )
+      .toBeVisible();
   });
 });
 
@@ -330,7 +382,12 @@ describe("NotificationItem forecast notice", () => {
     } as InAppNotificationDto;
   }
 
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("names the missing setting and links to where it is set", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
     await render(NotificationItem, {
       notification: forecastNotice({ missingSetting: MissingTherapySetting.InsulinActionTime }),
     });
@@ -346,6 +403,29 @@ describe("NotificationItem forecast notice", () => {
         })
       )
       .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
+  });
+
+  it("says that the app that manages the profile did not send the setting, when the page can ask", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+      profileManager: () => ({ app: "MyLife", profileName: "Default" }),
+    });
+
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toMatchTextContent("MyLife manages this profile and did not send a carb ratio.");
+  });
+
+  it("only links to the profile where nothing can ask who manages it, as in the browser extension", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+    });
+
+    await expect
+      .element(page.getByRole("link", { name: "View the therapy profile." }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
   });
 
   it("words a notice that names no setting it knows with the label's own text", async () => {

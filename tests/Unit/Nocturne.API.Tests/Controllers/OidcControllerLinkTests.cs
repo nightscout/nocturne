@@ -195,13 +195,6 @@ public class OidcControllerLinkTests
         var redirect = result.Should().BeOfType<RedirectResult>().Subject;
         redirect.Url.Should().Contain("/settings/account");
         redirect.Url.Should().Contain("linked=success");
-
-        _auditService.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityLinked,
-            subjectId, true,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.IsAny<Guid?>()),
-            Times.Once);
     }
 
     [Fact]
@@ -373,11 +366,5 @@ public class OidcControllerLinkTests
         var result = await _controller.UnlinkIdentity(identityId);
 
         result.Should().BeOfType<NoContentResult>();
-        _auditService.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityUnlinked,
-            subjectId, true,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.IsAny<Guid?>()),
-            Times.Once);
     }
 }

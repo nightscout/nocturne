@@ -83,7 +83,7 @@
         <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
           <div class="space-y-2">
             <Label for="name">Name</Label>
-            <Input id="name" bind:value={draft.name} placeholder="e.g., G7 Sensor" />
+            <Input id="name" bind:value={draft.name} placeholder="For example, G7 Sensor" />
           </div>
           <div class="space-y-2">
             <Label for="category">Category</Label>
@@ -203,7 +203,7 @@
                 id="lifespan"
                 value={draft.lifespanHours}
                 onchange={(hours) => setLifespan(hours)}
-                placeholder="e.g., 10x24 or 10d"
+                placeholder="For example, 10x24 or 10d"
               />
             </div>
           </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     Card,
     CardContent,
@@ -17,7 +19,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import SiteChangeImpactChart from "#lib/components/reports/SiteChangeImpactChart.svelte";
-  import { getSiteChangeImpact } from "#lib/api/reports.remote.js";
+  import { getSiteChangeImpactReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
@@ -28,12 +30,15 @@
   // Create resource with automatic layout registration; `date` carries the
   // selected range so the header matches the window that was queried.
   const siteChangeResource = contextResource(
-    () => getSiteChangeImpact(reportsParams.dateRangeInput),
+    () => getSiteChangeImpactReport(reportsParams.dateRangeInput),
     { errorTitle: "Error loading site change data", dateParams: reportsParams }
   );
 
+  const canReadSiteChanges = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.read")
+  );
   const isLoading = $derived(siteChangeResource.loading);
-  const analysis = $derived(siteChangeResource.current?.analysis ?? null);
+  const analysis = $derived(siteChangeResource.current ?? null);
   const startDate = $derived(siteChangeResource.date.from);
   const endDate = $derived(siteChangeResource.date.to);
   const dayCount = $derived(siteChangeResource.date.dayCount);
@@ -117,7 +122,7 @@
           </div>
         {:else if analysis !== null && analysis !== undefined}
           <div class="w-full">
-            <SiteChangeImpactChart {analysis} />
+            <SiteChangeImpactChart {analysis} {canReadSiteChanges} />
           </div>
         {/if}
       </CardContent>

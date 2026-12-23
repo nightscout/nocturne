@@ -1,6 +1,7 @@
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
@@ -253,12 +254,14 @@ internal static class CorrelationReadScopeGuard
 /// Per-category read scopes for the widget summary, which packs the current and historical glucose,
 /// the IOB/COB state, the basal, the loop's newest cycle, the tracker statuses and the firing alarm into
 /// one small payload. The insulin and carbs on board the loop reported are treatments as the summary's own
-/// are. The command it enacted, with its rate and automatic bolus, is device data, as in the snapshot that
-/// reports it. The schedule behind the basal is therapy data, and so is a rate that is only the schedule's.
+/// are, and so is the automatic bolus it enacted. The rest of the command, with its rate, is device data, as in the
+/// snapshot that reports it, and so is the name of the device that reported a figure. The schedule behind
+/// the basal is therapy data, and so is a rate that is only the schedule's.
 /// </summary>
 /// <remarks>
 /// Trackers carry no <see cref="ShareDataCategories"/> category; the controller drops them by
-/// <see cref="TrackerReadAccess"/> instead.
+/// <see cref="TrackerReadAccess"/> instead. A public share is narrowed by <see cref="ShareView"/>, not by
+/// <see cref="Redact"/>.
 /// </remarks>
 /// <seealso cref="AnalyticsReadScopes"/>
 internal static class WidgetSummaryReadScopeGuard
@@ -267,8 +270,159 @@ internal static class WidgetSummaryReadScopeGuard
     [
         Scope.GlucoseRead,
         Scope.TreatmentsRead,
+        Scope.DevicesRead,
         Scope.AlertsRead,
     ];
+
+    /// <summary>
+    /// The scopes that serve a share a value. The alarm is not served to one, so <see cref="Scope.AlertsRead"/>
+    /// alone gives it nothing.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ShareAdmissionScopes =
+    [
+        Scope.GlucoseRead,
+        Scope.TreatmentsRead,
+        Scope.DevicesRead,
+    ];
+
+    /// <summary>The data sources whose name a share is served: those the web app shows by a name of their own.</summary>
+    private static readonly IReadOnlySet<string> ShareNamedDataSources =
+        new HashSet<string>(StringComparer.Ordinal) { DataSources.Rockit };
+
+    /// <summary>Whether the caller is served any value: a share needs one of <see cref="ShareAdmissionScopes"/>.</summary>
+    public static bool Admits(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        !isShare || ShareAdmissionScopes.Any(scope => AnalyticsReadScopes.Allows(grantedScopes, scope));
+
+    /// <summary>Whether the alarm is read for the caller. It is never read for a share.</summary>
+    public static bool ReadsAlarm(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        !isShare && AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead);
+
+    /// <summary>
+    /// What a public share is served: a new response that holds only the properties named here, so that one added to
+    /// the summary is hidden from shares until it is added here too. Never served are the trackers, the alarm and the
+    /// predictions, the names of devices, uploaders, profiles and insulins, the schedule, which therapy settings are
+    /// missing, and the reason a loop gives for a failure, which is free text. An insulin or carbs on board figure
+    /// is served only when a device reported it, and so needs both the treatments and the devices.
+    /// </summary>
+    public static V4SummaryResponse ShareView(V4SummaryResponse data, IReadOnlySet<string> grantedScopes)
+    {
+        var glucose = AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead);
+        var treatments = AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead);
+        var devices = AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
+
+        var view = new V4SummaryResponse
+        {
+            StaleAfterMills = data.StaleAfterMills,
+            ServerMills = data.ServerMills,
+            AlarmKnown = false,
+        };
+
+        if (glucose)
+        {
+            view.Current = data.Current is { } current ? ShareReading(current) : null;
+            view.History = [.. data.History.Select(ShareReading)];
+            view.Thresholds = data.Thresholds is { } bounds
+                ? new V4GlucoseThresholds
+                {
+                    UrgentLow = bounds.UrgentLow,
+                    Low = bounds.Low,
+                    High = bounds.High,
+                    UrgentHigh = bounds.UrgentHigh,
+                }
+                : null;
+        }
+
+        if (treatments && devices)
+        {
+            if (data.IobKnown && ShareDetail(data.IobDetail) is { } iobDetail)
+            {
+                view.Iob = data.Iob;
+                view.IobKnown = true;
+                view.IobDetail = iobDetail;
+            }
+
+            if (data.CobKnown && ShareDetail(data.CobDetail) is { } cobDetail)
+            {
+                view.Cob = data.Cob;
+                view.CobKnown = true;
+                view.CobDetail = cobDetail;
+            }
+        }
+
+        if (treatments)
+        {
+            view.Basal = data.Basal is { } basal && basal.Origin != BasalDeliveryOrigin.Inferred
+                ? new V4BasalStatus
+                {
+                    Rate = basal.Rate,
+                    Origin = basal.Origin,
+                    StartMills = basal.StartMills,
+                    EndMills = basal.EndMills,
+                    HoldsUntilMills = basal.HoldsUntilMills,
+                }
+                : null;
+            view.BasalInjection = data.BasalInjection is { } injection
+                ? new V4BasalInjectionStatus
+                {
+                    Units = injection.Units,
+                    Mills = injection.Mills,
+                    EstimatedRate = injection.EstimatedRate,
+                }
+                : null;
+        }
+
+        if (devices && data.Loop is { } loop)
+        {
+            view.Loop = new V4LoopStatus
+            {
+                Algorithm = loop.Algorithm,
+                DataSource = loop.DataSource is { } source && ShareNamedDataSources.Contains(source) ? source : null,
+                CycleMills = loop.CycleMills,
+                Failure = loop.Failure,
+                EnactedUntilMills = loop.EnactedUntilMills,
+                WarnFromMills = loop.WarnFromMills,
+                UrgentFromMills = loop.UrgentFromMills,
+                EventualBg = glucose ? loop.EventualBg : null,
+                Iob = treatments ? loop.Iob : null,
+                Cob = treatments ? loop.Cob : null,
+                Enacted = loop.Enacted is { } enacted
+                    ? new V4LoopEnacted
+                    {
+                        Mills = enacted.Mills,
+                        Rate = enacted.Rate,
+                        Duration = enacted.Duration,
+                        BolusVolume = treatments ? enacted.BolusVolume : null,
+                    }
+                    : null,
+            };
+        }
+
+        return view;
+    }
+
+    private static V4GlucoseReading ShareReading(V4GlucoseReading reading) =>
+        new()
+        {
+            Sgv = reading.Sgv,
+            Direction = reading.Direction,
+            TrendRate = reading.TrendRate,
+            Delta = reading.Delta,
+            Mills = reading.Mills,
+            Noise = reading.Noise,
+            Status = reading.Status,
+        };
+
+    /// <summary>The detail of a figure a device reported; null for a calculated one, which a share is not served.</summary>
+    private static V4OnBoardDetail? ShareDetail(V4OnBoardDetail? detail) =>
+        detail is { Source: OnBoardSource.Algorithm or OnBoardSource.Pump }
+            ? new V4OnBoardDetail
+            {
+                Source = detail.Source,
+                Algorithm = detail.Algorithm,
+                BasalIob = detail.BasalIob,
+                HoldsUntilMills = detail.HoldsUntilMills,
+            }
+            : null;
 
     public static V4SummaryResponse Redact(
         V4SummaryResponse data,
@@ -300,6 +454,8 @@ internal static class WidgetSummaryReadScopeGuard
             {
                 loop.Iob = null;
                 loop.Cob = null;
+                if (loop.Enacted is { } enacted)
+                    enacted.BolusVolume = null;
             }
         }
 
@@ -312,10 +468,19 @@ internal static class WidgetSummaryReadScopeGuard
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
+        {
             data.Loop = null;
+            if (data.IobDetail is { } iobDetail)
+                iobDetail.Device = null;
+            if (data.CobDetail is { } cobDetail)
+                cobDetail.Device = null;
+        }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead))
+        {
             data.Alarm = null;
+            data.AlarmKnown = false;
+        }
 
         return data;
     }
@@ -387,9 +552,11 @@ internal static class CurrentTherapyStateReadScopeGuard
 }
 
 /// <summary>
-/// Per-category read scopes for <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on
-/// <c>glucose.read</c> or <c>reports.read</c>, which also summarise insulin and carbs and count
-/// sensor sessions from device events. Category row level security hides those categories only
+/// Per-category read scopes for the statistics reads that take in more than the category they are
+/// admitted on. <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on <c>glucose.read</c> or
+/// <c>reports.read</c>, also summarise insulin and carbs and count sensor sessions from device
+/// events; <c>GET /site-change-impact</c>, admitted on <c>reports.read</c>, reads the site changes
+/// among them. Category row level security hides those categories only
 /// from shares, so for a member, guest, OAuth client or token the narrowing has to happen here.
 /// </summary>
 /// <remarks>

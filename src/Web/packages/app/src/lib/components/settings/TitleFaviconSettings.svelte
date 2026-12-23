@@ -104,7 +104,7 @@
           <Label for="customPrefix">Custom prefix</Label>
           <Input
             id="customPrefix"
-            placeholder="e.g., Nocturne"
+            placeholder="For example, Nocturne"
             value={settings.customPrefix}
             onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
               settings.customPrefix = e.currentTarget.value;

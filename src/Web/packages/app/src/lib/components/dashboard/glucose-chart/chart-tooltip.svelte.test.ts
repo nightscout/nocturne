@@ -1,0 +1,186 @@
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createChartDataView,
+  createLegendState,
+  GlucoseChart,
+  GlucoseChartView,
+  type ChartDataView,
+} from "@nocturne/charts";
+import {
+  DeviceEventType,
+  GLUCOSE_NEUTRAL_COLOR,
+  StateSpanCategory,
+  SystemEventType,
+  transformChartData,
+} from "@nocturne/charts/core";
+import { glucoseChartLabels } from "./chart-labels.svelte";
+
+const start = Date.UTC(2026, 9, 29, 6);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const range = { from: new Date(start), to: new Date(start + HOUR) };
+const middle = start + HOUR / 2;
+
+const shared = () => ({
+  glucoseUnits: "mg/dl" as const,
+  labels: glucoseChartLabels(),
+  format: { locale: "en-US", hour12: true },
+  heightClass: "h-[400px] w-[600px]",
+  padding: { left: 0, right: 0, top: 8, bottom: 30 },
+});
+
+const readings = Array.from({ length: 13 }, (_, i) => ({
+  time: start + i * 5 * MINUTE,
+  sgv: [40, 60, 120, 200, 300][i % 5],
+}));
+
+type Data = Partial<Parameters<typeof transformChartData>[0]>;
+const chartData = (data: Data = {}) =>
+  transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    glucoseData: readings,
+    ...data,
+  });
+
+/** The tooltip at the middle of the plot. */
+async function tooltipAtMiddle() {
+  const plot = page.getByTestId("glucose-plot");
+  await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+  const box = plot.element().getBoundingClientRect();
+  return vi.waitFor(async () => {
+    await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
+    const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
+    expect(tooltip?.textContent).toContain("Glucose");
+    return tooltip!;
+  });
+}
+
+describe("the chart tooltip's labels", () => {
+  const everySpanShown = () => {
+    const legend = createLegendState();
+    legend.toggle("activitySpans");
+    legend.toggle("overrideSpans");
+    return legend;
+  };
+  const span = { id: "s", startMills: start, endMills: start + HOUR };
+
+  it.each<[string, Data, string, string]>([
+    [
+      "a device event",
+      { deviceEventMarkers: [{ time: middle, eventType: DeviceEventType.PumpBatteryChange }] },
+      "Pump battery change",
+      "PumpBatteryChange",
+    ],
+    [
+      "a device event of an unknown type",
+      { deviceEventMarkers: [{ time: middle, eventType: DeviceEventType.Unknown }] },
+      "Unknown device event",
+      "Unknown:",
+    ],
+    [
+      "a system event",
+      { systemEventMarkers: [{ id: "e", time: middle, eventType: SystemEventType.Info }] },
+      "Information",
+      "Info:",
+    ],
+    ["a pump mode", { pumpModeSpans: [{ ...span, state: "EaseOff" }] }, "Ease off", "EaseOff"],
+    ["an override", { overrideSpans: [{ ...span, state: "EaseOff" }] }, "Ease off", "EaseOff"],
+  ])("words %s in the app's language, not as its enum value", async (_, data, label, raw) => {
+    const { container } = await render(GlucoseChart, {
+      ...shared(),
+      legend: everySpanShown(),
+      xDomain: range,
+      data: chartData(data),
+    });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain(label);
+    expect(text).not.toContain(raw);
+    expect(container.textContent).not.toContain(raw);
+  });
+
+  it("asks for the name of an activity and of its state", async () => {
+    await render(GlucoseChart, {
+      ...shared(),
+      labels: {
+        ...glucoseChartLabels(),
+        spanCategory: (category) => `[${category}]`,
+        spanState: (state) => `(${state})`,
+      },
+      legend: everySpanShown(),
+      xDomain: range,
+      data: chartData({
+        activitySpans: [{ ...span, id: "a", category: StateSpanCategory.Travel, state: "Rest" }],
+      }),
+    });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain("[Travel]");
+    expect(text).toContain("(Rest)");
+  });
+});
+
+describe("the glucose chart while the thresholds are not known", () => {
+  function unknownView(): ChartDataView {
+    const serverChartData = chartData({
+      systemEventMarkers: [{ id: "e", time: middle, eventType: SystemEventType.Info }],
+    });
+    let view!: ChartDataView;
+    $effect.root(() => {
+      view = createChartDataView({
+        serverChartData,
+        thresholdsOverride: null,
+        glucoseData: serverChartData.glucoseData.map((p) => ({
+          ...p,
+          color: GLUCOSE_NEUTRAL_COLOR,
+        })),
+        predictionData: null,
+        predictionError: null,
+        chartDataError: null,
+        predictionAvailability: "unavailable",
+        effectiveShowPredictions: false,
+        nowMinute: start + HOUR,
+        lookbackHours: 1,
+        fullDataRange: range,
+        displayDateRange: range,
+        displayDateRangeWithPredictions: range,
+        fullXDomain: range,
+      });
+    });
+    return view;
+  }
+
+  it.each([
+    ["continuous", "deviation", 0],
+    ["threshold", "deviation", 0],
+    ["single", "deviation", 0],
+    ["threshold", "full", 1],
+  ] as const)(
+    "names no range in the plot, the legend or the tooltip, with a %s line and a %s area",
+    async (lineColorMode, areaMode, gradients) => {
+      const { container } = await render(GlucoseChartView, {
+        ...shared(),
+        view: unknownView(),
+        appearance: { lineColorMode, pointColorMode: lineColorMode, areaMode },
+      });
+
+      const tooltip = await tooltipAtMiddle();
+
+      expect(tooltip.innerHTML).toContain(GLUCOSE_NEUTRAL_COLOR);
+      expect(tooltip.innerHTML).not.toContain("--glucose-");
+      expect(container.innerHTML).not.toMatch(/glucose-(very-)?(low|high|in-range)|oklch\(/);
+      expect(container.querySelectorAll("linearGradient")).toHaveLength(gradients);
+      expect(container.textContent).not.toMatch(/in range|range limits|target/i);
+
+      const plot = page.getByTestId("glucose-plot").element().getBoundingClientRect();
+      const event = container.querySelector(".lucide-info")!.getBoundingClientRect();
+      expect(event.top).toBeGreaterThan(plot.top + plot.height / 4);
+      expect(event.bottom).toBeLessThan(plot.bottom - shared().padding.bottom);
+    }
+  );
+});

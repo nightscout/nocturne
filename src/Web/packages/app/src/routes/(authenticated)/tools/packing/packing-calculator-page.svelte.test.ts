@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  LegacyConsumableKind,
+  TimeZoneUnavailableReason,
+  type DeviceRenewalInterval,
+} from "#lib/api/index.js";
 import {
   deferredQuery,
   remoteQuery,
@@ -16,7 +20,7 @@ interface Hints {
   completeDays: number;
   doseHistoryFailed: boolean;
   timeZoneUnavailableReason: TimeZoneUnavailableReason | null;
-  eventIntervals: Record<string, number>;
+  renewalIntervals: DeviceRenewalInterval[];
 }
 
 const DOSE_HISTORY: Hints = {
@@ -24,7 +28,7 @@ const DOSE_HISTORY: Hints = {
   completeDays: 9,
   doseHistoryFailed: false,
   timeZoneUnavailableReason: null,
-  eventIntervals: {},
+  renewalIntervals: [],
 };
 const NO_DOSE_HISTORY: Hints = { ...DOSE_HISTORY, avgTdd: null, completeDays: 0 };
 let hintsQuery: RemoteQueryStub<Hints>;
@@ -152,5 +156,55 @@ describe("packing calculator page", () => {
     }
     expect(entries.map((entry) => entry.c)).toContain("insulin");
     expect(entries.map((entry) => entry.i)).toContain("rapid-pens");
+  });
+
+  it("packs each supply by the average change interval of its own kind", async () => {
+    answer({
+      ...DOSE_HISTORY,
+      renewalIntervals: [
+        { renewal: LegacyConsumableKind.Sensor, averageDays: 3.5, intervalCount: 20 },
+        { renewal: LegacyConsumableKind.Site, averageDays: 1.96, intervalCount: 40 },
+        { renewal: LegacyConsumableKind.Reservoir, averageDays: 1.5, intervalCount: 50 },
+      ],
+    });
+    await render(PackingCalculatorPage, {});
+    await page.getByText("Pump cartridges/reservoirs").click();
+
+    await expect
+      .element(page.getByText("Your average change interval is 3.5 days"))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText("Your average change interval is 1.5 days"))
+      .toBeInTheDocument();
+    // Infusion sets and cannulas both follow the site.
+    expect(page.getByText("Your average change interval is 2 days").elements()).toHaveLength(2);
+
+    // 7 days, with 1 spare each: 2 sensors, 4 sites, 5 reservoirs.
+    const entries = await packedEntries();
+    expect(entries).toContainEqual(expect.objectContaining({ i: "sensors", q: 3 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "pump-reservoirs", q: 6 }));
+  });
+
+  it("packs by the default interval, and names no average, for a kind that has none", async () => {
+    answer({
+      ...DOSE_HISTORY,
+      renewalIntervals: [
+        { renewal: LegacyConsumableKind.Sensor, averageDays: 3.5, intervalCount: 20 },
+        { renewal: LegacyConsumableKind.Site, averageDays: undefined, intervalCount: 0 },
+      ],
+    });
+    await render(PackingCalculatorPage, {});
+
+    await expect
+      .element(page.getByText("Your average change interval is 3.5 days"))
+      .toBeInTheDocument();
+    expect(page.getByText("Your average change interval is").elements()).toHaveLength(1);
+
+    // A site every 3 days by default: 3 for 7 days, and 1 spare.
+    const entries = await packedEntries();
+    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 4 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 4 }));
   });
 });

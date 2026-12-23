@@ -90,6 +90,7 @@ public static class ScenarioConversions
             ActiveTempBasal = ctx.ActiveTempBasal is { } tb
                 ? new TempBasalSnapshot(tb.Rate, tb.ScheduledRate, Utc(tb.StartedAt)!.Value)
                 : null,
+            ActiveTempBasalUnknown = ctx.ActiveTempBasalUnknown ?? false,
             UploaderBatteryPercent = ctx.UploaderBatteryPercent,
             TransmitterVoltageA = ctx.TransmitterVoltageA,
             TransmitterVoltageB = ctx.TransmitterVoltageB,

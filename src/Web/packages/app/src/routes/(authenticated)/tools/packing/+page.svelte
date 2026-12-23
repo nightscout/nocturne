@@ -145,7 +145,7 @@
       icon={iconMap[category.icon]}
       {tripDays}
       {avgTdd}
-      eventIntervals={hints?.eventIntervals ?? {}}
+      renewalIntervals={hints?.renewalIntervals ?? []}
       bind:itemStates={categoryStates[ci]}
     />
   {/each}

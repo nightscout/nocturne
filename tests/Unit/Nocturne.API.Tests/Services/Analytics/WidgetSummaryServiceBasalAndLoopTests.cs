@@ -1,28 +1,35 @@
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
-/// <summary>The current basal, the newest loop cycle, and what stands behind the IOB and COB of the widget summary.</summary>
+/// <summary>
+/// The current basal, the newest loop cycle, and what stands behind the IOB and COB of the widget summary. A clock
+/// face shows the same basal.
+/// </summary>
 [Trait("Category", "Unit")]
 public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 {
@@ -36,12 +43,18 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
     private readonly List<ApsSnapshot> _cycles = [];
     private readonly List<TempBasal> _temps = [];
+    private readonly List<BasalInjection> _doses = [];
+    private readonly Mock<ITempBasalRepository> _tempStore = new();
+    private readonly Mock<IBasalInjectionRepository> _doseStore = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
     private readonly Mock<IBasalScheduleRepository> _schedules = new();
     private readonly Mock<IPatientRecordRepository> _patient = new();
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
+    private readonly Mock<ITrackerRepository> _trackers = new();
+    private readonly Mock<IEngineAlarmRelay> _alarms = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private StateSpan[] _spans = [];
+    private bool _newestCycleReadFails;
     private IobResult _iob = new() { Iob = 0 };
     private CobResult _cob = new();
 
@@ -52,11 +65,24 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
-                _cycles
+                _newestCycleReadFails && from is null
+                    ? throw new InvalidOperationException("boom")
+                    : _cycles
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
                     .OrderByDescending(c => c.Timestamp)
                     .Take(limit)
                     .ToList());
+        _tempStore
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                _temps.Where(t => t.StartTimestamp >= from && t.StartTimestamp <= to).ToList());
+        _doseStore
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _doses.ToList());
         Active(new ProfileSpan("Default", NowMills - 24 * Hour, null, null));
     }
 
@@ -114,13 +140,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             EnactedBolusVolume = bolus,
         };
 
-    private async Task<V4SummaryResponse> SummaryAsync(IBasalSegmentService? segments = null)
+    private async Task<V4SummaryResponse> SummaryAsync(
+        IBasalSegmentService? segments = null, bool isShare = false, bool includePredictions = false,
+        SummaryAlarmViewer? alarmViewer = null)
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        var trackers = new Mock<ITrackerRepository>();
-        trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -129,27 +156,323 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             {
                 InsulinInWindow = true,
             });
+        reader
+            .Setup(r => r.ReadDeviceTotalsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new IobCobReading(
+                new IobResult { Iob = 0 }, null, new IobCobInputs([], _temps, [], PumpSuspensions.None)));
 
-        segments ??= new BasalSegmentService(
-            _activeProfile.Object, _schedules.Object, Mock.Of<ITherapySettingsRepository>(), _patient.Object,
-            new ProfileVersionCache(TestTenantCache.Create(_cache)));
-
+        var delivery = Delivery(time, segments);
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
             reader.Object,
-            InsulinDeliveryReaders.Over(
-                time: time, stateSpans: MockStateSpans.With(_spans).Object, basalSegments: segments),
-            _aps.Object,
-            trackers.Object,
-            Mock.Of<INotificationV1Service>(),
+            delivery,
+            CurrentBasalReaders.Over(delivery, _aps.Object, isShare),
+            _trackers.Object,
+            _alarms.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
-            Mock.Of<ICategoryReadContext>(),
+            Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);
 
-        return await service.GetSummaryAsync();
+        return await service.GetSummaryAsync(includePredictions: includePredictions, alarmViewer: alarmViewer);
+    }
+
+    private InsulinDeliveryReader Delivery(TimeProvider time, IBasalSegmentService? segments) =>
+        InsulinDeliveryReaders.Over(
+            tempBasals: _tempStore.Object,
+            basalInjections: _doseStore.Object,
+            time: time,
+            stateSpans: MockStateSpans.With(_spans).Object,
+            basalSegments: segments ?? new BasalSegmentService(
+                _activeProfile.Object, _schedules.Object, Mock.Of<ITherapySettingsRepository>(), _patient.Object,
+                new ProfileVersionCache(TestTenantCache.Create(_cache))));
+
+    /// <summary>The basal a clock face shows over the same stores.</summary>
+    private async Task<ClockBasalDto?> ClockAsync(IBasalSegmentService? segments = null, bool isShare = false)
+    {
+        var time = new FakeTimeProvider(Now);
+        var service = new ClockFaceDataService(
+            Mock.Of<IIobCobReader>(),
+            CurrentBasalReaders.Over(Delivery(time, segments), _aps.Object, isShare),
+            Mock.Of<IChartDataService>(),
+            Mock.Of<ISensorGlucoseRepository>(),
+            Mock.Of<IStatisticsService>(),
+            _trackers.Object,
+            new ConfigurationBuilder().Build(),
+            time,
+            NullLogger<ClockFaceDataService>.Instance);
+        var face = new ClockFaceConfig { Rows = [new ClockRow { Elements = [new ClockElement { Type = "basal" }] }] };
+
+        return (await service.ReadAsync(face, new HashSet<string> { Scope.TreatmentsRead }, CancellationToken.None)).Basal;
+    }
+
+    public enum BasalCase
+    {
+        Nothing, ScheduleOnly, Record, RecordWithNoRate, RecordThatEnded, SuspendedRecord, RecordUnderASuspension,
+        SuspensionAlone, EnactedTemp, EnactedTempUnderASuspension, TwoSources, TwoSourcesUnderASuspension,
+        RecordThatEndedWithNoSchedule, SuspensionOfTenHours, SwitchWithAPercentage, Override, OverrideUnderARecord,
+        InjectionWithNoSchedule, InjectionWithASchedule,
+    }
+
+    private void Arrange(BasalCase basal)
+    {
+        if (basal is not (BasalCase.Nothing or BasalCase.RecordThatEndedWithNoSchedule or BasalCase.InjectionWithNoSchedule))
+            Schedule("Default", (0, 0.8));
+
+        switch (basal)
+        {
+            case BasalCase.Record or BasalCase.RecordUnderASuspension or BasalCase.OverrideUnderARecord:
+                _temps.Add(Temp(30, 20, 1.4));
+                break;
+            case BasalCase.RecordWithNoRate:
+                _temps.Add(Temp(30, 20, null));
+                break;
+            case BasalCase.RecordThatEnded or BasalCase.RecordThatEndedWithNoSchedule:
+                _temps.Add(Temp(40, -10, 1.4));
+                break;
+            case BasalCase.SuspendedRecord:
+                _temps.Add(Temp(30, 20, 0, TempBasalOrigin.Suspended));
+                break;
+            case BasalCase.EnactedTemp or BasalCase.EnactedTempUnderASuspension:
+                _cycles.Add(Cycle(10, enacted: true, rate: 1.4, duration: 30));
+                break;
+            case BasalCase.TwoSources or BasalCase.TwoSourcesUnderASuspension:
+                foreach (var (device, start, rate) in new[] { ("pump", 50, 0.6), ("pump", 25, 0.7), ("mirror", 30, 2.1) })
+                {
+                    var temp = Temp(start, 20, rate);
+                    temp.Device = device;
+                    _temps.Add(temp);
+                }
+                break;
+            case BasalCase.SuspensionOfTenHours:
+                _spans = [MockStateSpans.Suspension(NowMills - 10 * Hour, null)];
+                break;
+            case BasalCase.SwitchWithAPercentage:
+                Active(new ProfileSpan("Default", 0, null, new CircadianAdjustment(150, 0)));
+                break;
+            case BasalCase.InjectionWithNoSchedule or BasalCase.InjectionWithASchedule:
+                _doses.Add(new BasalInjection { Timestamp = Utc(NowMills - 9 * Hour), Units = 18 });
+                break;
+        }
+
+        if (basal is BasalCase.Override or BasalCase.OverrideUnderARecord)
+            _spans = [HalvingOverride()];
+
+        if (basal is BasalCase.SuspensionAlone or BasalCase.RecordUnderASuspension
+            or BasalCase.EnactedTempUnderASuspension or BasalCase.TwoSourcesUnderASuspension)
+        {
+            _spans = [MockStateSpans.Suspension(NowMills - 15 * Minute, null)];
+        }
+    }
+
+    private static StateSpan HalvingOverride(long? end = null) => new()
+    {
+        Category = StateSpanCategory.Override,
+        StartTimestamp = Utc(NowMills - Hour),
+        EndTimestamp = end is { } mills ? Utc(mills) : null,
+        Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 0.5 },
+    };
+
+    [Theory]
+    [InlineData(BasalCase.Nothing, null, null)]
+    [InlineData(BasalCase.ScheduleOnly, 0.8, 0.8)]
+    [InlineData(BasalCase.Record, 1.4, 0.8)]
+    [InlineData(BasalCase.RecordWithNoRate, null, null)]
+    [InlineData(BasalCase.RecordThatEnded, 0.8, 0.8)]
+    [InlineData(BasalCase.RecordThatEndedWithNoSchedule, null, null)]
+    [InlineData(BasalCase.SuspendedRecord, 0.0, 0.8)]
+    [InlineData(BasalCase.RecordUnderASuspension, 1.4, 0.8)]
+    [InlineData(BasalCase.SuspensionAlone, 0.0, 0.8)]
+    [InlineData(BasalCase.SuspensionOfTenHours, 0.0, 0.8)]
+    [InlineData(BasalCase.EnactedTemp, 1.4, 0.8)]
+    [InlineData(BasalCase.EnactedTempUnderASuspension, 0.0, 0.8)]
+    [InlineData(BasalCase.TwoSources, 0.7, 0.8)]
+    [InlineData(BasalCase.TwoSourcesUnderASuspension, 0.7, 0.8)]
+    [InlineData(BasalCase.SwitchWithAPercentage, 1.2, 1.2)]
+    [InlineData(BasalCase.Override, 0.4, 0.4)]
+    [InlineData(BasalCase.OverrideUnderARecord, 1.4, 0.4)]
+    [InlineData(BasalCase.InjectionWithNoSchedule, null, null)]
+    [InlineData(BasalCase.InjectionWithASchedule, 0.8, 0.8)]
+    public async Task TheSummaryAndTheClock_GiveOneBasal(BasalCase basal, double? rate, double? scheduledRate)
+    {
+        Arrange(basal);
+
+        var summary = await SummaryAsync();
+        var clock = await ClockAsync();
+
+        (summary.Basal?.Rate).Should().Be(rate);
+        (summary.Basal?.ScheduledRate).Should().Be(scheduledRate);
+        (clock?.Rate).Should().Be(rate);
+        (clock?.ScheduledRate).Should().Be(scheduledRate);
+        (clock?.Origin).Should().Be(summary.Basal?.Origin);
+        (summary.BasalInjection is not null).Should().Be(_doses.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(0.025, 0.025)]
+    [InlineData(1.125, 1.125)]
+    [InlineData(0.1349, 0.135)]
+    public async Task ARate_KeepsTheStepsOfThePump_OnBoth(double recorded, double shown)
+    {
+        _temps.Add(Temp(10, 20, recorded, scheduledRate: recorded));
+
+        var summary = (await SummaryAsync()).Basal!;
+        var clock = (await ClockAsync())!;
+
+        summary.Rate.Should().Be(shown);
+        summary.ScheduledRate.Should().Be(shown);
+        clock.Rate.Should().Be(shown);
+        clock.ScheduledRate.Should().Be(shown);
+    }
+
+    [Fact]
+    public async Task AFailedReadOfTheNewestCycle_IsNotTheSchedule_ForATenantWithNoPumpRecords()
+    {
+        Schedule("Default", (0, 0.8));
+        _newestCycleReadFails = true;
+
+        var summary = await SummaryAsync();
+        var clock = () => ClockAsync();
+
+        summary.Basal.Should().BeNull();
+        summary.Loop.Should().BeNull();
+        summary.IobKnown.Should().BeTrue();
+        await clock.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData(BasalCase.Record, 1.4)]
+    [InlineData(BasalCase.RecordThatEnded, 0.8)]
+    [InlineData(BasalCase.SuspensionAlone, 0.0)]
+    public async Task AFailedReadOfTheNewestCycle_LeavesTheBasalOfAPumpsRecords(BasalCase basal, double rate)
+    {
+        Arrange(basal);
+        _newestCycleReadFails = true;
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(rate);
+        (await ClockAsync())!.Rate.Should().Be(rate);
+    }
+
+    /// <summary>
+    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// </summary>
+    [Fact]
+    public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
+    {
+        foreach (var (device, start, end, rate) in new[]
+                 {
+                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
+                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                 })
+        {
+            var temp = Temp(start, end, rate);
+            temp.Device = device;
+            _temps.Add(temp);
+        }
+
+        (await ClockAsync())!.Rate.Should().Be(0.7);
+    }
+
+    [Theory]
+    [InlineData(BasalCase.Record)]
+    [InlineData(BasalCase.RecordThatEnded)]
+    [InlineData(BasalCase.SuspensionAlone)]
+    public async Task AClock_ReadsNoLoopCycles_ForATenantWhosePumpReportsItsBasal(BasalCase basal)
+    {
+        Arrange(basal);
+
+        await ClockAsync();
+
+        _aps.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(BasalCase.Nothing, null)]
+    [InlineData(BasalCase.ScheduleOnly, null)]
+    [InlineData(BasalCase.Record, 1.4)]
+    [InlineData(BasalCase.RecordWithNoRate, null)]
+    [InlineData(BasalCase.RecordThatEnded, null)]
+    [InlineData(BasalCase.SuspendedRecord, 0.0)]
+    [InlineData(BasalCase.RecordUnderASuspension, 1.4)]
+    [InlineData(BasalCase.SuspensionAlone, null)]
+    [InlineData(BasalCase.EnactedTemp, null)]
+    [InlineData(BasalCase.EnactedTempUnderASuspension, null)]
+    [InlineData(BasalCase.TwoSources, 0.7)]
+    [InlineData(BasalCase.TwoSourcesUnderASuspension, 0.7)]
+    public async Task AShare_IsServedTheOwnersRate_OrNone(BasalCase basal, double? expected)
+    {
+        Arrange(basal);
+
+        var owner = (await SummaryAsync()).Basal;
+        var share = (await SummaryAsync(isShare: true)).Basal;
+        var clock = await ClockAsync(isShare: true);
+
+        (clock?.Rate).Should().Be(expected);
+        (clock?.ScheduledRate).Should().BeNull();
+        share?.Rate.Should().Be(expected);
+        (share is null).Should().Be(expected is null);
+        if (share is not null)
+        {
+            share.Rate.Should().Be(owner!.Rate);
+            share.Origin.Should().Be(owner.Origin);
+            share.StartMills.Should().Be(owner.StartMills);
+            share.EndMills.Should().Be(owner.EndMills);
+            share.ScheduledRate.Should().BeNull();
+            share.ProfileName.Should().BeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(null, 30)]
+    [InlineData(90, 30)]
+    public async Task ASharesBasal_HoldsToItsEnd_AndNoLongerThanThirtyMinutes(int? endsInMinutes, int holdsMinutes)
+    {
+        _temps.Add(Temp(10, endsInMinutes, 1.4));
+
+        (await SummaryAsync(isShare: true)).Basal!.HoldsUntilMills.Should().Be(NowMills + holdsMinutes * Minute);
+    }
+
+    [Fact]
+    public async Task AShare_ReadsNoScheduleNoTrackersAndNoAlarm_AndIsServedNoPredictions()
+    {
+        var segments = new Mock<IBasalSegmentService>(MockBehavior.Strict);
+        _temps.Add(Temp(10, 20, 1.4));
+        var cycle = Cycle(4);
+        cycle.PredictedIobJson = "[120,118]";
+        _cycles.Add(cycle);
+
+        var summary = await SummaryAsync(
+            segments.Object, isShare: true, includePredictions: true, alarmViewer: new SummaryAlarmViewer(null));
+
+        summary.Basal!.Rate.Should().Be(1.4);
+        summary.Loop.Should().NotBeNull();
+        summary.Trackers.Should().BeEmpty();
+        summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeFalse();
+        summary.Predictions.Should().BeNull();
+        segments.VerifyNoOtherCalls();
+        _trackers.VerifyNoOtherCalls();
+        _alarms.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AShareWithNoDeviceTotals_HasAnUnknownIobAndCob_AndNoMissingSetting()
+    {
+        _iob = new IobResult { Iob = 1.2 };
+        _temps.Add(Temp(10, 20, 1.4));
+
+        var summary = await SummaryAsync(isShare: true);
+
+        summary.IobKnown.Should().BeFalse();
+        summary.IobDetail.Should().BeNull();
+        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.CobKnown.Should().BeFalse();
+        summary.CobDetail.Should().BeNull();
+        summary.CobMissingSettings.Should().BeNull();
     }
 
     [Fact]
@@ -252,16 +575,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     public async Task ABasal_HoldsNoLongerThanTheOverrideInForce()
     {
         Schedule("Default", (0, 0.8));
-        _spans =
-        [
-            new StateSpan
-            {
-                Category = StateSpanCategory.Override,
-                StartTimestamp = Utc(NowMills - Hour),
-                EndTimestamp = Utc(NowMills + 5 * Minute),
-                Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 0.5 },
-            },
-        ];
+        _spans = [HalvingOverride(NowMills + 5 * Minute)];
 
         (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
     }
@@ -318,15 +632,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     public async Task AnOverrideInForce_ScalesTheScheduledRate()
     {
         Schedule("Default", (0, 0.8));
-        _spans =
-        [
-            new StateSpan
-            {
-                Category = StateSpanCategory.Override,
-                StartTimestamp = Utc(NowMills - Hour),
-                Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 0.5 },
-            },
-        ];
+        _spans = [HalvingOverride()];
 
         (await SummaryAsync()).Basal!.Rate.Should().Be(0.4);
     }
@@ -355,8 +661,10 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         _cycles.Add(Cycle(2));
 
         var summary = await SummaryAsync(failing.Object);
+        var clock = () => ClockAsync(failing.Object);
 
         summary.Basal.Should().BeNull();
+        await clock.Should().ThrowAsync<InvalidOperationException>("the web clock keeps its last values when the read fails");
         summary.IobKnown.Should().BeTrue();
         summary.Loop.Should().NotBeNull();
     }
@@ -613,5 +921,51 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.IobDetail.Should().BeNull();
         summary.CobKnown.Should().BeFalse();
         summary.CobDetail.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheAlarm_IsReadForTheCaller()
+    {
+        var viewer = Guid.NewGuid();
+        var alarm = new V4AlarmState { Level = 1, Message = "High" };
+        _alarms.Setup(a => a.DisplayedAlarmAsync(viewer, It.IsAny<CancellationToken>())).ReturnsAsync(alarm);
+
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(viewer));
+
+        summary.Alarm.Should().BeSameAs(alarm);
+        summary.AlarmKnown.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task WithNoAlarm_TheAlarmIsKnownToBeNone()
+    {
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(null));
+
+        summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ACallerWhoMayNotReadAlerts_CausesNoReadOfThem()
+    {
+        var summary = await SummaryAsync();
+
+        summary.AlarmKnown.Should().BeFalse();
+        _alarms.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AFailedReadOfTheAlerts_LeavesTheAlarmUnknownAndTheRestServed()
+    {
+        _temps.Add(Temp(10, 20, 1.4));
+        _alarms
+            .Setup(a => a.DisplayedAlarmAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+
+        var summary = await SummaryAsync(alarmViewer: new SummaryAlarmViewer(null));
+
+        summary.Alarm.Should().BeNull();
+        summary.AlarmKnown.Should().BeFalse();
+        summary.Basal!.Rate.Should().Be(1.4);
     }
 }

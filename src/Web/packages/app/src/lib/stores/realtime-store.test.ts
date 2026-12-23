@@ -34,6 +34,12 @@ vi.mock("svelte-sonner", () => ({
   }),
 }));
 
+const raised = vi.hoisted(() => vi.fn());
+vi.mock("./alert-notifications.svelte", () => ({
+  raiseAlertNotification: raised,
+  closeAlertNotification: vi.fn(),
+}));
+
 import { toast } from "svelte-sonner";
 import {
   READ_LISTS,
@@ -129,6 +135,10 @@ type TestStore = StoreInternals &
     | "markNotificationsRead"
     | "setShownInBell"
     | "readFailed"
+    | "grantedScopes"
+    | "lacksRowsSince"
+    | "lastUpdated"
+    | "timeSinceReading"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -705,6 +715,66 @@ describe("RealtimeStore entry create batching", () => {
   });
 });
 
+describe("RealtimeStore current reading of two with one time", () => {
+  const NOW = Date.parse("2026-10-20T12:00:00Z");
+  const older = {
+    _id: "f0000000000000000000000f",
+    recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
+    type: "sgv",
+    sgv: 100,
+    mills: NOW,
+  };
+  const newer = {
+    _id: "0a000000000000000000000a",
+    recordId: "0198c2a4-1f3c-7c2d-9e55-6a1b2c3d4e5f",
+    type: "sgv",
+    sgv: 140,
+    mills: NOW,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["last", [older, newer]],
+    ["first", [newer, older]],
+  ])("is the newer record when it arrives %s", async (_, arrival) => {
+    const store = makeStore();
+
+    for (const doc of arrival) {
+      store.handleDataUpdate({ data: [doc] });
+      store.handleCreate({ colName: "entries", doc });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(store.currentEntry?.sgv).toBe(140);
+    store.destroy();
+  });
+
+  it("is the newer record when the other one was loaded by a read", () => {
+    const store = makeStore();
+    store.entries = [
+      sensorGlucoseToEntry({
+        id: older.recordId,
+        legacyApiId: older._id,
+        mgdl: older.sgv,
+        mills: NOW,
+      } as SensorGlucose),
+    ];
+
+    store.handleDataUpdate({ data: [newer] });
+
+    expect(store.currentEntry?.sgv).toBe(140);
+    store.destroy();
+  });
+});
+
 describe("RealtimeStore events for a REST-backfilled reading", () => {
   // The store keys a backfilled reading on the id the API serves it under, which is the
   // id the socket names it by.
@@ -1249,6 +1319,19 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
 
     expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("raises a created notification for the scopes the reader has at that time", () => {
+    raised.mockClear();
+    const store = makeStore();
+    let granted = ["alerts.read"];
+    store.grantedScopes = () => granted;
+    granted = ["alerts.readwrite"];
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+
+    expect(raised).toHaveBeenCalledExactlyOnceWith(notification("a"), ["alerts.readwrite"]);
     store.destroy();
   });
 
@@ -2253,6 +2336,9 @@ describe("RealtimeStore backfill", () => {
     expect(store.readFailed("boluses")).toBe(true);
     store.handleCreate(event("bolus", "live"));
     vi.setSystemTime(NOW + 130 * MINUTE);
+    expect(store.lacksRowsSince(0, "boluses")).toBe(true);
+    expect(store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(store.lacksRowsSince(0, "carbIntakes", "boluses")).toBe(true);
 
     await store.performBackfillIfNeeded(true);
 
@@ -2264,7 +2350,113 @@ describe("RealtimeStore backfill", () => {
       deviceEvents: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
+    expect(store.lacksRowsSince(0, "boluses")).toBe(false);
     store.destroy();
+  });
+
+  it("has no time of a last reading while it holds none", async () => {
+    const store = makeStore();
+    expect([store.lastUpdated, store.timeSinceReading]).toEqual([null, ""]);
+
+    store.handleCreate({
+      colName: "entries",
+      doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW - MINUTE },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.lastUpdated).toBe(NOW - MINUTE);
+    store.destroy();
+  });
+
+  describe("the end of a gap", () => {
+    /** A visible page, whose bolus read just failed and whose feed then brought an event. */
+    async function withKnownEnd() {
+      const page = {
+        visibilityState: "visible",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      vi.stubGlobal("document", page);
+      vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+      const store = await start();
+      api.emptyPage.mockRejectedValue(new Error("offline"));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await store.performBackfillIfNeeded(true);
+      const missedAt = Date.now();
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+      store.handleCreate(event("note", "n1"));
+      expect(store.lacksRowsSince(missedAt - 1, "boluses")).toBe(true);
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(false);
+      return { store, page, missedAt };
+    }
+
+    it("is the missed read while the page runs and events arrive", async () => {
+      const { store, missedAt } = await withKnownEnd();
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      store.handleCreate(event("note", "n2"));
+
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(false);
+      store.destroy();
+    });
+
+    it.each([
+      ["the socket is lost", (s: TestStore) => s.websocketClient.eventHandlers.disconnect?.("")],
+      [
+        "the page is hidden",
+        (s: TestStore, page: { visibilityState: string }) => {
+          page.visibilityState = "hidden";
+          s.handleVisibilityChange?.();
+        },
+      ],
+    ] as [string, (s: TestStore, page: { visibilityState: string }) => void][])(
+      "is unknown once %s, whatever arrives after",
+      async (_name, lose) => {
+        const { store, page, missedAt } = await withKnownEnd();
+
+        lose(store, page);
+        store.handleCreate(event("note", "n2"));
+
+        expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+        store.destroy();
+      }
+    );
+
+    it("is unknown after five minutes with no event", async () => {
+      const { store, missedAt } = await withKnownEnd();
+
+      store.lastEventReceived = Date.now() - 5 * MINUTE;
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+      store.destroy();
+    });
+
+    it.each([
+      ["the next tick", () => vi.advanceTimersByTimeAsync(1_000)],
+      ["the next event", async (s: TestStore) => s.handleCreate(event("note", "n2"))],
+    ])("is unknown after a sleep of 7 hours, from %s on", async (_name, wake) => {
+      const { store } = await withKnownEnd();
+
+      vi.setSystemTime(Date.now() + 7 * 60 * MINUTE);
+      await wake(store);
+
+      expect(store.lacksRowsSince(Date.now() - 6 * 60 * MINUTE, "boluses")).toBe(true);
+      store.destroy();
+    });
+
+    it("is unknown for a refused list 7 hours later, with events all along", async () => {
+      const store = await start();
+      api.emptyPage.mockRejectedValue(new ApiException("Refused", 403, "", {}, null));
+      await store.performBackfillIfNeeded(true);
+
+      store.handleCreate(event("note", "n1"));
+      vi.setSystemTime(NOW + 7 * 60 * MINUTE);
+      store.handleCreate(event("note", "n2"));
+
+      expect(store.lacksRowsSince(Date.now() - 6 * 60 * MINUTE, "carbIntakes")).toBe(true);
+      store.destroy();
+    });
   });
 
   describe("how far back it reads", () => {

@@ -634,7 +634,7 @@
         <Input
           id="passkey-label"
           type="text"
-          placeholder="e.g. MacBook Touch ID"
+          placeholder="For example, MacBook Touch ID"
           bind:value={newPasskeyLabel}
         />
       </div>

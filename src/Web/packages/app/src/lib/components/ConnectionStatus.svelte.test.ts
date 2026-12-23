@@ -8,8 +8,7 @@ const store = reactiveFields({
   connectionPresentation: "live" as "live" | "pending" | "denied" | "unavailable",
   connectionError: null as { message: string; timestamp: number } | null,
   connectionStats: { messageCount: 7, reconnectCount: 2 },
-  timeSinceUpdate: 0,
-  lastUpdated: 0,
+  lastUpdated: null as number | null,
   now: 0,
   reconnect: vi.fn(),
 });
@@ -23,12 +22,12 @@ import WebSocketStatus from "./WebSocketStatus.svelte";
 import ConnectionStatusWidget from "./dashboard/widgets/ConnectionStatusWidget.svelte";
 
 describe("ConnectionStatus", () => {
-  it("shows the live state with message count and never-updated text", async () => {
+  it("shows the live state with message count, and an unknown age with no reading", async () => {
     store.connectionPresentation = "live";
     await render(ConnectionStatus);
     await expect.element(page.getByText("Connected")).toBeVisible();
     await expect.element(page.getByText("7")).toBeVisible();
-    await expect.element(page.getByText("Never")).toBeVisible();
+    await expect.element(page.getByText("Unknown")).toBeVisible();
   });
 
   it("shows the reconnect count only when detailed", async () => {
@@ -70,12 +69,11 @@ describe("ConnectionStatus", () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const lastUpdated = now - 5 * 60000;
     store.connectionPresentation = "live";
-    store.timeSinceUpdate = 5 * 60000;
     store.lastUpdated = lastUpdated;
     store.now = now;
     await render(ConnectionStatus);
     await expect.element(page.getByText(relativeAge(lastUpdated, { now }))).toBeVisible();
-    expect(page.getByText("Never").elements()).toHaveLength(0);
+    expect(page.getByText("Unknown").elements()).toHaveLength(0);
 
     store.now = now + 60 * 60000;
     await expect

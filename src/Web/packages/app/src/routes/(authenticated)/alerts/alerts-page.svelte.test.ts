@@ -161,12 +161,37 @@ describe("alerts page", () => {
     await expect.element(ruleName()).toBeVisible();
     await expect.element(newRuleButton()).not.toBeInTheDocument();
     await expect.element(enableSwitch()).not.toBeInTheDocument();
+    await expect.element(rowActions()).not.toBeInTheDocument();
+  });
 
-    await rowActions().click();
-    await expect
-      .element(page.getByRole("menuitem", { name: /Test fire/i }))
-      .not.toBeInTheDocument();
-    await expect.element(page.getByRole("menuitem", { name: /Delete/i })).not.toBeInTheDocument();
+  it.each([
+    [["alerts.read"], false],
+    [["alerts.readwrite"], true],
+  ])("says what to do about a rule that needs review to %s: %s", async (granted, told) => {
+    pageState.data = { effectivePermissions: granted };
+    rules = [{ ...lowRule, reviewReason: "severity_unrecognized" }];
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText(/so the rule shows it as critical\./)).toBeVisible();
+    expect(page.getByText(/Check its severity and save it\./).elements()).toHaveLength(
+      told ? 1 : 0
+    );
+  });
+
+  it.each([
+    [["alerts.read"], /There are no alert rules/],
+    [["alerts.readwrite"], /Add an alert so Nocturne can notify you/],
+  ])("words the empty list for a reader with %s", async (granted, body) => {
+    pageState.data = { effectivePermissions: granted };
+    rules = [];
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText(body)).toBeVisible();
+    expect(page.getByText(/Add an alert/).elements()).toHaveLength(
+      granted.includes("alerts.readwrite") ? 1 : 0
+    );
   });
 
   it("shows the write controls to a member holding alerts.readwrite", async () => {

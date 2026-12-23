@@ -17,7 +17,7 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
-  import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+  import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bgDelta, bgLabel, convertToDisplayUnits, formatList } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -136,7 +136,7 @@
     if ((primary?.algorithms?.length ?? 0) > 0)
       list.push({
         label: "From",
-        value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])),
+        value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels()[a])),
       });
     return list;
   });

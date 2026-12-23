@@ -518,6 +518,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            connectorId={activeId}
             {schema}
             bind:configuration
             bind:secrets

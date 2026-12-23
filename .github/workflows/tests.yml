@@ -161,6 +161,7 @@ jobs:
               - 'src/Web/packages/*/package.json'
               - 'src/Web/packages/bridge/**'
               - 'src/Web/packages/app/server.js'
+              - 'src/Web/packages/app/server-compression.js'
               - 'src/Web/packages/app/server-origin-warning.js'
               - 'src/Web/packages/app/server-imports.js'
               - 'src/Web/packages/app/entrypoint.sh'
@@ -1095,6 +1096,22 @@ jobs:
       - name: Build both images at two commits and compare their digests
         run: bash .github/scripts/check-image-digests.sh
 
+  # The suites run through Node's type stripping, vitest and Playwright, none of which checks types.
+  # A job of its own, so a type error shows without the images and the stack.
+  e2e-typecheck:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: e2e
+      - name: Typecheck the e2e package
+        working-directory: e2e
+        run: pnpm typecheck
+
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
   e2e:
@@ -1140,7 +1157,9 @@ jobs:
             e2e/docker-compose-logs.txt
             e2e/crash-dumps/
             e2e/playwright-report/
+            e2e/playwright-report-setup/
             e2e/test-results/
+            e2e/test-results-setup/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1599,6 +1618,7 @@ jobs:
       - home-assistant-image
       - image-digests
       - e2e
+      - e2e-typecheck
       - migration-upgrade
       - migration-overlap
       - compose-bundle-drift

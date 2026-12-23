@@ -292,13 +292,13 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        {#if removeTargetAccount}
-          Are you sure you want to remove the
-          {removeTarget ? methodName(removeTarget) : "linked"} sign-in method for
+        {#if removeTarget && removeTargetAccount}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method for
           <ProviderAccountName name={removeTargetAccount} />?
+        {:else if removeTarget}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method?
         {:else}
-          Are you sure you want to remove the
-          {removeTarget ? methodName(removeTarget) : "linked"} sign-in method?
+          Are you sure you want to remove the linked sign-in method?
         {/if}
         You will no longer be able to sign in with this sign-in method.
       </Dialog.Description>

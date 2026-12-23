@@ -329,7 +329,7 @@
                 <Input
                   id="guest-label"
                   type="text"
-                  placeholder="e.g., Dr. Smith - endocrinologist"
+                  placeholder="For example, Dr. Smith - endocrinologist"
                   bind:value={label}
                 />
               </div>

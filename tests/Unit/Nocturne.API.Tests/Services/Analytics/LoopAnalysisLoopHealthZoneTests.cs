@@ -56,7 +56,7 @@ public class LoopAnalysisLoopHealthZoneTests
 
         var snapshots = new Mock<IApsSnapshotRepository>();
         snapshots
-            .Setup(r => r.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetSuggestedLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var timeline = new Mock<ITherapyTimelineResolver>();

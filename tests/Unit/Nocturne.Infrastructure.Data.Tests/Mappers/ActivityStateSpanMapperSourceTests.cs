@@ -5,9 +5,8 @@ using Nocturne.Infrastructure.Data.Mappers;
 namespace Nocturne.Infrastructure.Data.Tests.Mappers;
 
 /// <summary>
-/// A state span's Source carries the connector that wrote it, displacing the uploader name it used
-/// to hold. Pins both directions of that displacement, including the fallbacks that keep rows
-/// written before the change readable.
+/// A state span's Source is the data source that wrote it, never the uploader name an activity was
+/// entered under, which the metadata keeps. A stored row whose Source is that name still reads back.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ActivityStateSpanMapperSourceTests
@@ -32,13 +31,16 @@ public class ActivityStateSpanMapperSourceTests
     }
 
     [Fact]
-    public void ToStateSpan_falls_back_to_the_uploader_name_when_no_connector_wrote_it()
+    public void ToStateSpan_stores_no_source_for_an_activity_that_only_names_who_entered_it()
     {
-        // The v1 activity API path: no connector is publishing, so EnteredBy stays the source.
         var activity = Exercise();
         activity.EnteredBy = "xdrip";
 
-        ActivityStateSpanMapper.ToStateSpan(activity).Source.Should().Be("xdrip");
+        var span = ActivityStateSpanMapper.ToStateSpan(activity);
+        var read = ActivityStateSpanMapper.ToActivity(span)!;
+
+        span.Source.Should().BeNull();
+        (read.EnteredBy, read.DataSource).Should().Be(("xdrip", null));
     }
 
     [Fact]

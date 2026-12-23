@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
-  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
   import type { COBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
@@ -16,16 +19,20 @@
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
-      return cobMissingSettings.map((setting) => {
-        const { label, help } = missingTherapySettingCopy(setting);
-        return { label, value: help };
-      });
+      const granted = page.data.effectivePermissions;
+      return missingSettingInfo(
+        cobMissingSettings,
+        granted,
+        activeProfileManager(cobMissingSettings, granted)
+      );
     }
 
     const items: PillInfoItem[] = [];
 
     // Last carbs info
-    if (data.lastCarbs) {
+    if (data.lastCarbs === null) {
+      items.push({ label: "Last carbs", value: readGapText() });
+    } else if (data.lastCarbs) {
       const when = new Date(data.lastCarbs.mills);
       const timeStr = when.toLocaleString(formatLocale(), {
         month: "short",

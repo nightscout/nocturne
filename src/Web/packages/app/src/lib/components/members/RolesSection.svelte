@@ -140,6 +140,7 @@
     role_held_by_team:
       "A team has this role, so it can hold only permissions for data and you cannot delete it.",
     role_held_by_team_owner_only: "A team has this role, so only an owner can make this change.",
+    team_changed_meanwhile: "A team that has this role changed at the same time. Try again.",
   };
 
   async function handleCreate() {
@@ -345,7 +346,11 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="create-name">Name</Label>
-        <Input id="create-name" bind:value={createName} placeholder="e.g. Caretaker, Viewer" />
+        <Input
+          id="create-name"
+          bind:value={createName}
+          placeholder="For example, Caretaker, Viewer"
+        />
       </div>
       <div class="space-y-2">
         <Label for="create-description">Description (optional)</Label>

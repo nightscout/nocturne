@@ -4,6 +4,7 @@ import type { GlucoseStatus, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
+import type { ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -22,6 +23,8 @@ export interface ReadingIdentity {
   readonly mills?: number;
   readonly sgv?: number | null;
   readonly mgdl?: number | null;
+  /** What the server said of the reading it rendered the document with; see `FirstReading`. */
+  readonly served?: ServedReading;
 }
 
 type Reading = ReadingIdentity | null | undefined;
@@ -36,13 +39,15 @@ function readingKey(reading: Reading): string | undefined {
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
- * query shows whichever answer arrived last, which can be an older one than is held.
+ * query shows whichever answer arrived last, which can be an older one than is held. A server's
+ * query holds no `current`, so there the reading speaks for itself.
  */
 function servedReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
   const answers = [getSummary().current, held];
-  return answers.map((answer) => answer?.current).find((served) => readingKey(served) === key);
+  const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+  return answered ?? reading?.served;
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -145,7 +150,8 @@ interface SummaryTriggers {
  * Keeps the shared summary, which the current reading's status and the status pills show, in step
  * with the realtime store. Call exactly once, from the layout that creates the store.
  *
- * A new or corrected reading reads it at once, and changes of other records are gathered for
+ * A new or corrected reading reads it at once, and so does an answer for another reading that
+ * replaces the one for the current reading. Changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
  * while the page is visible, when the latest read failed or the summary is older than
  * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited
@@ -164,6 +170,9 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
+  // Whether the read that gives the document's summary a date, this page's first load, is open.
+  let datingFirst = $state(false);
+  let servedKey: string | undefined;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -175,6 +184,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       // The values shown stay until they no longer hold; the next check reads again.
       failed = true;
       failedRefreshKey = key;
+    } finally {
+      datingFirst = false;
     }
   });
 
@@ -217,7 +228,10 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
         forgetAsk(firstAsk);
         firstAsk = undefined;
       }
-      if (!dated) readNow();
+      if (!dated) {
+        datingFirst = true;
+        readNow();
+      }
     });
   });
 
@@ -241,15 +255,36 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const summary = untrack(() => getSummary());
     // Tracked so the effect runs once more when the first load lands: started before the
     // store had a reading, it may describe an older one than the store now shows.
+    const dating = datingFirst;
     const firstLoadSettled = summary.ready;
     if (!key) return;
     untrack(() => {
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
-      const firstLoadInFlight = !firstLoadSettled && summary.loading;
+      const firstLoadInFlight = dating || (!firstLoadSettled && summary.loading);
       if (firstLoadInFlight || servedReading(source.currentEntry)) return;
       readNow();
     });
+  });
+
+  // The answer to a read for another reading can replace the one that describes this reading, after
+  // a return to it that needed no read. The key is dropped with the read it starts, so an answer
+  // that describes another reading again starts no more.
+  $effect(() => {
+    const reading = on ? source.currentEntry : undefined;
+    const key = readingKey(reading);
+    // The document's reading brings its own status, so no answer can take it away.
+    if (reading?.served) {
+      servedKey = undefined;
+      return;
+    }
+    if (servedReading(reading)) {
+      servedKey = key;
+      return;
+    }
+    const lost = key !== undefined && key === servedKey;
+    servedKey = undefined;
+    if (lost) readNow();
   });
 
   $effect(() => {
@@ -295,16 +330,25 @@ export const summaryReads = {
 };
 
 interface ReadingAgeSource {
-  readonly currentEntry: { readonly mills?: number } | null | undefined;
-  readonly lastUpdated: number;
+  readonly currentEntry:
+    | { readonly mills?: number; readonly served?: ServedReading }
+    | null
+    | undefined;
+  readonly lastUpdated: number | null;
   readonly now: number;
 }
 
-/** Whether the store's newest reading is too old to show as current. True for an absent store. */
+/**
+ * Whether the store's newest reading is too old to show as current. True for an absent store and
+ * for a reading with no time, and false with no reading, since there is none to be old.
+ */
 export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
   if (!store) return true;
+  if (store.lastUpdated === null) return !!store.currentEntry;
   // With no reading there is nothing the summary could describe, so it is not asked for.
-  const served = store.currentEntry?.mills ? getSummary().current?.staleAfterMills : undefined;
+  const served = store.currentEntry?.mills
+    ? (getSummary().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
+    : undefined;
   return isReadingStale(store.lastUpdated, store.now, served);
 }
 

@@ -29,9 +29,15 @@ const withSteps: AlertRenotify = {
 
 type Props = ComponentProps<typeof RepeatSection>;
 
-const show = (props: Omit<Props, "options"> & { options?: Props["options"] | null }) =>
+const show = (
+  props: Omit<Props, "options" | "canEdit"> & {
+    options?: Props["options"] | null;
+    canEdit?: boolean;
+  }
+) =>
   render(RepeatSection, {
     ...props,
+    canEdit: props.canEdit ?? true,
     options: props.options === null ? undefined : (props.options ?? limits),
   });
 
@@ -192,6 +198,18 @@ describe("RepeatSection", () => {
     await expect
       .element(page.getByTestId("alert-repeat-no-first-alert"))
       .toMatchTextContent("The first alert goes to no channel. Set one channel to level 0.");
+  });
+
+  it("tells a reader who cannot change the rule only that the first alert goes to no channel", async () => {
+    await show({
+      renotify: withSteps,
+      channels: [{ ...inApp, fromLevel: 1 }, webhook],
+      canEdit: false,
+    });
+
+    const line = page.getByTestId("alert-repeat-no-first-alert");
+    await expect.element(line).toMatchTextContent("The first alert goes to no channel.");
+    await expect.element(line).not.toMatchTextContent("Set one channel");
   });
 
   it("says a stopped level 0 channel does not get the first alert, and where the first alert goes", async () => {

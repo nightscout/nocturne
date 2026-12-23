@@ -42,6 +42,16 @@ describe("loneRunPoints", () => {
     expect(loneRunPoints(points).map((p) => p.time.getTime() / minute)).toEqual([0, 60, 240]);
   });
 
+  it("keeps the last reading of a run too short for a line", () => {
+    const [first, resent] = [at(60, true), at(60)];
+    const points = [at(0), at(5), first, resent, at(120, true), at(120.5), at(180, true), at(181)];
+
+    const lone = loneRunPoints(points);
+
+    expect(lone).toEqual([resent, points[5]]);
+    expect(lone[0]).toBe(resent);
+  });
+
   it("keeps a series of one reading", () => {
     expect(loneRunPoints([at(0)])).toHaveLength(1);
   });

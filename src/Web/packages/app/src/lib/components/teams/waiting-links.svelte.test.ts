@@ -104,6 +104,18 @@ describe("WaitingLinks", () => {
     await expect.element(page.getByRole("status")).toMatchTextContent("Link revoked.");
   });
 
+  it("says that a link has no label in the button and the question", async () => {
+    await render(WaitingLinks, {
+      teamId,
+      roles,
+      staffInvites: [staffInvite({ label: undefined })],
+    });
+
+    await page.getByRole("button", { name: "Revoke the link with no label" }).click();
+
+    await expect.element(dialog()).toMatchTextContent("Revoke the link with no label?");
+  });
+
   it("asks before it revokes a link several people can still use", async () => {
     await render(WaitingLinks, { teamId, roles, staffInvites: [staffInvite()] });
 

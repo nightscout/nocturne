@@ -10,7 +10,7 @@
   import X from "@lucide/svelte/icons/x";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     injection: Partial<BasalInjection>;
@@ -78,7 +78,7 @@
             <div>
               <div>{insulin.name}</div>
               <div class="text-xs text-muted-foreground">
-                {labelFor(insulinCategoryLabels, insulin.insulinCategory) ??
+                {labelFor(insulinCategoryLabels(), insulin.insulinCategory) ??
                   insulin.insulinCategory}
               </div>
             </div>

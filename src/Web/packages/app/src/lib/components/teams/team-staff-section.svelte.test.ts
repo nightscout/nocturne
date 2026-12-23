@@ -264,4 +264,24 @@ describe("StaffReachLine", () => {
       .element(page.getByRole("alert"))
       .toMatchTextContent("Could not change the setting. Try again.");
   });
+
+  it("keeps the dialog open with what the person chose when the team changed at the same time", async () => {
+    mocks.setStaffReach.mockRejectedValue({
+      status: 409,
+      body: { message: "English detail", code: "team_changed_meanwhile" },
+    });
+    await render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 0 });
+
+    await page.getByRole("button", { name: "Change" }).click();
+    const theirGroups = page.getByRole("radio", {
+      name: /Staff see only the people in their groups/,
+    });
+    await theirGroups.click();
+    await page.getByRole("button", { name: "Change setting" }).click();
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent("The team changed at the same time. Try again.");
+    await expect.element(theirGroups).toBeChecked();
+  });
 });

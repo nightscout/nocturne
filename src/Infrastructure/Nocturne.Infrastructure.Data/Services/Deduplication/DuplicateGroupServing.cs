@@ -18,6 +18,9 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
+/// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
+public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
+
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
 
@@ -243,7 +246,15 @@ public static class DuplicateGroupServing
     /// member the group was served under when that span was deleted: <see cref="IdentityOf"/> over the
     /// members not deleted before it, keyed by the span.
     /// </summary>
-    private static async Task<Dictionary<Guid, StateSpanEntity>> GoneIdentitiesAsync(
+    /// <remarks>
+    /// A history page can be all deletes, so its lists are planned for as those of
+    /// <see cref="LiveMembersAsync{TEntity}"/> are.
+    /// </remarks>
+    private static Task<Dictionary<Guid, StateSpanEntity>> GoneIdentitiesAsync(
+        NocturneDbContext ctx, DeduplicatedTable<StateSpanEntity> table, IReadOnlyList<StateSpanEntity> deleted, CancellationToken ct) =>
+        ctx.LookUpPlannedForAsync(deleted.Count, token => ReadGoneIdentitiesAsync(ctx, table, deleted, token), ct);
+
+    private static async Task<Dictionary<Guid, StateSpanEntity>> ReadGoneIdentitiesAsync(
         NocturneDbContext ctx, DeduplicatedTable<StateSpanEntity> table, IReadOnlyList<StateSpanEntity> deleted, CancellationToken ct)
     {
         var byId = new Dictionary<Guid, StateSpanEntity>();
@@ -253,9 +264,9 @@ public static class DuplicateGroupServing
             return byId;
 
         Guid[] memberIds = [.. groups.SelectMany(g => g.Select(l => l.RecordId)).Distinct()];
-        var stored = await ctx.StateSpans.IncludingDeleted().AsNoTracking()
+        var stored = await ctx.LookUpPlannedForAsync(memberIds.Length, token => ctx.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => memberIds.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, ct);
+            .ToDictionaryAsync(s => s.Id, token), ct);
         foreach (var group in groups)
         {
             var members = group.Where(l => stored.ContainsKey(l.RecordId)).Select(l => (Link: l, Span: stored[l.RecordId])).ToList();
@@ -280,10 +291,20 @@ public static class DuplicateGroupServing
     /// group as, since the group is served once; else the span itself, when it is among
     /// <paramref name="shown"/>. An id that reaches neither is absent.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReachedSpansAsync(
+    /// <remarks>
+    /// An upload names as many spans as its batch holds, so its lists are planned for as those of
+    /// <see cref="LiveMembersAsync{TEntity}"/> are.
+    /// </remarks>
+    public static Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReachedSpansAsync(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, IQueryable<StateSpanEntity> shown, CancellationToken ct)
     {
         Guid[] ids = [.. recordIds.Distinct()];
+        return ctx.LookUpPlannedForAsync(ids.Length, token => ReadReachedSpansAsync(ctx, ids, shown, token), ct);
+    }
+
+    private static async Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReadReachedSpansAsync(
+        NocturneDbContext ctx, Guid[] ids, IQueryable<StateSpanEntity> shown, CancellationToken ct)
+    {
         var reached = new Dictionary<Guid, StateSpanEntity>();
         if (ids.Length == 0 || TableOf<StateSpanEntity>() is not { } table)
             return reached;
@@ -293,8 +314,8 @@ public static class DuplicateGroupServing
         Guid[] members = [.. named.SelectMany(id => groups[id].Members.Select(m => m.Id)).Distinct()];
         var showing = members.Length == 0
             ? []
-            : await ReadShownOnceAsync(
-                ctx, shown.Where(s => members.Contains(s.Id)), shown, keepDeleted: false, (spans, token) => spans.ToListAsync(token), ct);
+            : await ctx.LookUpPlannedForAsync(members.Length, token => ReadShownOnceAsync(
+                ctx, shown.Where(s => members.Contains(s.Id)), shown, keepDeleted: false, (spans, inner) => spans.ToListAsync(inner), token), ct);
         foreach (var id in named)
         {
             var group = groups[id].Members.Select(m => m.Id).ToHashSet();
@@ -335,6 +356,42 @@ public static class DuplicateGroupServing
         NocturneDbContext ctx, Guid recordId, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
         (await ServedPrimaryIdsAsync<TEntity>(ctx, [recordId], ct)).TryGetValue(recordId, out var primary) ? primary : null;
+
+    /// <summary>
+    /// The live duplicate group of each of <paramref name="recordIds"/> that is a live member of one with a live
+    /// primary, each group once, as stored.
+    /// </summary>
+    public static async Task<IReadOnlyList<LiveDuplicateGroup<TEntity>>> GroupsOfAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
+            return [];
+
+        var groups = await LiveMembersAsync(ctx, table, [.. recordIds.Distinct()], ct);
+        return
+        [
+            .. groups.Values.Distinct()
+                .Where(g => g.Primary is not null)
+                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Members)),
+        ];
+    }
+
+    /// <summary>Those of <paramref name="recordIds"/> that are linked with another record, whether either is live or deleted.</summary>
+    public static async Task<IReadOnlySet<Guid>> LinkedWithAnotherAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
+            return new HashSet<Guid>();
+
+        return (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, table.RecordType, [.. recordIds.Distinct()], ct))
+            .GroupBy(l => l.CanonicalId)
+            .Where(g => g.Count() > 1)
+            .SelectMany(g => g.Select(l => l.RecordId))
+            .Intersect(recordIds)
+            .ToHashSet();
+    }
 
     /// <summary>
     /// The legacy id of a live copy <paramref name="source"/> stored in the duplicate group of
@@ -411,7 +468,16 @@ public static class DuplicateGroupServing
     /// the identity it is served under and its primary when that is live, keyed by every live member. A row
     /// v1 and v3 never serve (<see cref="DeduplicatedTable{T}.NeverServed"/>) is not a member here.
     /// </summary>
-    private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
+    /// <remarks>
+    /// A long list is planned for its values (<see cref="ArrayFilterPlans.LookUpPlannedForAsync"/>). The members
+    /// can be long enough where <paramref name="ids"/> are not, since every group has two or more.
+    /// </remarks>
+    private static Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
+        NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
+        ctx.LookUpPlannedForAsync(ids.Length, token => ReadLiveMembersAsync(ctx, table, ids, token), ct);
+
+    private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> ReadLiveMembersAsync<TEntity>(
         NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
@@ -422,9 +488,9 @@ public static class DuplicateGroupServing
             return byId;
 
         Guid[] memberIds = [.. groups.SelectMany(g => g.Select(l => l.RecordId)).Distinct()];
-        var live = await ctx.Set<TEntity>().AsNoTracking()
+        var live = await ctx.LookUpPlannedForAsync(memberIds.Length, token => ctx.Set<TEntity>().AsNoTracking()
             .Where(e => memberIds.Contains(e.Id))
-            .ToDictionaryAsync(e => e.Id, ct);
+            .ToDictionaryAsync(e => e.Id, token), ct);
         if (table.NeverServed is { } neverServed)
             live = live.Where(row => !neverServed(row.Value)).ToDictionary();
 

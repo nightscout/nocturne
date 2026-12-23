@@ -41,7 +41,8 @@ public interface INocturneApiClient
     Task<DeviceAgesResponse?> GetDeviceAgesAsync();
 
     /// <summary>
-    /// Gets the most recent APS/loop algorithm snapshot for loop-status display.
+    /// Gets the most recent APS/loop algorithm snapshot for loop-status display. The request is given up after
+    /// <see cref="Live.LiveSummary.ReadLimit"/>, since the card keeps its old values until it ends.
     /// </summary>
     /// <returns>A single-item page with the latest snapshot, or null if unavailable.</returns>
     Task<PaginatedResponse<ApsSnapshot>?> GetLoopStatusAsync();

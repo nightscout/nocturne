@@ -99,7 +99,7 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = tempBasal.Y ?? 0;
+                var rate = ReportedBasalRate.Known(tempBasal.Y);
 
                 tempBasals.Add(
                     new TempBasal
@@ -133,7 +133,7 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = basal.Y ?? 0;
+                var rate = ReportedBasalRate.Known(basal.Y);
 
                 tempBasals.Add(
                     new TempBasal
@@ -150,13 +150,15 @@ public class GlookoTempBasalMapper
                 );
             }
 
+        (tempBasals, var leftOutIds) = WithoutUnknownsAtAKnownStart(tempBasals);
+
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} temp basals from v3 data",
             _connectorSource,
             tempBasals.Count
         );
 
-        return new GlookoTempBasals(tempBasals, skipped);
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
     }
 
     public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
@@ -178,7 +180,7 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = tempBasal.Rate;
+                var rate = ReportedBasalRate.Known(tempBasal.Rate);
 
                 tempBasals.Add(
                     new TempBasal
@@ -208,7 +210,7 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = basal.Rate;
+                var rate = ReportedBasalRate.Known(basal.Rate);
 
                 tempBasals.Add(
                     new TempBasal
@@ -251,6 +253,8 @@ public class GlookoTempBasalMapper
                 );
             }
 
+        (tempBasals, var leftOutIds) = WithoutUnknownsAtAKnownStart(tempBasals);
+
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} temp basals from v2 data (ScheduledBasals={ScheduledBasalCount}, TempBasals={TempBasalCount}, Suspends={SuspendCount})",
             _connectorSource,
@@ -260,7 +264,28 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped);
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+    }
+
+    /// <summary>
+    ///     Splits off the ids of the spans with no rate and no length that start with a known one. Such a span says
+    ///     nothing of its own, and stored it could take the time of the known one. One that starts later is kept.
+    /// </summary>
+    private (List<TempBasal> Spans, HashSet<string> LeftOutIds) WithoutUnknownsAtAKnownStart(List<TempBasal> spans)
+    {
+        var knownStarts = spans.Where(span => span.Rate is not null).Select(span => span.StartTimestamp).ToHashSet();
+        var leftOut = spans
+            .Where(span => span is { Rate: null, EndTimestamp: null } && knownStarts.Contains(span.StartTimestamp))
+            .ToHashSet();
+        if (leftOut.Count == 0)
+            return (spans, []);
+
+        _logger.LogInformation(
+            "[{ConnectorSource}] Left out {Count} basal records with no rate and no duration at the start of a known one",
+            _connectorSource, leftOut.Count);
+        return (
+            spans.Where(span => !leftOut.Contains(span)).ToList(),
+            leftOut.Select(span => span.LegacyId!).ToHashSet());
     }
 
     private IReadOnlyList<T> Readable<T>(T?[] records, string recordType, ref int skipped)

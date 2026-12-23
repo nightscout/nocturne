@@ -555,17 +555,20 @@ describe("team access page", () => {
     await expect.element(page.getByText("made.up.permission")).toBeVisible();
   });
 
-  it("keeps what the person chose after a refused approval", async () => {
-    mocks.approveAccessLink.mockRejectedValue(refused(400, "team_access_role_wider_than_approver"));
+  it.each([
+    [
+      400,
+      "team_access_role_wider_than_approver",
+      "A role that you chose gives more than you hold. Choose other roles.",
+    ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
+  ])("keeps what the person chose after a %i %s", async (status, code, sentence) => {
+    mocks.approveAccessLink.mockRejectedValue(refused(status, code));
     await render(AccessPage);
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await approveButton().click();
-    await expect
-      .element(
-        page.getByText("A role that you chose gives more than you hold. Choose other roles.")
-      )
-      .toBeVisible();
+    await expect.element(page.getByText(sentence)).toBeVisible();
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeChecked();
     await expect.element(approveButton()).toBeEnabled();

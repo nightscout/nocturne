@@ -78,7 +78,7 @@ public abstract class KeyedSoftDeleteAuditTests<TEntity> : AuditedSoftDeleteTest
     }
 
     [Fact]
-    public async Task Delete_SystemContext_LeavesRowsReimportable()
+    public async Task Delete_SystemContext_LeavesRowsReimportableAndWritesOneSystemSummary()
     {
         var match = SeedMatch();
         UseAuditContext(SystemAuditContext.ForService("connector:dexcom"));
@@ -89,7 +89,12 @@ public abstract class KeyedSoftDeleteAuditTests<TEntity> : AuditedSoftDeleteTest
         var state = await ReadDeleteStateAsync(match);
         state.DeletedAt.Should().NotBeNull();
         state.DeletedByUser.Should().BeFalse();
-        (await ReadAuditLogAsync()).Should().BeEmpty();
+        var log = (await ReadAuditLogAsync()).Should().ContainSingle("a system delete writes no row per record").Subject;
+        log.Action.Should().Be("bulk_delete");
+        log.EntityType.Should().Be(AuditEntityType);
+        log.ActorSubjectId.Should().BeNull();
+        log.ActorName.Should().BeNull();
+        ReadSummary(log.ChangesJson).Should().Be((1, ExpectedScope));
     }
 }
 

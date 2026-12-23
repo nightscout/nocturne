@@ -91,8 +91,7 @@ describe("GlucoseResponseChart annotations", () => {
     const { container } = await render(GlucoseResponseChart, {
       glucoseData,
       centerTime: new Date("2026-01-01T00:30:00Z"),
-      highThreshold: 180,
-      lowThreshold: 70,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
       label: "Breakfast",
     });
 
@@ -107,8 +106,7 @@ describe("GlucoseResponseChart annotations", () => {
     const { container } = await render(GlucoseResponseChart, {
       glucoseData,
       centerTime: new Date("2026-01-01T00:30:00Z"),
-      highThreshold: 180,
-      lowThreshold: 70,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
       label: "Breakfast",
     });
 
