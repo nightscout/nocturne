@@ -598,6 +598,7 @@ internal static class StatisticsReadScopeGuard
             LastDay = Narrow(data.LastDay, treatments, devices),
             Last3Days = Narrow(data.Last3Days, treatments, devices),
             LastWeek = Narrow(data.LastWeek, treatments, devices),
+            Last14Days = Narrow(data.Last14Days, treatments, devices),
             LastMonth = Narrow(data.LastMonth, treatments, devices),
             Last90Days = Narrow(data.Last90Days, treatments, devices),
             LastUpdated = data.LastUpdated,
