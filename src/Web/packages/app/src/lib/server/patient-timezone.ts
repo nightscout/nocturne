@@ -55,3 +55,17 @@ export function resolvePatientTimeZone(locals: RequestEvent["locals"]): Promise<
   perRequest.set(locals, pending);
   return pending;
 }
+
+/**
+ * The zone a report's days are cut on, for the page's own range: UTC when no source names one, as
+ * `resolveReportRange` takes it. Null when the lookup fails, which must not take the shell down with
+ * it.
+ */
+export async function readReportTimeZone(locals: RequestEvent["locals"]): Promise<string | null> {
+  try {
+    return (await resolvePatientTimeZone(locals)) ?? "UTC";
+  } catch (err) {
+    console.error("Failed to read the patient's time zone:", err);
+    return null;
+  }
+}

@@ -29,7 +29,8 @@
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import { groupBy, indexBy } from "#lib/utils/collections.js";
-  import { toDayString } from "#lib/utils/date-range.js";
+  import { startOfDay, toDayString } from "#lib/utils/date-range.js";
+  import { reportToday } from "#lib/reports/report-day.js";
 
   // Infer DayStats type from the query result
   type PunchCardMonth = NonNullable<
@@ -54,8 +55,12 @@
     }
   }
 
-  // Initialize viewDate from URL params or use current date
-  const today = new Date();
+  /** The first of the month the patient is in. */
+  function thisMonth(): Date {
+    return startOfDay(`${reportToday().slice(0, 7)}-01`);
+  }
+
+  // Initialize viewDate from URL params or use the patient's month
   let viewDate = $state(
     (() => {
       const yearParam = page.url.searchParams.get("year");
@@ -67,7 +72,7 @@
           return new Date(year, month, 1);
         }
       }
-      return today;
+      return thisMonth();
     })()
   );
   const currentMonth = $derived(viewDate.getMonth());
@@ -106,7 +111,7 @@
   // Navigation functions
   function updateUrl(date: Date) {
     const url = new URL(page.url.href);
-    const today = new Date();
+    const today = thisMonth();
     const isCurrentMonth =
       today.getMonth() === date.getMonth() && today.getFullYear() === date.getFullYear();
 
@@ -132,12 +137,12 @@
   }
 
   function goToToday() {
-    viewDate = new Date();
+    viewDate = thisMonth();
     updateUrl(viewDate);
   }
 
   const isCurrentMonth = $derived.by(() => {
-    const today = new Date();
+    const today = thisMonth();
 
     return today.getMonth() === currentMonth && today.getFullYear() === currentYear;
   });

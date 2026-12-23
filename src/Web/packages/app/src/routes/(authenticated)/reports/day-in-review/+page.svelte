@@ -53,11 +53,10 @@
     timeOnDay,
     toDayString,
   } from "#lib/utils/date-range.js";
+  import { reportToday } from "#lib/reports/report-day.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
-  // Get date from URL search params. The default is the local calendar day —
-  // taking it from `toISOString()` names yesterday for anyone east of UTC.
-  const today = toDayString();
+  const today = reportToday();
   const dateParam = $derived.by(() => {
     const fromUrl = page.url.searchParams.get("date");
     return isDayString(fromUrl) ? dayPart(fromUrl) : today;

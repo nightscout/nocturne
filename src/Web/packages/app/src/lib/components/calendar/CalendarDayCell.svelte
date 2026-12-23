@@ -28,6 +28,8 @@
     getCalendarDayNumber,
   } from "#lib/components/calendar/calendar-date.js";
 
+  import { reportToday } from "#lib/reports/report-day.js";
+
   let {
     day,
     viewMode,
@@ -74,17 +76,10 @@
     ) => void;
   } = $props();
 
-  // Helper for today check (can be simplified if passed as prop)
-  function isToday(date: string): boolean {
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    return date === todayStr;
-  }
-
   function getCellClasses(day: CalendarSlot): string {
     const base =
       "flex min-w-0 items-center justify-center rounded-md @md:rounded-lg border min-h-20 relative";
-    const isTodayCell = day && "date" in day && day.date !== undefined && isToday(day.date);
+    const isTodayCell = day && "date" in day && day.date === reportToday();
 
     return cn(
       base,
