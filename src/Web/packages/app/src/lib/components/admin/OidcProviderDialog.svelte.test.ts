@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import OidcProviderDialog from "./OidcProviderDialog.svelte";
 import {
   OidcProviderType,
@@ -36,14 +37,6 @@ function default_props(overrides: Record<string, unknown> = {}) {
     onCancel: vi.fn(),
     ...overrides,
   };
-}
-
-/**
- * The dialog moves focus to its first field one frame after it opens. A fill that starts before
- * then can have its keystrokes land in that field instead of the one it selected.
- */
-async function opened() {
-  await expect.element(page.getByLabelText("Name")).toHaveFocus();
 }
 
 describe("OidcProviderDialog", () => {
@@ -196,7 +189,7 @@ describe("OidcProviderDialog", () => {
     );
     const box = page.getByRole("checkbox", { name: "Find accounts by verified email" });
     await expect.element(box).toBeChecked();
-    await opened();
+    await overlayFocused();
 
     await page.getByLabelText("Issuer URL").fill("https://accounts.example.com/");
     await expect.element(box).toBeChecked();
@@ -323,7 +316,7 @@ describe("OidcProviderDialog", () => {
         default_props({ open: true, editingProvider: apple(), onSave })
       );
 
-      await opened();
+      await overlayFocused();
       await page.getByLabelText("Key ID").fill("NEWKEY0001");
       await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -338,7 +331,7 @@ describe("OidcProviderDialog", () => {
     it("does not save without the Primary App ID", async () => {
       await render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
-      await opened();
+      await overlayFocused();
       await page.getByLabelText("Primary App ID").fill("");
       await expect.element(page.getByLabelText("Primary App ID")).toHaveValue("");
       await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();

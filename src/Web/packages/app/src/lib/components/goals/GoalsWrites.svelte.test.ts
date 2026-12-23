@@ -424,7 +424,7 @@ describe("the goal editor", () => {
       value: 70,
       dueOn: undefined,
     });
-    await vi.waitFor(() => expect(page.getByTestId("goal-form").elements()).toHaveLength(0));
+    await expect.element(page.getByTestId("goal-form")).not.toBeInTheDocument();
   });
 
   it("proposes for a reader who is not an owner, and says that an owner must accept", async () => {
@@ -689,7 +689,7 @@ describe("the goal editor", () => {
 
     await pickPreset(sheet);
     await sheet.getByRole("button", { name: "Cancel" }).click();
-    await vi.waitFor(() => expect(page.getByTestId("goal-form").elements()).toHaveLength(0));
+    await expect.element(page.getByTestId("goal-form")).not.toBeInTheDocument();
     const again = await openEditor();
     await expect.element(again.getByTestId("goal-facts")).toBeVisible();
   });
@@ -897,13 +897,13 @@ describe("a proposal", () => {
     expect(calls.accept).not.toHaveBeenCalled();
 
     await confirm.getByRole("button", { name: "Cancel" }).click();
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls.accept).not.toHaveBeenCalled();
 
     await row.getByRole("button", { name: "Accept" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Accept" }).click();
     await vi.waitFor(() => expect(calls.accept).toHaveBeenCalledWith(CV));
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("shows a refused accept of a next step at the proposal, after the confirmation", async () => {
@@ -918,7 +918,7 @@ describe("a proposal", () => {
     await expect
       .element(row.getByRole("alert"))
       .toMatchTextContent("The goal that this step follows is no longer in force.");
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("lets an owner decline it", async () => {
@@ -1049,7 +1049,7 @@ describe("retiring a goal", () => {
     await confirm.getByRole("button", { name: "Retire goal" }).click();
 
     await vi.waitFor(() => expect(calls.retire).toHaveBeenCalledWith(TIR));
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("moves on to another goal when the retired goal leaves the strip", async () => {
@@ -1071,7 +1071,7 @@ describe("retiring a goal", () => {
       .toMatchTextContent("Time above range, over 180 mg/dL: At most 25%.");
     await confirm.getByRole("button", { name: "Retire goal" }).click();
 
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     await expect
       .element(page.getByRole("tab", { name: /Time in consensus range/ }))
       .toHaveAttribute("aria-selected", "true");
@@ -1091,7 +1091,7 @@ describe("retiring a goal", () => {
     await page.getByRole("button", { name: "Retire goal" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls.retire).not.toHaveBeenCalled();
   });
 
