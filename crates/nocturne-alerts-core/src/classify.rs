@@ -98,12 +98,9 @@ impl Acc {
 fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
     if let Some(container) = node.container() {
         let under_not = under_not || matches!(container, Container::Not(_));
-        let all_hold =
-            matches!(container, Container::Composite(p) if p.operator == CompositeOp::And);
-        let levels = container.children().filter(|c| needs_a_level(c)).count();
+        let guarded = guarded || needs_a_level(node);
         for child in container.children() {
-            let beside = levels > usize::from(needs_a_level(child));
-            walk(child, under_not, guarded || (all_hold && beside), acc);
+            walk(child, under_not, guarded, acc);
         }
         return;
     }
@@ -283,6 +280,10 @@ mod tests {
         let iob = json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } });
         let falling =
             json!({ "type": "rate_of_change", "rate_of_change": { "operator": "<", "value": -2 } });
+        let in_range_or = |level: &str| {
+            let bucket = if level == "<" { "low" } else { "high" };
+            json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": ["in_range", bucket] } })
+        };
         let either = |a: Value, b: Value| json!({ "type": "composite", "composite": composite("or", vec![a, b]) });
         for level in ["<", ">"] {
             for forecast in ["<", ">", "=="] {
@@ -294,6 +295,10 @@ mod tests {
                         "and",
                         vec![either(threshold(level), iob.clone()), relative(forecast)],
                     ),
+                    composite("and", vec![relative(level), relative(forecast)]),
+                    composite("and", vec![threshold("=="), relative(forecast)]),
+                    composite("and", vec![in_range_or(level), relative(forecast)]),
+                    composite("and", vec![extreme_leaf("min", ">"), relative(forecast)]),
                     composite(
                         "and",
                         vec![iob.clone(), either(threshold(level), relative(forecast))],
@@ -318,7 +323,23 @@ mod tests {
             (">", "<", ScopeClass::Composite),
             ("<", ">", ScopeClass::Composite),
         ] {
-            for guard in [threshold(level), sustained(threshold(level))] {
+            let (bucket, of) = if level == "<" {
+                ("low", "min")
+            } else {
+                ("high", "max")
+            };
+            for guard in [
+                threshold(level),
+                sustained(threshold(level)),
+                json!({ "type": "predicted", "predicted": predicted_from("target_low", level) }),
+                json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": [bucket] } }),
+                extreme_leaf(of, level),
+                json!({ "type": "glucose_count", "glucose_count": count(level) }),
+                json!({ "type": "composite", "composite": composite("and", vec![
+                    threshold(level),
+                    json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } }),
+                ]) }),
+            ] {
                 for leaf in [relative(forecast), sustained(relative(forecast))] {
                     let params = composite("and", vec![guard.clone(), leaf]);
                     assert_eq!(class("composite", params.clone()), expected, "{params}");
