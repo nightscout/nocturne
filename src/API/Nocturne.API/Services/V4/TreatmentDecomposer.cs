@@ -5369,7 +5369,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var freed = await _keys.GetFreedSyncIdentifiersAsync(
                 source, inPart.Select(p => p.Treatment.SyncIdentifier!).ToHashSet(StringComparer.Ordinal), ct);
-            bool Offers(string id, Type table) => identified.Any(t =>
+            bool Offers(string id, Type table) => treatments.Any(t =>
                 t.Id == id && t.IsValid != false && ClassifyTreatment(t).Tables.Contains(table));
             foreach (var (treatment, lacks) in inPart)
                 (lacks.Any(table => freed.TryGetValue((table, treatment.SyncIdentifier!), out var other)

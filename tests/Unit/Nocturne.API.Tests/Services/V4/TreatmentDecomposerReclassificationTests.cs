@@ -1783,6 +1783,22 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         }
     }
 
+    /// <summary>The span of a pump suspension is found by the id its event was stored under.</summary>
+    [Fact]
+    public async Task A_device_event_keeps_the_id_it_was_stored_under_when_a_newer_document_of_it_is_read()
+    {
+        static Treatment SiteChange(string id) => new()
+        {
+            Id = id, EventType = "Site Change", Mills = At, DataSource = DataSources.NightscoutConnector, SyncIdentifier = "sync-1",
+        };
+        await ReadAsync(import: false, SiteChange(Older));
+
+        await ReadAsync(import: false, SiteChange(Newer));
+
+        _context.ChangeTracker.Clear();
+        (await _context.DeviceEvents.AsNoTracking().SingleAsync()).LegacyId.Should().Be(Older);
+    }
+
     /// <summary>The unknown one says nothing of the order of the other two, so it does not come between them.</summary>
     [Fact]
     public async Task A_document_of_unknown_age_between_two_others_does_not_let_the_older_one_count()

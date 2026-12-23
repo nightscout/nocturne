@@ -267,7 +267,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// (<see cref="TakenLegacyIdsAsync"/>) follows an edit of the older document until the newest is read again. In an
     /// upload the later write counts.
     /// </summary>
-    private bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
+    protected virtual bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
 
     /// <summary>
     /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
