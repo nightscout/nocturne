@@ -62,9 +62,10 @@ internal sealed record ServedCopies(
 /// can have been served under.
 /// </param>
 /// <param name="Folded">The carb intakes, Notes and calculations among the rows that are served in the treatment of another record.</param>
+/// <param name="Calculations">The calculations written with the dose that leads a treatment, by that dose.</param>
 internal sealed record ServedRows(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
-    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded);
+    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> Calculations);
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
 /// <param name="Changes">

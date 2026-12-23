@@ -1361,6 +1361,48 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin: 0, carbs: 24);
     }
 
+    /// <summary>A calculation counts its carbs where it is a treatment of its own, and no legacy client is told of the V4 dose.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_calculation_that_v4_gives_a_dose_before_a_late_event_counts_its_carbs_once(bool byACopy)
+    {
+        var wizard = Dose("Bolus Wizard", Relay);
+        wizard.Insulin = null;
+        var key = wizard.Id;
+        await UploadAsync(wizard);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var calculations = new BolusCalculationRepository(
+                _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusCalculationRepository>.Instance,
+                V4Publisher());
+            var stored = (await ShownRecordsAsync()).OfType<BolusCalculation>().Single();
+            var meal = byACopy ? Guid.CreateVersion7() : stored.CorrelationId;
+            meal.Should().NotBeNull();
+            if (byACopy)
+                await calculations.CreateAsync(
+                    new BolusCalculation
+                    {
+                        Timestamp = stored.Timestamp, CarbInput = stored.CarbInput, BloodGlucoseInput = stored.BloodGlucoseInput,
+                        InsulinRecommendation = stored.InsulinRecommendation, DataSource = Pump, CorrelationId = meal,
+                    },
+                    WriteOrigin.Live);
+            else
+                await calculations.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+            await V4Boluses().CreateAsync(V4Bolus(meal), WriteOrigin.Live);
+            await V4Carbs().CreateAsync(V4CarbIntake(meal), WriteOrigin.Live);
+        }));
+        var again = Resent(Dose("Bolus Wizard", Relay), key);
+        again.Insulin = null;
+        again.InsulinOnBoard = 1.5;
+
+        await writer.CreateTreatmentsAsync([again]);
+
+        (await ShownRecordsAsync()).OfType<BolusCalculation>().Should().ContainSingle()
+            .Which.DataSource.Should().Be(byACopy ? Pump : Relay);
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
     /// <summary>The meal is served without the half a V4 copy took over, and the carbs apart.</summary>
     [Theory]
     [InlineData(true)]

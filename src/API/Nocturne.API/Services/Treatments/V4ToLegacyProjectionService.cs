@@ -507,7 +507,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var folded = shown
             .Where(row => !apart.Contains(row.Id) && (row.Record is Note or BolusCalculation || carbsOfMeals.Contains(row.Id)))
             .Select(RecordId).ToHashSet();
-        return new ServedRows(treatments, RowsOf(groups), gone, inPlaceOf, folded);
+        var calculations = shown.Where(row => row.Record is BolusCalculation { CorrelationId: not null })
+            .ToLookup(row => ((IV4Record)row.Record).CorrelationId, RecordId);
+        var withDose = shown.Where(row => row.Record is Bolus or CarbIntake && apart.Contains(row.Id))
+            .SelectMany(dose => calculations[((IV4Record)dose.Record).CorrelationId].Select(id => (Dose: dose.Id, Calculation: id)))
+            .ToLookup(pair => pair.Dose, pair => pair.Calculation);
+        return new ServedRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose);
     }
 
     /// <inheritdoc />

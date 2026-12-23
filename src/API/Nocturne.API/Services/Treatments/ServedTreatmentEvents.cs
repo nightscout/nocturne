@@ -46,10 +46,13 @@ internal sealed class ServedTreatmentEvents(
         await overlapping.CorrectAsync([.. all.Except(heldElsewhere)], async moved =>
         {
             var now = await read(moved);
-            // The carbs of a meal bring its bolus back with them. A meal that took over carbs sent apart, and that no
-            // write has told of, is left to its own write: clients count the carbs where they hold them.
+            // A treatment that took over carbs or a calculation sent apart, and that no write has told of, is left to its
+            // own write: clients count the carbs where they hold them.
+            var leftAlone = now.Served.Where(TookPartsUntold).ToHashSet();
+            var partsLeftAlone = leftAlone.SelectMany(PartsOf).ToHashSet();
+            // The carbs of a meal bring its bolus back with them.
             var served = now.Served
-                .Where(t => t.RecordId is not { } record || (!heldElsewhere.Contains(record) && !TookCarbsUntold(t, record)))
+                .Where(t => (t.RecordId is not { } record || !heldElsewhere.Contains(record)) && !leftAlone.Contains(t))
                 .ToList();
             var servedIds = served.Select(t => t.Id).ToHashSet();
             // A create of an id another write created again is a second document on a v1 client.
@@ -77,7 +80,7 @@ internal sealed class ServedTreatmentEvents(
             goneIds = gone.Select(t => t.Id!).ToHashSet();
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
 
-            bool IsFolded(Treatment t) => t.RecordId is { } record && now.Folded.Contains(record);
+            bool IsFolded(Treatment t) => t.RecordId is { } record && now.Folded.Contains(record) && !partsLeftAlone.Contains(record);
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
@@ -89,10 +92,13 @@ internal sealed class ServedTreatmentEvents(
                 goneIds.Overlaps(ids)
                 && (!ids.Contains(t.Id!) || sent.Any(change => change.Created && ids.Contains(change.Served.Id!)));
 
-            bool TookCarbsUntold(Treatment t, Guid record) =>
-                t is { Id: { } id, CarbsRecordId: { } half }
-                && CopiesOf(half).Any(row => sent.Any(change => change.Served.RecordId == row))
+            bool TookPartsUntold(Treatment t) =>
+                t is { Id: { } id, RecordId: { } record }
+                && PartsOf(t).SelectMany(CopiesOf).Any(row => sent.Any(change => change.Served.RecordId == row))
                 && overlapping.Tell(CopiesOf(record), id, new HashSet<string>(), creates: false, began) == Telling.Unknown;
+
+            IEnumerable<Guid> PartsOf(Treatment t) =>
+                now.Calculations[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);
 
             IReadOnlyCollection<Guid> CopiesOf(Guid row) => now.Groups.FirstOrDefault(group => group.Contains(row)) ?? [row];
         }, began);

@@ -35,7 +35,7 @@ public sealed class SettledSpanTreatmentsTests
             .ReturnsAsync((IReadOnlyCollection<Guid> _, CancellationToken _) => new ServedRows(
                 meanwhile == "delete" ? [] : [new Treatment { Id = SpanId.ToString(), RecordId = SpanId, Duration = stored }],
                 [], meanwhile == "delete" ? new HashSet<string> { SpanId.ToString() } : new HashSet<string>(),
-                new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>()));
+                new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>(), Array.Empty<Guid>().ToLookup(id => id)));
         var events = new List<string>();
         var broadcast = new Mock<ISignalRBroadcastService>();
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
