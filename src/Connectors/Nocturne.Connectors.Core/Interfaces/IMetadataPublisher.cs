@@ -22,6 +22,15 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every stored food entry of <paramref name="source"/> that is not deleted: its external entry id, and
+    /// its meal name, empty when it has none. A read that fails throws, so a caller never takes the failure
+    /// for a source with no stored entries.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> GetStoredFoodMealNamesAsync(
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Withdraws pending food entries in <paramref name="from"/>..<paramref name="to"/> that
     /// <paramref name="presentExternalEntryIds"/> does not mention. Call only after reading the source
     /// exhaustively: absence from a partial read is not evidence of a deletion, and an incomplete list

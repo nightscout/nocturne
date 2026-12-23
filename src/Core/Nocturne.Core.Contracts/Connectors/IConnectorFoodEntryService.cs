@@ -20,6 +20,12 @@ public interface IConnectorFoodEntryService
         CancellationToken cancellationToken = default
     );
 
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetStoredMealNamesAsync"/>
+    Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+        string connectorSource,
+        CancellationToken cancellationToken = default
+    );
+
     /// <summary>
     /// Marks still-pending entries in a window <see cref="ConnectorFoodEntryStatus.Deleted"/> when the
     /// connector no longer reports them, withdrawing their match suggestions.
