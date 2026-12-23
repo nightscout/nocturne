@@ -758,6 +758,28 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
     }
 
+    /// <summary>The calculation is the bolus's, so a write that names the carbs neither shows it as theirs nor stores one.</summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_carbs_beside_the_bolus_of_a_wizard_leaves_its_calculation(string write)
+    {
+        var wizard = Dose("Bolus Wizard", Pump);
+        wizard.Carbs = null;
+        wizard.BloodGlucoseInput = 180;
+        await UploadAsync(wizard);
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(carbs));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, write is "edit" or "send again" or "patch" ? 20 : 0);
+        var served = (await ServedAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.BloodGlucoseInput).Should().Be(("Bolus Wizard", 180.0));
+        await using var db = await _contexts.CreateAsync();
+        (await db.BolusCalculations.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
     /// <summary>The app sends the meal again as it was. The carbs a person deleted stay deleted, and are written onto no others.</summary>
     [Fact]
     public async Task The_meal_sent_again_after_its_carbs_served_apart_became_a_dose_leaves_the_others()
@@ -1107,6 +1129,30 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatV4ReadsShowAsync();
     }
 
+    /// <summary>A wizard that gave no insulin, which is stored as its calculation alone.</summary>
+    private const string UndosedWizard = "Bolus Wizard without insulin";
+
+    [Fact]
+    public async Task A_bolus_wizard_is_created_as_one_treatment()
+    {
+        var id = await UploadAsync(Dose("Bolus Wizard", Pump));
+
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(Relay, Pump)]
+    public async Task A_bolus_wizard_two_sources_report_counts_its_dose_once(string first, string second)
+    {
+        await UploadAsync(Dose("Bolus Wizard", first));
+        await UploadAsync(Dose("Bolus Wizard", second));
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
     [Theory]
     [InlineData("Meal Bolus", "Carb Correction", false)]
@@ -1117,6 +1163,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Correction Bolus", "Note", true)]
     [InlineData("Note", "Carb Correction", true)]
     [InlineData("Temp Basal", "Note", true)]
+    [InlineData("Bolus Wizard", "Meal Bolus", false)]
+    [InlineData("Bolus Wizard", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Bolus Wizard", true)]
+    [InlineData("Bolus Wizard", UndosedWizard, false)]
+    [InlineData("Bolus Wizard", UndosedWizard, true)]
+    [InlineData(UndosedWizard, "Bolus Wizard", false)]
+    [InlineData(UndosedWizard, "Bolus Wizard", true)]
     public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
     {
         var stored = Typed(from);
@@ -1139,7 +1192,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         Treatment Typed(string eventType)
         {
-            var treatment = Dose(eventType, Pump);
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
             treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";
             if (eventType == "Note")
                 treatment.Insulin = treatment.Carbs = null;
@@ -1589,6 +1644,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .. await db.CarbIntakes.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
             .. await db.Notes.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
             .. await db.TempBasals.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
+            .. await db.BolusCalculations.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
         ];
     }
 

@@ -39,7 +39,7 @@ public class UpsertSensorGlucoseRequestValidator : AbstractValidator<UpsertSenso
         RuleFor(x => x.OutsideSensorRange).IsInEnum().When(x => x.OutsideSensorRange is not null);
         RuleFor(x => x.SensorStatus).MaximumLength(ColumnLengths.SensorGlucose.SensorStatus).When(x => x.SensorStatus is not null);
         RuleFor(x => x.GlucoseProcessing)
-            .Must(v => Enum.TryParse<Core.Models.V4.GlucoseProcessing>(v, ignoreCase: true, out _))
+            .Must(v => Core.Models.EnumNames.TryParseDefined<Core.Models.V4.GlucoseProcessing>(v, out _))
             .When(x => x.GlucoseProcessing is not null)
             .WithMessage("GlucoseProcessing must be 'Smoothed' or 'Unsmoothed'");
         RuleFor(x => x.SmoothedMgdl)

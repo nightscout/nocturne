@@ -94,6 +94,7 @@ public class TreatmentWriteBackUpstreamTests
         var held = new JsonObject
         {
             ["_id"] = key, ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At, ["madeUp"] = new JsonArray(1, "b"),
+            ["boluscalc"] = new JsonObject { ["cob"] = 4 },
             ["changed"] = "old", ["insulinInjections"] = "[1]", ["icfg"] = new JsonObject { ["insulinEndTime"] = 1 }, ["isSMB"] = true,
         };
         if (heldUnderIdentifier)
@@ -107,6 +108,7 @@ public class TreatmentWriteBackUpstreamTests
         var document = upstream.Documents.Should().ContainSingle().Subject.Document;
         ((double)document["insulin"]!).Should().Be(2);
         document["madeUp"]!.ToJsonString().Should().Be("""[1,"b"]""");
+        document["boluscalc"]!.ToJsonString().Should().Be("""{"cob":4}""");
         ((string?)document["changed"]).Should().Be("new");
         document.Select(p => p.Key).Should().NotContain(["insulinInjections", "icfg", "isSMB"]);
     }

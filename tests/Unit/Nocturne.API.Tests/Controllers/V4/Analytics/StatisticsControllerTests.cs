@@ -139,7 +139,8 @@ public partial class StatisticsControllerTests
                 insulinDelivery,
                 Mock.Of<ILogger<RangeAnalyticsReader>>()),
             insulinDelivery,
-            new PunchCardReader(_glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, statistics, clock),
+            new PunchCardReader(
+                _glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, _stateSpanRepoMock.Object, statistics, clock),
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,

@@ -42,6 +42,22 @@ public class ReportGridTests
         folded[1]["bolus"].Should().BeNull("no bolus in the slot is no value, never zero");
     }
 
+    [Fact]
+    public void A_fold_reads_any_number_type_and_leaves_out_a_value_that_is_not_finite()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(0, ("bolus", 1.5m)), Row(60_000, ("bolus", 2f)), Row(120_000, ("bolus", double.NaN)),
+            new Dictionary<string, object?> { ["time"] = double.PositiveInfinity, ["bolus"] = 9.0 },
+        ];
+        var bolus = Field("bolus", ReportAggregate.Sum);
+
+        ReportGrid.FoldRows(rows, "time", [bolus], null, [], ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which["bolus"].Should().Be(3.5);
+        ReportGrid.Values(rows, "time", bolus, ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which.Value.Should().Be(3.5);
+    }
+
     [Theory]
     [InlineData(10, "yes")]
     [InlineData(20, "yes")]

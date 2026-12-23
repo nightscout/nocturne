@@ -150,7 +150,7 @@ public class StateSpanRepositoryTests : IDisposable
         _context.AcceptWrittenEnds(
             new Dictionary<Guid, StateSpanSupersessionExtensions.WrittenEnd>
             {
-                [span.Id] = new(start.AddHours(1), null, stored),
+                [span.Id] = new(start.AddHours(1), null, false, stored),
             },
             [span]);
 

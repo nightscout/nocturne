@@ -7,6 +7,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Devices;
 
@@ -59,6 +60,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(PumpSnapshot[]), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PumpSnapshot[]>> CreatePumpSnapshots(
         [FromBody] UpsertPumpSnapshotRequest[] requests,
         CancellationToken ct = default)
@@ -67,7 +69,8 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
             return invalid;
 
         var models = requests.Select(MapToModel).ToList();
-        var persisted = (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        var persisted = await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct));
         await pumpModes.FoldWrittenAsync(persisted, WriteOrigin.Live, ct);
         return StatusCode(201, persisted);
     }

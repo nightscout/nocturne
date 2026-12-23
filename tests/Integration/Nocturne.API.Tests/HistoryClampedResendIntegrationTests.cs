@@ -1380,17 +1380,23 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime>(starts, newId)).Should().ContainSingle();
     }
 
+    /// <summary>
+    /// A later suspension, ended before the window too, is the next record the store would end the first one at.
+    /// </summary>
     [Fact]
     public async Task A_resent_pump_suspend_whose_suspension_ended_before_the_window_leaves_it_ended()
     {
-        var at = ThreeDaysAgo();
+        var at = ThreeDaysAgo().AddDays(-7);
         var id = NewLegacyId();
         object Event(string type, DateTime when, string key) =>
             Sourced(new { _id = key, eventType = type, created_at = Iso(when) }, "stored-pump");
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
         {
             Event("Pump Suspend", at, id), Event("Pump Resume", at.AddMinutes(20), NewLegacyId()),
+            Event("Pump Suspend", at.AddHours(2), NewLegacyId()), Event("Pump Resume", at.AddMinutes(150), NewLegacyId()),
         });
+        const string ends = "SELECT end_timestamp FROM state_spans WHERE original_id = 'pump-suspended-tx:' || @key AND deleted_at IS NULL";
+        (await ColumnAsync<DateTime?>(ends, id)).Should().Equal(at.AddMinutes(20));
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
         await PostAsync(clamped, "/api/v1/treatments", new[] { Event("Pump Suspend", at, id) });
@@ -1398,7 +1404,32 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<long>(
             "SELECT count(*) FROM state_spans WHERE category = 'PumpMode' AND source = @key AND end_timestamp IS NULL AND deleted_at IS NULL", "stored-pump"))
             .Should().Equal([0L], "the suspension stays ended");
+        (await ColumnAsync<DateTime?>(ends, id)).Should().Equal([at.AddMinutes(20)], "it still ends at its resume");
         (await KeysAsync("device_events", id)).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A resume first sent now, dated inside a suspension that ended before the window, cuts it. The clamp hides the
+    /// suspension before the write and after it.
+    /// </summary>
+    [Fact]
+    public async Task A_late_resume_inside_a_suspension_that_ended_before_the_window_ends_it_there()
+    {
+        var at = ThreeDaysAgo().AddDays(-8);
+        var id = NewLegacyId();
+        object Event(string type, DateTime when, string key) =>
+            Sourced(new { _id = key, eventType = type, created_at = Iso(when) }, "stored-pump");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            Event("Pump Suspend", at, id), Event("Pump Resume", at.AddMinutes(40), NewLegacyId()),
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Event("Pump Resume", at.AddMinutes(10), NewLegacyId()) });
+
+        (await ColumnAsync<DateTime?>(
+            "SELECT end_timestamp FROM state_spans WHERE original_id = 'pump-suspended-tx:' || @key AND deleted_at IS NULL", id))
+            .Should().Equal(at.AddMinutes(10));
     }
 
     [Fact]

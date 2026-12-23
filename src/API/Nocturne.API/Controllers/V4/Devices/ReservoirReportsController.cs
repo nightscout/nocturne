@@ -59,13 +59,24 @@ public class ReservoirReportsController(
     [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PumpSnapshot>> Create(
         [FromBody] CreateReservoirReportRequest request,
         CancellationToken ct = default)
     {
+        // Taking the change back would also delete the pump's own record of it, once the two are linked.
+        if (request is { Kind: not ReservoirReportKind.Fill, RecordId: { } id, IsRepeat: true }
+            && await deviceEvents.GetByIdAsync(id, ct) is not null)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Conflict",
+                detail: "The first try is stored as a fresh fill. Delete that reservoir change, then report the level again.");
+        }
+
         var timestamp = (request.Timestamp ?? DateTimeOffset.UtcNow).UtcDateTime;
 
-        var snapshot = await pumpSnapshots.CreateAsync(new PumpSnapshot
+        var snapshot = await StoreAsync(pumpSnapshots, new PumpSnapshot
         {
             Timestamp = timestamp,
             UtcOffset = request.UtcOffset,
@@ -73,11 +84,11 @@ public class ReservoirReportsController(
             App = request.App,
             DataSource = DataSources.ManualEntry,
             Reservoir = request.Units,
-        }, WriteOrigin.Live, ct);
+        }, request, ct);
 
         if (request.Kind == ReservoirReportKind.Fill)
         {
-            await deviceEvents.CreateAsync(new DeviceEvent
+            await StoreAsync(deviceEvents, new DeviceEvent
             {
                 Timestamp = timestamp,
                 UtcOffset = request.UtcOffset,
@@ -85,9 +96,21 @@ public class ReservoirReportsController(
                 App = request.App,
                 DataSource = DataSources.ManualEntry,
                 EventType = DeviceEventType.ReservoirChange,
-            }, WriteOrigin.Live, ct);
+            }, request, ct);
         }
 
         return Ok(snapshot);
+    }
+
+    /// <summary>Both records of a report take its <see cref="IRepeatableCreateRequest.RecordId"/>.</summary>
+    private static async Task<T> StoreAsync<T>(
+        IV4Repository<T> repository, T model, IRepeatableCreateRequest request, CancellationToken ct)
+        where T : class, IV4Record
+    {
+        if (request.RecordId is not { } id)
+            return await repository.CreateAsync(model, WriteOrigin.Live, ct);
+
+        model.Id = id;
+        return await ((IRepeatableCreateRepository<T>)repository).CreateOnceAsync(model, request.IsRepeat, WriteOrigin.Live, ct);
     }
 }
