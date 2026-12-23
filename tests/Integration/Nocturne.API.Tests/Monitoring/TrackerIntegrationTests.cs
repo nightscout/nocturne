@@ -231,6 +231,55 @@ public class TrackerIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task ApplyingAPreset_StoresTheReasonGivenForTheRunItReplaces()
+    {
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var definitionId = await CreateDefinitionAndGetIdAsync(client);
+        var start = await client.PostAsJsonAsync(
+            "/api/v4/trackers/instances", new { definitionId, startedAt = DateTime.UtcNow.AddHours(-6) });
+        var id = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        var preset = await client.PostAsJsonAsync("/api/v4/trackers/presets", CreatePresetPayload(definitionId));
+        var presetId = (await preset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+
+        var replacement = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/v4/trackers/definitions/{definitionId}/replacement");
+        replacement.GetProperty("run").GetProperty("id").GetString().Should().Be(id);
+        replacement.GetProperty("reason").GetString().Should().Be("ReplacedEarly");
+
+        var unknown = await client.PostAsJsonAsync(
+            $"/api/v4/trackers/presets/{presetId}/apply", new { replacedRun = new { instanceId = id, reason = 99 } });
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var applied = await client.PostAsJsonAsync(
+            $"/api/v4/trackers/presets/{presetId}/apply", new { replacedRun = new { instanceId = id, reason = "Failed" } });
+        applied.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var history = await client.GetFromJsonAsync<JsonElement>("/api/v4/trackers/instances/history");
+        history.EnumerateArray().Single(i => i.GetProperty("id").GetString() == id)
+            .GetProperty("completionReason").GetString().Should().Be("Failed");
+    }
+
+    [Fact]
+    public async Task CorrectingARun_MovesItWithinItsCategoryOnly()
+    {
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var id = await StartInstanceAndGetIdAsync(client, await CreateDefinitionAndGetIdAsync(client));
+        var same = await CreateDefinitionAndGetIdAsync(client, "Second Pen");
+        var other = await client.PostAsJsonAsync(
+            "/api/v4/trackers/definitions", new { name = "Sensor", category = "Sensor", mode = "Duration" });
+        var otherId = (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+
+        (await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}", new { definitionId = otherId }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var corrected = await client.PutAsJsonAsync(
+            $"/api/v4/trackers/instances/{id}", new { definitionId = same, startNotes = "left" });
+
+        corrected.StatusCode.Should().Be(HttpStatusCode.OK);
+        var run = await corrected.Content.ReadFromJsonAsync<JsonElement>();
+        run.GetProperty("definitionName").GetString().Should().Be("Second Pen");
+        run.GetProperty("startNotes").GetString().Should().Be("left");
+    }
+
+    [Fact]
     public async Task GetUpcomingInstances_FiltersDateRange()
     {
         // Arrange

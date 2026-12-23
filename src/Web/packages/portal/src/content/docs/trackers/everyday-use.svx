@@ -46,8 +46,8 @@ appointment or refill it counts down to.
 Starting a duration tracker ends the one already running, so you never have
 two copies each sending their own reminders. The old one is completed at the
 new start time, as **Replaced early**, or as **Expired** if it had reached its
-lifespan. If you want to record a different reason, complete it yourself
-first.
+lifespan. The Start box shows this reason, and a preset asks for it before it
+starts. Select a different one, such as **Failed**, if that is what happened.
 
 Nocturne refuses a start dated earlier than the one already running, because
 it would end a newer sensor to log an older one. Complete the newer one first
@@ -169,6 +169,16 @@ is not running has nothing to remind you about.
 ## History
 
 The **History** tab lists finished trackers, newest first. Each entry shows how
-long it ran, why it ended, any completion notes and when it ended. Trackers
-that restarted automatically are listed too, with the event that restarted
-them.
+long it ran, why it ended, any start and completion notes and when it ended.
+Trackers that restarted automatically are listed too, with the event that
+restarted them.
+
+If you started the wrong tracker, or forgot to note the site, select the pencil
+on the row. You can change which tracker the run belongs to and its notes, or
+pick the preset you meant to use. The new tracker must have the same category
+and the same mode. The start and end times stay as they are. The **Active** tab
+has the same pencil for a tracker that is still running.
+
+A running tracker that you move uses the reminders of its new tracker at once.
+A step that is already past sends its alert, unless it was past when you first
+recorded the run.

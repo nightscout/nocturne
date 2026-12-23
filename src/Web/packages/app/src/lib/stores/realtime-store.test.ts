@@ -105,6 +105,7 @@ type TestStore = StoreInternals &
     RealtimeStore,
     | "connectionUnavailable"
     | "trackerHistoryRevision"
+    | "trackerActiveRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
@@ -1553,6 +1554,52 @@ describe("RealtimeStore tracker updates", () => {
       store.destroy();
     }
   );
+
+  it("applies a correction to a running instance and leaves the history", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
+
+    const corrected = trackerInstance("site", { definitionId: "left", definitionName: "Left" });
+    emit(store, { action: TrackerRealtimeAction.Update, instance: corrected });
+
+    expect(store.trackerInstances).toEqual([corrected, trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(1);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.destroy();
+  });
+
+  it("re-reads only the history when a completed instance is corrected", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("sensor")];
+
+    emit(store, {
+      action: TrackerRealtimeAction.Update,
+      instance: trackerInstance("site", { isActive: false, completedAt: "2026-09-21T10:00:00Z" }),
+    });
+
+    expect(store.trackerInstances).toEqual([trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(0);
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
+
+  it.each([
+    TrackerRealtimeAction.Create,
+    TrackerRealtimeAction.Reopen,
+    TrackerRealtimeAction.Ack,
+    TrackerRealtimeAction.Complete,
+    TrackerRealtimeAction.Delete,
+  ])("bumps the active revision on %s", (action) => {
+    const store = makeStore();
+
+    emit(store, { action, instance: trackerInstance("site") });
+
+    expect(store.trackerActiveRevision).toBe(1);
+
+    store.destroy();
+  });
 });
 
 describe("RealtimeStore tracker definition updates", () => {

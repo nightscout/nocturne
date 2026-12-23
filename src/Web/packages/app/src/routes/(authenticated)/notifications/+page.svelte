@@ -41,7 +41,8 @@
     createNotificationActions,
     sortNotifications,
   } from "#lib/components/layout/notification-actions.svelte.js";
-  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
+  import { completionReasonLabel } from "#lib/components/trackers/completion-reasons.svelte.js";
+  import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
 
@@ -51,7 +52,7 @@
   const realtimeStore = getRealtimeStore();
 
   const historyQuery = trackersRemote.getInstanceHistory(undefined);
-  refreshHistoryOnTrackerChange(historyQuery);
+  refreshOnTrackerChange("history", historyQuery);
 
   const inAppNotifications = $derived(sortNotifications(realtimeStore.inAppNotifications));
   const actions = createNotificationActions();
@@ -64,22 +65,6 @@
 
   const hazardCount = $derived(trackerNotifications.filter((n) => n.level === "hazard").length);
   const warnCount = $derived(trackerNotifications.filter((n) => n.level === "warn").length);
-
-  // Completion reason labels
-  const completionReasonLabels: Record<CompletionReason, string> = {
-    [CompletionReason.Completed]: "Completed",
-    [CompletionReason.Expired]: "Expired",
-    [CompletionReason.Other]: "Other",
-    [CompletionReason.Failed]: "Failed",
-    [CompletionReason.FellOff]: "Fell off",
-    [CompletionReason.ReplacedEarly]: "Replaced early",
-    [CompletionReason.Empty]: "Empty",
-    [CompletionReason.Refilled]: "Refilled",
-    [CompletionReason.Attended]: "Attended",
-    [CompletionReason.Rescheduled]: "Rescheduled",
-    [CompletionReason.Cancelled]: "Canceled",
-    [CompletionReason.Missed]: "Missed",
-  };
 
   // Format date
   function formatDate(dateStr: string | undefined): string {
@@ -382,11 +367,9 @@
                             </div>
                             <div class="text-sm text-muted-foreground">
                               Duration: {formatAge(instance.ageHours ?? 0)} ·
-                              {
-                                completionReasonLabels[
-                                  instance.completionReason ?? CompletionReason.Completed
-                                ]
-                              }
+                              {completionReasonLabel(
+                                instance.completionReason ?? CompletionReason.Completed
+                              )}
                               {#if instance.completionNotes}
                                 · {instance.completionNotes}
                               {/if}

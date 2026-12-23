@@ -435,8 +435,10 @@ export class RealtimeStore {
   /** Reactive state using Svelte 5 runes - using $state.raw for arrays to avoid deep proxy issues */
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
-  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  /** Bumped when a realtime tracker event changes what the history lists. */
   trackerHistoryRevision = $state(0);
+  /** Bumped when a realtime tracker event changes what the active trackers list. */
+  trackerActiveRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -1074,6 +1076,7 @@ export class RealtimeStore {
     this.trackerInstances = instances;
     this.markLoaded("trackers");
     this.trackerHistoryRevision++;
+    this.trackerActiveRevision++;
   }
 
   /**
@@ -1108,6 +1111,7 @@ export class RealtimeStore {
   private handleTrackerUpdate(event: TrackerUpdateEvent): void {
     const { action, instance } = event;
     this.trackerMutations++;
+    if (action !== TrackerRealtimeAction.Update || instance.isActive) this.trackerActiveRevision++;
 
     switch (action) {
       case TrackerRealtimeAction.Create:
@@ -1132,7 +1136,9 @@ export class RealtimeStore {
         }
         break;
 
+      case TrackerRealtimeAction.Update:
       case TrackerRealtimeAction.Ack: {
+        if (!instance.isActive) this.trackerHistoryRevision++;
         const index = this.trackerInstances.findIndex((i) => i.id === instance.id);
         if (index !== -1) {
           this.trackerInstances = this.trackerInstances.with(index, instance);
