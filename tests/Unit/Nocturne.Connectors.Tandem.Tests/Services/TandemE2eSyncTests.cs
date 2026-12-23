@@ -1233,6 +1233,31 @@ public partial class TandemE2eSyncTests
             .Which.InsulinRecommendationForCarbs.Should().Be(3.33);
     }
 
+    [Theory]
+    [InlineData("2026-05-14T00:02:00", SyncDataType.Boluses, 1)]
+    [InlineData("2026-05-14T00:02:00", SyncDataType.CarbIntake, 0)]
+    [InlineData("2026-05-13T19:00:00", SyncDataType.Boluses, 0)]
+    public async Task A_bolus_with_no_delivered_amount_is_counted_by_the_window_and_the_type_it_belongs_to(
+        string completedAt, SyncDataType type, int counted)
+    {
+        var fixture = new Fixture(
+            pumperJson: PumperJson.Replace("2026-05-14T00:01:00", "2026-05-12T00:00:00"),
+            pumpLogsJson: StraddlingBolusJson
+                .Replace("\"insulinDelivered\": 3.53, ", "")
+                .Replace("2026-05-14T00:02:00\", \"eventProperties", completedAt + "\", \"eventProperties"));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = Utc(2026, 5, 14, 0, 0, 0),
+            To = Utc(2026, 5, 15, 0, 0, 0),
+            DataTypes = [type],
+        });
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(counted);
+        fixture.Publisher.Boluses.Should().BeEmpty();
+    }
+
     /// <summary>
     /// A range naming no lower bound is the reset-cursor shape, and it asks for everything the pump
     /// still holds — the resume point is what it is resetting, so answering from it resets nothing.

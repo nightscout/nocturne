@@ -27,10 +27,10 @@ public class GlookoFood
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("carbs")] public double Carbs { get; set; }
+    [JsonPropertyName("carbs")] public double? Carbs { get; set; }
 
     [JsonPropertyName("carbohydrateGrams")]
-    public double CarbohydrateGrams { get; set; }
+    public double? CarbohydrateGrams { get; set; }
 
     [JsonPropertyName("description")] public string Description { get; set; } = string.Empty;
 

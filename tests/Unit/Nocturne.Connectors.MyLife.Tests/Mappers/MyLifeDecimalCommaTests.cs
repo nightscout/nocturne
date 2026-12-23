@@ -3,13 +3,14 @@ using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Mappers;
 
 /// <summary>
 /// A number mylife writes with a decimal comma keeps its size, and one that can be read two ways
-/// stores nothing in its place.
+/// is never stored: the record is left out, or for a basal rate stored with an unknown rate.
 /// </summary>
 [Trait("Category", "Unit")]
 public class MyLifeDecimalCommaTests
@@ -78,9 +79,21 @@ public class MyLifeDecimalCommaTests
             .Should().ContainSingle().Which.Rate.Should().Be(0.8);
 
     [Fact]
-    public void AnAmbiguousBasalAmountStoresNoBasal() =>
-        MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.Basal, Ambiguous)], false, 0)
-            .Should().BeEmpty();
+    public void AnAmbiguousBasalAmountIsUnknownAndEndsTheOneBeforeIt() =>
+        ShouldEndTheFirstWithAnUnknownRate(
+            Event(MyLifeEventType.Basal, "0,8"),
+            Event(MyLifeEventType.Basal, Ambiguous, minutes: 60),
+            Event(MyLifeEventType.Basal, "0", minutes: 120));
+
+    private static void ShouldEndTheFirstWithAnUnknownRate(params MyLifeEvent[] events)
+    {
+        var basals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+
+        basals.Select(b => b.Rate).Should().Equal(0.8, null, 0.0);
+        basals[0].EndTimestamp.Should().Be(basals[0].StartTimestamp.AddHours(1));
+        basals[1].EndTimestamp.Should().Be(basals[0].StartTimestamp.AddHours(2));
+        basals[1].Origin.Should().Be(TempBasalOrigin.Scheduled);
+    }
 
     [Fact]
     public void AFingerstickKeepsItsSizeAndAnAmbiguousOneIsNotStored() =>
@@ -155,12 +168,14 @@ public class MyLifeDecimalCommaTests
                 [Event(MyLifeEventType.TempBasal, info: $$"""{"ValueInUperH":"0,8","Minutes":"{{Ambiguous}}"}""")], false, 0)
             .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
 
-    [Fact]
-    public void ABasalRateKeepsItsSizeAndAnAmbiguousOneIsNotStored() =>
-        MyLifeStateSpanMapper.MapTempBasals(
-                [
-                    Event(MyLifeEventType.BasalRate, info: """{"BasalRate":"0,8"}"""),
-                    Event(MyLifeEventType.BasalRate, info: $$"""{"BasalRate":"{{Ambiguous}}"}""", minutes: 60),
-                ], false, 0)
-            .Should().ContainSingle().Which.Rate.Should().Be(0.8);
+    [Theory]
+    [InlineData("""{"BasalRate":"1.234,5"}""")]
+    [InlineData("""{"BasalRate":-1}""")]
+    [InlineData("{}")]
+    [InlineData(null)]
+    public void ABasalRateThatCannotBeReadIsUnknownAndEndsTheOneBeforeIt(string? info) =>
+        ShouldEndTheFirstWithAnUnknownRate(
+            Event(MyLifeEventType.BasalRate, info: """{"BasalRate":"0,8"}"""),
+            Event(MyLifeEventType.BasalRate, info: info, minutes: 60),
+            Event(MyLifeEventType.BasalRate, info: """{"BasalRate":0}""", minutes: 120));
 }

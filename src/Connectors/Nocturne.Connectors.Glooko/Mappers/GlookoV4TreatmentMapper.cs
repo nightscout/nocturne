@@ -124,7 +124,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 var foodDate = _timeMapper.GetRawGlookoDate(food.Timestamp, food.PumpTimestamp);
                 var correctedDate = _timeMapper.GetCorrectedGlookoTime(foodDate);
-                var carbValue = food.Carbs > 0 ? food.Carbs : food.CarbohydrateGrams;
+                var carbValue = food.Carbs is { } carbs and > 0 ? carbs : food.CarbohydrateGrams ?? 0;
 
                 if (carbValue <= 0) continue;
 
@@ -143,6 +143,19 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
         return [.. foods.Select((f, i) => f with { Occurrence = occurrences[i] })];
     }
+
+    /// <summary>The live foods of <paramref name="batchData"/> with neither carbs field, which every mapping leaves out.</summary>
+    public static int FoodsWithoutCarbs(GlookoBatchData batchData) =>
+        batchData.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null, CarbohydrateGrams: null }) ?? 0;
+
+    /// <summary>
+    /// The live foods of <paramref name="historiesData"/> with no carbs value, which
+    /// <see cref="MapV3HistoryMealsToConnectorEntries"/> leaves out.
+    /// </summary>
+    public static int FoodsWithoutCarbs(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData)
+            .Where(meal => meal.SoftDeleted != true)
+            .Sum(meal => meal.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null }) ?? 0);
 
     private CarbIntake ToCarbIntake(MappableFood f) => new()
     {
@@ -584,7 +597,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// Maps V3 history meals to ConnectorFoodEntryImport records for the food catalog pipeline.
-    /// Each food item within a meal becomes a separate ConnectorFoodEntryImport.
+    /// Each food item within a meal becomes a separate ConnectorFoodEntryImport, but for one with no carbs
+    /// value, which <see cref="ConnectorFoodEntryImport.Carbs"/> cannot hold as unknown.
     /// The ExternalEntryId uses the food guid for deduplication.
     /// When V2 foods are provided, they are used to enrich the food entries with
     /// externalId (Nutritionix ID) and brand data that V3 histories doesn't include.
@@ -630,14 +644,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 for (var foodIndex = 0; foodIndex < liveFoods.Count; foodIndex++)
                 {
                     var food = liveFoods[foodIndex];
+                    if (food.Carbs is not { } carbValue) continue;
+
                     try
                     {
                         // Try to enrich with V2 food metadata (externalId, brand)
                         var v2Match = food.Guid != null && v2FoodByGuid.TryGetValue(food.Guid, out var v2)
                             ? v2
                             : null;
-
-                        var carbValue = food.Carbs ?? 0;
 
                         var externalEntryId = V3FoodEntryExternalId(food.Guid, meal.Guid, food.Name, occurrences[foodIndex]);
 
@@ -664,7 +678,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 Energy = ToKilojoules(food.Calories),
                                 Servings = portions.ToDecimal(),
                                 ServingDescription = BuildV3ServingDescription(food),
-                                Food = BuildMergedFoodImport(food, v2Match, externalFoodId),
+                                Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
                             },
                             mealCarbLegacyId));
                     }
@@ -694,7 +708,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// with V2 food metadata (externalId, brand) when available.
     /// </summary>
     private static ConnectorFoodImport? BuildMergedFoodImport(
-        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId)
+        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId, double carbValue)
     {
         if (string.IsNullOrEmpty(food.Name))
             return null;
@@ -704,7 +718,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ExternalId = externalFoodId,
             Name = food.Name,
             BrandName = v2Match?.Brand ?? food.Brand,
-            Carbs = (food.Carbs ?? 0).ToDecimal(),
+            Carbs = carbValue.ToDecimal(),
             Protein = (food.Protein ?? 0).ToDecimal(),
             Fat = (food.Fat ?? 0).ToDecimal(),
             Energy = ToKilojoules(food.Calories),

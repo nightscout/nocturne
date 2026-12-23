@@ -13,6 +13,9 @@ public sealed class TandemBolusResult
     public List<Bolus> Boluses { get; } = [];
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BolusCalculation> BolusCalculations { get; } = [];
+
+    /// <summary>The times of the completed boluses left out because no delivered amount is known.</summary>
+    public List<DateTime> WithoutAmount { get; } = [];
 }
 
 /// <summary>
@@ -63,14 +66,12 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             // The extended (BOLEX) completion carries the extended portion's own delivered and
             // requested amounts; both totals must include it so a combo bolus whose extended
             // portion was aborted early still shows programmed vs delivered consistently.
-            var delivered = completed.Num("InsulinDelivered") ?? 0;
-            var requested = completed.Num("InsulinRequested") ?? delivered;
-            if (bolex != null)
-            {
-                var bolexDelivered = bolex.Num("InsulinDelivered") ?? 0;
-                delivered += bolexDelivered;
-                requested += bolex.Num("InsulinRequested") ?? bolexDelivered;
-            }
+            var initialDelivered = completed.Num("InsulinDelivered");
+            var extendedDelivered = bolex?.Num("InsulinDelivered");
+            var delivered = KnownTotal(initialDelivered, extendedDelivered);
+            var requested = KnownTotal(
+                completed.Num("InsulinRequested") ?? initialDelivered,
+                bolex?.Num("InsulinRequested") ?? extendedDelivered);
 
             // Record every contributing event's sequence number for provenance, as process_bolus.py does.
             var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolex }
@@ -83,25 +84,27 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var isExtended = bolex != null || duration > 0;
             var isAutomatic = options is "Automatic Bolus" or "Eating Soon Automatic Bolus";
 
-            var bolus = new Bolus
-            {
-                Timestamp = timestamp,
-                UtcOffset = utcOffset,
-                Device = TandemMapHelpers.Source,
-                CorrelationId = correlationId,
-                SyncIdentifier = LegacyIds.Of("bolus", bolusKey),
-                LegacyId = LegacyIds.Of("bolus", bolusKey),
-                Insulin = TandemMapHelpers.Round2(delivered),
-                Programmed = TandemMapHelpers.Round2(requested),
-                Delivered = TandemMapHelpers.Round2(delivered),
-                BolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal,
-                Automatic = isAutomatic,
-                Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
-                Duration = duration > 0 ? duration : null,
-                PumpRecordId = seqNums,
-                AdditionalProperties = BuildNotes(options, msg2),
-            };
-            result.Boluses.Add(bolus);
+            if (delivered is { } insulin)
+                result.Boluses.Add(new Bolus
+                {
+                    Timestamp = timestamp,
+                    UtcOffset = utcOffset,
+                    Device = TandemMapHelpers.Source,
+                    CorrelationId = correlationId,
+                    SyncIdentifier = LegacyIds.Of("bolus", bolusKey),
+                    LegacyId = LegacyIds.Of("bolus", bolusKey),
+                    Insulin = TandemMapHelpers.Round2(insulin),
+                    Programmed = Rounded(requested),
+                    Delivered = TandemMapHelpers.Round2(insulin),
+                    BolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal,
+                    Automatic = isAutomatic,
+                    Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
+                    Duration = duration > 0 ? duration : null,
+                    PumpRecordId = seqNums,
+                    AdditionalProperties = BuildNotes(options, msg2),
+                });
+            else
+                result.WithoutAmount.Add(timestamp);
 
             var carbAmount = msg1?.Num("CarbAmount") ?? 0;
             if (carbAmount > 0)
@@ -132,7 +135,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     CarbRatio = msg1?.Num("CarbRatio"),
                     InsulinRecommendation = msg3?.Num("TotalBolusSize"),
                     InsulinRecommendationForCarbs = msg3?.Num("FoodBolusSize"),
-                    InsulinProgrammed = TandemMapHelpers.Round2(requested),
+                    InsulinProgrammed = Rounded(requested),
                 });
             }
         }
@@ -142,6 +145,16 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             result.Boluses.Count, result.CarbIntakes.Count, result.BolusCalculations.Count);
         return result;
     }
+
+    /// <summary>
+    /// The total of the immediate and the extended part, or <c>null</c> when neither is known. With one part
+    /// missing it is the known one, a lower bound: leaving it out would lose insulin the pump reported.
+    /// </summary>
+    private static double? KnownTotal(double? immediate, double? extended) =>
+        immediate is null && extended is null ? null : (immediate ?? 0) + (extended ?? 0);
+
+    private static double? Rounded(double? units) =>
+        units is { } known ? TandemMapHelpers.Round2(known) : null;
 
     private static Dictionary<string, object?>? BuildNotes(string? options, TandemPumpEvent? msg2)
     {

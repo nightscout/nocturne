@@ -107,6 +107,24 @@ public class GlookoConnectorServiceFoodAttributionTests
             .Which.Should().Contain(expectedLine);
     }
 
+    [Theory]
+    [InlineData(false, "null", 1)]
+    [InlineData(false, "0", 0)]
+    [InlineData(true, "null", 1)]
+    [InlineData(true, "0", 0)]
+    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValue(bool useV3Api, string foodCarbs, int unreadable)
+    {
+        var service = GlookoSyncHarness.Service(
+            new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: new Harness().Publisher);
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food], From = DateTime.UtcNow.AddDays(-3) },
+            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.ItemsUnreadable.Should().Be(unreadable);
+    }
+
     private sealed class Harness
     {
         private readonly DateTime _from = DateTime.UtcNow.AddDays(-3);
@@ -159,7 +177,7 @@ public class GlookoConnectorServiceFoodAttributionTests
                     It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(outcome);
 
-        private IConnectorPublisher Publisher { get; }
+        public IConnectorPublisher Publisher { get; }
 
         public CarbIntake StoredCarbIntake =>
             (CarbIntake)Store.Stored.Single(stored => stored.Key.Type == nameof(CarbIntake)).Value;
