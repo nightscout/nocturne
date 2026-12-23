@@ -40,15 +40,15 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
     private static Note Announcement(
         string text = "Pod expired", double minutesAgo = 1, string? legacyId = "a1", string? source = null,
         string? enteredBy = null) => new()
-    {
-        Timestamp = Now.AddMinutes(-minutesAgo),
-        EventType = TreatmentTypes.Announcement,
-        Text = text,
-        IsAnnouncement = true,
-        LegacyId = legacyId,
-        DataSource = source,
-        AdditionalProperties = enteredBy is null ? null : new() { [UploadedAppFields.EnteredByKey] = enteredBy },
-    };
+        {
+            Timestamp = Now.AddMinutes(-minutesAgo),
+            EventType = TreatmentTypes.Announcement,
+            Text = text,
+            IsAnnouncement = true,
+            LegacyId = legacyId,
+            DataSource = source,
+            AdditionalProperties = enteredBy is null ? null : new() { [UploadedAppFields.EnteredByKey] = enteredBy },
+        };
 
     [Fact]
     public async Task A_new_announcement_is_sent_as_nightscout_sends_it()
