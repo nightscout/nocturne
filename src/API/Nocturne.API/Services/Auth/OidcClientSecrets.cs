@@ -16,12 +16,22 @@ internal sealed class OidcClientSecrets(IDataProtectionProvider dataProtection)
 
     public byte[] Protect(string secret) => _protector.Protect(Encoding.UTF8.GetBytes(secret));
 
+    /// <summary>
+    /// How the header of a protected payload (<see cref="TotpSecretProtection.IsProtectedPayload"/>) reads as text.
+    /// </summary>
+    private const string PayloadReadAsText = "\t\uFFFD";
+
     /// <summary>The secret, or null when the key ring does not hold the key it was protected with.</summary>
+    /// <remarks>
+    /// Earlier releases took a payload they could not decrypt as the secret's text, and an edit of such
+    /// a provider protected that text under the new key. It is no secret either.
+    /// </remarks>
     public string? Read(byte[] stored)
     {
         try
         {
-            return Encoding.UTF8.GetString(_protector.Unprotect(stored));
+            var secret = Encoding.UTF8.GetString(_protector.Unprotect(stored));
+            return secret.StartsWith(PayloadReadAsText, StringComparison.Ordinal) ? null : secret;
         }
         catch (CryptographicException)
         {

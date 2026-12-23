@@ -130,6 +130,21 @@ public sealed class OidcClientSecretsTests : IDisposable
     }
 
     [Fact]
+    public async Task CiphertextAnEarlierReleaseStoredAsTheSecretIsUnreadable()
+    {
+        var lost = (await RowAsync(await CreateAsync())).ClientSecretEncrypted!;
+        var id = (await Service(_otherRing).CreateProviderAsync(new OidcProvider
+        {
+            Name = "Edited", IssuerUrl = "https://edited.example", ClientId = "nocturne", ClientSecret = Encoding.UTF8.GetString(lost),
+        })).Id;
+
+        await StartAsync(_otherRing);
+
+        (await RowAsync(id)).ClientSecretUnreadable.Should().BeTrue();
+        (await Service(_otherRing).GetProviderByIdAsync(id)).Should().BeEquivalentTo(new { ClientSecret = (string?)null, ClientSecretUnreadable = true });
+    }
+
+    [Fact]
     public async Task AStoredSecretLocksNobodyOutWhileTheProvidersComeFromConfiguration()
     {
         var id = await CreateAsync();

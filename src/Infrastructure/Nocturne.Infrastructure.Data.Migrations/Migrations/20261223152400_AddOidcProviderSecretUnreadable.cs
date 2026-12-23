@@ -5,7 +5,8 @@
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
-    [OverlapSafe]
+    [OverlapSafe("An older version neither reads nor writes the column. A client secret entered again through it "
+        + "leaves the provider marked until the next start, which checks every secret.")]
     public partial class AddOidcProviderSecretUnreadable : Migration
     {
         /// <inheritdoc />
