@@ -442,6 +442,29 @@ public class RecordDatasetTests
     }
 
     [Fact]
+    public async Task A_figure_derived_from_basal_delivery_holds_no_rate_across_a_gap()
+    {
+        var harness = new Harness();
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new() { Timestamp = from, Rate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = from + 2 * hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 5 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var layer = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart", "grid": 60, "tracks": [ { "layers": [
+                { "derived": { "op": "rolling_mean", "minutes": 60, "a": { "dataset": { "name": "basal_delivery" }, "field": "delivered" } } } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+
+        var y = layer.Bindings.Y!.Single();
+        layer.Rows.Where(r => r[y] is not null).Select(r => (double)r[y]!).Should().Equal(0.8, 0.8, 1.5);
+    }
+
+    [Fact]
     public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
     {
         var layer = await BasalLayer(new Harness(), [new() { Timestamp = Now.AddHours(-6).ToUnixTimeMilliseconds(), Origin = BasalDeliveryOrigin.Unknown }]);
