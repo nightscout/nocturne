@@ -87,9 +87,12 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
-            # Some guards read files under src/Web and deploy. A change there runs them without the full suites.
+            # Some guards read files under src/Web, deploy and scripts, and CLAUDE.md. A change there runs them without
+            # the full suites.
             guards:
               - *dotnet
+              - 'CLAUDE.md'
+              - 'scripts/**'
               - 'src/Web/**'
               - 'deploy/**'
             web:

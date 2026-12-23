@@ -70,26 +70,18 @@ Data connectors derive from `BaseConnectorService<TConfig>`, which implements `I
   how it is spelt, and fails on a node it relies on that does not bind: a C# guard binds through
   `RepoCompilation` and `SymbolMatching`, a TypeScript guard of the app through `typeProgram`
   (`src/Web/packages/app/src/lib/test-utils/type-program.ts`)
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
-  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
-  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
-  that server
 
 ### Running tests locally
 
-Many agents share one machine. Run tests only through `scripts/test-gate.sh`, and only the tests
-near your change. The gate holds one of a few machine-wide slots while it builds and tests, puts
-every test process's databases on one shared Postgres container (`nocturne-test-pg`, handed to
-`SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and the failing tests with the path
-of the full log, so a failure never needs a second run to read.
+Many agents share one machine. `scripts/test-gate.sh` holds one of a few machine-wide slots while it
+builds and tests, puts every test process's databases on one shared Postgres container
+(`nocturne-test-pg`, handed to `SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and
+the failing tests with the path of the full log, so a failure never needs a second run to read.
 
 ```bash
-scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
 scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualifiedName~TempBasalCancelIntegrationTests"
 scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
-scripts/test-gate.sh web-changed                                  # those related to this branch
 scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
-scripts/test-gate.sh guards                                       # every guard, before every push
 scripts/test-gate.sh slots                                        # who holds the slots
 ```
 
@@ -107,17 +99,7 @@ the hostile review starts, so that both run at the same time. Never run an unfil
 on a whole solution there. A cloud session has a machine of its own, and runs `full-dotnet` and
 `full-web` there while the pull request is a draft. `scripts/test-gate.sh --help` lists every mode.
 
-### End-to-end tests
-
-`e2e/` is a standalone pnpm package (not in the `src/Web` workspace, whose lockfile
-`Dockerfile.web` installs with only `src/Web/packages` in the build context). It runs the API
-image from the SDK container build and the web image from `Dockerfile.web` in
-`e2e/docker-compose.yml`, with Postgres on tmpfs and a fake-vendor server (`e2e/mocks`), then
-vitest specs against the API (`e2e/src/api`) and Playwright specs against the web app
-(`e2e/src/web`). Each test seeds its own tenant through the dev-only seed endpoints, which the
-API image exposes only because the compose file sets `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS=true`;
-it defaults off. No test anywhere starts Aspire. It runs in CI only. Details, including adding a
-fake vendor, are in `tests/README.md`.
+`tests/README.md` describes the end-to-end suite and the shared test database.
 
 ## Comments
 

@@ -190,7 +190,7 @@ it clones the nearest checkpoint at or below it and migrates the rest (at most 2
 checkpoints are template databases every 25 migrations, each built once per process on first use by
 cloning the one before it and migrating forward; the fully migrated template is built apart from
 them. A migration name not in the chain throws. The chain starts at the squashed baseline (see
-"Migration baseline" in `CLAUDE.md`), so a test can seed no earlier than it.
+`scripts/squash-migrations.cs`), so a test can seed no earlier than it.
 
 **`ApiIntegrationTestFixture`** runs the API with `WebApplicationFactory` on a real Kestrel port
 (so HttpClient and SignalR connect over sockets) as Development, against its own `SharedPostgres`

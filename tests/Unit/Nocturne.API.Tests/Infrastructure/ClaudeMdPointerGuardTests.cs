@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
+using Match = System.Text.RegularExpressions.Match;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -30,7 +31,10 @@ public partial class ClaudeMdPointerGuardTests
     /// <summary>How far down a file without a named symbol its opening comment may start.</summary>
     private const int OpeningLines = 5;
 
-    [GeneratedRegex(@"`(?<path>[^`\s]*/[^`\s]+|[^`\s/]+\.\w+)`(?:\s+\((?<symbols>`\w+`(?:,\s+`\w+`)*)\))?")]
+    /// <summary>How many lines under a comment it is still about, in a file that is not C#.</summary>
+    private const int ReachOfAComment = 3;
+
+    [GeneratedRegex(@"`(?<path>[^`\s]*/[^`\s]+|[^`\s/]+\.\w+)`(?:\s+\((?<symbols>`[\w-]+`(?:,\s+`[\w-]+`)*)\))?")]
     private static partial Regex Pointer();
 
     [GeneratedRegex(@"`(?<token>[^`\s]+)`")]
@@ -38,6 +42,9 @@ public partial class ClaudeMdPointerGuardTests
 
     [GeneratedRegex(@"^\s*(//|/\*|#(?!!|:)|<!--|--)")]
     private static partial Regex CommentLine();
+
+    [GeneratedRegex(@"(\*/|-->)\s*$")]
+    private static partial Regex CommentEnd();
 
     private static string Text => File.ReadAllText(Path.Combine(RepoTree.Root, Doc)).ReplaceLineEndings("\n");
 
@@ -80,6 +87,8 @@ public partial class ClaudeMdPointerGuardTests
     [InlineData("- A: `a/T.cs` (`Told`, `Method`, `Field`)", 0)]
     [InlineData("- A: `a/T.cs` (`Told`), `a/x.sh`", 0)]
     [InlineData("- A: `a/x.ts` (`rule`)", 0)]
+    [InlineData("- A: `a/p.xml` (`Target-Name`)", 0)]
+    [InlineData("- A: `a/p.xml` (`Name`)", 1)]
     [InlineData("- A: `a/T.cs` (`Gone`)", 1)]
     [InlineData("- A: `a/T.cs` (`Silent`)", 1)]
     [InlineData("- A: `a/T.cs` (`Inherited`)", 1)]
@@ -100,6 +109,7 @@ public partial class ClaudeMdPointerGuardTests
             ["a/T.cs"] = Documented,
             ["a/x.sh"] = "#!/usr/bin/env bash\n# The rule.\n",
             ["a/bare.sh"] = "#!/usr/bin/env bash\nset -e\n",
+            ["a/p.xml"] = "<P>\n  <!-- The rule,\n       in two lines. -->\n  <G>\n    <Target-Name />\n  </G>\n</P>\n",
             ["a/x.ts"] = "/** The rule. */\nexport function rule() {}\n\nused();\nconst silent = 1;\n",
         };
 
@@ -165,9 +175,24 @@ public partial class ClaudeMdPointerGuardTests
         path.EndsWith(".cs", StringComparison.Ordinal)
             ? CSharpSyntaxTree.ParseText(source).GetRoot().DescendantNodes()
                 .Where(node => Names(node).Contains(symbol)).Any(CarriesComment)
-            : Regex.IsMatch(source,
-                $@"(\*/|^[ \t]*(//|#).*)\n[ \t]*(export\s+)?(async\s+)?((function|const|class|interface|type|enum|fn)\s+)?{symbol}\s*(\(|=|:|\{{|<)",
-                RegexOptions.Multiline);
+            : FollowsAComment(source.Split('\n'), symbol);
+
+    /// <summary>Whether a line within <see cref="ReachOfAComment"/> of a comment, no blank line between, names the symbol.</summary>
+    private static bool FollowsAComment(string[] lines, string symbol)
+    {
+        var name = new Regex($@"(?<![\w-]){Regex.Escape(symbol)}(?![\w-])");
+        var reach = 0;
+        foreach (var line in lines)
+        {
+            if (CommentLine().IsMatch(line) || CommentEnd().IsMatch(line))
+                reach = ReachOfAComment;
+            else if (string.IsNullOrWhiteSpace(line))
+                reach = 0;
+            else if (reach-- > 0 && name.IsMatch(line))
+                return true;
+        }
+        return false;
+    }
 
     private static IEnumerable<string> Names(SyntaxNode node) => node switch
     {
