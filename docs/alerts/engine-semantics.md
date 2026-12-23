@@ -190,7 +190,8 @@ that exist now. A rule that is turned off still exists: a tree that names one is
 rule not firing.
 
 The crate's `validate` entry point reports every problem in a rule's evaluated trees, in
-pre-order; `AlertRulesController` returns them as a 400, and a rule's stored problems are
+pre-order. A problem with one operand does not hide a problem between others of its node.
+`AlertRulesController` returns them as a 400, and a rule's stored problems are
 shown in the rule editor. Each issue carries its scope (`condition`, `auto_resolve`,
 `snooze`), the node's condition path (§2.3; a null slot's path ends in `.`), the reason
 code and, where there is one, the field. Reason codes never carry payload values.
