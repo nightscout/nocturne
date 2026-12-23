@@ -14,8 +14,8 @@ public class EfServiceProvidersTests
     private readonly EfServiceProviderLog _log = new();
 
     /// <summary>
-    /// With EF's cache off a context asks for a provider of its own and uses none of the process's twenty, so the
-    /// third one stands for a class whose every test brings a new interceptor.
+    /// With EF's cache off a context asks for providers of its own and uses none of the process's twenty, so
+    /// these contexts stand for a class whose every test brings a new interceptor.
     /// </summary>
     [Fact]
     public void AClassThatMakesAProviderForEachContext_IsNamedByItsOwnFailure()
@@ -24,12 +24,23 @@ public class EfServiceProvidersTests
         {
         }
 
-        for (var i = 0; i < EfServiceProviders.EqualForOneMaker; i++)
-            ContextWithItsOwnProvider();
+        var contexts = () =>
+        {
+            for (var i = 0; i <= EfServiceProviders.EqualForOneMaker; i++)
+                ContextWithItsOwnProvider();
+        };
 
-        FluentActions.Invoking(ContextWithItsOwnProvider)
-            .Should().Throw<InvalidOperationException>()
+        contexts.Should().Throw<InvalidOperationException>()
             .WithMessage($"{typeof(EfServiceProvidersTests).FullName} makes EF Core build a service provider for each context*");
+    }
+
+    [Fact]
+    public void AClass_MayMakeOneProviderTwice()
+    {
+        for (var i = 0; i < EfServiceProviders.EqualForOneMaker; i++)
+            _log.Admit("Class", Options, held: 1);
+
+        FluentActions.Invoking(() => _log.Admit("Class", Options, held: 1)).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
