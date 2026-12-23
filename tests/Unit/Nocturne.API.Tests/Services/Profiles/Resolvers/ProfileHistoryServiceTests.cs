@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Moq;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -15,7 +16,8 @@ namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 /// <summary>The versions, changes and lanes <see cref="ProfileHistoryService"/> cuts a window into.</summary>
 public sealed class ProfileHistoryServiceTests : IDisposable
 {
-    private const long Hour = 3_600_000;
+    private const long Minute = 60_000;
+    private const long Hour = 60 * Minute;
 
     /// <summary>2024-01-15T00:00:00Z, so times of day read in UTC are hours from here.</summary>
     private const long From = 1_705_276_800_000;
@@ -63,6 +65,23 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
             .ReturnsAsync(spans);
+
+    private void Sensitivity(params (int Hour, double Value)[] entries) =>
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new SensitivitySchedule
+                {
+                    Id = Guid.NewGuid(),
+                    ProfileName = "Default",
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime,
+                    Entries = Entries(entries),
+                },
+            ]);
+
+    private void Cycles(params ApsLoopCycle[] cycles) =>
+        _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cycles);
 
     private void BasalVersions(string profileName, params BasalSchedule[] newestFirst) =>
         _basal.Setup(r => r.GetByProfileNameAsync(profileName, It.IsAny<CancellationToken>()))
@@ -256,30 +275,59 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     public async Task Lanes_DivideTheScheduledSensitivityByTheLoopRatio()
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        _sensitivity.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                new SensitivitySchedule
-                {
-                    Id = Guid.NewGuid(),
-                    ProfileName = "Default",
-                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime,
-                    Entries = Entries((0, 40), (12, 60)),
-                },
-            ]);
-        _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                Cycle(From - Hour, 1.5),
-                Cycle(From + Hour, 0.8),
-                Cycle(From + 2 * Hour, null),
-                Cycle(From + 13 * Hour, 1.2),
-            ]);
+        Sensitivity((0, 40), (12, 60));
+        Cycles(
+            Cycle(From - Hour, 1.5),
+            Cycle(From + Hour, 0.8),
+            Cycle(From + 2 * Hour, null),
+            Cycle(From + 13 * Hour, 1.2));
 
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
         lanes.Loop!.Select(p => (p.Mills, p.SensitivityRatio, p.Sensitivity))
             .Should().Equal((From + Hour, 0.8, 50), (From + 13 * Hour, 1.2, 50));
+    }
+
+    [Fact]
+    public async Task Lanes_StartANewRunOfLoopPoints_OnlyWhereTwoAreFurtherApartThanTheLoopGap()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        Sensitivity((0, 40));
+        var second = From + Hour + LoopHealthCalculator.LoopGapMs;
+        var third = second + LoopHealthCalculator.LoopGapMs + 1;
+        Cycles(Cycle(From + Hour, 1), Cycle(second, 1), Cycle(third, 1));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Loop!.Select(p => (p.Mills, p.StartsRun))
+            .Should().Equal((From + Hour, false), (second, false), (third, true));
+    }
+
+    [Fact]
+    public async Task Lanes_StartANewRunAfterCyclesThatReportNoRatio()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        Sensitivity((0, 40));
+        Cycles(
+            Cycle(From + 10 * Minute, 1),
+            Cycle(From + 20 * Minute, null),
+            Cycle(From + 30 * Minute, 1));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Loop!.Select(p => p.StartsRun).Should().Equal(false, true);
+    }
+
+    [Fact]
+    public async Task Lanes_DoNotStartARunAtTheFirstLoopPoint_WhateverCycleIsBeforeTheWindow()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        Sensitivity((0, 40));
+        Cycles(Cycle(From - 5 * Hour, 1), Cycle(From + Hour, 1));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Loop.Should().ContainSingle().Which.StartsRun.Should().BeFalse();
     }
 
     [Fact]

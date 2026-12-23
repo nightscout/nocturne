@@ -98,14 +98,16 @@ function stageProps(overrides: Record<string, unknown> = {}) {
       carbRatio: [{ startMills: from, endMills: to, value: 10 }],
       targets: [{ startMills: from, endMills: to, value: 90, high: 120 }],
       loop: [
+        { mills: from + 0.9 * hour, sensitivityRatio: 0.8, sensitivity: 50 },
         { mills: from + hour, sensitivityRatio: 0.8, sensitivity: 50 },
-        { mills: from + 2 * hour, sensitivityRatio: 1.25, sensitivity: 32 },
+        { mills: from + 1.1 * hour, sensitivityRatio: 1.25, sensitivity: 32 },
       ],
       temporaryTargets: [
         { startMills: from + 3 * hour, endMills: from + 4 * hour, value: 140, high: 160 },
       ],
     },
     glucose: [
+      { mills: from + 0.5 * hour, average: 110, min: 100, max: 130 },
       { mills: from + hour, average: 120, min: 100, max: 140 },
       { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
     ],
@@ -147,6 +149,32 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+/** The first and last hour of each stretch of the path that is the `index`th match. */
+const stretches = (container: Element, selector: string, index = 0) => {
+  const path = container.querySelectorAll<SVGPathElement>(selector)[index];
+  const width = path?.ownerSVGElement?.getBoundingClientRect().width;
+  if (!width) return [];
+  const hourOf = (x: number) => Math.round((x / width) * 240) / 10;
+  const [, ...runs] = (path.getAttribute("d") ?? "").split("M");
+  return runs.map((run) => {
+    const xs = [...run.matchAll(/([\d.]+),/g)].map(([, x]) => Number(x));
+    return [hourOf(Math.min(...xs)), hourOf(Math.max(...xs))];
+  });
+};
+
+const pointAt = (container: Element, hours: number) => {
+  const stage = container.querySelector<HTMLElement>('[role="group"]')!;
+  const plot = stage.querySelector<HTMLElement>(".pointer-events-none.absolute")!;
+  const box = plot.getBoundingClientRect();
+  stage.dispatchEvent(
+    new PointerEvent("pointermove", {
+      bubbles: true,
+      clientX: box.left + (box.width * hours) / 24,
+      clientY: box.top + 10,
+    })
+  );
+};
 
 describe("therapy timeline stage", () => {
   it("titles and draws each device marker by what the event renews, a pod start as a site change", async () => {
@@ -328,32 +356,6 @@ describe("therapy timeline stage", () => {
     const renderDelivery = (...basalDelivery: ReturnType<typeof delivery>[]) =>
       render(TimelineStage, stageProps({ basalDelivery }));
 
-    /** The first and last hour of each stretch of the path that is the `index`th match. */
-    const stretches = (container: Element, selector: string, index = 0) => {
-      const path = container.querySelectorAll<SVGPathElement>(selector)[index];
-      const width = path?.ownerSVGElement?.getBoundingClientRect().width;
-      if (!width) return [];
-      const hourOf = (x: number) => Math.round((x / width) * 240) / 10;
-      const [, ...runs] = (path.getAttribute("d") ?? "").split("M");
-      return runs.map((run) => {
-        const xs = [...run.matchAll(/([\d.]+),/g)].map(([, x]) => Number(x));
-        return [hourOf(Math.min(...xs)), hourOf(Math.max(...xs))];
-      });
-    };
-
-    const pointAt = (container: Element, hours: number) => {
-      const stage = container.querySelector<HTMLElement>('[role="group"]')!;
-      const plot = stage.querySelector<HTMLElement>(".pointer-events-none.absolute")!;
-      const box = plot.getBoundingClientRect();
-      stage.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: box.left + (box.width * hours) / 24,
-          clientY: box.top + 10,
-        })
-      );
-    };
-
     it("stops the delivered basal at the end of a span and starts it again at the next", async () => {
       const { container } = renderDelivery(delivery("a", 0, 6, 0.4), delivery("b", 9, 24, 1.1));
 
@@ -420,6 +422,102 @@ describe("therapy timeline stage", () => {
     });
   });
 
+  describe("time after which the server starts a new run", () => {
+    const LOOP = "path.stroke-insulin";
+    const AVERAGE = "path.stroke-glucose-in-range.stroke-2";
+    const SPREAD = 'path[class*="fill-glucose-in-range/25"]';
+
+    const cycle = (hours: number, startsRun = false) => ({
+      mills: from + hours * hour,
+      sensitivityRatio: 0.8,
+      sensitivity: 50,
+      startsRun,
+    });
+    const bucket = (hours: number, startsRun = false) => ({
+      mills: from + hours * hour,
+      average: 120,
+      min: 100,
+      max: 140,
+      startsRun,
+    });
+
+    /** The stage without the target band, which has the colours of the glucose spread. */
+    const renderPoints = (
+      loop: ReturnType<typeof cycle>[],
+      glucose: ReturnType<typeof bucket>[] | null
+    ) => {
+      const props = stageProps({ glucose });
+      props.lanes.targets = [];
+      props.lanes.loop = loop;
+      return render(TimelineStage, props);
+    };
+
+    it("stops the loop's sensitivity before the gap, and reads it only where it is drawn", async () => {
+      const screen = renderPoints(
+        [cycle(1), cycle(1.2), cycle(1.4), cycle(5, true), cycle(5.2)],
+        null
+      );
+      const readout = screen.getByTestId("timeline-readout");
+
+      await expect
+        .poll(() => stretches(screen.container, LOOP))
+        .toEqual([
+          [1, 1.4],
+          [5, 5.2],
+        ]);
+
+      pointAt(screen.container, 1.3);
+      await expect.element(readout).toHaveTextContent("from the loop");
+      // Six minutes after the last cycle before the gap.
+      pointAt(screen.container, 1.5);
+      await expect.element(readout).not.toHaveTextContent("from the loop");
+      pointAt(screen.container, 5.1);
+      await expect.element(readout).toHaveTextContent("from the loop");
+    });
+
+    it("draws a cycle between two gaps as a dot, and reads it there", async () => {
+      const screen = renderPoints([cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)], null);
+      const readout = screen.getByTestId("timeline-readout");
+
+      await expect
+        .poll(() => screen.container.querySelectorAll("circle.fill-insulin").length)
+        .toBe(2);
+      pointAt(screen.container, 5);
+      await expect.element(readout).toHaveTextContent("from the loop");
+      pointAt(screen.container, 7);
+      await expect.element(readout).not.toHaveTextContent("from the loop");
+    });
+
+    it("stops the average glucose and its spread before the gap, and reads nothing in it", async () => {
+      const screen = renderPoints(
+        [],
+        [bucket(1), bucket(1.5), bucket(2), bucket(8, true), bucket(9)]
+      );
+      const readout = screen.getByTestId("timeline-readout");
+
+      const drawn = [
+        [1, 2],
+        [8, 9],
+      ];
+      await expect.poll(() => stretches(screen.container, AVERAGE)).toEqual(drawn);
+      expect(stretches(screen.container, SPREAD)).toEqual(drawn);
+
+      pointAt(screen.container, 1.7);
+      await expect.element(readout).toHaveTextContent(/120 mg\/dL|6\.7 mmol\/L/);
+      pointAt(screen.container, 5);
+      await expect.element(readout).not.toHaveTextContent(/120 mg\/dL|6\.7 mmol\/L/);
+    });
+
+    it("draws the only bucket of a window with readings", async () => {
+      const screen = renderPoints([], [bucket(3)]);
+
+      await expect
+        .poll(() => screen.container.querySelectorAll("circle.fill-glucose-in-range").length)
+        .toBe(1);
+      expect(screen.container.textContent).not.toContain("No glucose readings in this time.");
+    });
+  });
+
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
     const screen = render(
       TimelineStage,
@@ -456,6 +554,31 @@ describe("version ribbon", () => {
     await expect.element(screen.getByText("Day 120%")).toBeInTheDocument();
     await screen.getByRole("button", { name: /Profile switch/ }).click();
     expect(onSelectChange).toHaveBeenCalledWith(changeAt);
+  });
+
+  it("draws no glucose over a gap the server marks", async () => {
+    const bucket = (hours: number, startsRun = false) => ({
+      mills: from + hours * hour,
+      average: 120,
+      min: 100,
+      max: 140,
+      startsRun,
+    });
+    const { container } = render(VersionRibbon, {
+      range: [from, to],
+      versions,
+      changes: [],
+      glucose: [bucket(1), bucket(2), bucket(8, true), bucket(9)],
+      window: null,
+      selectedChange: null,
+    });
+
+    const drawn = [
+      [1, 2],
+      [8, 9],
+    ];
+    await expect.poll(() => stretches(container, "path.stroke-glucose-in-range")).toEqual(drawn);
+    expect(stretches(container, 'path[class*="fill-glucose-in-range/20"]')).toEqual(drawn);
   });
 
   it("moves the window to where the track is pressed, inside the range", async () => {
