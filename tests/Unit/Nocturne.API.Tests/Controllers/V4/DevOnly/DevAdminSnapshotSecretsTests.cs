@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.DevOnly;
@@ -97,7 +98,7 @@ public sealed class DevAdminSnapshotSecretsTests : IDisposable
     }
 
     private int WarningsWith(string text) => _logger.Invocations.Count(i =>
-        i.Method.Name == nameof(ILogger.Log) && (LogLevel)i.Arguments[0] == LogLevel.Warning
+        i.Method.Name == nameof(ILogger.Log) && Assert.IsType<LogLevel>(i.Arguments[0]) == LogLevel.Warning
         && LoggedState.Text(i.Arguments[2]).Contains(text));
 
     private DevAdminController NewController(NocturneDbContext context) =>

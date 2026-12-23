@@ -182,8 +182,9 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // baseContext.ActiveAlerts before each tick — preserve that as-is.
             if (!isReplay)
             {
-                var activeAlerts = await _deps.Alerts.GetActiveAlertSnapshotsAsync(ct);
-                enriched = enriched with { ActiveAlerts = activeAlerts };
+                enriched = await ReadAsync("active alerts", () => _deps.Alerts.GetActiveAlertSnapshotsAsync(ct), ct) is { } activeAlerts
+                    ? enriched with { ActiveAlerts = activeAlerts }
+                    : enriched with { ActiveAlertsUnknown = true };
 
                 // When the read fails every rule counts as deleted, so no alert is resolved on a guess.
                 var deleted = await ReadAsync(
@@ -344,9 +345,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // One query for the whole referenced set. `now` is the live clock for
             // orchestrator/sweep passes and the replay tick for replay, so the same
             // fetch answers "active at this instant" in both paths.
-            var references = await _deps.Trackers.GetActiveTrackerReferencesAsync(
-                needs.ReferencedTrackerDefinitions, now, ct);
-            enriched = enriched with { ActiveTrackers = references };
+            var references = await ReadAsync(
+                "trackers",
+                () => _deps.Trackers.GetActiveTrackerReferencesAsync(needs.ReferencedTrackerDefinitions, now, ct),
+                ct);
+            enriched = references is null
+                ? enriched with { ActiveTrackersUnknown = true }
+                : enriched with { ActiveTrackers = references };
         }
 
         return enriched;
