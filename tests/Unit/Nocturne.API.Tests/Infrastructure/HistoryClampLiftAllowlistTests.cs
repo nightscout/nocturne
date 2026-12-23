@@ -131,7 +131,7 @@ public class HistoryClampLiftAllowlistTests
         // them. The read decides only which row is written or dropped; a hidden row is written by its id and
         // answered as the writer sent it, under that id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateStoredMealHalvesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateMealHalvesAsync",
         // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
         // group are and which group a bolus is written back into. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",
