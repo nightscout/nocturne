@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestSuite;
@@ -25,6 +26,49 @@ public class EfServiceProvidersTests
         FluentActions.Invoking(() => Helper.Raise(ef, EfServiceProviders.EqualForOneMaker))
             .Should().Throw<InvalidOperationException>()
             .WithMessage($"{typeof(EfServiceProvidersTests).FullName} makes EF Core build a service provider for each context*");
+    }
+
+    /// <summary>With EF's cache off a context asks for a provider of its own and uses none of the twenty.</summary>
+    [Fact]
+    public void EfRaisesTheEventTheGuardReads_InsideTheCallThatAsksForAProvider()
+    {
+        using (TestDbContextFactory.CreateInMemoryContext())
+        {
+        }
+
+        var thread = Environment.CurrentManagedThreadId;
+        var raised = new List<ServiceProviderDebugInfoEventData>();
+        using var subscription = DiagnosticListener.AllListeners.Subscribe(new Observer<DiagnosticListener>(listener =>
+        {
+            if (listener.Name == DbLoggerCategory.Name && Environment.CurrentManagedThreadId == thread)
+                listener.Subscribe(new Observer<KeyValuePair<string, object?>>(e =>
+                {
+                    if (Environment.CurrentManagedThreadId == thread && e.Value is ServiceProviderDebugInfoEventData made)
+                        raised.Add(made);
+                }));
+        }));
+
+        using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase("own_provider")
+            .EnableServiceProviderCaching(false)
+            .Options);
+        _ = context.Database.ProviderName;
+
+        raised.Should().NotBeEmpty();
+        raised.Should().AllSatisfy(made => made.CachedDebugInfos.Should().NotBeEmpty());
+    }
+
+    private sealed class Observer<T>(Action<T> next) : IObserver<T>
+    {
+        public void OnNext(T value) => next(value);
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
     }
 
     [Fact]
