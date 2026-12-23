@@ -69,6 +69,22 @@ public class TreatmentServiceBulkDeleteTests
     }
 
     [Fact]
+    public async Task DeleteTreatmentsAsync_ATempBasalWithACopy_NamesEachIdItMayBeHeldBy()
+    {
+        var (row, copy) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var copies = new TreatmentCopies("served", new() { [copy] = "served", [row] = "own" });
+        var find = "find[eventType]=Temp Basal";
+        _store.Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Treatment { Id = "served", RecordId = row, EventType = "Temp Basal" }]);
+        _store.Setup(s => s.DeleteAsync("served", false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentDeletion(new Treatment { Id = "served", RecordId = row, Copies = copies }));
+
+        (await _service.DeleteTreatmentsAsync(find)).Should().Be(1);
+
+        _events.Invocations.Select(i => ((Treatment)i.Arguments[0]).Id).Should().Equal("served", "own");
+    }
+
+    [Fact]
     public async Task DeleteTreatmentsAsync_CreatedAtEq_DelegatesToTimeRangeSweep()
     {
         // Trio's remote delete: find[created_at][$eq]=<iso> is a pure (exact) time bound, so the

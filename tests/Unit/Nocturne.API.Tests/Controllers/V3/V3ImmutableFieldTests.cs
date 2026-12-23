@@ -872,6 +872,22 @@ public class V3ImmutableFieldTests
     private Task<ActionResult> PostTreatment(Treatment? stored, string body, string eventType = "Correction Bolus") =>
         Treatments(stored, body).CreateTreatment(new Treatment { Id = Id, EventType = eventType, Insulin = 1 });
 
+    /// <summary>An uploader keeps the identifier it is answered with, and edits its own record by it.</summary>
+    [Fact]
+    public async Task A_post_resending_a_temp_basal_served_under_a_copys_id_is_answered_with_its_own()
+    {
+        var (row, copy) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var stored = TheStoredTreatment(app: "AAPS");
+        stored.Id = "5f0c00000000000000000002";
+        stored.RecordId = row;
+        stored.Copies = new TreatmentCopies(stored.Id, new() { [copy] = stored.Id, [row] = Id });
+
+        var result = await PostTreatment(stored, TreatmentPost());
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<V3CreateResponse>()
+            .Which.Identifier.Should().Be(Id);
+    }
+
     [Fact]
     public async Task A_treatment_post_resending_the_stored_document_is_a_deduplication_that_writes_nothing()
     {

@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Treatments;
 
@@ -41,6 +42,46 @@ public sealed class OverlappedDeleteTests
         _recent.Count.Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_delete_notes_the_rows_of_every_copy()
+    {
+        _store.Setup(s => s.DeleteAsync(Id, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentDeletion(TempBasalWithACopy()));
+
+        await Service().DeleteTreatmentAsync(Id);
+
+        _recent.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_treatment_with_no_copy_taken_back_by_its_client_is_told_of_with_no_read()
+    {
+        var invalid = Dose();
+        invalid.IsValid = false;
+        _store.Setup(s => s.UpdateAsync(Id, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(invalid);
+
+        await Service().UpdateTreatmentAsync(Id, invalid);
+
+        _events.Verify(e => e.OnDeletedAsync(invalid, It.IsAny<CancellationToken>()), Times.Once);
+        _store.Invocations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_temp_basal_taken_back_whose_copies_cannot_be_read_is_not_removed_from_clients()
+    {
+        var invalid = TempBasalWithACopy();
+        invalid.IsValid = false;
+        _store.Setup(s => s.UpdateAsync(Id, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(invalid);
+        _store.Setup(s => s.ReadServedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("connection broken"));
+
+        await Service().UpdateTreatmentAsync(Id, invalid);
+
+        _events.Invocations.Should().BeEmpty();
+    }
+
     /// <summary>The writer's history clamp hides a row that is still stored, so neither the row nor a deleted one is found.</summary>
     [Theory]
     [InlineData(true, 1)]
@@ -63,6 +104,19 @@ public sealed class OverlappedDeleteTests
 
         _events.Verify(
             e => e.OnDeletedAsync(It.Is<Treatment>(t => t.Id == Id), It.IsAny<CancellationToken>()), Times.Exactly(removals));
+    }
+
+    private static Treatment TempBasalWithACopy()
+    {
+        var copy = Guid.Parse("0195f000-0000-7000-8000-000000000002");
+        return new Treatment
+        {
+            Id = copy.ToString(),
+            RecordId = Row,
+            EventType = "Temp Basal",
+            Absolute = 1.2,
+            Copies = new TreatmentCopies(copy.ToString(), new() { [Row] = Id, [copy] = copy.ToString() }),
+        };
     }
 
     private static Treatment Dose() => new() { Id = Id, RecordId = Row, EventType = "Correction Bolus", Insulin = 2.35 };

@@ -36,6 +36,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
+    private readonly List<string?> _upstreamKeys = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
     private readonly Dictionary<Guid, IV4Record> _v4 = [];
@@ -65,10 +66,18 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         var writeBack = new Mock<IDataEventSink<Treatment>>();
         writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) => _writeBack.AddRange(items.Select(t => ("create", t.Id!))))
+            .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) =>
+            {
+                _writeBack.AddRange(items.Select(t => ("create", t.Id!)));
+                _upstreamKeys.AddRange(items.Select(t => t.LegacyId));
+            })
             .Returns(Task.CompletedTask);
         writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .Callback<Treatment, CancellationToken>((item, _) => _writeBack.Add(("update", item.Id!)))
+            .Callback<Treatment, CancellationToken>((item, _) =>
+            {
+                _writeBack.Add(("update", item.Id!));
+                _upstreamKeys.Add(item.LegacyId);
+            })
             .Returns(Task.CompletedTask);
 
         var foods = new Mock<ITreatmentFoodService>();
@@ -505,8 +514,132 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                 relayed, Lasting(Dose("Temp Basal", Pump, start.ToUnixTimeMilliseconds()), relayed, minutes: 60));
 
         _sent.Should().Equal(("update", relayed));
-        _writeBack.Should().Equal(("update", own));
+        _writeBack.Should().Equal(("update", relayed));
+        _upstreamKeys.Should().Equal([own], "the document upstream is keyed by the row the edit wrote");
         await HoldsWhatReadsServeAsync(relayed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_with_a_copy_is_read_and_edited_under_the_id_lists_serve(bool byItsOwnId)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        var id = byItsOwnId ? own : relayed;
+        Forget();
+
+        (await Service.GetTreatmentByIdAsync(id))!.Id.Should().Be(relayed);
+        (await Service.PatchTreatmentAsync(id, MovedByAMinute))!.Id.Should().Be(relayed);
+        (await Service.UpdateTreatmentAsync(id, Lasting(Dose("Temp Basal", Pump), id, minutes: 60)))!.Id.Should().Be(relayed);
+
+        _sent.Should().Equal(("update", relayed), ("update", relayed));
+        _upstreamKeys.Should().Equal(own, own);
+        await HoldsWhatReadsServeAsync(relayed);
+    }
+
+    /// <summary>
+    /// The pump's record is shown and the relay's is hidden, and both are deleted whichever is named. A client can hold
+    /// the pump's own id, as its uploader does from the answer to its create.
+    /// </summary>
+    [Theory]
+    [InlineData("the served id")]
+    [InlineData("the shown record's own id")]
+    [InlineData("the shown record's uuid")]
+    [InlineData("the hidden record's uuid")]
+    public async Task A_deleted_temp_basal_is_gone_from_clients_under_each_id_they_hold_it_by(string named)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        _v1.Add((own, "{}"));
+        _v3[own] = "{}";
+        var id = named switch
+        {
+            "the served id" => relayed,
+            "the shown record's own id" => own,
+            "the shown record's uuid" => await RowOfAsync(own),
+            _ => await RowOfAsync(relayed),
+        };
+        Forget();
+
+        (await Service.DeleteTreatmentAsync(id)).Should().BeTrue();
+
+        _sent.Should().Equal(("delete", relayed), ("delete", own));
+        _v1.Should().BeEmpty();
+        _v3.Should().BeEmpty();
+        (await Service.GetTreatmentsAsync(find: null, count: 100)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_deleted_temp_basal_with_no_copy_is_told_of_once()
+    {
+        var id = await UploadAsync(Dose("Temp Basal", Pump));
+        Forget();
+
+        await Service.DeleteTreatmentAsync(id);
+
+        _sent.Should().Equal(("delete", id));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_its_pump_takes_back_leaves_clients_the_copy_under_the_id_they_hold(bool upload)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        Forget();
+
+        if (upload)
+        {
+            await InvalidateAsync("Temp Basal", own);
+        }
+        else
+        {
+            var invalid = Lasting(Dose("Temp Basal", Pump), own, minutes: 30);
+            invalid.IsValid = false;
+            (await Service.UpdateTreatmentAsync(own, invalid))!.Id.Should().Be(relayed);
+        }
+
+        _sent.Should().Equal(("delete", own), ("update", relayed));
+        _v1.Should().ContainSingle().Which.Id.Should().Be(relayed);
+        await V3HoldsWhatReadsServeAsync(relayed);
+    }
+
+    /// <summary>The relay's record gave the temp basal its id, which goes with it.</summary>
+    [Fact]
+    public async Task A_temp_basal_whose_first_record_is_taken_back_moves_to_the_copys_id()
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        Forget();
+
+        await InvalidateAsync("Temp Basal", relayed);
+
+        _sent.Should().Equal(("delete", relayed), ("create", own));
+        _v1.Should().ContainSingle().Which.Id.Should().Be(own);
+        await V3HoldsWhatReadsServeAsync(own);
+    }
+
+    /// <summary>An overlapping edit makes the write read both again, and reads serve both under one id.</summary>
+    [Fact]
+    public async Task Two_copies_of_a_temp_basal_in_one_write_both_go_upstream_after_an_overlapping_edit()
+    {
+        Treatment[] upload = [Dose("Temp Basal", Relay), Dose("Temp Basal", Pump)];
+        var (relayed, own) = (upload[0].Id!, upload[1].Id!);
+        var writer = Writer(new Between(
+            WriteStep.AfterTheReadBack, () => Service.PatchTreatmentAsync(own, MovedByAMinute)));
+
+        await writer.CreateTreatmentsAsync(upload);
+
+        _writeBack.Where(w => w.Action == "create").Select(w => w.Id).Should().BeEquivalentTo([relayed, own]);
+        _upstreamKeys.Should().Contain(relayed).And.Contain(own);
+    }
+
+    private async Task<string> RowOfAsync(string legacyId)
+    {
+        await using var db = _db.CreateContext(TenantId);
+        return (await db.TempBasals.AsNoTracking().SingleAsync(t => t.LegacyId == legacyId)).Id.ToString();
     }
 
     [Fact]
@@ -906,6 +1039,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         _sent.Clear();
         _writeBack.Clear();
+        _upstreamKeys.Clear();
     }
 
     /// <summary>Each client counts the dose once, under whatever ids and in however many documents.</summary>

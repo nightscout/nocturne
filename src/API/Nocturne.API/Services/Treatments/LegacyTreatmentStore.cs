@@ -217,7 +217,11 @@ internal sealed class LegacyTreatmentStore(
         var reached = await ReachedAsync([.. hits.Values], ct);
         var named = hits.ToDictionary(
             hit => hit.Key,
-            hit => new StoredRecord(this, hit.Value.Table, reached[hit.Value.Record], hit.Key),
+            hit =>
+            {
+                var (record, group) = reached[hit.Value.Record];
+                return new StoredRecord(this, hit.Value.Table, record, hit.Key, group);
+            },
             StringComparer.Ordinal);
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
@@ -390,6 +394,7 @@ internal sealed class LegacyTreatmentStore(
             .DistinctBy(t => t.Id)
             .ToDictionary(t => t.Id!, StringComparer.Ordinal);
 
+        var besideCopies = tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet();
         var served = new List<Treatment?>(stored.Count);
         foreach (var treatment in stored)
         {
@@ -399,12 +404,31 @@ internal sealed class LegacyTreatmentStore(
                     ? TempBasalToTreatmentMapper.ToTreatment(tempBasal.Record)
                     : null,
                 StoredTreatment.Named { Created.Id: { } id } when projected.TryGetValue(id, out var found) => found,
-                { Created.Id: { } id } => await ReadAsync(id, ct),
+                { Created.Id: { } id } => await ReadApartAsync(id, treatment.NamedBy, besideCopies, ct),
                 _ => null,
             });
         }
 
-        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet());
+        return new TreatmentReadBack(served, besideCopies);
+    }
+
+    /// <summary>
+    /// <see cref="ReadAsync"/> for a treatment the create stored, with a temp basal of a duplicate group under its own
+    /// row's id and the row that names it added to <paramref name="besideCopies"/>, as the read-back of a
+    /// <see cref="StoredTreatment.Served"/> gives one.
+    /// </summary>
+    private async Task<Treatment?> ReadApartAsync(
+        string id, StoredTreatmentRow? namedBy, HashSet<Guid> besideCopies, CancellationToken ct)
+    {
+        if (await ReadAsync(id, ct) is not { } read)
+            return null;
+        if (read.Copies is null)
+            return read;
+
+        read.Id = read.OwnId();
+        if (namedBy is { } row)
+            besideCopies.Add(row.Id);
+        return read;
     }
 
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ServingTables =
@@ -433,8 +457,11 @@ internal sealed class LegacyTreatmentStore(
     {
         foreach (var table in tables)
         {
-            if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
-                return new StoredRecord(this, table, (await ReachedAsync([(table, record)], ct))[record], id);
+            if (await table.Records.FindAsync(_repositories, key, ct) is not { } named)
+                continue;
+
+            var (record, group) = (await ReachedAsync([(table, named)], ct))[named];
+            return new StoredRecord(this, table, record, id, group);
         }
 
         return null;
@@ -443,21 +470,31 @@ internal sealed class LegacyTreatmentStore(
     /// <summary>
     /// The record a client-sent id naming each of <paramref name="named"/> reaches, keyed by the record
     /// named: the primary of the duplicate group served under its identity
-    /// (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>), else the record itself. The
-    /// primaries are read once per table, whatever the number named.
+    /// (<see cref="ServedGroup.ReachedFrom"/>), else the record itself. Each comes with its group
+    /// (<see cref="IV4ToLegacyProjectionService.GetServedGroupsAsync"/>), or none. The groups and the primaries are
+    /// read once per table, whatever the number named.
     /// </summary>
-    private async Task<Dictionary<IV4Record, IV4Record>> ReachedAsync(
+    private async Task<Dictionary<IV4Record, (IV4Record Record, ServedGroup? Group)>> ReachedAsync(
         IReadOnlyList<(ILegacyKeyedTreatmentTable Table, IV4Record Record)> named, CancellationToken ct)
     {
-        var reached = new Dictionary<IV4Record, IV4Record>(ReferenceEqualityComparer.Instance);
+        var reached = new Dictionary<IV4Record, (IV4Record Record, ServedGroup? Group)>(ReferenceEqualityComparer.Instance);
         foreach (var (_, record) in named)
-            reached.TryAdd(record, record);
+            reached.TryAdd(record, (record, null));
         if (reached.Count == 0)
             return reached;
 
-        var primaries = await _projection.GetServedPrimaryIdsAsync([.. reached.Keys], ct);
-        if (primaries.Count == 0)
+        var groups = await _projection.GetServedGroupsAsync([.. reached.Keys], ct);
+        if (groups.Count == 0)
             return reached;
+
+        var primaries = new Dictionary<Guid, Guid>();
+        foreach (var record in reached.Keys.Where(r => groups.ContainsKey(r.Id)).ToList())
+        {
+            var group = groups[record.Id];
+            reached[record] = (record, group);
+            if (group.ReachedFrom(record.Id) is { } primary)
+                primaries[record.Id] = primary;
+        }
 
         foreach (var table in named.Where(n => primaries.ContainsKey(n.Record.Id)).GroupBy(n => n.Table))
         {
@@ -466,7 +503,7 @@ internal sealed class LegacyTreatmentStore(
             foreach (var (_, record) in table)
             {
                 if (table.Key.Records.Pick(found, new LegacyRecordKey.RecordId(primaries[record.Id])) is { } primary)
-                    reached[record] = primary;
+                    reached[record] = (primary, groups[record.Id]);
             }
         }
 
@@ -483,7 +520,7 @@ internal sealed class LegacyTreatmentStore(
     /// </summary>
     private async Task<IReadOnlyList<StoredRecord>> ServedTogetherAsync(StoredRecord stored, CancellationToken ct) =>
         await MealHalvesAsync(stored.Table, stored.Record, ct) is { } halves
-            ? [.. halves.Select(half => stored with { Table = half.Table, Record = half.Record })]
+            ? [.. halves.Select(half => stored with { Table = half.Table, Record = half.Record, Group = null })]
             : [stored];
 
     /// <summary>
@@ -542,7 +579,7 @@ internal sealed class LegacyTreatmentStore(
         foreach (var record in meal)
         {
             if (HalvesOf(byTable, record.Record.CorrelationId!.Value, record.Record) is { } halves)
-                together[record] = [.. halves.Select(half => record with { Table = half.Table, Record = half.Record })];
+                together[record] = [.. halves.Select(half => record with { Table = half.Table, Record = half.Record, Group = null })];
         }
 
         return together;
@@ -683,10 +720,19 @@ internal sealed class LegacyTreatmentStore(
         }
     }
 
-    private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct)
+    /// <remarks>
+    /// A temp basal is read from its own row, so an edit writes over what that row holds, and is named by the id lists
+    /// serve its duplicate group under.
+    /// </remarks>
+    private async Task<Treatment?> ProjectAsync(IV4Record record, ServedGroup? group, CancellationToken ct)
     {
         if (record is TempBasal tempBasal)
-            return TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+        {
+            var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+            treatment.Id = group?.Copies.ServedId ?? treatment.Id;
+            treatment.Copies = group?.Copies;
+            return treatment;
+        }
 
         var served = await ServedAsAsync(record, ct);
         return await FindProjectedAsync(served.Mills, served.Id, ct);
@@ -825,18 +871,22 @@ internal sealed class LegacyTreatmentStore(
         internal List<StoredRecord> Given { get; } = [];
     }
 
-    /// <summary>A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>.</summary>
-    private sealed record StoredRecord(LegacyTreatmentStore Store, ILegacyKeyedTreatmentTable Table, IV4Record Record, string Id)
+    /// <summary>
+    /// A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>, and the duplicate group it is
+    /// in, or none.
+    /// </summary>
+    private sealed record StoredRecord(
+        LegacyTreatmentStore Store, ILegacyKeyedTreatmentTable Table, IV4Record Record, string Id, ServedGroup? Group)
         : LegacyResolvedTreatment
     {
         internal override async Task<Treatment?> ReadAsync(CancellationToken ct) =>
-            await Store.ProjectAsync(Record, ct)
+            await Store.ProjectAsync(Record, Group, ct)
                 ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
 
         internal override async Task<Treatment?> EditAsync(
             Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct)
         {
-            if (await Store.ProjectAsync(Record, ct) is not { } existing)
+            if (await Store.ProjectAsync(Record, Group, ct) is not { } existing)
                 return null;
 
             TreatmentEdit? edit = null;
@@ -851,7 +901,7 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct)
         {
-            if (await Store.ProjectAsync(Record, ct) is not { } existing)
+            if (await Store.ProjectAsync(Record, Group, ct) is not { } existing)
                 return null;
 
             Treatment? invalidated = null;
@@ -866,7 +916,7 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct)
         {
-            var served = await Store.ProjectAsync(Record, ct);
+            var served = await Store.ProjectAsync(Record, Group, ct);
             var together = await Store.ServedTogetherAsync(this, ct);
             var upstream = findUpstreamCopies
                 ? await Store.UpstreamCopiesMayBeDeletedAsync(together, ct)

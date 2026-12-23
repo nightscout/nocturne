@@ -373,7 +373,7 @@ internal class TreatmentService : ITreatmentService
     private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, long began, LinkedCopies? linked = null)
     {
         foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
-            await AnnounceDeletedAsync(deleted.Created);
+            await AnnounceInvalidatedAsync(deleted.Created, began);
 
         stored = [.. stored.Where(s => s is not StoredTreatment.Deleted)];
         if (stored.Count == 0)
@@ -526,7 +526,8 @@ internal class TreatmentService : ITreatmentService
     /// <summary>What to send upstream of <paramref name="written"/> now, or no treatment when it is not found.</summary>
     /// <remarks>
     /// A failed read answers no treatment either: a dose that may be deleted is not sent. A hidden copy goes upstream
-    /// as it was written, since its id is served with another record's content.
+    /// as it was written, since its id is served with another record's content. A temp basal of a duplicate group keeps
+    /// the id it was written under: two copies written together are served under one, and both go upstream.
     /// </remarks>
     private async Task<(bool Read, Treatment? Current)> ReadForUpstreamAsync(Treatment written)
     {
@@ -542,6 +543,8 @@ internal class TreatmentService : ITreatmentService
                 return (true, written);
 
             now.DataSource ??= written.DataSource;
+            if (now.Copies is not null && now.RecordId == written.RecordId)
+                now.Id = written.Id;
             return (true, now);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -580,11 +583,81 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc cref="OverlappingWrites.Begin"/>
     private long Begin() => _overlapping?.Begin() ?? 0;
 
-    /// <summary>Tells clients of a delete that has committed, and the writes that overlap it of its rows.</summary>
+    /// <summary>
+    /// Tells clients of a delete that has committed and took every copy of the treatment, and the writes that overlap it
+    /// of its rows.
+    /// </summary>
     private async Task AnnounceDeletedAsync(Treatment deleted)
     {
-        _overlapping?.Note([.. RowsOf(deleted)]);
-        await SendDeletedAsync(deleted);
+        IEnumerable<Guid> copies = deleted.Copies is { } dose ? dose.Ids.Keys : [];
+        _overlapping?.Note([.. RowsOf(deleted).Union(copies)]);
+        foreach (var document in DocumentsOf(deleted))
+            await SendDeletedAsync(document);
+    }
+
+    /// <summary>
+    /// Tells clients of a treatment a write with <c>isValid: false</c> deleted. Such a write takes only the record it
+    /// names, so a copy of the dose may still be served, under the id clients hold or, when the deleted row gave the
+    /// dose that id, under its own.
+    /// </summary>
+    /// <remarks>
+    /// When what is left cannot be read, nothing is sent: a removal of the id the dose is served under would take a
+    /// delivered dose from clients.
+    /// </remarks>
+    private async Task AnnounceInvalidatedAsync(Treatment deleted, long began)
+    {
+        if (deleted.Copies is not { } copies)
+        {
+            await AnnounceDeletedAsync(deleted);
+            return;
+        }
+
+        Guid[] rows = [.. copies.Ids.Keys];
+        _overlapping?.Note(rows);
+        ServedRows left;
+        IReadOnlyList<Treatment> removed;
+        try
+        {
+            left = await _store.ReadServedRowsAsync(rows, CancellationToken.None);
+            var listed = left.Served.Select(t => t.Id).ToHashSet();
+            (_, removed) = await ReadUnlistedAsync([.. DocumentsOf(deleted).Where(d => !listed.Contains(d.Id))]);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The copies of deleted treatment {Id} could not be read", copies.ServedId);
+            return;
+        }
+
+        foreach (var document in removed)
+            await SendDeletedAsync(document);
+
+        List<ServedChange> changes =
+        [
+            .. left.Served
+                .Where(t => t.RecordId is { } row && copies.Ids.ContainsKey(row))
+                .Select(t => new ServedChange(t, Created: t.Id != copies.ServedId)),
+        ];
+        if (changes.Count > 0)
+            await TellClientsAsync(new ToldChanges(changes) { Groups = left.Groups }, rows, began);
+    }
+
+    /// <summary>
+    /// <paramref name="treatment"/> under each id a client may hold it by: the one it is served under, then those of its
+    /// copies (<see cref="TreatmentCopies.Ids"/>).
+    /// </summary>
+    private static IReadOnlyList<Treatment> DocumentsOf(Treatment treatment)
+    {
+        if (treatment.Copies is not { } copies)
+            return [treatment];
+
+        return [.. copies.Ids.Values.Prepend(copies.ServedId).Distinct().Select(Under)];
+
+        Treatment Under(string id)
+        {
+            var document = treatment.ShallowCopy();
+            document.Id = id;
+            return document;
+        }
     }
 
     /// <summary>Uncancellable, since the delete has committed.</summary>
@@ -976,6 +1049,7 @@ internal class TreatmentService : ITreatmentService
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
             served = existing;
+            served.Id = existing.Copies?.ServedId ?? existing.Id;
         }
 
         await AnnounceWrittenAsync(served, began);
@@ -991,7 +1065,7 @@ internal class TreatmentService : ITreatmentService
     {
         if (written.IsValid == false)
         {
-            await AnnounceDeletedAsync(written);
+            await AnnounceInvalidatedAsync(written, began);
             return;
         }
 
@@ -1111,9 +1185,10 @@ internal class TreatmentService : ITreatmentService
         long deleted = 0;
         foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id) && t.IsValid != false))
         {
-            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
+            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is { } deletion)
             {
                 deleted++;
+                treatment.Copies = deletion.Served?.Copies;
                 await AnnounceDeletedAsync(treatment);
             }
         }

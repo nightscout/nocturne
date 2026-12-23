@@ -63,6 +63,20 @@ public class Treatment : ProcessableDocumentBase
     public Guid? CarbsRecordId { get; set; }
 
     /// <summary>
+    /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
+    /// every other treatment, and on those of a list. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public TreatmentCopies? Copies { get; set; }
+
+    /// <summary>
+    /// The id of the record the treatment is read from, which its uploader keeps from the answer to its create;
+    /// <see cref="Id"/> names the whole duplicate group.
+    /// </summary>
+    public string? OwnId() =>
+        Copies is { } copies && RecordId is { } record && copies.Ids.TryGetValue(record, out var own) ? own : Id;
+
+    /// <summary>
     /// For the carbs <see cref="PreBolusSplit"/> split off a meal, the meal's legacy id. Never on the wire.
     /// </summary>
     [JsonIgnore]
