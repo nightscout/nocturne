@@ -1,10 +1,9 @@
+import { PLATFORM_DISPLAY_NAMES } from "@nocturne/bot/platform-names";
+
 // @wc-ignore
 const PRODUCT_NAMES: Record<string, string> = {
+  ...PLATFORM_DISPLAY_NAMES,
   "google-health": "Google Health",
-  discord: "Discord",
-  slack: "Slack",
-  telegram: "Telegram",
-  whatsapp: "WhatsApp",
 };
 
 /** The display name of a platform settings category, or the category itself when it has none. */

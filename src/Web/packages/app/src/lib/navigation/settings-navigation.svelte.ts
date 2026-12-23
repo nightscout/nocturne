@@ -98,9 +98,9 @@ function settingsGroups(): SettingsGroup[] {
           needsTeamReads: true,
         },
         {
-          title: "Discord",
-          description: "Link your Discord account to get alerts and data in chat.",
-          href: "/settings/integrations/discord",
+          title: "Chat accounts",
+          description: "Link a chat account to get alerts and data in Discord and other chat apps.",
+          href: "/settings/integrations/chat",
           icon: MessageCircle,
         },
       ],

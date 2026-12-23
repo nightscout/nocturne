@@ -13,7 +13,7 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { isApiOutage } from "#lib/api/api-outage.js";
 import { compileArm } from "#lib/test-utils/compile-arm.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";

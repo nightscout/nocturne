@@ -27,6 +27,35 @@ describe("createRealtimeStore singleton lifecycle", () => {
   });
 });
 
+describe("RealtimeStore currentEntry", () => {
+  it("stays the same object when an older entry arrives beside the document's reading", () => {
+    const store = new RealtimeStore({
+      url: "",
+      reconnectAttempts: 0,
+      reconnectDelay: 0,
+      maxReconnectDelay: 0,
+      pingTimeout: 0,
+      pingInterval: 0,
+    });
+    const newest = { _id: "a", type: "sgv", mills: 2000, sgv: 104 };
+    store.firstReading = { type: "sgv", mills: 2000, sgv: 104, served: { delta: -3 } };
+    store.entries = [newest];
+    const seen: unknown[] = [];
+    const cleanup = $effect.root(() => {
+      $effect(() => {
+        seen.push(store.currentEntry);
+      });
+    });
+    flushSync();
+
+    store.entries = [newest, { _id: "b", type: "sgv", mills: 1000, sgv: 90 }];
+    flushSync();
+
+    expect(seen).toEqual([{ ...newest, served: { delta: -3 } }]);
+    cleanup();
+  });
+});
+
 describe("RealtimeStore recentEntries", () => {
   afterEach(() => {
     vi.useRealTimers();
