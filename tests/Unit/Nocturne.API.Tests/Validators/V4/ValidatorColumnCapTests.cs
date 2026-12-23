@@ -80,6 +80,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["AcknowledgeRequest.App"] = "AcknowledgedApp",
         ["Food.DataSource"] = "ExternalSource",
     };
 

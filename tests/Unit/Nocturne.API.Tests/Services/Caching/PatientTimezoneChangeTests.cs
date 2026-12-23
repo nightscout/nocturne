@@ -204,6 +204,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)
