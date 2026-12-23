@@ -122,11 +122,11 @@ public class MyFitnessPalMealAttributorTests
 
     /// <summary>Each meal's total may be off by the rounding, so a day of many meals may be off by more.</summary>
     [Theory]
-    [InlineData(1, 0.7)]
-    [InlineData(4, 0.3)]
-    public void Attribute_ToleratesTheRoundingOfEachMeal(int meals, double error)
+    [InlineData(1, 70)]
+    [InlineData(4, 30)]
+    public void Attribute_ToleratesTheRoundingOfEachMeal(int meals, int hundredthsOff)
     {
-        var entries = Enumerable.Range(1, meals).Select(i => Item($"e{i}", i * 100 + (decimal)error, 5)).ToList();
+        var entries = Enumerable.Range(1, meals).Select(i => Item($"e{i}", i * 100 + hundredthsOff / 100m, 5)).ToList();
         var totals = Enumerable.Range(1, meals).Select(i => Meal($"Meal {i}", i * 100, 5)).ToList();
 
         MyFitnessPalMealAttributor.Attribute(entries, totals).Should().Equal(
@@ -174,7 +174,8 @@ public class MyFitnessPalMealAttributorTests
 
     /// <summary>
     /// x, y and z fit either meal, so the day has more than one answer. The doubling entries between
-    /// them make the search reach its limit after the first answer and before the second.
+    /// them make the search reach its limit after the first answer and before the second, which holds
+    /// while the limit is under 2,097,178 steps.
     /// </summary>
     [Fact]
     public void Attribute_ReturnsNothing_WhenTheSearchStopsBeforeItProvedItsAnswerTheOnlyOne()

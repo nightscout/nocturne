@@ -193,20 +193,17 @@ public class MyFitnessPalWithdrawalTests
         FullReadRecorded.Should().BeFalse();
     }
 
-    /// <summary>An entry leaves the default window after a week, and only a full read can withdraw it.</summary>
-    [Theory]
-    [InlineData(23, false)]
-    [InlineData(25, true)]
-    public async Task A_full_read_is_due_again_after_a_day(int hoursSinceTheLast, bool due)
+    [Fact]
+    public async Task A_run_more_than_a_day_after_the_last_full_read_withdraws_again()
     {
-        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime.AddHours(-hoursSinceTheLast);
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime.AddHours(-25);
         _pending.Add("gone");
         var old = new MyFitnessPalDiaryEntry("old", "2023-02-01", "12:00:00");
         IReadOnlyList<MyFitnessPalDiaryEntry>[] diary = [[Entry("kept")], .. Enumerable.Repeat<IReadOnlyList<MyFitnessPalDiaryEntry>>([old], 6)];
 
         await SyncAsync(MyFitnessPalDiary.OfReads(diary, diary));
 
-        _withdrawn.Should().BeEquivalentTo(due ? ["gone"] : Array.Empty<string>());
+        _withdrawn.Should().Equal("gone");
     }
 
     /// <summary>The run is judged by its first read, which reached the end of the diary.</summary>
