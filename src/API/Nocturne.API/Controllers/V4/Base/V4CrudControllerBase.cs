@@ -193,7 +193,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         {
             var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
             if (existing.CorrelationId != updated.CorrelationId)
-                HttpContext?.RequestServices?.GetService<V4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
+                HttpContext?.RequestServices?.GetService<V4TreatmentChanges>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
             await EnrichCommittedAsync([updated], ct);
             return Ok(updated);

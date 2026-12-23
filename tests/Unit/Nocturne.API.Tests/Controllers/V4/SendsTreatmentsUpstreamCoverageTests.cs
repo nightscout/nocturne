@@ -8,6 +8,7 @@ using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.API.Tests.Controllers.V4;
@@ -19,13 +20,13 @@ public class SendsTreatmentsUpstreamCoverageTests
     private static readonly Type[] Writers =
     [
         .. typeof(LegacyTreatmentRepositories).GetConstructors().SelectMany(c => c.GetParameters()).Select(p => p.ParameterType),
-        typeof(IStateSpanService), typeof(ITrackerService), typeof(IMealMatchLinker),
+        typeof(IStateSpanService), typeof(ITrackerService), typeof(IMealMatchLinker), typeof(IInAppNotificationService),
     ];
 
     private static readonly IReadOnlyDictionary<Type, string> SendsNothing = new Dictionary<Type, string>
     {
         [typeof(StatisticsController)] = "Its POSTs calculate and store nothing.",
-        [typeof(ProfileActivationsController)] = "A client that follows the upstream may act on a profile switch.",
+        [typeof(ProfileActivationsController)] = "v1 and v3 do not serve a switch recorded through V4, and V4 changes no uploaded one.",
     };
 
     private static bool Writes(Type controller) => controller.GetMethods().Any(m =>

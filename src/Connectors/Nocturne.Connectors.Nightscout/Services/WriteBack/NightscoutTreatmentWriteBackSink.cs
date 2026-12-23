@@ -107,10 +107,15 @@ public class NightscoutTreatmentWriteBackSink(
     public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
         !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;
 
+    public async Task<bool> HoldsAnothersAsync(string key, CancellationToken ct = default) =>
+        await ResolveIfReadyAsync(ct) is not { } config
+        || await FindOwnAsync(config, key, ct) is not { } held
+        || held.Any(copy => !IsWritten(copy, key));
+
     /// <remarks>
-    /// In that order, so a failure between the two leaves both documents and never neither, and the next edit removes
-    /// the one left behind. A document of the same time and event type is removed first: up to 15.0.6 a POST upserts
-    /// onto it and is refused for the <c>_id</c> it would change. The identifier of a document cannot be changed
+    /// In that order, so a failure between the two leaves both documents, and the next edit removes the one left
+    /// behind. The exception is a document of the same time and event type, which is removed first: up to 15.0.6 a
+    /// POST upserts onto it and is refused for the <c>_id</c> it would change. The identifier of a document cannot be changed
     /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
     /// </remarks>
     public async Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
@@ -121,7 +126,7 @@ public class NightscoutTreatmentWriteBackSink(
         treatment = await AsHeldUpstreamAsync(treatment, ct);
         var absorbed = new List<UpstreamCopy>();
         foreach (var key in absorbedKeys)
-            absorbed.AddRange(await FindOwnAsync(config, key, ct));
+            absorbed.AddRange((await FindOwnAsync(config, key, ct) ?? []).Where(copy => IsWritten(copy, key)));
 
         foreach (var copy in absorbed.Where(IsInItsWay).ToList())
         {
@@ -141,13 +146,21 @@ public class NightscoutTreatmentWriteBackSink(
             Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
     }
 
+    /// <summary>Whether write-back created <paramref name="copy"/>, held of the record <paramref name="key"/> names.</summary>
+    private static bool IsWritten(UpstreamCopy copy, string key) =>
+        copy.Identifier is { } identifier && WrittenForms(new Treatment { LegacyId = key }).Contains(identifier);
+
     /// <summary>Every document upstream holds of the record <paramref name="key"/> names, under any form it may have gone as.</summary>
-    private async Task<IReadOnlyList<UpstreamCopy>> FindOwnAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
+    /// <returns>Null when upstream could not say.</returns>
+    private async Task<IReadOnlyList<UpstreamCopy>?> FindOwnAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
     {
         var held = new List<UpstreamCopy>();
         foreach (var form in new[] { MongoObjectId.Coerce(key), key }.OfType<string>().Distinct(StringComparer.Ordinal))
         {
-            foreach (var copy in await FindHeldAsync(config, form, _ => false, ct) ?? [])
+            if (await FindHeldAsync(config, form, _ => false, ct) is not { } found)
+                return null;
+
+            foreach (var copy in found)
             {
                 if (held.All(h => h.Id != copy.Id))
                     held.Add(copy);

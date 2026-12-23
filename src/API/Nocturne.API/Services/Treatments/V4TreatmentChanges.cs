@@ -14,7 +14,7 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
 {
     /// <summary>A stored row of a treatment.</summary>
     /// <param name="Key">What upstream finds its own document by: its legacy id, else its uuid.</param>
-    internal sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource);
+    internal sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource, object Record);
 
     public ConcurrentDictionary<Guid, Row> Written { get; } = new();
     public ConcurrentDictionary<Guid, Row> Deleted { get; } = new();
@@ -23,10 +23,34 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
     /// <summary>The correlation ids a record left, whose meals are then others.</summary>
     public ConcurrentDictionary<Guid, byte> LeftGroups { get; } = new();
 
+    /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
+    public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
+
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     public bool Collecting { get; set; }
 
-    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty;
+    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+
+    /// <summary>
+    /// Says an edit moved <paramref name="moved"/> out of the group <paramref name="left"/>, whose meal is then another,
+    /// or into its first one. The correlation id alone is no change a repository reports.
+    /// </summary>
+    public void Regrouped(IV4Record moved, Guid? left)
+    {
+        if (!Collecting || RowOf(moved) is not { } row)
+            return;
+
+        Written[row.Id] = row;
+        if (left is { } group)
+            LeftGroups[group] = 0;
+    }
+
+    /// <summary>Says the foods of a carb intake were written, which no repository reports.</summary>
+    public void FoodsWritten(Guid carbIntakeId)
+    {
+        if (Collecting)
+            CarbsWithFoods[carbIntakeId] = 0;
+    }
 
     public RecordChangeStage Stage => RecordChangeStage.HandOff;
 
@@ -56,9 +80,9 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
     {
         DeviceEvent { IsInferred: true } or ProfileActivation => null,
         IV4Record v4 when LegacyTreatmentTables.Models.Contains(v4.GetType()) =>
-            new(v4.GetType(), v4.Id, v4.Mills, v4.LegacyId ?? v4.Id.ToString(), v4.LegacyId, v4.CorrelationId, v4.DataSource),
+            new(v4.GetType(), v4.Id, v4.Mills, v4.LegacyId ?? v4.Id.ToString(), v4.LegacyId, v4.CorrelationId, v4.DataSource, v4),
         StateSpan { RecordId: { } id, OriginalId: { } legacyId } span when LegacyTreatmentTables.ServesStateSpan(span) =>
-            new(typeof(StateSpan), id, span.StartMills, legacyId, legacyId, null, span.Source),
+            new(typeof(StateSpan), id, span.StartMills, legacyId, legacyId, null, span.Source, span),
         _ => null,
     };
 }

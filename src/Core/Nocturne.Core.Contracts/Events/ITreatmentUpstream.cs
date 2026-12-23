@@ -9,8 +9,15 @@ public interface ITreatmentUpstream : IDataEventSink<Treatment>, ITreatmentUpstr
     Task<bool> IsReadyAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Sends <paramref name="treatment"/> as an update, and once it is accepted removes the documents upstream holds
-    /// under <paramref name="absorbedKeys"/>, the legacy ids, or row uuids, of records it now serves the content of.
+    /// Whether upstream holds the record <paramref name="key"/> names, its legacy id or else its uuid, in a document
+    /// write-back did not create. True when upstream cannot say, so nothing is taken for ours.
+    /// </summary>
+    Task<bool> HoldsAnothersAsync(string key, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sends <paramref name="treatment"/> as an update, and once it is accepted removes the documents write-back
+    /// created under <paramref name="absorbedKeys"/>, each the legacy id, or else the uuid, of a record whose content
+    /// the treatment now carries or that was deleted from it.
     /// </summary>
     Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default);
 }

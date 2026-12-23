@@ -192,9 +192,6 @@ public class MealMatchingController : ControllerBase
             return refusal;
         }
 
-        if (outcome == AcceptMatchOutcome.Linked)
-            await HttpContext.FoodsWrittenAsync(request.CarbIntakeId, HttpContext.RequestAborted);
-
         await _notificationService.ArchiveBySourceAsync(
             userId,
             InAppNotificationType.MealMatchingSuggestedMatch,

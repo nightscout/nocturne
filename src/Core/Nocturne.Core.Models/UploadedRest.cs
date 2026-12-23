@@ -102,8 +102,11 @@ public static class UploadedRest
         Read(Type, treatment.BolusType);
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
-        if (rest is null)
+        if (rest is null && !treatment.KeepsUploadedRest)
             return record;
+
+        // An edit that took away the last field leaves an empty object, which says there is none to look for upstream.
+        rest ??= [];
 
         var kept = KeptField.Add(null, FieldsKey, rest);
         return KeptField.Add(record, Key, rest.Keys.Any(RestatesDose) ? KeptField.Add(kept, DoseKey, dose) : kept);

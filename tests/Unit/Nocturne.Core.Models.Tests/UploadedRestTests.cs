@@ -114,4 +114,19 @@ public class UploadedRestTests
 
         edited.AdditionalProperties!.Keys.Should().Equal("insulinInjections");
     }
+
+    /// <summary>The upstream document still has the field, and the edit replaces that document.</summary>
+    [Fact]
+    public void TheLastFieldAnEditTookAway_IsNotTakenBackFromUpstream()
+    {
+        var stored = new Treatment();
+        UploadedRest.Restore(stored, UploadedRest.Keep(null, Uploaded("""{"madeUp":1}"""), []));
+        stored.AdditionalProperties!.Remove("madeUp");
+
+        var edited = new Treatment();
+        UploadedRest.Restore(edited, Persisted(UploadedRest.Keep(null, stored, [])));
+
+        UploadedRest.LostBy(edited, Uploaded("""{"madeUp":1}""")).Should().BeEmpty();
+        UploadedRest.LostBy(new Treatment(), Uploaded("""{"madeUp":1}""")).Should().ContainSingle();
+    }
 }

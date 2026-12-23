@@ -208,6 +208,145 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertPullsBackAsEchoAsync();
     }
 
+    private async Task<JsonObject> OneV4Async(string route) =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray().Should().ContainSingle().Subject!.AsObject();
+
+    /// <summary>v1 serves the bolus and the calculation of a wizard as two treatments under one id, which names one document.</summary>
+    [Fact]
+    public async Task AnEditOfAWizardsBolus_LeavesItsInsulinUpstream()
+    {
+        var wizard = And(Dated(_at), d =>
+        {
+            d["eventType"] = "Bolus Wizard";
+            d["insulin"] = 2;
+            d["glucose"] = 180;
+            d["units"] = "mg/dl";
+        });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(wizard));
+        var bolus = await OneV4Async(Boluses);
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus["id"]}", BolusOf(3, Guid.Parse((string)bolus["correlationId"]!)));
+
+        Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task AMealUnderOneId_WhoseHalvesAnEditParts_KeepsBothDosesUpstream(int carbsLater)
+    {
+        var meal = And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 25;
+        });
+        await WriteUpstreamAsync(Treatments, meal);
+        await SyncAsync();
+        var (bolus, carbs) = ((string)(await OneV4Async(Boluses))["id"]!, (string)(await OneV4Async(Carbs))["id"]!);
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(3, Guid.CreateVersion7()));
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", And(CarbsOf(35, Guid.CreateVersion7()), d => d["timestamp"] = Iso(_at.AddMinutes(carbsLater))));
+
+        var held = await TreatmentsUpstreamAsync();
+        held.Should().HaveCount(carbsLater == 0 ? 1 : 2);
+        held.Sum(d => Number(d, "insulin") ?? 0).Should().Be(3);
+        held.Sum(d => Number(d, "carbs") ?? 0).Should().Be(35);
+        await AssertPullsBackAsEchoAsync();
+        (await OneV4Async(Boluses))["insulin"]!.GetValue<double>().Should().Be(3);
+        (await OneV4Async(Carbs))["carbs"]!.GetValue<double>().Should().Be(35);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABolusAddedToCarbsAnotherAppWrote_LeavesTheirDocument_AndCountsNothingTwice(bool pulled)
+    {
+        var document = And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Carb Correction";
+            d["carbs"] = 25;
+        });
+        await WriteUpstreamAsync(Treatments, document);
+        if (pulled)
+        {
+            await SyncAsync();
+        }
+        else
+        {
+            _upstream.Refuses = _ => true;
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document.DeepClone()));
+            _upstream.Refuses = null;
+        }
+
+        var carbs = await OneV4Async(Carbs);
+        var group = Guid.Parse((string)carbs["correlationId"]!);
+
+        var bolus = await CreateV4Async(Boluses, BolusOf(2.5, group));
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(3, group));
+        await SyncAsync();
+
+        var held = await TreatmentsUpstreamAsync();
+        held.Should().HaveCount(2);
+        held.Should().ContainSingle(d => (string?)d["_id"] == (string?)document["_id"]).Which["carbs"]!.GetValue<double>().Should().Be(25);
+        held.Sum(d => Number(d, "insulin") ?? 0).Should().Be(3);
+        held.Sum(d => Number(d, "carbs") ?? 0).Should().Be(25);
+        (await OneV4Async(Carbs))["carbs"]!.GetValue<double>().Should().Be(25);
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs["id"]}", CarbsOf(35, group));
+        held = await TreatmentsUpstreamAsync();
+        held.Should().HaveCount(2);
+        held.Sum(d => Number(d, "insulin") ?? 0).Should().Be(3);
+        held.Sum(d => Number(d, "carbs") ?? 0).Should().Be(35);
+
+        await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+        Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(35);
+    }
+
+    /// <summary>The first request's document is written slowly, so the second's records commit before it lands.</summary>
+    [Fact]
+    public async Task AMealSavedInTwoRequestsAtOnce_IsOneDocumentOfBoth()
+    {
+        var group = Guid.CreateVersion7();
+        _upstream.WhileWriting = _ => Task.Delay(300);
+
+        await Task.WhenAll(CreateV4Async(Boluses, BolusOf(2.5, group)), CreateV4Async(Carbs, CarbsOf(25, group)));
+
+        var meal = await TreatmentUpstreamAsync();
+        Number(meal, "insulin").Should().Be(2.5);
+        Number(meal, "carbs").Should().Be(25);
+    }
+
+    [Fact]
+    public async Task AHalfWhoseRewriteNightscoutRefused_StaysInTheMealsDocument()
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = await CreateV4Async(Boluses, BolusOf(2.5, group));
+        await CreateV4Async(Carbs, CarbsOf(25, group));
+        _upstream.Refuses = write => write.Method != "DELETE";
+
+        await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+
+        Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(25);
+    }
+
+    [Fact]
+    public async Task ANightscoutThatHangs_HoldsNoSaveForLong_AndGetsItLater()
+    {
+        var released = new TaskCompletionSource();
+        _upstream.WhileWriting = _ => released.Task;
+
+        await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
+        released.Task.IsCompleted.Should().BeFalse();
+        released.SetResult();
+
+        for (var tries = 0; tries < 50 && (await TreatmentsUpstreamAsync()).Count == 0; tries++)
+            await Task.Delay(100);
+        Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(2.5);
+    }
+
     [Fact]
     public async Task AnEditThroughV4_OfAPulledRecord_IsSentOnceOverIt_AndItsDeleteLeavesIt()
     {

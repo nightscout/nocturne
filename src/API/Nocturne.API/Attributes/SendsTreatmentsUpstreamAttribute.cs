@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc.Filters;
 using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Attributes;
 
@@ -7,28 +9,45 @@ namespace Nocturne.API.Attributes;
 /// Marks a V4 controller whose writes reach records v1 and v3 serve as treatments. What an action wrote goes upstream
 /// once it ends, also when it failed after a write committed (<see cref="V4TreatmentWrites"/>).
 /// </summary>
+/// <remarks>
+/// The send has a scope of its own, reading as the caller, so an upstream that is slow or gone holds the answer for
+/// <see cref="AnswerWithin"/> at most and the send goes on after it.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
 {
+    private const string AuditEndpoint = "write-back:v4";
+
+    private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
+
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var http = context.HttpContext;
-        if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method))
+        if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method)
+            || http.RequestServices.GetService<ITreatmentUpstream>() is null)
         {
             await next();
             return;
         }
 
-        var writes = http.RequestServices.GetRequiredService<V4TreatmentWrites>();
-        writes.Collect();
+        var changes = http.RequestServices.GetRequiredService<V4TreatmentChanges>();
+        changes.Collecting = true;
         await next();
-        await writes.SendAsync();
-    }
-}
+        changes.Collecting = false;
+        if (changes.IsEmpty)
+            return;
 
-internal static class TreatmentsUpstreamExtensions
-{
-    /// <inheritdoc cref="V4TreatmentWrites.FoodsWrittenAsync"/>
-    public static Task FoodsWrittenAsync(this HttpContext? http, Guid carbIntakeId, CancellationToken ct) =>
-        http?.RequestServices?.GetService<V4TreatmentWrites>()?.FoodsWrittenAsync(carbIntakeId, ct) ?? Task.CompletedTask;
+        var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
+        var reader = TenantReader.Of(http.RequestServices);
+        Task sending;
+        using (ExecutionContext.SuppressFlow())
+            sending = Task.Run(() => SendAsync(scopes, reader, changes));
+        await Task.WhenAny(sending, Task.Delay(AnswerWithin));
+    }
+
+    private static async Task SendAsync(IServiceScopeFactory scopes, TenantReader reader, V4TreatmentChanges changes)
+    {
+        await using var scope = TenantJobScope.OpenFor(scopes, reader, AuditEndpoint);
+        await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(changes);
+    }
 }
