@@ -1,5 +1,3 @@
-using FluentAssertions;
-using Moq;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.V4;
 
@@ -35,7 +33,7 @@ public class BasalRateSnapshotTests : BasalRateResolverTestBase
         var rateAt = await _sut.BuildResolverAsync(NoonMills - 2 * hour, NoonMills);
 
         // 06:00 in New York is 11:00 UTC.
-        rateAt(NoonMills - hour - 1).Should().Be(3);
+        rateAt(NoonMills - hour - 60_000).Should().Be(3);
         rateAt(NoonMills - hour).Should().Be(4);
     }
 }

@@ -46,8 +46,8 @@ public class CarbDecayTests
     public async Task ActiveInsulin_HoldsBackCarbsThatWouldBeGoneWithoutIt()
     {
         // 30 g eaten 90 minutes ago end 10 minutes ago. The bolus of 12 U acts then at
-        // 50 * 12 * (2 / 180 - 5 * 2 / 180 / 105) = 6.349, half of which on average, so
-        // 20 * 3.175 * 8 / 50 = 10.2 g or 20 minutes more.
+        // 50 * 12 * (2 / 180 - 5 * 2 / 180 / 105) = 6.349. The start of the average is the end of the
+        // meal before, and with none it is 0, so 20 * 3.175 * 8 / 50 = 10.2 g or 20 minutes more.
         List<Bolus> boluses = [BolusOf(90, 12)];
         var snapshot = Snapshot([(0, 50)], [(0, 20)]);
 
@@ -89,7 +89,8 @@ public class CarbDecayTests
     {
         // Eaten at 14:40, before both schedules change at 15:00. 40 g end 70 minutes from now without
         // the bolus, which acts then at the sensitivity of that time:
-        // 100 * 12 * (2 / 180 - 55 * 2 / 180 / 105) = 6.349. The delay is 10 * 3.175 * 8 / 50 = 5.1 g,
+        // 100 * 12 * (2 / 180 - 55 * 2 / 180 / 105) = 6.349. Averaged with 0 for no meal before,
+        // the delay is 10 * 3.175 * 8 / 50 = 5.1 g,
         // or 10 minutes.
         var snapshot = Snapshot([(0, 50), (ThreePm, 100)], [(0, 10), (ThreePm, 15)]);
 

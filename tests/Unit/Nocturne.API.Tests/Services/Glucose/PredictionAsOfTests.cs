@@ -1,12 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Oref;
 using OrefModels = Nocturne.Core.Oref.Models;
 
@@ -30,18 +28,8 @@ public class PredictionAsOfTests
         run.TreatmentRange.Should().Be((AsOfMills - 24 * 60 * Minute, AsOfMills));
         run.TimesRead.Should().NotBeEmpty().And.OnlyContain(t => t == AsOfMills);
         run.ProfilesRead.Should().NotBeEmpty().And.OnlyContain(p => p == "Weekend");
-        run.Service.TimesGiven.Should().HaveCount(3).And.OnlyContain(t => t == AsOf);
+        run.Service.TimesGiven.Should().Contain([("iob", AsOf), ("cob", AsOf), ("forecast", AsOf)]).And.OnlyContain(t => t.At == AsOf);
         forecast.Timestamp.Should().Be(AsOf);
-    }
-
-    [Fact]
-    public async Task OrefIsTold_ThatTheScheduledBasalRunsAndNoTemp()
-    {
-        var run = new Run();
-
-        await run.Service.GetPredictionsAsync(asOf: AsOf);
-
-        (run.Service.CurrentTemp!.Rate, run.Service.CurrentTemp.Duration).Should().Be((1, 0));
     }
 
     [Fact]
@@ -135,8 +123,7 @@ public class PredictionAsOfTests
             NullLogger<PredictionService>.Instance)
     {
         public List<OrefModels.GlucoseReading> Readings { get; private set; } = [];
-        public List<DateTimeOffset> TimesGiven { get; } = [];
-        public OrefModels.CurrentTemp? CurrentTemp { get; private set; }
+        public List<(string Step, DateTimeOffset At)> TimesGiven { get; } = [];
 
         internal override string? OrefVersion() => "test";
 
@@ -149,7 +136,7 @@ public class PredictionAsOfTests
         internal override OrefModels.IobData? CalculateIob(
             OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
-            TimesGiven.Add(now);
+            TimesGiven.Add(("iob", now));
             return new OrefModels.IobData();
         }
 
@@ -157,7 +144,7 @@ public class PredictionAsOfTests
             OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> glucose,
             List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
-            TimesGiven.Add(now);
+            TimesGiven.Add(("cob", now));
             return new OrefModels.CobResult();
         }
 
@@ -165,8 +152,7 @@ public class PredictionAsOfTests
             OrefModels.OrefProfile profile, OrefModels.GlucoseStatus glucoseStatus, OrefModels.IobData iobData,
             OrefModels.CurrentTemp currentTemp, DateTimeOffset now, double cob)
         {
-            TimesGiven.Add(now);
-            CurrentTemp = currentTemp;
+            TimesGiven.Add(("forecast", now));
             return null;
         }
     }

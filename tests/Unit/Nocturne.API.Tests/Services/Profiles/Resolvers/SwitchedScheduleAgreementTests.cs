@@ -1,7 +1,6 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -17,6 +16,8 @@ namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 public sealed class SwitchedScheduleAgreementTests : IDisposable
 {
     private const long Hour = 3_600_000;
+
+    /// <summary>2024-01-15T00:00:00Z.</summary>
     private const long From = 1_705_276_800_000;
     private const long To = From + 48 * Hour;
 
@@ -58,7 +59,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
             _basal.Object, _settings.Object, _patient, _active.Object, _versions, NullLogger<BasalRateResolver>.Instance);
         var sensitivity = new SensitivityResolver(
             _sensitivity.Object, _settings.Object, _patient, _active.Object, _versions, Mock.Of<IProfileActivationResolver>(),
-            TimeProvider.System, NullLogger<SensitivityResolver>.Instance);
+            new FakeTimeProvider(), NullLogger<SensitivityResolver>.Instance);
         var carbRatio = new CarbRatioResolver(
             _carbRatio.Object, _settings.Object, _patient, _active.Object, _versions, NullLogger<CarbRatioResolver>.Instance);
 
@@ -68,22 +69,28 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         var timeline = await Timeline().BuildAsync(From, To);
 
         var rates = new List<double?>();
+        var sensitivities = new List<double?>();
+        var ratios = new List<double?>();
         for (var t = From; t < To; t += Hour)
         {
             var rate = await point.GetBasalRateAsync(t);
             rates.Add(rate);
             range(t).Should().Be(rate);
             segments.Single(s => s.StartMills <= t && t < s.EndMills).UnitsPerHour.Should().BeApproximately(rate!.Value, 1e-9);
-            timeline.SnapshotAt(t).FindSensitivityAt(t).Should().Be(await sensitivity.FindSensitivityAsync(t));
-            timeline.SnapshotAt(t).CarbRatioAt(t).Should().Be(await carbRatio.GetCarbRatioAsync(t));
+            sensitivities.Add(await sensitivity.FindSensitivityAsync(t));
+            ratios.Add(await carbRatio.GetCarbRatioAsync(t));
+            timeline.SnapshotAt(t).FindSensitivityAt(t).Should().Be(sensitivities[^1]);
+            timeline.SnapshotAt(t).CarbRatioAt(t).Should().Be(ratios[^1]);
         }
 
-        rates.Distinct().Should().HaveCount(2, "the window crosses both entries of the schedule");
+        rates.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 3, 2.25 } : [1.5, 0.75]);
+        sensitivities.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 20 / 1.5, 20 } : [40 / 1.5, 40]);
+        ratios.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 4 / 1.5, 4 } : [8 / 1.5, 8]);
         rates.Should().NotEqual(await UnshiftedAsync(point), "the timeshift moves the schedule");
     }
 
     [Fact]
-    public async Task ATimelineOfANamedProfile_IsTheVersionInForceAtTheEndOfTheRange()
+    public async Task TheEndOfATimelineOfANamedProfile_ReadsTheVersionInForceThere()
     {
         _sensitivity.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync([Version(To - Hour, 70), Version(From - Hour, 35)]);
 
@@ -111,7 +118,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
 
     private TherapyTimelineResolver Timeline() => new(
         new TherapySettingsResolver(
-            _settings.Object, Mock.Of<IPatientInsulinRepository>(), _patient, _active.Object, _versions, TimeProvider.System,
+            _settings.Object, Mock.Of<IPatientInsulinRepository>(), _patient, _active.Object, _versions, new FakeTimeProvider(),
             NullLogger<TherapySettingsResolver>.Instance),
         _active.Object, _settings.Object, _sensitivity.Object, _carbRatio.Object, _versions, NullLogger<TherapyTimelineResolver>.Instance);
 

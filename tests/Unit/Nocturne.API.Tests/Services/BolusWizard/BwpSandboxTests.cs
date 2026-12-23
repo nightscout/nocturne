@@ -1,11 +1,10 @@
 using Nocturne.API.Services.BolusWizard;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.BolusWizard;
 
 /// <summary>The preview over the sandbox the API builds, in mg/dl.</summary>
-public class BolusWizardPreviewRulesTests
+public class BwpSandboxTests
 {
     private const long Minute = 60_000;
     private const long Now = 1_750_000_200_000;
@@ -94,7 +93,7 @@ public class BolusWizardPreviewRulesTests
     }
 
     [Fact]
-    public void AnOutcomeOfHalfAMilligram_IsShownRoundedUp() =>
+    public void AnOutcomeEndingInAHalf_IsShownRoundedUp() =>
         Assert.Equal(101, Preview(mgdl: 113, iob: 0.25).OutcomeDisplay);
 
     private static BolusWizardResult Preview(int mgdl, double iob, BwpProfile? profile = null, params CarbIntake[] carbs) =>

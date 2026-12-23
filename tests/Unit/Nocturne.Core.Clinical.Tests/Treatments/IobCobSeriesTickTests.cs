@@ -7,7 +7,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.Core.Clinical.Tests.Treatments;
 
 /// <summary>Which carbs and which basal each tick of an <see cref="IobCobSeries"/> counts.</summary>
-public class IobCobSeriesAgreementTests
+public class IobCobSeriesTickTests
 {
     private const long Minute = 60 * 1000;
     private const long Hour = 60 * Minute;
@@ -31,7 +31,7 @@ public class IobCobSeriesAgreementTests
         Assert.Equal(13, ticks.Count);
         foreach (var tick in ticks)
         {
-            var single = await Cob.CalculateFromTreatmentsAsync(meals, boluses, temps, PumpSuspensions.None, tick.Mills);
+            var single = await _cob.CalculateFromTreatmentsAsync(meals, boluses, temps, PumpSuspensions.None, tick.Mills);
             Assert.Equal(single!.Cob, tick.Cob!.Value, 9);
         }
 
@@ -64,7 +64,7 @@ public class IobCobSeriesAgreementTests
         var device = DeviceReadings.Of([SeriesPoints.Aps(At(Now + 2 * Minute), 2.5, 20)], null);
 
         var ticks = IobCobSeries.Build(
-            Iob, Cob, [], [], [], PumpSuspensions.None, new TherapyTimeline([new TherapySegment(Now - Hour, Now + Hour, Therapy)]),
+            _iob, _cob, [], [], [], PumpSuspensions.None, new TherapyTimeline([new TherapySegment(Now - Hour, Now + Hour, Therapy)]),
             Scheduled(), device, Now - 3 * Minute, Now, Now, 3 * Minute);
 
         Assert.Equal([IobCobSource.Calculated, IobCobSource.Device], ticks.Select(t => t.IobSource));
@@ -76,16 +76,16 @@ public class IobCobSeriesAgreementTests
         var noDia = new TherapySnapshot(null, null, null, null, 0, null, null);
 
         var ticks = IobCobSeries.Build(
-            Iob, Cob, [], [], [Temp(Now - 8 * Hour, Now - 7 * Hour, rate: 2)], PumpSuspensions.None,
+            _iob, _cob, [], [], [Temp(Now - 8 * Hour, Now - 7 * Hour, rate: 2)], PumpSuspensions.None,
             new TherapyTimeline([new TherapySegment(Now - 24 * Hour, Now + 24 * Hour, noDia)]),
             Scheduled(), null, Now, Now + 2 * Hour, Now, 2 * Hour);
 
         Assert.Equal([null, 0.0], ticks.Select(t => t.Iob));
     }
 
-    private static readonly IobCalculator Iob = NewIob();
-    private static readonly CobCalculator Cob = new(
-        Iob,
+    private readonly IobCalculator _iob = NewIob();
+    private readonly CobCalculator _cob = new(
+        NewIob(),
         Mock.Of<ISensitivityResolver>(r =>
             r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(50)),
         Mock.Of<ICarbRatioResolver>(r =>
@@ -107,10 +107,10 @@ public class IobCobSeriesAgreementTests
     private static ScheduledBasal Scheduled() =>
         new(MockBasalSegments.Over(Now - 24 * Hour, Now + 24 * Hour, [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }]), []);
 
-    private static List<IobCobTick> Series(
+    private List<IobCobTick> Series(
         List<Bolus> boluses, List<CarbIntake> carbs, List<TempBasal> temps, long from, long to, long now, long interval = 10 * Minute) =>
         IobCobSeries.Build(
-            Iob, Cob, boluses, carbs, temps, PumpSuspensions.None,
+            _iob, _cob, boluses, carbs, temps, PumpSuspensions.None,
             new TherapyTimeline([new TherapySegment(Now - 24 * Hour, Now + 24 * Hour, Therapy)]),
             Scheduled(), null, from, to, now, interval);
 
