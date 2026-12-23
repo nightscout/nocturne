@@ -7,17 +7,20 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import { completionReasonLabel } from "./completion-reasons.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { CompletionReason, type TrackerInstanceDto } from "#lib/api/index.js";
 
   interface Props {
     historyInstances: TrackerInstanceDto[];
-    completionReasonLabels: Record<CompletionReason, string>;
+    openEditRunDialog: (run: TrackerInstanceDto) => void;
     formatAge: (hours: number) => string;
     formatDate: (dateStr: Date | undefined | string) => string;
   }
 
-  let { historyInstances, completionReasonLabels, formatAge, formatDate }: Props = $props();
+  let { historyInstances, openEditRunDialog, formatAge, formatDate }: Props = $props();
 </script>
 
 <Tabs.Content value="history">
@@ -39,14 +42,25 @@
                 <div class="font-medium break-words">{instance.definitionName}</div>
                 <div class="text-sm text-muted-foreground break-words">
                   {formatAge(instance.ageHours ?? 0)} ·
-                  {completionReasonLabels[instance.completionReason ?? CompletionReason.Completed]}
+                  {completionReasonLabel(instance.completionReason ?? CompletionReason.Completed)}
+                  {#if instance.startNotes}
+                    · {instance.startNotes}
+                  {/if}
                   {#if instance.completionNotes}
                     · {instance.completionNotes}
                   {/if}
                 </div>
               </div>
-              <div class="shrink-0 text-sm text-muted-foreground">
+              <div class="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
                 {formatDate(instance.completedAt ?? instance.startedAt)}
+                <Button
+                  variant="ghost"
+                  size="icon-touch"
+                  onclick={() => openEditRunDialog(instance)}
+                  aria-label="Edit {instance.definitionName}"
+                >
+                  <Pencil class="h-4 w-4" />
+                </Button>
               </div>
             </div>
           {/each}

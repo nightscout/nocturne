@@ -146,7 +146,8 @@ public class ChatIdentityDirectoryController : ControllerBase
     /// <c>muted</c> if any was muted, else <c>acknowledged</c> if any was, else <c>closed</c>.
     /// <see cref="IAlertAcknowledgementService.AcknowledgeExcursionAsync"/> reports an excursion
     /// someone else already acknowledged as <c>acknowledged</c> whoever asks, so the response names
-    /// who is recorded on it instead of crediting the chat user.
+    /// who is recorded on it instead of crediting the chat user. The answer is recorded with the link's
+    /// platform as the app that sent it.
     /// </remarks>
     [HttpPost("links/{id:guid}/acknowledge")]
     [ProducesResponseType(typeof(ChatAcknowledgeResponse), StatusCodes.Status200OK)]
@@ -195,7 +196,8 @@ public class ChatIdentityDirectoryController : ControllerBase
         foreach (var excursionId in excursionIds)
         {
             outcomes[excursionId] = await _acknowledgementService.AcknowledgeExcursionAsync(
-                row.TenantId, excursionId, acknowledgedBy, authority, broadcast: true, ct);
+                row.TenantId, excursionId, acknowledgedBy, authority, broadcast: true, ct,
+                new AcknowledgementOrigin(row.Platform, GivenAt: null));
         }
 
         if (outcomes.ContainsValue(AlertAcknowledgementOutcome.Muted))

@@ -262,6 +262,16 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Fact]
+    public void Map_KeepsAnEntryExactlyAtEitherEndOfTheWindow()
+    {
+        var noon = new DateTimeOffset(2026, 7, 20, 12, 0, 0, TimeSpan.Zero);
+        var entry = Entry(consumedAt: "12:00:00");
+
+        Mapper().Map([entry], Clock, noon, noon.AddHours(1)).Should().ContainSingle();
+        Mapper().Map([entry], Clock, noon.AddHours(-1), noon).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Map_SkipsEntriesWithAnUnparseableDate()
     {
         var (from, to) = WholeDay;
@@ -285,6 +295,7 @@ public class MyFitnessPalFoodEntryMapperTests
 
     [Theory]
     [InlineData("09:13:00")]
+    [InlineData("09:13:00.000")]
     [InlineData("09:13")]
     public void ResolveConsumedAt_CombinesAReportedTimeOfDayWithTheEntryDate(string consumedAt)
     {
@@ -295,7 +306,8 @@ public class MyFitnessPalFoodEntryMapperTests
 
         // At +10, 09:13 local on the 23rd is 23:13 UTC on the 22nd — matching the loggedAt instant
         // production reports alongside it.
-        resolved.ConsumedAt.Should().Be(new DateTimeOffset(2025, 5, 22, 23, 13, 0, TimeSpan.Zero));
+        // The store takes only a UTC offset, so the exact form counts too.
+        resolved.ConsumedAt.Should().BeExactly(new DateTimeOffset(2025, 5, 22, 23, 13, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeFalse();
     }
 

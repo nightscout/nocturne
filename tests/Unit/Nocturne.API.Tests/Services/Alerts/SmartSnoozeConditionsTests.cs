@@ -52,11 +52,15 @@ public class SmartSnoozeConditionsTests
     [Fact]
     public void A_condition_that_does_not_name_the_schema_leaves_the_composite_naming_none()
     {
-        var body = JsonNode.Parse(SmartSnoozeConditions.AndBody(
-            List(Low, """{"type":"trend","trend":{"bucket":"rising"}}""")))!.AsObject();
+        var conditions = List(Low, """{"type":"trend","trend":{"bucket":"rising"}}""");
+
+        var body = JsonNode.Parse(SmartSnoozeConditions.AndBody(conditions))!.AsObject();
+        var tree = JsonNode.Parse(SmartSnoozeConditions.ConditionTree(conditions).GetRawText())!.AsObject();
 
         body.ContainsKey("schema_version").Should().BeFalse();
         body["conditions"]!.AsArray().Should().OnlyContain(c => !c!.AsObject().ContainsKey("schema_version"));
+        tree.ContainsKey("schema_version").Should().BeFalse();
+        JsonNode.DeepEquals(tree["composite"], body).Should().BeTrue(tree.ToJsonString());
     }
 
     [Fact]
