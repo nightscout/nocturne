@@ -13,19 +13,21 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      ready: ${{ steps.ready.outputs.ready }}
+      draft: ${{ steps.draft.outputs.draft }}
     steps:
-      - id: ready
+      - name: Is it still a draft?
+        id: draft
+        if: github.event.pull_request.draft
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          ready=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.draft | not')
-          echo "event draft=${{ github.event.pull_request.draft }} live ready=$ready"
-          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+      - run: echo "event draft=${{ github.event.pull_request.draft }} now=${{ steps.draft.outputs.draft }}"
   work:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: needs.changes.outputs.draft != 'true'
     runs-on: ubuntu-latest
     steps:
       - run: sleep 10
@@ -35,10 +37,10 @@ jobs:
       matrix:
         check: [tests-passed]
     needs: [changes, work]
-    if: ${{ always() && (needs.changes.outputs.ready != 'false' || github.event.action == 'converted_to_draft') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.draft != 'true' || github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     steps:
-      - if: needs.changes.outputs.ready == 'false'
+      - if: needs.changes.outputs.draft == 'true'
         run: exit 1
       - env:
           RESULTS: ${{ toJSON(needs.*.result) }}

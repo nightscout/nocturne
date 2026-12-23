@@ -1,36 +1,27 @@
 name: Rule test push
-# Throwaway: what GITHUB_TOKEN can push to a branch with a required check.
 on:
   push:
-    branches: [ruleset-test/trigger]
+    branches: [ruleset-test/trigger2]
 permissions:
   contents: write
   statuses: write
 jobs:
-  push:
+  land:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ruleset-test/base
-      - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          status() { gh api "repos/$GITHUB_REPOSITORY/statuses/$1" -f state=success -f context=tests-passed -f description="throwaway test" --jq '[.context,.state,.creator.login]|@tsv'; }
-          base=ruleset-test/base
-          echo "== A: direct push, no status"; date > a.txt; git add .; git commit -qm "a [skip ci]"
-          git push origin HEAD:$base && echo "A ACCEPTED" || echo "A REFUSED"
-          echo "== B: temp branch, status, then push"
-          git push -q origin HEAD:refs/heads/ruleset-test/tmp
-          status "$(git rev-parse HEAD)"
-          git push origin HEAD:$base && echo "B ACCEPTED" || echo "B REFUSED"
-          git push -q origin --delete ruleset-test/tmp
-          echo "== C: commit made by the API, status, then updateRef"
-          tip=$(git ls-remote origin refs/heads/$base | cut -f1)
-          tree=$(gh api repos/$GITHUB_REPOSITORY/git/commits/$tip --jq .tree.sha)
-          c=$(gh api repos/$GITHUB_REPOSITORY/git/commits -f message="c [skip ci]" -f tree=$tree -f "parents[]=$tip" --jq .sha)
-          gh api -X PATCH repos/$GITHUB_REPOSITORY/git/refs/heads/$base -f sha=$c -F force=false --jq .object.sha && echo "C0 ACCEPTED without status" || echo "C0 REFUSED without status"
-          status "$c"
-          gh api -X PATCH repos/$GITHUB_REPOSITORY/git/refs/heads/$base -f sha=$c -F force=false --jq .object.sha && echo "C ACCEPTED" || echo "C REFUSED"
+          persist-credentials: false
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const { landCommit } = require("./.github/scripts/land-commit.cjs");
+            const { owner, repo } = context.repo;
+            const branch = "ruleset-test/base";
+            const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
+            const go = (parentSha, reason) => landCommit({ github, core, owner, repo, branch, parentSha, files: [{ path: "landed.txt", content: new Date().toISOString() }], message: "landed [skip ci]", author: { name: "t", email: "t@users.noreply.github.com" }, reason });
+            const first = await go(ref.object.sha, "throwaway test");
+            console.log("RESULT first", JSON.stringify(first));
+            console.log("RESULT stale parent", JSON.stringify(await go(ref.object.sha, "throwaway test")));
+            const { data: s } = await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: first.landed });
+            console.log("RESULT statuses", s.statuses.map((x) => `${x.context}=${x.state}: ${x.description}`).join("; "));
