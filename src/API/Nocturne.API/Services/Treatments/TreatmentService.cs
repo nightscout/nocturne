@@ -154,7 +154,7 @@ internal class TreatmentService : ITreatmentService
     public async Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
         IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) =>
         (await FindSameEventsAsync(treatments, _store, cancellationToken))
-        .ToDictionary(match => match.Key, match => match.Value.Id!, ReferenceEqualityComparer.Instance);
+        .ToDictionary(match => match.Key, match => match.Value.Id!);
 
     /// <inheritdoc />
     /// <remarks>
@@ -230,7 +230,7 @@ internal class TreatmentService : ITreatmentService
             .Where(t => !string.IsNullOrEmpty(t.Id))
             .ToLookup(t => t.Mills);
 
-        var matches = new Dictionary<Treatment, Treatment>(ReferenceEqualityComparer.Instance);
+        var matches = new Dictionary<Treatment, Treatment>();
         foreach (var (treatment, asStored) in sent)
         {
             // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
