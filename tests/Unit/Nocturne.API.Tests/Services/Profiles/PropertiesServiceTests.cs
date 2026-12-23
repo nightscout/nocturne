@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
@@ -1996,10 +1997,8 @@ public class PropertiesServiceTests
         schedules
             .Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
             .ReturnsAsync([StoreSchedule("Weekend", 2.4)]);
-        var active = Resolvers.ActiveProfileResolverMock.WithDefault();
-        active
-            .Setup(r => r.GetActiveProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Weekend");
+        var active = ActiveProfileResolverMock.WithDefault();
+        active.SetupActive("Weekend");
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var service = new PropertiesService(
             _mockDDataService.Object,

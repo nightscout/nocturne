@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// The schedule a point resolver reads at a time: the active activation's snapshot when it carries
-/// one (<see cref="IActiveProfileResolver.GetActiveSchedulesAsync"/>), else the stored profile's
+/// one (<see cref="ResolvedProfileActivation.Schedules"/>), else the stored profile's
 /// version at that time, with the local time of day the entries are looked up at.
 /// </summary>
 internal static class ActiveSchedule
@@ -18,6 +18,31 @@ internal static class ActiveSchedule
     /// <param name="Adjustment">The percentage still to apply; its timeshift is already in <paramref name="SecondsFromMidnight"/>.</param>
     internal sealed record At<TEntry>(
         List<TEntry> Entries, int SecondsFromMidnight, CircadianAdjustment? Adjustment);
+
+    /// <param name="ProfileName">The stored profile the schedule versions are read by.</param>
+    /// <param name="Schedules">The schedules the activation carries, read in place of the stored ones; null when it carries none.</param>
+    /// <param name="Adjustment">The percentage and timeshift still to apply, if any.</param>
+    internal readonly record struct InForce(
+        string ProfileName, ProfileActivationSnapshot? Schedules, CircadianAdjustment? Adjustment);
+
+    /// <summary>
+    /// What a lookup at <paramref name="timeMills"/> reads, from one read of the activations: a reader without a
+    /// cache partition goes to the database for each one.
+    /// </summary>
+    /// <param name="active">Resolves the profile and activation in force.</param>
+    /// <param name="timeMills">The time looked up, in Unix milliseconds.</param>
+    /// <param name="specProfile">
+    /// A profile named by the caller, read from the store in place of the active one, under the adjustment in force.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    public static async Task<InForce> InForceAsync(
+        IActiveProfileResolver active, long timeMills, string? specProfile, CancellationToken ct)
+    {
+        var (profileName, activation) = (await active.GetActiveAtAsync([timeMills], ct))[0];
+        return specProfile is null
+            ? new InForce(profileName, activation?.Schedules, activation?.Scaling)
+            : new InForce(specProfile, null, activation?.Scaling);
+    }
 
     /// <param name="timeMills">The time to resolve the schedule at, in Unix milliseconds.</param>
     /// <param name="specProfile">A profile named by the caller, read from the store in place of the active one.</param>
@@ -43,9 +68,7 @@ internal static class ActiveSchedule
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped
     {
-        var snapshot = specProfile is null ? await active.GetActiveSchedulesAsync(timeMills, ct) : null;
-        var profileName = specProfile ?? await active.GetProfileNameAsync(timeMills, ct);
-        var adjustment = await active.GetCircadianAdjustmentAsync(timeMills, ct);
+        var (profileName, snapshot, adjustment) = await InForceAsync(active, timeMills, specProfile, ct);
         return await ResolveAsync(
             timeMills, profileName, snapshot, adjustment, repo, versions, storedEntries, snapshotEntries, therapyRepo,
             await versions.GetPatientTimezoneAsync(patientRecordRepo, ct), ct);

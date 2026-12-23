@@ -69,12 +69,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     private async Task<(InsulinActionTimeSource Source, double? Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
         long timeMills, string? specProfile, CancellationToken ct)
     {
-        if (specProfile is null
-            && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { } snapshot
-            && SnapshotDia(snapshot) is { } snapshotDia)
+        var (profileName, snapshot) = await StoreAndSnapshotAsync(timeMills, specProfile, ct);
+        if (snapshot is not null && SnapshotDia(snapshot) is { } snapshotDia)
             return (InsulinActionTimeSource.ExternalProfile, snapshotDia, null);
-
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
@@ -104,11 +101,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
     public async Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
-        if (specProfile is null
-            && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { CarbsHr: > 0 } snapshot)
+        var (profileName, snapshot) = await StoreAndSnapshotAsync(timeMills, specProfile, ct);
+        if (snapshot is { CarbsHr: > 0 })
             return snapshot.CarbsHr!.Value;
-
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
@@ -128,8 +123,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         if (!string.IsNullOrEmpty(patientTimezone))
             return patientTimezone;
 
-        var snapshot = specProfile is null ? await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) : null;
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
+        var (profileName, snapshot) = await StoreAndSnapshotAsync(timeMills, specProfile, ct);
         var settings = await GetCachedSettingsAsync(
             profileName, timeMills.ToUtcDateTime(), ct);
         return ScheduleTimeHelper.TimezoneOf(null, snapshot?.Timezone, settings?.Timezone);
@@ -147,6 +141,17 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     {
         // Scoped resolver: the memo lives for one request and never crosses tenants.
         return _hasData ??= await _repo.CountAsync(null, null, null, null, ct) > 0;
+    }
+
+    /// <summary>The stored profile and the activation's own schedules to read; a named profile reads no activation.</summary>
+    private async Task<(string ProfileName, ProfileActivationSnapshot? Snapshot)> StoreAndSnapshotAsync(
+        long timeMills, string? specProfile, CancellationToken ct)
+    {
+        if (specProfile is not null)
+            return (specProfile, null);
+
+        var inForce = await ActiveSchedule.InForceAsync(_activeProfileResolver, timeMills, null, ct);
+        return (inForce.ProfileName, inForce.Schedules);
     }
 
     private Task<Core.Models.V4.TherapySettings?> GetCachedSettingsAsync(

@@ -266,9 +266,8 @@ public class SummaryServiceTests
         _mockPropertiesService
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestProperties());
-        _mockActiveProfileResolver
-            .Setup(x => x.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(switchedProfile);
+        if (switchedProfile is not null)
+            _mockActiveProfileResolver.SetupActive(switchedProfile);
         _mockTherapySettings
             .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(rows.Where(r => r.IsDefault).ToList());

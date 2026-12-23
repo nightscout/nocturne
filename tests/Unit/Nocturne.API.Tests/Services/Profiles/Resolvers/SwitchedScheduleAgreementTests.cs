@@ -86,7 +86,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         rates.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 3, 2.25 } : [1.5, 0.75]);
         sensitivities.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 20 / 1.5, 20 } : [40 / 1.5, 40]);
         ratios.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 4 / 1.5, 4 } : [8 / 1.5, 8]);
-        rates.Should().NotEqual(await UnshiftedAsync(point), "the timeshift moves the schedule");
+        rates.Should().NotEqual(await UnshiftedAsync(point, ownSchedules ? OwnSchedules() : null), "the timeshift moves the schedule");
     }
 
     [Fact]
@@ -107,10 +107,9 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         };
     }
 
-    private async Task<List<double?>> UnshiftedAsync(BasalRateResolver point)
+    private async Task<List<double?>> UnshiftedAsync(BasalRateResolver point, ProfileActivationSnapshot? ownSchedules)
     {
-        _active.Setup(a => a.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CircadianAdjustment(150, 0));
+        _active.SetupActive(adjustment: new CircadianAdjustment(150, 0), schedules: ownSchedules);
         var rates = new List<double?>();
         for (var t = From; t < To; t += Hour)
             rates.Add(await point.GetBasalRateAsync(t));
@@ -125,8 +124,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
 
     private void SwitchTo(CircadianAdjustment adjustment, ProfileActivationSnapshot? schedules)
     {
-        _active.Setup(a => a.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(adjustment);
-        _active.Setup(a => a.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(schedules);
+        _active.SetupActive(adjustment: adjustment, schedules: schedules);
         _active.Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new ProfileSpan("Default", From, To, adjustment, schedules)]);
     }

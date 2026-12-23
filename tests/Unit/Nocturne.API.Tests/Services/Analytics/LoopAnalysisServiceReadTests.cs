@@ -612,8 +612,7 @@ public class LoopAnalysisServiceReadTests
             .TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         var active = ActiveProfileResolverMock.WithDefault();
-        active.Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Schedules);
-        active.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Adjustment);
+        active.SetupActive(adjustment: span.Adjustment, schedules: span.Schedules);
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var resolver = new TargetRangeResolver(
             schedules.Object, therapy.Object, patient.Object, active.Object,

@@ -309,7 +309,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
             _activeProfile.Object,
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
             NullLogger<CarbRatioResolver>.Instance);
-        _activeProfile.Setup(a => a.GetProfileNameAsync(From, It.IsAny<CancellationToken>())).ReturnsAsync("Rhys");
+        _activeProfile.SetupActive("Rhys");
 
         var timeline = await _sut.BuildAsync(From, To);
 
