@@ -63,7 +63,7 @@ pub(crate) fn age_in(unit: i64) -> BoxedStrategy<i64> {
         6 => (0..=10i64).prop_map(move |n| n * half),
         3 => ((1..=5i64), select(vec![-1i64, 1])).prop_map(move |(n, d)| n * unit + d),
         3 => (0..=50i64).prop_map(move |n| n * unit / 10),
-        1 => select(vec![-1i64, -299, -300, -301, -3600, -7200]),
+        2 => select(vec![-1i64, -299, -300, -301, -3600, -7200]),
     ]
     .boxed()
 }
@@ -372,7 +372,11 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(sensor_state()),
         half_present(prediction_curves()),
         half_present(aps_determination()),
-        (half_present(quantity()), half_present(quantity())),
+        (
+            half_present(quantity()),
+            half_present(quantity()),
+            half_present(at(60)),
+        ),
         half_present(glucose_series()),
     )
         .prop_map(
@@ -406,7 +410,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 sensor_state,
                 curves,
                 determination,
-                (target_low, target_high),
+                (target_low, target_high, target_range_holds_until),
                 series,
             )| {
                 object(vec![
@@ -457,6 +461,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("glucose_bucket", bucket),
                     ("target_low", target_low),
                     ("target_high", target_high),
+                    ("target_range_holds_until", target_range_holds_until),
                     ("last_carb_at", carb),
                     ("last_bolus_at", bolus),
                     ("last_fluid_at", fluid),

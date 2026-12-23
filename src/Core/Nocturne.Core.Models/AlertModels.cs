@@ -280,6 +280,13 @@ public record SensorContext
     /// <summary>The high end of the range <see cref="TargetLow"/> is the low end of.</summary>
     public decimal? TargetHigh { get; init; }
 
+    /// <summary>
+    /// The first instant at which the target range <see cref="GlucoseBucket"/>, <see cref="TargetLow"/>
+    /// and <see cref="TargetHigh"/> are read from can be another with no write: a schedule boundary, or
+    /// the end of a temporary profile switch. The range holds until then. Null when the range was not read.
+    /// </summary>
+    public DateTime? TargetRangeHoldsUntil { get; init; }
+
     /// <summary>Timestamp of the latest carb-bearing treatment, or null when none observed.</summary>
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastCarbAt { get; init; }
@@ -1131,10 +1138,10 @@ public record AlertPayload
     public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
-    /// On an excursion its evaluation opened, what each true <c>predicted</c>,
-    /// <c>eventual_glucose</c> and <c>carbs_required</c> condition of the rule met its comparison
-    /// with: the forecast curve and point, or the loop's value. Absent when there is none, and on a
-    /// dispatch the sweep finishes for an evaluation that did not, which has no evaluation to read.
+    /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
+    /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
+    /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
+    /// instance stores it. Absent when there is none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Alerts.AlertMetPoint>? MetBy { get; init; }

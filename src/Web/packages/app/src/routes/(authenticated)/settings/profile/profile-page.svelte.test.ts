@@ -5,9 +5,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as appState } from "$app/state";
 
 interface TherapyFixture {
+  id?: string;
   profileName: string;
   isDefault?: boolean;
-  isExternallyManaged?: boolean;
+  /** Where the server says the profile comes from; entered by hand when left out. */
+  source?: "Entered" | "Synced" | "Imported";
+  updatedRecently?: boolean;
+  /** The app that sends a profile whose version in force was entered here. */
+  sentOverBy?: string;
   enteredBy?: string;
   dataSource?: string;
   createdAt?: string;
@@ -29,6 +34,16 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () =>
     remoteQuery(() => ({
       therapySettings,
+      origins: therapySettings.map(
+        ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
+          profileName,
+          source,
+          sourceName: sentOverBy ?? enteredBy,
+          valuesEnteredHere: source === "Entered" || sentOverBy !== undefined,
+          isEditable: source === "Entered",
+          updatedRecently: updatedRecently ?? false,
+        })
+      ),
       defaultProfileName: namedDefault
         ? namedDefault.name
         : therapySettings.find((settings) => settings.isDefault)?.profileName,
@@ -42,7 +57,8 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
     deleted.push(name);
     return Promise.resolve();
   },
-  createTargetRangeSchedule: () => Promise.resolve(),
+  editProfile: () => Promise.resolve(),
+  copyProfile: () => Promise.resolve(),
   getRawMmolSchedules: () => remoteQuery(() => []),
   dismissRawMmolIsf: () => Promise.resolve(),
   getTargetRangeScheduleById: () => remoteQuery(() => undefined),
@@ -58,6 +74,7 @@ const therapy = (overrides: TherapyFixture): TherapyFixture => ({
   units: "mg/dL",
   timezone: "UTC",
   dia: 5,
+  id: `id-${overrides.profileName}`,
   carbsHr: 20,
   delay: 20,
   ...overrides,
@@ -78,6 +95,121 @@ beforeEach(() => {
   deleted.length = 0;
   (appState.url as URL).search = "";
   (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [];
+  permissions(["*"]);
+});
+
+const permissions = (scopes: string[]) => {
+  (appState.data as { effectivePermissions?: string[] }).effectivePermissions = scopes;
+};
+
+const CHANGES = /^(Edit |Set (a|the) (carb ratio|insulin|basal|target))/;
+const copyButton = () => page.getByRole("button", { name: "Copy to my own profile" });
+
+describe("settings/profile editing", () => {
+  it("offers all four values of a hand-entered profile, and no copy", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeVisible();
+    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(4);
+    expect(copyButton().elements()).toHaveLength(0);
+    expect(page.getByTestId("profile-read-only").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["Synced", "Loop", /Managed by Loop.*Change these settings in Loop/],
+    [
+      "Synced",
+      undefined,
+      /Managed by another app.*Change these settings in the app that sent them/,
+    ],
+    ["Imported", undefined, /Imported from Nightscout.*copy the profile/],
+  ] as const)(
+    "offers no change of a %s profile from %s, and a copy instead",
+    async (source, enteredBy, text) => {
+      therapySettings = [therapy({ profileName: "Default", isDefault: true, source, enteredBy })];
+
+      await render(ProfilePage, {});
+
+      await expect.element(page.getByTestId("profile-read-only")).toMatchTextContent(text);
+      expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+      await copyButton().click();
+      await expect.element(page.getByRole("radio", { name: /^Yes/ })).toBeChecked();
+    }
+  );
+
+  it.each([
+    ["the profile itself", { updatedRecently: true }, {}],
+    ["the default profile", {}, { updatedRecently: true }],
+  ])("does not offer the copy as default while %s had a recent update", async (_, own, other) => {
+    therapySettings = [
+      therapy({ profileName: "Old", source: "Synced", ...own }),
+      therapy({ profileName: "Loop", source: "Synced", isDefault: true, ...other }),
+    ];
+    select("Old");
+
+    await render(ProfilePage, {});
+    await copyButton().click();
+
+    await expect.element(page.getByTestId("copy-not-default")).toBeVisible();
+    expect(page.getByRole("radio").elements()).toHaveLength(0);
+  });
+
+  it("offers neither a change nor a copy to a reader who cannot write therapy settings", async () => {
+    permissions(["therapy.read"]);
+    therapySettings = [
+      therapy({ profileName: "Mine" }),
+      therapy({ profileName: "Loop", source: "Synced", isDefault: true }),
+    ];
+    const view = await render(ProfilePage, {});
+    await expect.element(page.getByTestId("profile-read-only")).toBeVisible();
+    expect(copyButton().elements()).toHaveLength(0);
+    await view.unmount();
+
+    select("Mine");
+    await render(ProfilePage, {});
+    await expect.element(page.getByText("No carb ratio set")).toBeVisible();
+    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+  });
+
+  it("opens one editor at a time, so a save cannot make the person's other edit out of date", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
+    await render(ProfilePage, {});
+
+    await page.getByRole("button", { name: "Set the basal rates" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+  });
+
+  it("says when the values of an app's profile are the ones entered here", async () => {
+    therapySettings = [
+      therapy({
+        profileName: "Default",
+        isDefault: true,
+        source: "Synced",
+        dataSource: "manual",
+        sentOverBy: "Loop",
+      }),
+    ];
+    await render(ProfilePage, {});
+
+    await expect
+      .element(page.getByTestId("profile-read-only"))
+      .toMatchTextContent(/Managed by Loop/);
+    await expect.element(page.getByTestId("profile-values-entered-here")).toBeVisible();
+    expect(page.getByText(/Manual/).elements()).toHaveLength(0);
+  });
+
+  it("sends an owner with no profile to enter one", async () => {
+    await render(ProfilePage, {});
+
+    await expect
+      .element(page.getByRole("link", { name: "Enter a profile" }))
+      .toHaveAttribute("href", "/setup/therapy");
+  });
 });
 
 describe("settings/profile default", () => {
@@ -173,7 +305,7 @@ describe("settings/profile delete", () => {
     therapySettings = [
       therapy({
         profileName: "Default",
-        isExternallyManaged: true,
+        source: "Synced",
         enteredBy: "Loop",
         dataSource: "nightscout-connector",
       }),
@@ -192,7 +324,7 @@ describe("settings/profile delete", () => {
 
   it("falls back to the entering app when no data source is recorded", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", isExternallyManaged: true, enteredBy: "Loop" }),
+      therapy({ profileName: "Default", source: "Synced", enteredBy: "Loop" }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");
@@ -233,7 +365,7 @@ describe("settings/profile delete", () => {
 
   it("shows which source a profile was synced from", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", dataSource: "nightscout-connector" }),
+      therapy({ profileName: "Default", source: "Synced", dataSource: "nightscout-connector" }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");
@@ -250,7 +382,7 @@ describe("settings/profile delete", () => {
     therapySettings = [
       therapy({
         profileName: "Default",
-        isExternallyManaged: true,
+        source: "Synced",
         enteredBy: "Glooko",
         dataSource: "glooko-connector",
       }),
@@ -267,7 +399,12 @@ describe("settings/profile delete", () => {
 
   it("names the entering app beside a source that is a different name", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", enteredBy: "Loop", dataSource: "nightscout-connector" }),
+      therapy({
+        profileName: "Default",
+        source: "Synced",
+        enteredBy: "Loop",
+        dataSource: "nightscout-connector",
+      }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");

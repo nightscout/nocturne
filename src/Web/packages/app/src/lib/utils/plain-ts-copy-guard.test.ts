@@ -63,7 +63,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
   "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/settings/integrations/discord/discord.remote.ts": [SERVER_SENTENCES, 2],
+  "routes/(authenticated)/settings/integrations/chat/discord.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],

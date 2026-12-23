@@ -39,7 +39,7 @@ public static class ReplayScenarioRunner
         {
             Scenario = scenario.Name,
             Order = run.Order.ToList(),
-            Events = run.Events.Select(e => new ReplayExpectedEvent(Utc(e.At), e.RuleId, KindWire(e.Kind))).ToList(),
+            Events = run.Events.Select(e => new ReplayExpectedEvent(Utc(e.At), e.RuleId, KindWire(e.Kind), ExpectedMetPoint.From(e.MetBy))).ToList(),
             LeafTransitions = run.LeafTransitions
                 .Select(log => new ReplayExpectedLeafLog(
                     log.RuleId,

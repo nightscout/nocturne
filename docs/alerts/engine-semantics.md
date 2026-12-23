@@ -467,7 +467,10 @@ reported. A reported leaf is reported whatever the root's truth. A leaf that is 
 reports nothing, and a body with no such true leaf has no `met_by` member. While the excursion is
 open a margined leaf reads its widened limit (§3, clear margin), and so does its `met_by`; the
 evaluation that opens an excursion reads the plain limit, and only an opening's `met_by` reaches an
-alert's payload, so an alert never names a point that met only the widened limit. It is reported whether or not the leaf log is
+alert's payload, so an alert never names a point that met only the widened limit. The backend stores
+the opening's `met_by` with the alert's instance (`alert_instances.met_by`) as it raises it, and every
+send of the alert, a late or repeated one included, and the web app's alert lists read it from there. An
+evaluation that dies before it raised the instance stores none, and its late dispatch says none. It is reported whether or not the leaf log is
 requested, so a host that asks for no leaves (`include_leaves: false`) still has it.
 
 **The loop's determination.** `eventual_glucose` and `carbs_required` read the newest
@@ -982,6 +985,14 @@ in §3 plus:
   and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
   fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
   schedule in effect at the tick.
+- **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at
+  which that range, and with it `GlucoseBucket`, can be another with no write. The backend sends it
+  with either: the next instant the schedule changes entry by the local clock it is read in, or
+  earlier where the activation in force, the stored version or the timezone it is read with changes
+  (a temporary profile switch ends), and at most a day after `now`, which it sends when nothing
+  changes before. A boundary inside a DST gap is the instant the gap ends; one inside a fold is both
+  instants it is read and the fold itself, where the clock steps back over it. Absent when the range
+  was not read, or the read failed.
 - **`ApsDetermination`** (wire `aps_determination`: `{at, eventual_mgdl?, carbs_required_grams?}`)
   is the newest determination of the loop at or before `now`, or absent with none. The backend
   reads the newest APS snapshot at or before `now`, at any age (the engine judges the age, §3):
@@ -1140,6 +1151,18 @@ moves only through writes that evaluate the rule. The backend does this from
 crate's `wall_clock::references_wall_clock` reads a rule's kinds as §5.2 does, and the
 backend's sweep asks it which rules to evaluate.
 
+A rule that reads `target_range` (§5.2) and is not wall-clock is evaluated once more, where the
+range can move with no write (`TargetRangeHoldsUntil`, §4), so a rule below a target of 70 that
+rises to 80 at 07:00 opens there with glucose at 78 and not at the next reading. It is not evaluated
+there when the newest reading has no value or is stale by the rule's bound (§3). For a leaf that
+judges the reading the evaluation could only start a hold (§6.4), which an outage starts for no other
+rule over readings alone. A `predicted` or `eventual_glucose` leaf could still be known then, and by
+choice waits as well, for the next reading or the next write of its forecast or determination. The backend's sweep
+does it at its first run at or after that instant: it reads the rule's recorded `next_change_at`
+(§5.3), which is no later than the instant until an evaluation past it records a later one. The
+rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
+reading, as for any rule that is not wall-clock.
+
 A periodic evaluation uses the context the per-reading path builds for the newest
 reading, with only `now` advanced. Its `LastReadingAt` / `LatestTimestamp` /
 `LatestReceivedAt` are that reading's (null when there has never been one), and its glucose
@@ -1211,19 +1234,19 @@ reads a rule's kinds the same way.
 | `sleep` | `SleepSessionActive`, `SleepSessionUnknown` | `sleep_session_active` |
 | `active_alerts` | `ActiveAlerts`, `ActiveAlertsUnknown` | `alert_state` |
 | `do_not_disturb` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown` | `do_not_disturb` |
-| `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week`, `glucose_bucket` |
+| `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week` |
 | `aps_determination` | `ApsDetermination` | `eventual_glucose`, `carbs_required` |
 | `glucose_series` | `GlucoseSeries` | `glucose_change`, `glucose_count`, `glucose_extreme` |
 | `fluid` | `LastFluidAt` | `time_since_last_fluid` |
-| `target_range` | `TargetLow`, `TargetHigh` | a `threshold`, `predicted` or `eventual_glucose` whose `value_from` names `target_low` or `target_high` |
+| `target_range` | `TargetLow`, `TargetHigh`, `TargetRangeHoldsUntil`, and the range `GlucoseBucket` is placed in | `glucose_bucket`, and a `threshold`, `predicted` or `eventual_glucose` whose `value_from` names `target_low` or `target_high` |
 
 The containers `composite`, `not` and `sustained` read no fact; a `sustained` timer is
 evaluation state, not context. `pump_suspended` reads two facts: its guard is the pump
 snapshot and its anchor the suspension span. No field carries a therapy profile or
 schedule as such; the target range reaches the context through `GlucoseBucket`, which a
 host derives from the reading and the entry the target range resolver gives (§4, `TargetLow`
-and `TargetHigh`), so `glucose_bucket` reads `time_zone` as well as `glucose` for its wake cadence
-(§5.1), and through `TargetLow` and `TargetHigh`.
+and `TargetHigh`), so `glucose_bucket` reads `target_range` as well as `glucose`, and through
+`TargetLow` and `TargetHigh`.
 A leaf reads the facts of its kind and of the fact its limit names (`facts::leaf_reads`):
 `target_range` for a target, `glucose` and `sensor_state` for `latest_glucose`. So
 `facts::rule_reads` counts the limits of a rule's leaves as well as its kinds. The judged glucose leaves read
@@ -1376,7 +1399,8 @@ Every evaluation (§7) reports `next_change_at`: the earliest instant strictly a
 at which an evaluation from the state this one left (sustained timers and tracker) can do
 anything other than repeat this one's root truth and leaf log with no transition but
 `continues` and no auto-resolve, if every context fact stays as it was and only `now`
-advances. It is absent when no such instant exists.
+advances. The one fact it does not take to stand still is the target range, whose next move the
+context names (`TargetRangeHoldsUntil`, §4). It is absent when no such instant exists.
 
 It is a **lower bound**: nothing observable changes at a tick before it, and nothing need
 change at it. Reporting earlier than necessary is allowed; later is a bug. It is on the
@@ -1405,6 +1429,7 @@ even when the root does not. Containers contribute only through their children, 
 | `time_of_day` | The next instant the wall clock in the resolved zone (§4) reads `from` or `to`. An edge inside a DST gap is the instant the gap ends; an edge inside a fold is both instants it is read and the fold itself, where the wall clock steps back over it. |
 | `day_of_week` | The next local midnight in the tenant zone, with gaps and folds as for `time_of_day`. |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `sensor_state`, and a leaf whose limit names `latest_glucose`, with a sensor state whose `until` is after `now` | That `until`, where the state lapses (§4). |
+| `glucose_bucket`, and a leaf whose limit names `target_low` or `target_high`, with `TargetRangeHoldsUntil` after `now` | That instant, whatever the leaf reads now. |
 | Tracker in `hysteresis` | The instant its window closes (§6.1), or, once that has passed, at once. This holds for an evaluation the rule held (§6.4) as well. |
 | A body with a clear margin above `0` (§3) whose evaluation closed the excursion | At once. The next evaluation reads the plain limit, and can answer false where this one read true: an auto-resolve that closes an excursion the body held by its margin leaves a rule whose next evaluation, read closed, finds the body false and re-arms. An opening adds nothing: the next evaluation reads the root at least as true (§3), so it continues. A margin changes nothing else: a value leaf contributes no instant with or without one, and the open flag moves only on a tracker transition. |
 | Tracker held, its bound not yet reported | `HeldSince + HOLD_BOUND` (§6.4), measured as §5.4 measures an anchor, or, once that has passed, at once. With every fact frozen the root stays unknown, so the hold goes on to its bound. |
@@ -1458,17 +1483,17 @@ Every other wall-clock rule keeps the 30 s cadence:
 
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
-  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits. A profile
+  delivered, a forecast ages, and the calendar follows the tenant's local time. A profile
   activation, a therapy settings write and a change of the patient's timezone (a patient record save
   that leaves it as it was announces nothing) each announce a move of `time_zone`.
 - `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
   write or a change of the patient's timezone, each of which announces itself, and with the clock at
-  each schedule boundary. The engine knows no boundary and reports none, so a rule whose limit
-  names `target_low` or `target_high` never waits; only such rules lose the wait, and a rule whose limit is a number or names
-  `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
-  wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
-  (§5.1).
+  each schedule boundary. The engine reports the boundary the context names, but a failed read of the
+  range names none, so a wall-clock rule that reads the range (a `glucose_bucket`, or a limit that
+  names `target_low` or `target_high`) never waits, and the next run reads the range again. A rule whose
+  limit is a number or names `latest_glucose` reads only `glucose` and `sensor_state` for it. A rule
+  over the range that is not wall-clock is evaluated at the boundary (§5.1); when the read failed, at
+  the next reading.
 - `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
   the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
   the context does not carry, so the engine reports no next change for it.
@@ -2490,10 +2515,12 @@ it:
 - A **sample** tick in a gap between readings, every 5 minutes after the last tick until the next
   reading. It is a sweep: each rule's elapsed hysteresis window closes (§6.1), then the rules the
   live sweep evaluates (wall-clock, §5.1) and the rules that read a fact other than `glucose`,
-  `time_zone`, `sensor_state` and `target_range` (§5.2) are evaluated. `time_zone` and
-  `target_range` move between readings with the clock, which evaluates nothing live, so a
-  target rule that is not wall-clock opens at the next reading after a schedule boundary in replay
-  as live. A rule that reads only those is not: live
+  `time_zone`, `sensor_state` and `target_range` (§5.2) are evaluated. `time_zone` moves between
+  readings with the clock, which evaluates nothing live. The host adds a sample tick where the
+  context's `TargetRangeHoldsUntil` falls before the next tick, and the rules that read
+  `target_range` are evaluated at the first tick at or after it while the reading is fresh, as the
+  sweep evaluates them (§5.1).
+  A rule that reads only those is not: live
   evaluates it only per reading, so between readings a `sustained` run over its reading cannot
   complete. Replay has no tick for a device-status write: live evaluates the rules that read
   `sensor_state` at a status write (§5.2), and replay sees that status at its next tick.
@@ -2609,7 +2636,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   root path and records each leaf's first observation and every flip, unknown included
   (`LeafTransitionPoint(atMs, value)`, unix ms, with `unknown` beside `value`).
 - **Events** are the tracker's transitions: `opened` is `superseded` when it was silent (§6.5.6),
-  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; `hysteresis_started`; `hysteresis_resumed`; a close by
+  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; each opening carries its evaluation's `met_by` (§3) when it has one; `hysteresis_started`; `hysteresis_resumed`; a close by
   hysteresis is `closed`; a close by auto-resolve is `auto_resolved`. `continues` and `none` are
   no event.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
@@ -2671,9 +2698,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **The rules as they were.** Replay evaluates the rules as they are now, not as they were
   stored over the window, and reads no `enabled_at` (above).
 - **Clock anomalies** (§5.4) are not reported.
-- **What a true leaf met** (`met_by`, §3) is not in the replay output; the leaf log reports truth
-  only. The forecast curves and the determination are read at each tick through the same
-  enrichment as live, so replay evaluates the same selections.
+- **What met a hysteresis or a close.** Only an opening's event carries `met_by` (§3). The forecast
+  curves and the determination are read at each tick through the same enrichment as live, so replay
+  evaluates the same selections.
 
 **Where replay differs from live.** Replay steps the ideal host of §5.3. The backend differs in
 these, each by at most its 30 s sweep:

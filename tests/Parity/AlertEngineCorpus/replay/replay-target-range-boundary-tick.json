@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "name": "replay-target-range-boundary-tick",
+  "description": "the host names 07:00 as the instant the target range can move and adds a tick there: a rule over below target_low that live evaluates only per reading opens at that tick, and is not evaluated on the sample ticks before and after it; a fixed limit on the same readings is not evaluated there",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "rule-1",
+      "condition_type": "threshold",
+      "condition_params": {
+        "schema_version": 2,
+        "value_from": {
+          "fact": "target_low"
+        },
+        "operator": "<"
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "rule-2",
+      "condition_type": "threshold",
+      "condition_params": {
+        "schema_version": 2,
+        "value": 80,
+        "operator": "<"
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "rule-3",
+      "condition_type": "glucose_bucket",
+      "condition_params": {
+        "schema_version": 2,
+        "buckets": [
+          "low"
+        ]
+      },
+      "auto_resolve_enabled": false
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T06:55:00Z",
+      "context": {
+        "latest_value": 75,
+        "latest_timestamp": "2026-01-05T06:55:00Z",
+        "last_reading_at": "2026-01-05T06:55:00Z",
+        "glucose_bucket": "in_range",
+        "target_low": 70,
+        "target_high": 180,
+        "target_range_holds_until": "2026-01-05T07:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T06:58:00Z",
+      "context": {
+        "latest_value": 75,
+        "latest_timestamp": "2026-01-05T06:55:00Z",
+        "last_reading_at": "2026-01-05T06:55:00Z",
+        "glucose_bucket": "in_range",
+        "target_low": 70,
+        "target_high": 180,
+        "target_range_holds_until": "2026-01-05T07:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "reading": false
+    },
+    {
+      "at": "2026-01-05T07:00:00Z",
+      "context": {
+        "latest_value": 75,
+        "latest_timestamp": "2026-01-05T06:55:00Z",
+        "last_reading_at": "2026-01-05T06:55:00Z",
+        "glucose_bucket": "low",
+        "target_low": 80,
+        "target_high": 180,
+        "target_range_holds_until": "2026-01-06T00:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "reading": false
+    },
+    {
+      "at": "2026-01-05T07:04:00Z",
+      "context": {
+        "latest_value": 75,
+        "latest_timestamp": "2026-01-05T06:55:00Z",
+        "last_reading_at": "2026-01-05T06:55:00Z",
+        "glucose_bucket": "low",
+        "target_low": 80,
+        "target_high": 180,
+        "target_range_holds_until": "2026-01-06T00:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "reading": false
+    },
+    {
+      "at": "2026-01-05T07:05:00Z",
+      "context": {
+        "latest_value": 75,
+        "latest_timestamp": "2026-01-05T07:05:00Z",
+        "last_reading_at": "2026-01-05T07:05:00Z",
+        "glucose_bucket": "low",
+        "target_low": 80,
+        "target_high": 180,
+        "target_range_holds_until": "2026-01-06T00:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    }
+  ]
+}

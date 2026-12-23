@@ -107,7 +107,7 @@ internal sealed class RustBackedAlertEngine(
         // since the snapshot was loaded.
         var write = await ExcursionTransitionWriter.ApplyAsync(
             trackerRepository, logger, rule.Id, trackerState, decision, AlertRuleConditions.Of(ruleRow), now, ct,
-            result.AutoResolved, result.TimerOps, RecordedNextChange(rule, result, context), result.HeldTooLong,
+            result.AutoResolved, result.TimerOps, RecordedNextChange(rule, result, context, now), result.HeldTooLong,
             new AnswerDecision(
                 result.AcknowledgementEnded,
                 result.Renotify is { AfterGap: true },
@@ -164,16 +164,23 @@ internal sealed class RustBackedAlertEngine(
     }
 
     /// <summary>
-    /// The next change to record for <paramref name="rule"/>: only one that
-    /// <see cref="RuleTrees.WaitsForNextChange"/> is ever read, so no other is written, and none
-    /// from a library that does not report it (<see cref="RustAlertEngine.ReportsNextChange()"/>).
+    /// The next change to record for <paramref name="rule"/>: only one of a rule that
+    /// <see cref="RuleTrees.WaitsForNextChange"/> or <see cref="RuleTrees.FollowsTargetRange"/> is ever
+    /// read, so no other is written, and none
+    /// from a library that does not report it (<see cref="RustAlertEngine.ReportsNextChange()"/>). A
+    /// target range that could have moved between the context's read and <paramref name="now"/> is a change
+    /// already due, which the engine does not report, since the context names no later one.
     /// </summary>
-    private NextChange? RecordedNextChange(AlertRuleSnapshot rule, RustRuleResult result, SensorContext context)
+    private NextChange? RecordedNextChange(
+        AlertRuleSnapshot rule, RustRuleResult result, SensorContext context, DateTime now)
     {
         try
         {
-            return LibraryReportsNextChange() && RuleTrees.WaitsForNextChange(rule)
-                ? new NextChange(result.NextChangeAt, NextChange.GlucoseOf(context))
+            return LibraryReportsNextChange()
+                   && (RuleTrees.WaitsForNextChange(rule) || RuleTrees.FollowsTargetRange(rule))
+                ? new NextChange(
+                    context.TargetRangeHoldsUntil is { } until && until <= now ? until : result.NextChangeAt,
+                    NextChange.GlucoseOf(context))
                 : null;
         }
         catch (RustAlertEngineException ex)
