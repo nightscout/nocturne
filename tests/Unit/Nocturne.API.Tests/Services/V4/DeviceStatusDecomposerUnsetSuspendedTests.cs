@@ -213,6 +213,18 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     }
 
     [Fact]
+    public async Task APumpClockThatJumpsAheadDuringTheSuspension_DoesNotMoveTheLimitOfItsEnd()
+    {
+        var ahead = Said(2 * Hour, true);
+        ahead.Pump!.Clock = At(52 * Hour).ToString("o");
+
+        await UploadAsync([Said(0, true), ahead, Unsaid(48 * Hour)], oneUpload: false);
+
+        (await SuspensionsAsync()).Should().Equal((At(0), At(24 * Hour)));
+        (await RebuiltAsync()).Should().Equal((At(0), At(24 * Hour)));
+    }
+
+    [Fact]
     public async Task StatusesInOneUpload_FirstOneThatDoesNotSayAfterTheSuspensionExpired_EndItNoLaterThanItsLimit()
     {
         await UploadAsync([Said(0, true), Said(2 * Hour, true), Unsaid(48 * Hour)], oneUpload: true);
