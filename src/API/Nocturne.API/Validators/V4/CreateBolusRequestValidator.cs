@@ -28,6 +28,7 @@ public class CreateBolusRequestValidator : AbstractValidator<CreateBolusRequest>
     /// </summary>
     public CreateBolusRequestValidator()
     {
+        RuleFor(x => x.Id).ChosenRecordId();
         RuleFor(x => x.Timestamp).TimestampRequired();
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();

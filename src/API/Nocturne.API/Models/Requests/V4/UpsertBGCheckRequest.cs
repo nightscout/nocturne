@@ -7,8 +7,14 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpsertBGCheckRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Glucose.BGCheckController"/>
-public class UpsertBGCheckRequest : IBulkUpsertRequest
+public class UpsertBGCheckRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
+    /// it stored the first time. An update ignores it. Not accepted in a bulk create.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// When the BG check was performed.
     /// </summary>

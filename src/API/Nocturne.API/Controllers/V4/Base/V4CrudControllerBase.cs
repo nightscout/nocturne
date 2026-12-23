@@ -82,7 +82,9 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// Creates a new record and returns it with a `Location` header pointing to the created resource.
     /// A request with no `Timestamp` is rejected with `400 Bad Request`. A record whose
     /// `(dataSource, syncIdentifier)` is held by a record the owner deleted is refused with
-    /// `409 Conflict`; restore the deleted record instead.
+    /// `409 Conflict`; restore the deleted record instead. Where the request takes an `id`, a create sent
+    /// again with the same `id` updates the record it stored the first time, so a create whose answer was
+    /// lost can be repeated.
     /// </summary>
     /// <param name="request">The data used to create the record.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -91,7 +93,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     ///
     /// A record whose `(dataSource, syncIdentifier)` is held by a record the owner deleted is
     /// refused with `409 Conflict` — deleting a record stops that record's source from
-    /// re-uploading it. Restore it from `GET deleted` instead.
+    /// re-uploading it. Restore it from `GET deleted` instead. An `id` is refused in the same way when a
+    /// deleted record, or a record the caller cannot reach, holds it.
     /// </remarks>
     [HttpPost]
     [RemoteForm]
@@ -103,6 +106,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<TModel>> Create([FromBody] TCreateRequest request, CancellationToken ct = default)
     {
         var model = MapCreateToModel(request);
+        if (request is IIdentifiedCreateRequest { Id: { } id })
+            model.Id = id;
         await MintGroupsAsync([model], ct);
 
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
@@ -151,6 +156,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         var naming = BulkNaming;
         if (await this.ValidateBulkAsync(requests, naming.Subject, naming.Plural, ct) is { } invalid)
             return invalid;
+        if (requests.Any(r => r is IIdentifiedCreateRequest { Id: not null }))
+            return this.BadRequestProblem("An item of a bulk create cannot choose its id. Use dataSource and syncIdentifier.");
 
         var models = new List<TModel>(requests.Count);
         foreach (var request in requests)

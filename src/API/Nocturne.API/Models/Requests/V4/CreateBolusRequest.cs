@@ -7,8 +7,14 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateBolusRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BolusController"/>
-public class CreateBolusRequest : IBulkUpsertRequest
+public class CreateBolusRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
+    /// it stored the first time. Not accepted in a bulk create.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// When the bolus was delivered.
     /// </summary>

@@ -5,8 +5,14 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateCarbIntakeRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.CarbIntakeController"/>
-public class CreateCarbIntakeRequest : IBulkUpsertRequest
+public class CreateCarbIntakeRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
+    /// it stored the first time. Not accepted in a bulk create.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// When the carbs were consumed.
     /// </summary>

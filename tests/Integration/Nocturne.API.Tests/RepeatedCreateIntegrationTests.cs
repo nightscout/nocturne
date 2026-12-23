@@ -1,0 +1,209 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A form that lost the answer to a create sends the create again with the id it chose. The record the
+/// first request stored is the one the second request writes, for every kind the entry dialog creates.
+/// </summary>
+[Collection(ApiIntegrationShards.Five)]
+[Trait("Category", "Integration")]
+public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    /// <summary>Each kind: its route, a field of it, and the value of that field in the first and the second request.</summary>
+    private static readonly Dictionary<string, (string Route, string Field, JsonNode First, JsonNode Second, JsonObject Others)> Kinds = new()
+    {
+        ["bolus"] = ("/api/v4/insulin/boluses", "insulin", 4.0, 5.0, []),
+        ["carbs"] = ("/api/v4/nutrition/carbs", "carbs", 40.0, 50.0, []),
+        ["basalInjection"] = ("/api/v4/insulin/basal-injections", "units", 14.0, 15.0, []),
+        ["bgCheck"] = ("/api/v4/observations/bg-checks", "glucose", 110.0, 120.0, new() { ["units"] = "MgDl", ["glucoseType"] = "Finger" }),
+        ["note"] = ("/api/v4/observations/notes", "text", "first", "second", []),
+        ["deviceEvent"] = ("/api/v4/observations/device-events", "notes", "first", "second", new() { ["eventType"] = "SiteChange" }),
+    };
+
+    public static TheoryData<string> AllKinds => [.. Kinds.Keys];
+
+    private static readonly DateTime At = DateTime.UtcNow.AddHours(-2);
+
+    private static JsonObject Body(string kind, Guid id, bool second = false)
+    {
+        var (_, field, first, next, rest) = Kinds[kind];
+        var body = (JsonObject)rest.DeepClone();
+        body["id"] = id;
+        body["timestamp"] = At;
+        body[field] = (second ? next : first).DeepClone();
+        return body;
+    }
+
+    private static Task<HttpResponseMessage> SendAsync(HttpClient client, string kind, JsonObject body) =>
+        client.PostAsJsonAsync(Kinds[kind].Route, body);
+
+    private static async Task<JsonObject> OkAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue($"{(int)response.StatusCode}: {text}");
+        return JsonNode.Parse(text)!.AsObject();
+    }
+
+    private async Task<List<JsonNode>> StoredAsync(string kind) =>
+        [.. (await OkAsync(await AuthenticatedClient.GetAsync(Kinds[kind].Route)))["data"]!.AsArray().Select(r => r!)];
+
+    [Theory]
+    [MemberData(nameof(AllKinds))]
+    public async Task A_create_sent_again_with_its_id_writes_the_record_it_stored(string kind)
+    {
+        var id = Guid.NewGuid();
+        var first = await OkAsync(await SendAsync(AuthenticatedClient, kind, Body(kind, id)));
+
+        await OkAsync(await SendAsync(AuthenticatedClient, kind, Body(kind, id, second: true)));
+
+        var stored = (await StoredAsync(kind)).Should().ContainSingle().Subject;
+        stored["id"]!.GetValue<Guid>().Should().Be(id);
+        JsonNode.DeepEquals(stored[Kinds[kind].Field], JsonNode.Parse(Kinds[kind].Second.ToJsonString())).Should().BeTrue(stored.ToJsonString());
+        stored["dataSource"]?.GetValue<string>().Should().BeNull("a record from a form is a person's own");
+        stored["correlationId"]?.GetValue<Guid?>().Should().Be(
+            first["correlationId"]?.GetValue<Guid?>(), "a repeat that names no group leaves the record in its own");
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKinds))]
+    public async Task Creates_of_one_id_at_the_same_time_store_one_record(string kind)
+    {
+        var id = Guid.NewGuid();
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 6).Select(_ => SendAsync(AuthenticatedClient, kind, Body(kind, id))));
+
+        foreach (var response in responses)
+            await OkAsync(response);
+        (await StoredAsync(kind)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKinds))]
+    public async Task A_create_with_the_id_of_a_deleted_record_is_refused(string kind)
+    {
+        var id = Guid.NewGuid();
+        await OkAsync(await SendAsync(AuthenticatedClient, kind, Body(kind, id)));
+        (await AuthenticatedClient.DeleteAsync($"{Kinds[kind].Route}/{id}")).EnsureSuccessStatusCode();
+
+        var again = await SendAsync(AuthenticatedClient, kind, Body(kind, id, second: true));
+
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync(kind)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_create_with_the_id_of_another_tenants_record_is_refused_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        var slug = $"repeat{Guid.NewGuid():N}"[..16];
+        var other = new TenantContext(
+            await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Repeat"), slug, "Repeat", true, false);
+        await InTenantAsync(other, repo => repo.CreateAsync(new Bolus { Id = id, Timestamp = At, Insulin = 3 }, WriteOrigin.Live));
+
+        var response = await SendAsync(AuthenticatedClient, "bolus", Body("bolus", id));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync("bolus")).Should().BeEmpty();
+        (await InTenantAsync(other, repo => repo.GetByIdAsync(id)))!.Insulin.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_create_with_the_id_of_a_record_the_history_limit_hides_is_refused_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        var stored = Body("bolus", id);
+        stored["timestamp"] = DateTime.UtcNow.AddDays(-3);
+        await OkAsync(await SendAsync(AuthenticatedClient, "bolus", stored));
+        using var clamped = await CreateHistoryClampedClientAsync();
+
+        var response = await SendAsync(clamped, "bolus", Body("bolus", id, second: true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync("bolus")).Should().ContainSingle().Subject["insulin"]!.GetValue<double>().Should().Be(4);
+    }
+
+    [Fact]
+    public async Task A_create_with_the_id_of_a_record_an_uploader_holds_by_its_sync_key_is_refused()
+    {
+        var uploaded = Body("carbs", Guid.NewGuid());
+        uploaded.Remove("id");
+        uploaded["dataSource"] = "aaps";
+        uploaded["syncIdentifier"] = "sync-1";
+        var id = (await OkAsync(await SendAsync(AuthenticatedClient, "carbs", uploaded)))["id"]!.GetValue<Guid>();
+
+        var response = await SendAsync(AuthenticatedClient, "carbs", Body("carbs", id, second: true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync("carbs")).Should().ContainSingle().Subject["carbs"]!.GetValue<double>().Should().Be(40);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKinds))]
+    public async Task An_empty_id_and_an_id_in_a_bulk_create_are_refused(string kind)
+    {
+        (await SendAsync(AuthenticatedClient, kind, Body(kind, Guid.Empty))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AuthenticatedClient.PostAsJsonAsync($"{Kinds[kind].Route}/bulk", new[] { Body(kind, Guid.NewGuid()) }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_repeat_that_names_a_group_joins_it()
+    {
+        var bolus = Guid.NewGuid();
+        await OkAsync(await SendAsync(AuthenticatedClient, "bolus", Body("bolus", bolus)));
+        var carbs = await OkAsync(await SendAsync(AuthenticatedClient, "carbs", Body("carbs", Guid.NewGuid())));
+        var group = carbs["correlationId"]!.GetValue<Guid>();
+
+        var again = Body("bolus", bolus);
+        again["correlationId"] = group;
+        await OkAsync(await SendAsync(AuthenticatedClient, "bolus", again));
+
+        (await StoredAsync("bolus")).Should().ContainSingle().Subject["correlationId"]!.GetValue<Guid>().Should().Be(group);
+    }
+
+    [Fact]
+    public async Task A_food_added_again_with_its_id_is_one_food()
+    {
+        var carbs = Guid.NewGuid();
+        await OkAsync(await SendAsync(AuthenticatedClient, "carbs", Body("carbs", carbs)));
+        var food = Guid.NewGuid();
+        Task<HttpResponseMessage> AddAsync(Guid intake, double amount) => AuthenticatedClient.PostAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{intake}/foods", new { id = food, carbs = amount, note = "Bread" });
+
+        foreach (var response in await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => AddAsync(carbs, 10))))
+            await OkAsync(response);
+        var breakdown = await OkAsync(await AddAsync(carbs, 12));
+
+        var line = breakdown["foods"]!.AsArray().Should().ContainSingle().Subject!;
+        line["id"]!.GetValue<Guid>().Should().Be(food);
+        line["carbs"]!.GetValue<double>().Should().Be(12);
+
+        var elsewhere = Guid.NewGuid();
+        await OkAsync(await SendAsync(AuthenticatedClient, "carbs", Body("carbs", elsewhere)));
+        (await AddAsync(elsewhere, 14)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    private async Task<T> InTenantAsync<T>(TenantContext tenant, Func<IBolusRepository, Task<T>> action)
+    {
+        using var scope = Fixture.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
+        return await action(scope.ServiceProvider.GetRequiredService<IBolusRepository>());
+    }
+}

@@ -25,14 +25,17 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
 
     /// <summary>
     /// <see cref="IV4Repository{T}.CreateAsync"/>, also reporting whether the write inserted a row or
-    /// updated in place the live row holding the same (DataSource, SyncIdentifier).
+    /// updated in place the live row holding the same (DataSource, SyncIdentifier), or, for a record that
+    /// has no such key, the same <see cref="IV4Record.Id"/>.
     /// </summary>
-    /// <exception cref="RecreationBlockedException">The key is held by a row the user deleted.</exception>
+    /// <exception cref="RecreationBlockedException">
+    /// The key is held by a row the user deleted, or the id by a row this write cannot update.
+    /// </exception>
     Task<SyncUpsert<T>> UpsertAsync(T model, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// The stored timestamps of the live rows a create of <paramref name="records"/> would update in
-    /// place, matched on (DataSource, SyncIdentifier). The create moves each such row to its
+    /// place, matched as <see cref="UpsertAsync"/> matches them. The create moves each such row to its
     /// record's timestamp.
     /// </summary>
     /// <param name="records">The records about to be created.</param>
@@ -41,8 +44,8 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
         IReadOnlyCollection<T> records, CancellationToken ct = default);
 
     /// <summary>
-    /// The records of <paramref name="records"/> whose (DataSource, SyncIdentifier) a live row the reader sees
-    /// holds and that row is in a group (<see cref="Nocturne.Core.Models.V4.IV4Record.CorrelationId"/>), so a create
+    /// The records of <paramref name="records"/> whose (DataSource, SyncIdentifier), or id where they have no such
+    /// key, a live row the reader sees holds and that row is in a group (<see cref="Nocturne.Core.Models.V4.IV4Record.CorrelationId"/>), so a create
     /// updates the row in place and can leave its group to it.
     /// </summary>
     /// <param name="records">The records about to be created.</param>

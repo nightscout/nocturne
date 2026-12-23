@@ -6,8 +6,14 @@ namespace Nocturne.API.Models.Requests.V4;
 /// Request body for creating a new basal insulin injection record via the V4 API.
 /// </summary>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BasalInjectionController"/>
-public class CreateBasalInjectionRequest : IBulkUpsertRequest
+public class CreateBasalInjectionRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
+    /// it stored the first time. Not accepted in a bulk create.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// When the basal insulin was injected. Cannot be more than 5 minutes in the future.
     /// </summary>

@@ -25,6 +25,7 @@ public class UpsertDeviceEventRequestValidator : AbstractValidator<UpsertDeviceE
     /// </summary>
     public UpsertDeviceEventRequestValidator()
     {
+        RuleFor(x => x.Id).ChosenRecordId();
         RuleFor(x => x.Timestamp).TimestampRequired();
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();

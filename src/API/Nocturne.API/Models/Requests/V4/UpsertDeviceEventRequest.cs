@@ -7,8 +7,14 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpsertDeviceEventRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Devices.DeviceEventController"/>
-public class UpsertDeviceEventRequest : IBulkUpsertRequest
+public class UpsertDeviceEventRequest : IBulkUpsertRequest, IIdentifiedCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender. A create sent again with the same id updates the record
+    /// it stored the first time. An update ignores it. Not accepted in a bulk create.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// When the device event occurred.
     /// </summary>
