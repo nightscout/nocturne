@@ -8,6 +8,7 @@ import { arrivesWithDocument, isNewDocument } from "#lib/utils/served-with-docum
 import { takeOnce } from "#lib/utils/take-once.js";
 
 /** The answers a query waits for, by {@link openingKey}: a page that opens meanwhile waits too. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a registry; what renders reads the answer's own state
 const awaited = new Map<string, SentAnswer>();
 
 /**

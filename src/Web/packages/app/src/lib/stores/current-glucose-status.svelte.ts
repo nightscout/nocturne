@@ -112,9 +112,9 @@ function hold(answer: V4SummaryResponse): boolean {
 
   // Each is the most the difference can be, unless a clock was set since it was taken.
   const least = servedAt - Date.now();
-  const most = [serverAheadMs, asked === undefined ? undefined : servedAt - asked].filter(
-    (ahead) => ahead !== undefined && ahead >= least
-  );
+  const most = [serverAheadMs, asked === undefined ? undefined : servedAt - asked]
+    .filter((ahead) => ahead !== undefined)
+    .filter((ahead) => ahead >= least);
   if (most.length === 0) return false;
 
   serverAheadMs = Math.min(...most);
@@ -123,8 +123,8 @@ function hold(answer: V4SummaryResponse): boolean {
 }
 
 function endFailed(asked: number): void {
-  const index = asks.indexOf(asked);
-  asks.splice(index === -1 ? asks.length - 1 : index, 1);
+  // An answer can have ended its ask in place of another read's: -1 then drops the newest.
+  asks.splice(asks.indexOf(asked), 1);
 }
 
 /** When the first of the summary's values stops holding, by the server's clock. */
@@ -189,8 +189,6 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   // Whether no read was started beside the first load, so a failure Kit shows is its own.
   let firstAlone = true;
   let idle = false;
-  /** The answer a read was started to date, so that seeing it again starts no other. */
-  let undated: V4SummaryResponse | undefined;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
   // Whether the read that gives the document's summary a date, this page's first load, is open.
@@ -259,8 +257,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
         if (firstLoadFailed && firstAlone) endFailed(firstAsk);
         firstAsk = undefined;
       }
-      if (!dated && current !== undated) {
-        undated = current;
+      if (!dated) {
         datingFirst = true;
         readNow();
       }

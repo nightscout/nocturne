@@ -199,6 +199,45 @@ it("takes the exact difference from the retry of a first load that failed", asyn
   inTime(errorMs());
 });
 
+it("takes the exact difference from the first answer after several failures", async () => {
+  await start();
+  await requestAt(0).fail();
+  await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+  await requestAt(1).fail();
+  await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+  await requestAt(2).answer(served(Date.now()));
+
+  inTime(errorMs());
+});
+
+it("starts no read that waited once the store is not kept", async () => {
+  const end = await start();
+  await requestAt(0).answer(served(Date.now()));
+  await read();
+  source.statusRevision++;
+  flushSync();
+  await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+
+  end();
+  await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
+
+  expect(opened).toHaveLength(2);
+});
+
+it("does not hold an answer that lands while the store is not kept", async () => {
+  const end = await start();
+  await requestAt(0).answer(served(Date.now()));
+  const open = await read();
+  end();
+  await open.answer(served(Date.now()));
+  router.query_map.clear();
+
+  await start();
+
+  expect(keptSummary()).toBeUndefined();
+});
+
 it("does not date an answer it already had from a read that a failure ended", async () => {
   getSummary().set({ serverMills: served(Date.now()) });
   await vi.advanceTimersByTimeAsync(10_000);

@@ -128,7 +128,9 @@ describe("the answers a document brings", () => {
   it("are dropped when the query was given a value", async () => {
     const { arrive } = await openWaiting();
     read().set("given");
-    await expect.element(shown()).toMatchTextContent("given");
+    // Checked at once: the wait for the answer ends by itself later.
+    await settle();
+    expect(shown().element().textContent).toBe("given");
 
     arrive("sent");
     await settle();

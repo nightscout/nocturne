@@ -141,7 +141,9 @@ beforeEach(() => {
 function forgetOpenReads() {
   vi.setSystemTime(Date.now() + 24 * 3_600_000);
   source.currentEntry = { sgv: 120 };
-  Object.assign(summary, { ready: true, loading: false, current: {} });
+  summary.ready = true;
+  summary.loading = false;
+  summary.current = {};
   const end = $effect.root(() => keepSummaryFresh(source, () => true));
   flushSync();
   end();
