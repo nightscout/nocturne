@@ -58,7 +58,7 @@ public class ExtendedBolusIobTests
 
     private double? IobAt(Bolus bolus, double minutes) => _calculator.FromBoluses([bolus], Start + (long)(minutes * Minute)).Iob;
 
-    /// <summary>The worked example: 6 U over four hours. Counted whole at its start it read 5.533, 1.048, 0 and 0 U.</summary>
+    /// <summary>The worked example: 6 U over four hours.</summary>
     [Theory]
     [InlineData(30, 0.724)]
     [InlineData(120, 1.927)]
@@ -129,13 +129,25 @@ public class ExtendedBolusIobTests
         total.ExtendedBolusCountedWhole.Should().BeTrue();
     }
 
-    /// <summary>Stopped at half its dose after half its time, at the rate it was programmed with.</summary>
-    [Theory]
-    [InlineData(120, 1.927)]
-    [InlineData(180, 0.669)]
-    public void One_stopped_early_ran_only_for_its_share_of_the_duration(double minutes, double expected)
+    /// <summary><see cref="Nocturne.Core.Models.V4.Bolus.Duration"/> is the time it ran, whatever was programmed.</summary>
+    [Fact]
+    public void What_was_programmed_does_not_change_how_long_it_ran()
     {
-        IobAt(Bolus(3, BolusType.Square, 240, programmed: 6), minutes).Should().BeApproximately(expected, 0.0005);
+        IobAt(Bolus(3, BolusType.Square, 120, programmed: 6), 120).Should().BeApproximately(1.927, 0.0005);
+    }
+
+    [Theory]
+    [InlineData(240d, 3d, 6d, 120d)]
+    [InlineData(240d, 6d, 6d, 240d)]
+    [InlineData(240d, 6.1, 6d, 240d)]
+    [InlineData(240d, null, 6d, 240d)]
+    [InlineData(240d, 0d, 6d, 240d)]
+    [InlineData(240d, 3d, null, 240d)]
+    [InlineData(null, 3d, 6d, null)]
+    public void One_that_gave_less_than_was_programmed_ran_for_its_share_of_the_time(
+        double? minutes, double? given, double? programmed, double? expected)
+    {
+        Nocturne.Core.Models.V4.Bolus.RanFor(minutes, given, programmed).Should().Be(expected);
     }
 
     [Fact]
@@ -214,6 +226,21 @@ public class ExtendedBolusIobTests
     {
         _calculator.FromBoluses([Bolus(6, BolusType.Square, 240)], Snapshot(dia: null), Start + 30 * Minute, Start + 30 * Minute)
             .Iob.Should().BeNull();
+    }
+
+    /// <summary>Carbs that still absorb read the activity at a time to come.</summary>
+    [Fact]
+    public void The_carb_delay_leaves_out_what_a_running_bolus_is_still_to_give()
+    {
+        var cob = new CobCalculator(
+            _calculator, Mock.Of<ISensitivityResolver>(), Mock.Of<ICarbRatioResolver>(), Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<IApsSnapshotRepository>());
+        var time = Start + 120 * Minute;
+        var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 60 * Minute).UtcDateTime, Carbs = 90 };
+        double? CobWith(Bolus bolus) => cob.FromCarbIntakes([carbs], [bolus], null, Snapshot(), (_, _) => 0, time)?.DecayedBy;
+
+        CobWith(Bolus(60, BolusType.Square, 240)).Should().Be(CobWith(Bolus(30, BolusType.Square, 120)));
+        CobWith(Bolus(60, BolusType.Square, 240)).Should().NotBe(CobWith(Bolus(0, null, null)));
     }
 
     private List<IobCobTick> Series(IEnumerable<Bolus> boluses, long from, long to, long now, double? dia = 3.0, ICobCalculator? cob = null) =>

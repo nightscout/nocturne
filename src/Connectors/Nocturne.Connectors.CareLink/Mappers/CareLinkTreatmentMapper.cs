@@ -83,7 +83,7 @@ public static class CareLinkTreatmentMapper
                 Automatic = automatic,
                 Kind = automatic ? BolusKind.Algorithm : BolusKind.Manual,
                 Duration = bolusType is BolusType.Square or BolusType.Dual
-                    ? marker.ProgrammedDuration
+                    ? Bolus.RanFor(marker.ProgrammedDuration, marker.DeliveredExtendedAmount, marker.ProgrammedExtendedAmount)
                     : null,
                 ImmediateInsulin = bolusType is BolusType.Dual ? marker.DeliveredFastAmount : null,
                 SyncIdentifier = $"carelink:insulin:{idPart}:{mills}",

@@ -37,8 +37,6 @@ public readonly record struct BolusDelivery(
     /// <remarks>
     /// Only <see cref="Bolus.BolusType"/> makes a bolus extended. Nightscout's Combo Bolus has a duration and no
     /// type, and its insulin is the part given at once.
-    /// A pump delivers the extended part at the rate it was programmed with, so one stopped early, which gave less
-    /// than <see cref="Bolus.Programmed"/>, ran for that share of its duration.
     /// </remarks>
     public static BolusDelivery Of(Bolus bolus)
     {
@@ -56,9 +54,8 @@ public readonly record struct BolusDelivery(
         if (bolus.Duration is not > 0 || bolus.Duration > Bolus.MaxExtendedDuration.TotalMinutes)
             return whole with { ShapeUnknown = true };
 
-        var ranFor = bolus.Programmed - atStart is { } programmed && programmed > extended ? extended / programmed : 1;
         return new BolusDelivery(
-            bolus.Mills, atStart, extended, Math.Max(1, (long)Math.Round(bolus.Duration.Value * 60_000 * ranFor)), false);
+            bolus.Mills, atStart, extended, Math.Max(1, (long)Math.Round(bolus.Duration.Value * 60_000)), false);
     }
 
     /// <summary>

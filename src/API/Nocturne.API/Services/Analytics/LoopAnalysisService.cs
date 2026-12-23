@@ -225,14 +225,24 @@ internal sealed partial class LoopAnalysisService(
         var doses = common.Boluses
             .Where(b => b.Mills >= from && b.Mills < to)
             .Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm, b.CorrelationId));
+        var given = GivenInsulin(common.Boluses, from, to, now);
 
         return new Delivery(
-            new NetInsulinAboveSchedule(delivered, scheduled.Segments(clipped), doses),
+            new NetInsulinAboveSchedule(delivered, scheduled.Segments(clipped), doses, given),
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
             scheduled);
     }
+
+    /// <summary>
+    /// The bolus insulin given in <c>[from, to)</c> and by <paramref name="now"/>, at the times it was given, as insulin
+    /// on board counts it (<see cref="BolusDelivery"/>), also of an extended bolus that started before the window.
+    /// </summary>
+    internal static IEnumerable<InsulinDose> GivenInsulin(IEnumerable<Bolus> boluses, long from, long to, long now) =>
+        boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
+            .Where(step => step.Mills >= from && step.Mills < to)
+            .Select(step => new InsulinDose(step.Mills, step.Units, b.Kind == BolusKind.Algorithm, b.CorrelationId)));
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
         [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];

@@ -11,7 +11,7 @@ namespace Nocturne.Core.Clinical.Tests.Statistics;
 
 /// <summary>
 /// A suspend stored with a rate above 0 delivered nothing, in the totals as in insulin on board. The worked row is
-/// two hours at a stored 1.5 U/h over a schedule of 1 U/h, whose totals read 3 U.
+/// two hours at a stored 1.5 U/h over a schedule of 1 U/h.
 /// </summary>
 public class SuspendedRateAgreementTests
 {

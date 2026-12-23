@@ -675,6 +675,33 @@ public class IobCobComputeStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AChangedBolusDelivery_InvalidatesCachedSeries()
+    {
+        var iob = 1.0;
+        _mockIobCalculator
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
+            .Returns(() => new IobResult { Iob = iob++ });
+        async Task<double?> IobWith(double minutes, double immediate) => (await _stage.ExecuteAsync(new ChartDataContext
+        {
+            StartTime = TestMills,
+            EndTime = TestMills,
+            NowMills = TestMills,
+            IntervalMinutes = 5,
+            DefaultBasalRate = 1.0,
+            BolusList = [new Bolus
+            {
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 60 * 60 * 1000).UtcDateTime,
+                Insulin = 3.0, BolusType = Nocturne.Core.Models.V4.BolusType.Dual, Duration = minutes, ImmediateInsulin = immediate,
+            }],
+        }, CancellationToken.None)).IobSeries.Single().Value;
+
+        (await IobWith(30, 1)).Should().Be(1);
+        (await IobWith(30, 1)).Should().Be(1);
+        (await IobWith(40, 1)).Should().Be(2);
+        (await IobWith(40, 2)).Should().Be(3);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_NewPumpSnapshot_InvalidatesCachedSeries()
     {
         _mockIobCalculator

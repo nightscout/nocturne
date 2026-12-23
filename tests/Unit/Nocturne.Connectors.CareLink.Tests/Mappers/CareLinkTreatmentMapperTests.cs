@@ -85,6 +85,21 @@ public class CareLinkTreatmentMapperTests
     }
 
     [Theory]
+    [InlineData("SQUARE")]
+    [InlineData("DUAL")]
+    public void MapBoluses_OneStoppedEarly_KeepsTheTimeItsExtendedPartRan(string bolusType)
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 5, BolusType = bolusType,
+            ProgrammedFastAmount = 2.0, DeliveredFastAmount = 2.0,
+            ProgrammedExtendedAmount = 4.0, DeliveredExtendedAmount = 1.0, ProgrammedDuration = 240,
+        });
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Single().Duration.Should().Be(60);
+    }
+
+    [Theory]
     [InlineData("DUAL", 1.0, 1.0)]
     [InlineData("DUAL", null, null)]
     [InlineData("SQUARE", 1.0, null)]

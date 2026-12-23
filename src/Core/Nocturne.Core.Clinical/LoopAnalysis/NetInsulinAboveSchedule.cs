@@ -74,7 +74,7 @@ public sealed record BasalEvidence(IntervalSet Recorded, IntervalSet Unknown, In
 /// <remarks>
 /// Time where either delivery or the schedule is unknown contributes no basal delta, rather than
 /// a delta against zero; <see cref="NetInsulin.CoveredMs"/> says how much of an interval had both.
-/// Boluses count wherever they fall.
+/// Bolus insulin counts wherever it was given.
 /// </remarks>
 public sealed class NetInsulinAboveSchedule
 {
@@ -92,24 +92,31 @@ public sealed class NetInsulinAboveSchedule
 
     private readonly BasalPiece[] _pieces;
     private readonly InsulinDose[] _doses;
+    private readonly InsulinDose[] _given;
 
     /// <param name="delivered">Non-overlapping; see <see cref="DeliveredFromSeries"/>.</param>
     /// <param name="scheduled">Non-overlapping; see <see cref="ScheduledBasal.Segments"/>.</param>
     /// <param name="doses">Boluses and other doses taken; one of no units is ignored.</param>
+    /// <param name="given">
+    /// The insulin of the doses at the times it was given, with an extended bolus in its parts
+    /// (<see cref="BolusDelivery"/>), which <see cref="Over"/> sums; null when every dose was given at once.
+    /// </param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
-        IEnumerable<InsulinDose> doses)
+        IEnumerable<InsulinDose> doses,
+        IEnumerable<InsulinDose>? given = null)
     {
         _pieces = [.. Merge(
             [.. delivered.Where(d => d.End > d.Start).OrderBy(d => d.Start)],
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
+        _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
     }
 
     public IReadOnlyList<BasalPiece> Pieces => _pieces;
 
-    /// <summary>Doses with insulin, by time.</summary>
+    /// <summary>Doses with insulin, each whole at its start, by time.</summary>
     public IReadOnlyList<InsulinDose> Doses => _doses;
 
     public NetInsulin Over(long start, long end)
@@ -136,12 +143,12 @@ public sealed class NetInsulinAboveSchedule
             }
         }
 
-        for (var i = SortedSearch.FirstEndingAfter(_doses, start - 1, static d => d.Mills); i < _doses.Length && _doses[i].Mills < end; i++)
+        for (var i = SortedSearch.FirstEndingAfter(_given, start - 1, static d => d.Mills); i < _given.Length && _given[i].Mills < end; i++)
         {
-            if (_doses[i].Automatic)
-                automaticBolus += _doses[i].Units;
+            if (_given[i].Automatic)
+                automaticBolus += _given[i].Units;
             else
-                manualBolus += _doses[i].Units;
+                manualBolus += _given[i].Units;
         }
 
         return new NetInsulin(algorithm, automaticBolus, manualTemp, suspend, inferred, manualBolus, covered);

@@ -101,8 +101,13 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     BolusType = bolusType,
                     Automatic = isAutomatic,
                     Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
-                    Duration = duration > 0 ? duration : null,
-                    ImmediateInsulin = bolusType is BolusType.Dual ? Rounded(Amount(completed, "InsulinDelivered")) : null,
+                    Duration = Bolus.RanFor(
+                        duration > 0 ? duration : null, Amount(bolex, "InsulinDelivered"), Amount(bolex, "InsulinRequested")),
+                    // Left out while the extended part runs: the pump has not said what that part gave, and an
+                    // immediate part equal to the whole would read as a bolus that is complete.
+                    ImmediateInsulin = bolusType is BolusType.Dual && bolex is not null
+                        ? Rounded(Amount(completed, "InsulinDelivered"))
+                        : null,
                     PumpRecordId = seqNums,
                     AdditionalProperties = BuildNotes(options, msg2),
                 });

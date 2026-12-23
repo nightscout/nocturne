@@ -268,6 +268,27 @@ public class LoopAnalysisServiceReadTests
         events.Primary.MealAnnouncement.Should().BeEquivalentTo(evidence.Primary.MealAnnouncement);
     }
 
+    /// <summary>6 U over four hours from two hours before the window: 3 U of it fall in its first two hours.</summary>
+    [Fact]
+    public void BolusInsulin_CountsInTheWindowItIsGivenIn()
+    {
+        var from = new DateTimeOffset(From).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+        List<Bolus> boluses =
+        [
+            new() { Timestamp = From.AddHours(-2), Insulin = 6, BolusType = Nocturne.Core.Models.V4.BolusType.Square, Duration = 240 },
+            new() { Timestamp = From.AddHours(1), Insulin = 1 },
+            new() { Timestamp = From.AddHours(-1), Insulin = 9 },
+        ];
+
+        double Units(long to, long now) =>
+            new NetInsulinAboveSchedule([], [], [], LoopAnalysisService.GivenInsulin(boluses, from, to, now)).Over(from, to).ManualBolus;
+
+        Units(from + 6 * hour, from + 6 * hour).Should().BeApproximately(4, 1e-9);
+        Units(from + hour, from + 6 * hour).Should().BeApproximately(1.5, 1e-9);
+        Units(from + 6 * hour, from + hour / 2).Should().BeApproximately(0.75, 1e-9);
+    }
+
     [Fact]
     public async Task DailyProfile_BuildsTheTimelineFromTheLookback()
     {
@@ -291,6 +312,7 @@ public class LoopAnalysisServiceReadTests
         _boluses.Verify(r => r.GetAsync(
             insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _boluses.Verify(r => r.GetExtendedRunningAtAsync(insulinFrom, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
             insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);

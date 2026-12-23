@@ -3,5 +3,5 @@
  * does not know.
  */
 export function extendedBolusCountedWholeText(): string {
-  return "Counted as given all at once. How it was given is not known.";
+  return "Counted as given all at once, because its details are not known. The IOB can be too high or too low.";
 }

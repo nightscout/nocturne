@@ -76,13 +76,13 @@ public class CreateBolusRequest : IBulkUpsertRequest
     public bool Automatic { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
 
     /// <summary>
     /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
-    /// <see cref="Duration"/>. Without it, insulin on board counts the whole bolus as given at its start.
+    /// <see cref="Duration"/>. Null when it is not known.
     /// </summary>
     public double? ImmediateInsulin { get; set; }
 

@@ -37,10 +37,7 @@ public class V4OnBoardDetail
     [JsonPropertyName("basalIob")]
     public double? BasalIob { get; set; }
 
-    /// <summary>
-    /// Whether a calculated insulin on board counts an extended bolus as given at its start, because its parts or
-    /// its length are not known. The figure is then too high early in that bolus and too low later. False for carbs.
-    /// </summary>
+    /// <summary>As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false for carbs.</summary>
     [JsonPropertyName("extendedBolusCountedWhole")]
     public bool ExtendedBolusCountedWhole { get; set; }
 

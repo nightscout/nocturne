@@ -97,8 +97,8 @@ public class IobResult
     public double? TreatmentIob { get; set; }
 
     /// <summary>
-    /// Whether a calculated <see cref="Iob"/> holds an extended bolus whose parts or length are not known
-    /// (<see cref="Bolus.ImmediateInsulin"/>, <see cref="Bolus.Duration"/>), and so counts all of it as given at its start.
+    /// Whether a calculated <see cref="Iob"/> counts an extended bolus as given at its start, because its parts or
+    /// length are not known (<see cref="Bolus.ImmediateInsulin"/>, <see cref="Bolus.Duration"/>).
     /// </summary>
     [JsonIgnore]
     public bool ExtendedBolusCountedWhole { get; set; }

@@ -211,6 +211,18 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AnExtendedBolusStillRunningAtTheReadStart_IsAmongTheBoluses()
+    {
+        var context = new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 };
+        var running = new Bolus { Insulin = 6 };
+        _mockBolusRepo
+            .Setup(r => r.GetExtendedRunningAtAsync(context.SeriesWindow.InsulinReadStart.ToUtcDateTime(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+
+        (await _stage.ExecuteAsync(context, CancellationToken.None)).BolusList.Should().Equal(running);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FetchesAllRepositoriesAndPopulatesContext()
     {
         // Arrange

@@ -79,8 +79,8 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     private BolusKind _kind = BolusKind.Manual;
 
     /// <summary>
-    /// How long the extended part of a <see cref="V4.BolusType.Square"/> or <see cref="V4.BolusType.Dual"/> bolus was
-    /// programmed to take, in minutes. One that gave less than <see cref="Programmed"/> ran for less.
+    /// How long the extended part of a <see cref="V4.BolusType.Square"/> or <see cref="V4.BolusType.Dual"/> bolus
+    /// took to give, in minutes: less than was programmed for one that was stopped (<see cref="RanFor"/>).
     /// </summary>
     public double? Duration { get; set; }
 
@@ -97,11 +97,21 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     public Bolus StoppedAfter(double insulin, double duration)
     {
         var copy = (Bolus)MemberwiseClone();
-        (copy.Insulin, copy.Duration, copy.Programmed) = (insulin, duration, null);
+        (copy.Insulin, copy.Duration) = (insulin, duration);
         return copy;
     }
 
-    /// <summary>The longest extended bolus a pump accepts. A longer <see cref="Duration"/> is not a real one.</summary>
+    /// <summary>
+    /// How long an extended part ran that was programmed to give <paramref name="programmed"/> units in
+    /// <paramref name="programmedMinutes"/>. A pump keeps the programmed rate, so one that gave only
+    /// <paramref name="given"/> units was stopped, or still runs, after that share of the time.
+    /// </summary>
+    public static double? RanFor(double? programmedMinutes, double? given, double? programmed) =>
+        programmedMinutes is { } minutes && given is > 0 && programmed > given
+            ? ScaledRounding.Round(minutes * given.Value / programmed.Value, 1)
+            : programmedMinutes;
+
+    /// <summary>The longest <see cref="Duration"/> read as real; a longer one is taken as not known.</summary>
     public static readonly TimeSpan MaxExtendedDuration = TimeSpan.FromHours(12);
 
     /// <summary>
