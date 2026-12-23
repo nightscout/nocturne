@@ -139,6 +139,9 @@ public record SensorContext
     public IReadOnlyDictionary<Guid, ActiveAlertSnapshot> ActiveAlerts { get; init; } =
         new Dictionary<Guid, ActiveAlertSnapshot>();
 
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every alert not in <see cref="ActiveAlerts"/>.</summary>
+    public bool ActiveAlertsUnknown { get; init; }
+
     /// <summary>
     /// The rules an alert-state condition of the evaluated rules names that do not exist. It is not sent to
     /// the engine, which reads each as not firing: the host does not use an auto-resolve or smart-snooze
@@ -356,20 +359,25 @@ public record SensorContext
     public bool SleepSessionUnknown { get; init; }
 
     /// <summary>
-    /// Whether a span, a sleep session or Do Not Disturb could not be read, so a rule that reads it is decided
+    /// Whether a fact whose absence is an answer could not be read, so a rule that reads it is decided
     /// without it and is worth deciding again. It is not sent to the engine.
     /// </summary>
     public bool HasUnreadFacts =>
         ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
-        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown;
+        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown
+        || ActiveTrackersUnknown || ActiveAlertsUnknown;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every
     /// definition referenced by a <c>tracker_age</c> leaf in the rules being evaluated. An
-    /// absent key means no active instance — the leaf evaluates false.
+    /// absent key means no active instance, so the leaf evaluates false, unless
+    /// <see cref="ActiveTrackersUnknown"/>.
     /// </summary>
     public IReadOnlyDictionary<Guid, ActiveTrackerReference> ActiveTrackers { get; init; }
         = new Dictionary<Guid, ActiveTrackerReference>();
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every tracker not in <see cref="ActiveTrackers"/>.</summary>
+    public bool ActiveTrackersUnknown { get; init; }
 
     /// <summary>
     /// The sensor's state, or null when nothing is known of it, which the glucose leaves read as
