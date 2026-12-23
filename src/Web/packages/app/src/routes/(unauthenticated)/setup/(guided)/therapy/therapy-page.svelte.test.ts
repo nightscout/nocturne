@@ -35,7 +35,7 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  createTargetRangeSchedule: vi.fn(),
+  editProfile: vi.fn(),
 }));
 
 import { InsulinActionTimeSource, TherapyGlucoseField, TherapySource } from "#lib/api/index.js";
@@ -334,7 +334,7 @@ describe("therapy settings, synced from an app", () => {
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
   });
 
-  it("explains a mismatch is fixed in the app, since edits here would be overwritten", async () => {
+  it("says that a mismatch is fixed in the app", async () => {
     await render(TherapyPage);
 
     await page.getByRole("button", { name: "Something does not match" }).click();
@@ -342,7 +342,7 @@ describe("therapy settings, synced from an app", () => {
     await expect
       .element(page.getByTestId("therapy-mismatch"))
       .toMatchTextContent(
-        /change it in Loop\. If Loop sends its settings again, they replace these, so a change made here would not last\./
+        /change it in Loop\. You cannot change an uploaded profile in Nocturne\./
       );
     await expect
       .element(page.getByTestId("therapy-mismatch"))
@@ -358,7 +358,7 @@ describe("therapy settings, synced from an app", () => {
     await expect
       .element(page.getByTestId("therapy-mismatch"))
       .toMatchTextContent(
-        "If no app sends your settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+        "If no app sends your settings to Nocturne, copy the profile on the profile page. You can change all values of the copy there."
       );
     await expect
       .element(page.getByTestId("therapy-mismatch").getByRole("link", { name: "profile page" }))
@@ -399,7 +399,7 @@ describe("therapy settings, imported from Nightscout", () => {
     await expect
       .element(page.getByTestId("therapy-mismatch"))
       .toMatchTextContent(
-        "If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+        "If no app sends Sam's settings to Nocturne, copy the profile on the profile page. You can change all values of the copy there."
       );
   });
 });
