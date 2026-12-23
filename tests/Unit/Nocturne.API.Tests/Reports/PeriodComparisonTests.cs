@@ -16,9 +16,9 @@ public class PeriodComparisonTests
     private static readonly DateOnly Today = new(2026, 10, 29);
 
     private static PeriodComparisonParameters Parameters(string json) =>
-        (PeriodComparisonParameters)Validator.Validate(JsonDocument.Parse($$"""
+        Assert.IsType<PeriodComparisonParameters>(Spec($$"""
             { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", {{json}} }, "kind": "comparison" } ] }
-            """).RootElement).Spec!.Panels[0].Dataset;
+            """).Panels[0].Dataset);
 
     private static ReportSpec Spec(string json) =>
         Validator.Validate(JsonDocument.Parse(json).RootElement).Spec ?? throw new InvalidOperationException("invalid spec");

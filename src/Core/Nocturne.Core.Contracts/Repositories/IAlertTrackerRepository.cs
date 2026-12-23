@@ -149,6 +149,13 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Whether the rule exists and is off, read for a rule <see cref="GetRuleAsync"/> cannot read as
+    /// well. The default is for a store that holds no such rule.
+    /// </summary>
+    async Task<bool> IsDisabledAsync(Guid alertRuleId, CancellationToken ct = default) =>
+        await GetRuleAsync(alertRuleId, ct) is { IsEnabled: false };
+
+    /// <summary>
     /// Holds <paramref name="alertRuleId"/>'s transition lock until the transaction
     /// (<see cref="ExecuteInTransactionAsync{T}"/>) it is taken in ends. Every writer of the rule's
     /// tracker state already holds the API's in-process per-rule lease

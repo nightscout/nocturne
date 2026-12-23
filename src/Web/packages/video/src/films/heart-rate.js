@@ -11,20 +11,20 @@ export default {
       ],
     },
     {
-      card: "Heart Rate Actogram",
-      focus: [5, 6, 7],
+      card: "Heart rate actogram",
+      focus: [9, 10, 11],
       heading: "One row for each day",
       beats: [
-        { chart: 6, at: [0.0625, 0.8], note: "The blue dots are your heart rate. At night it stays low: 52 bpm at 3 AM on Oct 18." },
+        { chart: 10, at: [0.0625, 0.8], note: "The orange dots are your heart rate. At night it stays low: 53 bpm at 3 AM on Dec 13." },
         {
-          chart: 6,
-          at: [0.366, 0.12],
-          note: "At 5:34 PM it climbs to 150 bpm, your highest. Your glucose stays in range, at 92 mg/dL.",
+          chart: 10,
+          at: [0.3698, 0.12],
+          note: "At 5:45 PM it climbs to 147 bpm, your highest. Your glucose is in range, at 83 mg/dL.",
         },
       ],
     },
     {
-      card: "Heart Rate Actogram",
+      card: "Heart rate actogram",
       heading: "Go back a week",
       beats: [
         {
@@ -34,14 +34,14 @@ export default {
       ],
     },
     {
-      card: "Heart Rate Actogram",
-      focus: [5, 6, 7],
+      card: "Heart rate actogram",
+      focus: [9, 10, 11],
       heading: "The same hour, a week before",
       beats: [
         {
-          chart: 6,
-          at: [0.357, 0.15],
-          note: "Now Oct 11 sits where Oct 18 was. A week before, your heart rate climbs to 148 bpm at almost the same time.",
+          chart: 10,
+          at: [0.3611, 0.15],
+          note: "Now Dec 6 sits where Dec 13 was. A week before, your heart rate climbs to 147 bpm at almost the same time.",
         },
       ],
     },
