@@ -342,8 +342,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     /// <summary>
-    /// The bolus is stored with its month before the entry of the next one is read, so it cannot take the entry's
-    /// carbs. Carbs it names itself are stored with it, and the entry repeats them.
+    /// Carbs that the bolus names itself are stored with it, and the entry repeats them.
     /// </summary>
     [Theory]
     [InlineData("{\"AmountOfBolus\":2.5}", 30)]
@@ -697,11 +696,11 @@ public class MyLifeConnectorServiceSyncWindowTests
                     (records, _, _, _) => Boluses.AddRange(records))
                 .ReturnsAsync(true);
             treatments
-                .Setup(p => p.PublishCarbIntakesAsync(
-                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken>(
-                    (records, _, _, _) => CarbIntakes.AddRange(records))
+                .Setup(p => p.PublishMealCarbsAsync(
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<string>>>(),
+                    It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<CarbIntake>, IReadOnlyDictionary<string, IReadOnlyList<string>>, string, WriteOrigin, CancellationToken>(
+                    (records, _, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(

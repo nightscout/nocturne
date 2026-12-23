@@ -245,7 +245,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(entries);
     public Task<int?> PublishRecentEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(entries);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
-    public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
+    public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
     public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
@@ -253,6 +253,32 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(treatments);
     public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+
+    /// <summary>A row stored under another id of the record moves to the record's id, or goes when that id is held.</summary>
+    public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<string>> otherIds, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var carbs = records.ToList();
+        lock (_gate)
+        {
+            foreach (var record in carbs.Where(record => otherIds.ContainsKey(record.LegacyId!)))
+            {
+                var elsewhere = otherIds[record.LegacyId!].Count(id => _stored.Remove((nameof(CarbIntake), id)));
+                if (elsewhere > 0 || _stored.ContainsKey((nameof(CarbIntake), record.LegacyId!)))
+                    _stored[(nameof(CarbIntake), record.LegacyId!)] = record;
+            }
+        }
+
+        return Keep(carbs);
+    }
+
+    public Task<int> DeleteCarbIntakesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(CarbIntake) && legacyIds.Contains(key.Key));
+
+    private Task<int> Remove(Func<(string Type, string Key), bool> gone)
+    {
+        lock (_gate)
+            return Task.FromResult(_stored.Keys.Where(gone).ToList().Count(_stored.Remove));
+    }
+
     public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
@@ -283,7 +309,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     .ToDictionary(found => found.Id, found => found.Stored!.Id));
     }
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
-    public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
+    public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key));
 
     public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(AddStatuses(deviceStatuses, replaceHeld: true) >= 0);
     public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));
