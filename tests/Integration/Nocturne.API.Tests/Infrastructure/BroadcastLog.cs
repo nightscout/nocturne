@@ -21,7 +21,7 @@ public sealed class BroadcastLog
 
     private readonly ConcurrentQueue<string?> _deletedTreatments = new();
 
-    /// <summary>The ids of the legacy treatments announced as deleted, which <see cref="Sent"/> holds too.</summary>
+    /// <summary>The ids of the legacy treatments clients are told to drop, which <see cref="Sent"/> holds too.</summary>
     public IReadOnlyList<string?> DeletedTreatments => [.. _deletedTreatments];
 
     public void Clear()
@@ -90,13 +90,14 @@ public sealed class BroadcastLog
         {
             foreach (var item in created.Concat(updated).Concat(removed))
                 log.Record(item);
+            foreach (var item in removed)
+                log._deletedTreatments.Enqueue(item.Id);
             return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 
         public Task OnDeletedAsync(Treatment? item, CancellationToken ct = default)
         {
             log.Record(item);
-            log._deletedTreatments.Enqueue(item?.Id);
             return inner.OnDeletedAsync(item, ct);
         }
 

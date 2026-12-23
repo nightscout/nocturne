@@ -194,13 +194,6 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
-    /// <summary>The records among <paramref name="recordIds"/> reads show, non-primary copies left out.</summary>
-    Task<IReadOnlyList<FetchedRecord>> ShownAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<Guid> recordIds,
-        CancellationToken ct
-    );
-
     /// <summary>
     /// The live records written under one of <paramref name="treatmentKeys"/>, the treatment ids
     /// <see cref="LegacyTreatmentTables.ServedKey"/> reads, non-primary copies left out as
@@ -538,11 +531,6 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         return entities.Select(Fetch).ToList();
     }
 
-    /// <inheritdoc />
-    public Task<IReadOnlyList<FetchedRecord>> ShownAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
-        LiveAsync(context, e => recordIds.Contains(e.Id), ct);
-
     private async Task<IReadOnlyList<FetchedRecord>> LiveAsync(
         NocturneDbContext context, Expression<Func<TEntity, bool>> filter, CancellationToken ct)
     {
@@ -778,15 +766,6 @@ internal sealed class LegacyStateSpanTable(
     {
         var ids = await DuplicateGroupServing.WithLinkedAsync<StateSpanEntity>(context, recordIds, ct);
         var spans = await Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => ids.Contains(s.Id)).ToListAsync(ct);
-        return spans.Select(Fetched).ToList();
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<FetchedRecord>> ShownAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
-    {
-        var spans = await ReadVisibleAsync(
-            context, Rows(context).Where(s => recordIds.Contains(s.Id)), (shown, token) => shown.ToListAsync(token), ct);
         return spans.Select(Fetched).ToList();
     }
 
@@ -1067,14 +1046,6 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     {
         var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
             .Where(a => recordIds.Contains(a.Id)).ToListAsync(ct);
-        return rows.Select(Fetched).ToList();
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<FetchedRecord>> ShownAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
-    {
-        var rows = await Rows(context).Where(a => recordIds.Contains(a.Id)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
 

@@ -51,7 +51,7 @@ public static class ArrayFilterPlans
     /// there it does nothing.
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on a PostgreSQL context.</exception>
-    internal static Task PlanForEachArrayAsync(this NocturneDbContext ctx, int longestList, CancellationToken ct)
+    public static Task PlanForEachArrayAsync(this NocturneDbContext ctx, int longestList, CancellationToken ct)
     {
         if (longestList < HashedArrayLength || !ctx.Database.IsNpgsql())
             return Task.CompletedTask;
@@ -65,7 +65,7 @@ public static class ArrayFilterPlans
     /// <paramref name="read"/>, in a transaction planned for its values when <paramref name="longestList"/> is
     /// at least <see cref="HashedArrayLength"/>, and else outside one.
     /// </summary>
-    internal static async Task<T> ReadPlannedForAsync<T>(
+    public static async Task<T> ReadPlannedForAsync<T>(
         this NocturneDbContext ctx, int longestList, Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
         if (longestList < HashedArrayLength)

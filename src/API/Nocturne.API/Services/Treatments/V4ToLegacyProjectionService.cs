@@ -324,7 +324,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         {
             var ofTable = IdsOf(rows, table);
             if (ofTable.Count > 0)
-                shown.AddRange(await table.ShownAsync(db, ofTable, ct));
+                shown.AddRange(await table.LiveByIdAsync(db, ofTable, ct));
         }
 
         return shown;

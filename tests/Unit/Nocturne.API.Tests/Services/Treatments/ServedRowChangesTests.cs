@@ -38,6 +38,7 @@ public sealed class ServedRowChangesTests : IDisposable
     private readonly Dictionary<string, string> _v3 = [];
     private readonly RecordingRecordChangeSubscriber _published = new();
     private readonly FailingReads _failing = new();
+    private readonly FailingSubscriber _lost = new();
     private readonly INocturneDbContextFactory _contexts;
     private readonly BolusRepository _boluses;
     private readonly CarbIntakeRepository _carbs;
@@ -72,7 +73,7 @@ public sealed class ServedRowChangesTests : IDisposable
         var linker = DeduplicationModules.Linker(_contexts);
         var audit = new TestAuditActor();
         var hiddenCopies = new HiddenTreatmentCopies();
-        var changes = new SubscribersPublisher(hiddenCopies, _published);
+        var changes = new SubscribersPublisher(hiddenCopies, _published, _lost);
         _boluses = new BolusRepository(_contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         _carbs = new CarbIntakeRepository(_contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         _notes = new NoteRepository(_contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes);
@@ -110,6 +111,20 @@ public sealed class ServedRowChangesTests : IDisposable
 
         _sent.Should().ContainSingle().Which.Action.Should().Be("delete");
         await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_pulls_delete_that_fails_after_its_commit_is_still_told()
+    {
+        var dose = Dose("Correction Bolus", First);
+        await UploadAsync(dose);
+        _lost.Fails = true;
+
+        var pull = () => PullDeletesAsync(First, dose);
+
+        await pull.Should().ThrowAsync<InvalidOperationException>();
+        _sent.Select(s => s.Action).Should().Equal("delete");
+        await HoldsWhatReadsServeAsync(0);
     }
 
     [Fact]
@@ -569,5 +584,16 @@ public sealed class ServedRowChangesTests : IDisposable
         public void FailOn(int read) => _left = read;
 
         public bool Next() => _left > 0 && --_left == 0;
+    }
+
+    /// <summary>Loses what follows a commit once <see cref="Fails"/> is set.</summary>
+    private sealed class FailingSubscriber : IRecordChangeSubscriber
+    {
+        public bool Fails { get; set; }
+
+        public RecordChangeStage Stage => RecordChangeStage.Invalidate;
+
+        public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct) =>
+            Fails ? throw new InvalidOperationException("lost") : Task.CompletedTask;
     }
 }

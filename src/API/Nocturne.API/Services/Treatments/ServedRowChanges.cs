@@ -90,6 +90,8 @@ internal sealed class ServedRowChanges(
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
+        foreach (var treatment in removed)
+            treatment.IsValid = false;
         if (created.Count + updated.Count + removed.Count > 0)
             await events.OnServedChangedAsync(created, updated, removed, CancellationToken.None);
     }

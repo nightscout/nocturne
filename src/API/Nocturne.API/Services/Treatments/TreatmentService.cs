@@ -291,9 +291,15 @@ internal class TreatmentService : ITreatmentService
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
         BeginAnnouncedWrite();
-        var deleted = await _decomposer.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
-        await AnnounceServedAsync([], [], WrittenCopies());
-        return deleted;
+        try
+        {
+            return await _decomposer.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+        }
+        finally
+        {
+            // The delete can fail after its commit, and the next pull finds nothing left to delete.
+            await AnnounceServedAsync([], [], WrittenCopies());
+        }
     }
 
     private async Task<T> AnnouncingAsync<T>(
