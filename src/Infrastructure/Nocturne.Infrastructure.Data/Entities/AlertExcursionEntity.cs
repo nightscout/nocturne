@@ -55,6 +55,21 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     public string? AcknowledgedBy { get; set; }
 
     /// <summary>
+    /// The app that sent the acknowledgement, as it named itself (<see cref="Core.Models.Alerts.AcknowledgementOrigin"/>).
+    /// </summary>
+    [Column("acknowledged_app")]
+    [MaxLength(ColumnLengths.AlertExcursion.AcknowledgedApp)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement, if the client said so and it can be true
+    /// (<see cref="Core.Models.Alerts.AcknowledgementOrigin.CredibleGivenAt"/>). <see cref="AcknowledgedAt"/> is
+    /// when it arrived.
+    /// </summary>
+    [Column("acknowledgement_given_at")]
+    public DateTime? AcknowledgementGivenAt { get; set; }
+
+    /// <summary>
     /// Since when the engine has found the open excursion silent: another rule that supersedes its
     /// rule is open (docs/alerts/engine-semantics.md §6.5.6). Nothing is sent for it while set. A
     /// release clears it only while it still holds the value the engine read.

@@ -97,6 +97,33 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// 15.0.8 serves a treatment an older release stored under a string <c>_id</c>, and finds it by no <c>_id</c>, so it
+    /// cannot say that one is gone while it holds others like it. 15.0.6 finds both forms.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", true)]
+    public async Task Missing_treatments_go_only_from_a_source_that_can_find_each_form_of_id_it_holds(string version, bool goes)
+    {
+        const string gone = "dddddddddddddddddddddddd";
+        var harness = new Harness(version);
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb1", asObjectId: false);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb2");
+        for (var i = 0; i < 30; i++)
+            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", Now.AddMinutes(-9), Carbs);
+        harness.Store[gone] = StoredAt.UtcDateTime;
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Store.Should().ContainKey(Subject);
+        harness.Store.ContainsKey(gone).Should().Be(!goes);
+        string[] deleted = goes ? [gone] : [];
+        harness.Deleted.Should().Equal(deleted);
+    }
+
     /// <summary>The source keeps a treatment Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>.</summary>
     [Fact]
     public async Task A_moved_treatment_stored_under_the_key_write_back_sent_is_found_by_its_identifier()
@@ -201,12 +228,12 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments. One more compares ids.</summary>
     [Theory]
-    [InlineData(1, 3)]
-    [InlineData(5, 3)]
-    [InlineData(6, 6)]
-    [InlineData(10, 6)]
+    [InlineData(1, 4)]
+    [InlineData(5, 4)]
+    [InlineData(6, 7)]
+    [InlineData(10, 7)]
     public async Task Treatments_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(int missing, int searches)
     {
         var harness = new Harness();

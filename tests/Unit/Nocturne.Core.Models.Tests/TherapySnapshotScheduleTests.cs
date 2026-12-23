@@ -99,6 +99,27 @@ public class TherapySnapshotScheduleTests
     }
 
     [Fact]
+    public void SnapshotsDifferingInOneOtherSetting_FingerprintDifferently()
+    {
+        List<ScheduleEntry> fifty = [new() { TimeAsSeconds = 0, Value = 50 }];
+        List<ScheduleEntry> ten = [new() { TimeAsSeconds = 0, Value = 10 }];
+
+        Assert.Distinct(new[]
+        {
+            new TherapySnapshot(3, 30, null, 100, 0, fifty, ten),
+            new TherapySnapshot(3, 20, null, 100, 0, fifty, ten),
+            new TherapySnapshot(3, 30, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"), 100, 0, fifty, ten),
+            new TherapySnapshot(3, 30, null, 110, 0, fifty, ten),
+            new TherapySnapshot(3, 30, null, 100, 3_600_000, fifty, ten),
+            new TherapySnapshot(3, 30, null, 100, 0, ten, ten),
+            new TherapySnapshot(3, 30, null, 100, 0, fifty, fifty),
+            new TherapySnapshot(3, 30, null, 100, 0, ten, fifty),
+            new TherapySnapshot(3, 30, null, 100, 0, null, ten),
+            new TherapySnapshot(3, 30, null, 100, 0, fifty, null),
+        }.Select(Fingerprint));
+    }
+
+    [Fact]
     public void NoCarbRatioSchedule_TheCarbRatioIsUnknown()
     {
         var snapshot = new TherapySnapshot(3, 30, null, null, 0, TimeOnly(50, 50, 50), null);

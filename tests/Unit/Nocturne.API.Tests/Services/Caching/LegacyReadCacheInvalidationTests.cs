@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.API.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -123,6 +124,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)
@@ -313,6 +315,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)
             .AddSingleton<ILegacyReadCacheInvalidation>(_written)

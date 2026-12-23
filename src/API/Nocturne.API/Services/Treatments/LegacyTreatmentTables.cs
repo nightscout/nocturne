@@ -1470,6 +1470,7 @@ internal static class LegacyTreatmentTables
         treatment.UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey);
         UploadedPumpFields.RestoreFromMetadata(treatment, metadata);
         TreatmentClientId.RestoreFromMetadata(treatment, metadata);
+        UploadedRest.RestoreFromMetadata(treatment, metadata);
     }
 
     /// <summary>The models of <see cref="All"/>.</summary>
@@ -1767,8 +1768,11 @@ internal static class LegacyTreatmentTables
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
+        UploadedRest.RestoreCarbs(treatment, carb);
         return treatment;
     }
 
@@ -1794,6 +1798,8 @@ internal static class LegacyTreatmentTables
             // `automatic` field so v1/v3 clients (LoopFollow, Trio import) can tell an SMB from a
             // user-initiated bolus.
             Automatic = bolus.Automatic,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         return treatment;
@@ -1823,6 +1829,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
+        UploadedRest.Restore(treatment, carb.AdditionalProperties);
         return treatment;
     }
 
@@ -1864,6 +1871,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, bgCheck.AdditionalProperties);
+        UploadedRest.Restore(treatment, bgCheck.AdditionalProperties);
         return treatment;
     }
 
@@ -1891,6 +1899,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, note.AdditionalProperties);
+        UploadedRest.Restore(treatment, note.AdditionalProperties);
         return treatment;
     }
 
@@ -1913,6 +1922,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, deviceEvent.AdditionalProperties);
+        UploadedRest.Restore(treatment, deviceEvent.AdditionalProperties);
         return treatment;
     }
 
@@ -1948,6 +1958,7 @@ internal static class LegacyTreatmentTables
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
         UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
+        UploadedRest.Restore(treatment, bc.AdditionalProperties);
         return treatment;
     }
 }

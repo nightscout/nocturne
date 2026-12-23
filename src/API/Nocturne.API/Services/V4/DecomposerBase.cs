@@ -723,5 +723,6 @@ public abstract class DecomposerBase
         result.UpdatedRecords.AddRange(written.Updated);
         result.UnchangedRecords.AddRange(written.Unchanged);
         result.SkippedDeleted += written.SkippedDeleted;
+        result.HeldByAnother.AddRange(written.HeldByAnother);
     }
 }

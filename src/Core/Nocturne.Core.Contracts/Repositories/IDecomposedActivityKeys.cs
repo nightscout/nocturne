@@ -15,7 +15,7 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// does not hold it. One whose row names no connector, as those stored before the row kept one, is held and
 /// is none of a source's stored ids, fingerprints or deletes.
 /// </remarks>
-public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSends
+public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The ids of <paramref name="source"/>'s live activities whose time falls in
@@ -33,12 +33,13 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync" />
-    /// <remarks>Only an activity stored as a state span is among them, and only under its whole uuid.</remarks>
+    /// <remarks>An activity stored as a state span, heart rate or step count is among them, and only under its whole uuid.</remarks>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync" />
-    /// <returns>The ids a stored span took.</returns>
+    /// <remarks>A heart rate or step count is written by its uuid as it is, so it takes the id without storing it.</remarks>
+    /// <returns>The ids a stored record took.</returns>
     Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>

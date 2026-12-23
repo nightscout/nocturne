@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
@@ -305,6 +306,36 @@ public class DecomposedActivityKeysTests : IDisposable
 
         sendable.Select(s => (s.LegacyId, s.SentFingerprint)).Should().BeEquivalentTo(
             [("heart", "heart-sent"), ("steps", "steps-sent"), ("sleep", "sleep-sent")]);
+    }
+
+    /// <summary>
+    /// A heart rate or step count uploaded with no id goes upstream under its row's uuid, so a pulled copy names it
+    /// by that. One with an id of its own is named by it alone.
+    /// </summary>
+    [Fact]
+    public async Task AHealthRowWithNoIdOfItsOwn_IsFoundByItsUuid_AndTakesItWithoutStoringIt()
+    {
+        var (sent, unsent, steps, keyed, theirs) = (Heart("x"), Heart("x"), Steps("x"), Heart("keyed"), Heart("x"));
+        foreach (var row in (HeartRateEntity[])[sent, unsent, theirs])
+            row.OriginalId = null;
+        steps.OriginalId = null;
+        sent.WriteBackSentFingerprint = "sent";
+        steps.DeletedAt = Stamp;
+        await StoreAsync(_tenant, From(sent, "uploader"), From(unsent, "uploader"), From(steps, "uploader"), From(keyed, "uploader"));
+        await StoreAsync(_otherTenant, From(theirs, "uploader"));
+        string[] ids = [sent.Id.ToString(), unsent.Id.ToString(), steps.Id.ToString(), keyed.Id.ToString(), theirs.Id.ToString(), "not-a-uuid"];
+        string[] unkeyed = [sent.Id.ToString(), unsent.Id.ToString(), steps.Id.ToString()];
+
+        var found = (await Keys(_tenant).FindUnkeyedOwnIdsAsync(ids, Connector)).ToDictionary(f => f.WireId);
+
+        found.Keys.Should().BeEquivalentTo(unkeyed);
+        found[sent.Id.ToString()].Should().Match<UnkeyedOwnId>(f => f.WriteBackMaySend && f.SentFingerprint == "sent" && f.DataSource == "uploader");
+        found[steps.Id.ToString()].Live.Should().BeFalse("a deleted one is found, so a copy held upstream does not bring it back");
+        found[unsent.Id.ToString()].WriteBackMaySend.Should().BeFalse("it keeps nothing of a send");
+
+        (await Keys(_tenant).AdoptOwnIdsAsync(ids)).Should().BeEquivalentTo(unkeyed);
+        await using var db = _db.CreateContext(_tenant);
+        (await db.HeartRates.Where(h => h.Id == sent.Id).Select(h => h.OriginalId).SingleAsync()).Should().BeNull();
     }
 
     [Fact]

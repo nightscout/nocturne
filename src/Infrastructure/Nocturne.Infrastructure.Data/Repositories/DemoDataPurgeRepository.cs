@@ -76,6 +76,7 @@ public class DemoDataPurgeRepository(
     public async Task<bool> HoldsDataAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in PurgedTables)
         {
             if (await table.HoldsDataSourceAsync(db, DataSources.DemoService, ct))
