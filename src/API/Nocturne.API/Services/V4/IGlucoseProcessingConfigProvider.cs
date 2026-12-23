@@ -9,10 +9,3 @@ public interface IGlucoseProcessingConfigProvider
     Task SetPreferredProcessingAsync(GlucoseProcessing? processing, CancellationToken ct = default);
     Task SetSourceDefaultsAsync(List<GlucoseProcessingSourceDefault> defaults, CancellationToken ct = default);
 }
-
-public class GlucoseProcessingSourceDefault
-{
-    public required string Match { get; set; }
-    public required string Field { get; set; }
-    public required GlucoseProcessing Processing { get; set; }
-}

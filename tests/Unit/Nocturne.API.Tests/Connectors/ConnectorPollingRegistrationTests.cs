@@ -213,6 +213,23 @@ public class ConnectorPollingRegistrationTests
         ScheduledConnectorNames(Configuration((key, "false"))).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("off")]
+    [InlineData("no")]
+    [InlineData("0")]
+    public void AnEnabledThatIsNoFlag_StandsDownThePollerAsFalseDoes(string text)
+    {
+        ScheduledConnectorNames(Configuration(("Connectors:Dexcom:Enabled", text)))
+            .Should().NotContain("Dexcom").And.Contain("Glooko");
+        ScheduledConnectorNames(Configuration(("Connectors:Nightscout:Enabled", text)))
+            .Should().NotContain("Nightscout").And.Contain("Glooko");
+        ScheduledConnectorNames(Configuration(("Connectors:Settings:Enabled", text))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AnEnabledVariableThatIsNoFlag_LeavesThePollerScheduled() =>
+        ScheduledConnectorNames(Configuration(("CONNECT_DEXCOM_ENABLED", "yes"))).Should().Contain("Dexcom");
+
     /// <summary>
     /// The connector service has to come out of the sync's own scope: the scoped
     /// <c>NocturneDbContext</c> it publishes through is pinned to that scope's tenant, so a service

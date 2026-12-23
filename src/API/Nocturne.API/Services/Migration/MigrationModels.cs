@@ -353,6 +353,11 @@ public enum MigrationFailureCause
     /// </summary>
     PartialAccess,
 
+    /// <summary>
+    /// Whoever started the run is no longer a member, so it may adopt no access token in their name.
+    /// </summary>
+    StarterRemoved,
+
     /// <summary>A run stored a failure before it kept a cause.</summary>
     Unknown,
 }
