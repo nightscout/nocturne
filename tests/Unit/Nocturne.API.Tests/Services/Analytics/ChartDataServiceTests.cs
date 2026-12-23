@@ -1518,9 +1518,7 @@ public class ChartDataServiceTests
             var series = await Service(repository.Object, TimeProvider.System).GetBasalSeriesAsync(Start, End);
 
             requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
-            series.Should().ContainSingle();
-            series[0].Timestamp.Should().Be(Start);
-            series[0].Rate.Should().BeApproximately(0.4, 0.001);
+            series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, 0.4), (Start + 10 * Minute, null));
         }
 
         [Fact]
@@ -1647,7 +1645,7 @@ public class ChartDataServiceTests
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(0);
-            response.Points.Should().BeEmpty();
+            response.Points.Should().OnlyContain(p => p.Rate == null);
         }
 
         [Fact]

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
@@ -32,11 +33,21 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Every stored food entry of <paramref name="source"/> that is not deleted: its external entry id, and
-    /// its meal name, empty when it has none. A read that fails throws, so a caller never takes the failure
-    /// for a source with no stored entries.
+    /// Every stored food entry of <paramref name="source"/> that is not deleted, by its external entry id. A
+    /// read that fails throws, so a caller never takes the failure for a source with no stored entries.
     /// </summary>
-    Task<IReadOnlyDictionary<string, string>> GetStoredFoodMealNamesAsync(
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The external entry ids of the food entries <see cref="ReconcileConnectorFoodEntriesAsync"/> would
+    /// withdraw, or <c>null</c> if they could not be read.
+    /// </summary>
+    Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
+        IEnumerable<string> presentExternalEntryIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
         string source,
         CancellationToken cancellationToken = default);
 

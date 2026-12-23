@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -76,6 +77,26 @@ public sealed class ConnectorFoodEntryStoredMealNameTests : IDisposable
         (row.ConsumedAt, row.MealName).Should().Be((Stored, "Dinner"));
     }
 
+    [Theory]
+    [InlineData(ConnectorFoodEntryStatus.Pending, true)]
+    [InlineData(ConnectorFoodEntryStatus.Matched, false)]
+    public async Task AReCorrection_ReportsAPendingEntryItMovedAsCorrectedAndNeverAsOneToMatch(
+        ConnectorFoodEntryStatus status, bool reported)
+    {
+        await _repository.UpsertAsync([Import(Stored, "Dinner"), Import(Stored, "Dinner", id: "unmoved")]);
+        await SetStatusAsync("entry-1", status);
+        var id = (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "entry-1")).Id;
+        ConnectorFoodEntryImport[] imports = [Import(Corrected, "Dinner"), Import(Stored, "Dinner", id: "unmoved")];
+        foreach (var import in imports)
+            import.IsRecorrection = true;
+
+        var upsert = await _repository.UpsertAsync(imports);
+
+        upsert.EntriesToMatch.Should().BeEmpty();
+        upsert.Recorrected.Should().Equal(reported ? [id] : []);
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.Id == id)).ConsumedAt.Should().Be(Corrected);
+    }
+
     [Fact]
     public async Task AStoredNameOnANewEntry_IsNotWrittenAsItsName()
     {
@@ -85,12 +106,12 @@ public sealed class ConnectorFoodEntryStoredMealNameTests : IDisposable
     }
 
     [Fact]
-    public async Task StoredMealNames_AreThoseOfEveryEntryOfTheSourceThatIsNotDeleted()
+    public async Task StoredEntries_AreTheNameAndTimeOfEveryEntryOfTheSourceThatIsNotDeleted()
     {
         await _repository.UpsertAsync(
         [
             Import(Stored, "Dinner", id: "pending"),
-            Import(Stored, "Lunch", id: "matched"),
+            Import(Corrected, "Lunch", id: "matched"),
             Import(Stored, "Snack", id: "dismissed"),
             Import(Stored, null, id: "unnamed"),
             Import(Stored, "Lunch", id: "deleted"),
@@ -100,14 +121,14 @@ public sealed class ConnectorFoodEntryStoredMealNameTests : IDisposable
         await SetStatusAsync("dismissed", ConnectorFoodEntryStatus.Standalone);
         await SetStatusAsync("deleted", ConnectorFoodEntryStatus.Deleted);
 
-        var names = await _repository.GetStoredMealNamesAsync(Source);
+        var entries = await _repository.GetStoredEntriesAsync(Source);
 
-        names.Should().BeEquivalentTo(new Dictionary<string, string>
+        entries.Should().BeEquivalentTo(new Dictionary<string, StoredFoodEntry>
         {
-            ["pending"] = "Dinner",
-            ["matched"] = "Lunch",
-            ["dismissed"] = "Snack",
-            ["unnamed"] = "",
+            ["pending"] = new("Dinner", Stored),
+            ["matched"] = new("Lunch", Corrected),
+            ["dismissed"] = new("Snack", Stored),
+            ["unnamed"] = new("", Stored),
         });
     }
 

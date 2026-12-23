@@ -115,7 +115,7 @@ describe("DataMaintenanceCard", () => {
     await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Remove demo data");
+    expect(document.body.textContent).not.toContain("Delete demo data");
   });
 
   it("offers both tools to an owner holding the wildcard scope", async () => {
@@ -123,7 +123,7 @@ describe("DataMaintenanceCard", () => {
     await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
-    expect(document.body.textContent).toContain("Remove demo data");
+    expect(document.body.textContent).toContain("Delete demo data");
   });
 
   it("offers only demo data deletion to a member holding tenant.settings", async () => {
@@ -136,7 +136,7 @@ describe("DataMaintenanceCard", () => {
     await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
-    expect(document.body.textContent).toContain("Remove demo data");
+    expect(document.body.textContent).toContain("Delete demo data");
   });
 
   it("offers no demo data deletion when the tenant holds no demo data", async () => {
@@ -145,7 +145,7 @@ describe("DataMaintenanceCard", () => {
     await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
-    expect(document.body.textContent).not.toContain("Remove demo data");
+    expect(document.body.textContent).not.toContain("Delete demo data");
   });
 
   it("shows no card to a tenant administrator when there is no demo data", async () => {

@@ -269,7 +269,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     asks for that window. Defaults to one per window.
 /// </param>
 /// <param name="failingPaths">
-///     Endpoint paths that answer 500 however often they are asked, standing in for a Glooko
+///     Endpoint paths that answer <paramref name="failingStatus"/> however often they are asked, standing in for a Glooko
 ///     endpoint that is down while the rest of the account still serves.
 /// </param>
 /// <param name="forbiddenPaths">
@@ -280,6 +280,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     Endpoint paths that answer 200 with a well-formed envelope whose every record array is a bare
 ///     number, so the response arrives and only the record mapping fails.
 /// </param>
+/// <param name="failingStatus">What <paramref name="failingPaths"/> answer.</param>
 /// <param name="recoversAfterForbidden">
 ///     Whether every broken path starts serving normally once a 403 has been issued — the account
 ///     state a re-authentication repairs, and what tells a retried pass apart from the first.
@@ -304,6 +305,10 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 /// <param name="v3BolusAmounts">
 ///     The amounts in the <c>data</c> of each V3 bolus, as JSON properties. Its <c>y</c> is always 2.5.
 /// </param>
+/// <param name="v3PenAmounts">
+///     The amounts of one pen basal and one pen bolus per window on the V3 graph, as JSON properties. Null sends no
+///     pen doses.
+/// </param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
@@ -311,6 +316,7 @@ internal sealed class GlookoEndpointHandler(
     IReadOnlyCollection<string>? forbiddenPaths = null,
     IReadOnlyCollection<string>? malformedPaths = null,
     bool recoversAfterForbidden = false,
+    HttpStatusCode failingStatus = HttpStatusCode.InternalServerError,
     bool withHistoryMeals = false,
     ExpiredSessionAnswer? expiredFirstSession = null,
     bool withBolusAndGlucose = false,
@@ -318,7 +324,8 @@ internal sealed class GlookoEndpointHandler(
     bool withoutLgsPlgs = false,
     string foodCarbs = "30.0",
     string v2BolusInsulin = "2.5",
-    string v3BolusAmounts = "\"deliveredUnits\":2.5") : HttpMessageHandler
+    string v3BolusAmounts = "\"deliveredUnits\":2.5",
+    string? v3PenAmounts = null) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -401,7 +408,7 @@ internal sealed class GlookoEndpointHandler(
         }
 
         if (!healed && failingPaths?.Any(failing => Matches(path, failing)) == true)
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            return Task.FromResult(new HttpResponseMessage(failingStatus));
 
         if (!healed && malformedPaths?.Any(malformed => Matches(path, malformed)) == true)
             return Json(MalformedPayload);
@@ -420,7 +427,7 @@ internal sealed class GlookoEndpointHandler(
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -488,7 +495,7 @@ internal sealed class GlookoEndpointHandler(
     /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(
-        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts)
+        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
@@ -497,6 +504,10 @@ internal sealed class GlookoEndpointHandler(
             "\"scheduledBasal\":[]", "\"temporaryBasal\":[]");
         if (!withoutLgsPlgs)
             series += ",\"lgsPlgs\":[]";
+
+        if (v3PenAmounts is not null)
+            series += "," + string.Join(",", new[] { "gkInsulinBasal", "gkInsulinBolus" }.Select(name =>
+                Property(name, window, at => $"{{\"x\":{Unix(at)},\"name\":\"Admelog\",{v3PenAmounts}}}")));
 
         if (withBolusAndGlucose)
             series += "," + string.Join(",",

@@ -8,6 +8,7 @@ using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -90,8 +91,10 @@ public class MyLifeConnectorService(
                 || string.IsNullOrWhiteSpace(session.AuthToken)
                 || string.IsNullOrWhiteSpace(session.PatientId))
             {
-                result.Success = false;
-                result.Errors.Add("MyLife authentication failed; see connector logs for the failing step");
+                RecordFetchFailure(
+                    result,
+                    "MyLife authentication failed; see connector logs for the failing step",
+                    ConnectorSyncReason.SignInUnavailable);
                 _logger.LogWarning(
                     "[{ConnectorSource}] Sync failed: MyLife authentication unsuccessful",
                     ConnectorSource);

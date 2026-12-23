@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import LateHydration from "#lib/components/shared/LateHydration.svelte";
@@ -88,6 +89,7 @@
             </div>
           {/if}
         </div>
+        <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} class="mt-1" />
         <ReliabilityBadge
           compact
           reliability={view?.reliability}

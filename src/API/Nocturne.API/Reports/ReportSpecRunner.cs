@@ -847,6 +847,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             series.Add(new GridSeries(
                 ReportGrid.Values([.. dataset.SeriesRows(output.Rows, source.Series ?? 1)], axis.Name, sourceField, sourceKind.Value, step, fromMs, toMs, zone),
                 sourceField.Step && sourceField.Aggregate == ReportAggregate.Last,
+                sourceField.NullEnds,
                 sourceField.Aggregate == ReportAggregate.Sum ? (zeroFrom, window.To) : null));
             infos.Add(new ReportSourceInfo(sourceField, sourceKind.Value, sourceField.Label));
         }

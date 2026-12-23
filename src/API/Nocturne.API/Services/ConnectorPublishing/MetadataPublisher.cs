@@ -202,10 +202,30 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, string>> GetStoredFoodMealNamesAsync(
+    public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
         string source,
         CancellationToken cancellationToken = default)
-        => _connectorFoodEntryService.GetStoredMealNamesAsync(source, cancellationToken);
+        => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
+        IEnumerable<string> presentExternalEntryIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _connectorFoodEntryService.FindMissingAsync(
+                source, from, to, presentExternalEntryIds, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare connector food entries with {Source}", source);
+            return null;
+        }
+    }
 
     public async Task<int?> ReconcileConnectorFoodEntriesAsync(
         IEnumerable<string> presentExternalEntryIds,

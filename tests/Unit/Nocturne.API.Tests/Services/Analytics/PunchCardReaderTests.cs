@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -53,6 +54,7 @@ public class PunchCardReaderTests
                 MockStateSpans.Empty().Object,
                 schedule.Object,
                 _statistics,
+                new CategoryReadContext(),
                 TimeProvider.System),
             _statistics,
             TimeProvider.System);

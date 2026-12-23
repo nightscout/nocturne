@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
   import { dataTypeCount } from "#lib/utils/data-type-labels.svelte.js";
   import type { ConnectorDataSummary } from "@nocturne/api-client";
   import { deleteConfiguration } from "#lib/api/generated/configurations.generated.remote.js";
@@ -13,14 +12,13 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
-  import { DangerZoneDialog } from "#lib/components/ui/danger-zone-dialog/index.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
+  import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import { toast } from "svelte-sonner";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
-  import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import Database from "@lucide/svelte/icons/database";
   import Trash2 from "@lucide/svelte/icons/trash-2";
 
@@ -52,59 +50,27 @@
   );
 
   let showDeleteConfigDialog = $state(false);
-  let deleteConfigResult = $state<{
-    success: boolean;
-    error?: string;
-  } | null>(null);
+  let isDeletingConfig = $state(false);
+  let deleteConfigError = $state<string | null>(null);
 
   let showDeleteDataDialog = $state(false);
-  let allowReimport = $state(false);
-  let deleteDataResult = $state<{
-    success?: boolean;
-    deletedCounts?: { [key: string]: number };
-    totalDeleted?: number;
-    dataSource?: string;
-    error?: string;
-  } | null>(null);
+
+  const recordCounts = $derived(
+    Object.entries(dataSummary?.recordCounts ?? {}).filter(([, count]) => count > 0)
+  );
 
   async function handleDeleteConfiguration() {
+    isDeletingConfig = true;
+    deleteConfigError = null;
     try {
       await deleteConfiguration(connectorId);
-      deleteConfigResult = {
-        success: true,
-      };
-
-      if (onConfigDeleted) {
-        setTimeout(() => {
-          onConfigDeleted!();
-        }, 1500);
-      }
+      showDeleteConfigDialog = false;
+      toast.success(`Deleted the configuration of ${displayName}`);
+      onConfigDeleted?.();
     } catch (e) {
-      deleteConfigResult = {
-        success: false,
-        error: describeSubmitError(e, "Failed to delete configuration"),
-      };
-    }
-  }
-
-  async function handleDeleteData() {
-    try {
-      const result = await deleteConnectorData({ id: connectorId, allowReimport });
-      deleteDataResult = result;
-
-      if (result.success && onDataDeleted) {
-        onDataDeleted();
-      }
-    } catch (e) {
-      deleteDataResult = {
-        success: false,
-        error: describeSubmitError(e, "Failed to delete data", {
-          sync_running:
-            "A sync is in progress for this connector. Wait until it is complete, then try again.",
-          import_running:
-            "An import is in progress for this connector. Wait until it is complete, then try again.",
-        }),
-      };
+      deleteConfigError = describeSubmitError(e, "Failed to delete configuration");
+    } finally {
+      isDeletingConfig = false;
     }
   }
 </script>
@@ -131,7 +97,7 @@
             class="shrink-0"
             variant="destructive"
             onclick={() => {
-              deleteConfigResult = null;
+              deleteConfigError = null;
               showDeleteConfigDialog = true;
             }}
           >
@@ -177,11 +143,7 @@
             variant="destructive"
             disabled={!hasData || !canManage}
             aria-describedby={canManage ? undefined : "connector-delete-data-reason"}
-            onclick={() => {
-              deleteDataResult = null;
-              allowReimport = false;
-              showDeleteDataDialog = true;
-            }}
+            onclick={() => (showDeleteDataDialog = true)}
           >
             <Trash2 class="mr-2 h-4 w-4" />
             Delete data
@@ -191,112 +153,49 @@
     </CardContent>
   </Card>
 
-  <!-- Delete Configuration Dialog -->
-  <DangerZoneDialog
+  <ConfirmDialog
     bind:open={showDeleteConfigDialog}
     title="Delete {displayName} configuration"
-    description="You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
-    confirmationPhrase="DELETE CONFIGURATION"
-    confirmButtonText="Delete configuration"
+    confirmLabel="Delete configuration"
+    destructive
+    busy={isDeletingConfig}
     onConfirm={handleDeleteConfiguration}
   >
-    {#snippet result()}
-      {#if deleteConfigResult}
-        {#if deleteConfigResult.success}
-          <div class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4">
-            <div class="flex items-center gap-2 text-success">
-              <CheckCircle class="h-5 w-5" />
-              <span class="font-medium">Configuration deleted successfully</span>
-            </div>
-            <p class="text-sm text-success mt-1">Redirecting...</p>
-          </div>
-        {:else}
-          <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4">
-            <div class="flex items-center gap-2 text-destructive">
-              <AlertCircle class="h-5 w-5" />
-              <span class="font-medium">Failed to delete configuration</span>
-            </div>
-            <p class="text-sm text-destructive mt-1">
-              {deleteConfigResult.error}
-            </p>
-          </div>
-        {/if}
-      {/if}
+    {#snippet description()}
+      Nocturne permanently deletes all configuration and credentials for this connector. The
+      connector stops syncing data. You cannot undo this action.
     {/snippet}
-  </DangerZoneDialog>
 
-  <!-- Delete Data Dialog -->
-  <DangerZoneDialog
+    {#if deleteConfigError}
+      <p role="alert" class="text-sm text-destructive">{deleteConfigError}</p>
+    {/if}
+  </ConfirmDialog>
+
+  <DeleteRecordsConfirmDialog
     bind:open={showDeleteDataDialog}
-    title="Delete {displayName} data"
-    description="You are about to permanently delete all data synchronized by this connector."
-    confirmationPhrase="DELETE DATA"
-    confirmButtonText={allowReimport ? "Delete and allow re-import" : "Delete all data"}
-    onConfirm={handleDeleteData}
+    name={displayName}
+    {recordCounts}
+    refusals={{
+      sync_running:
+        "A sync is in progress for this connector. Wait until it is complete, then try again.",
+      import_running:
+        "An import is in progress for this connector. Wait until it is complete, then try again.",
+    }}
+    onDelete={(allowReimport) => deleteConnectorData({ id: connectorId, allowReimport })}
+    onDeleted={() => onDataDeleted?.()}
   >
-    {#snippet content()}
-      <label class="mt-4 flex items-start gap-3 rounded-lg border p-4 cursor-pointer">
-        <Checkbox
-          id="connector-allow-reimport"
-          class="mt-0.5"
-          bind:checked={allowReimport}
-          disabled={deleteDataResult !== null}
-        />
-        <span class="space-y-1">
-          <span class="block text-sm font-medium">Allow re-import</span>
-          <span class="block text-sm text-muted-foreground">
-            {#if allowReimport}
-              The connector stays enabled and imports this data again on its next sync, along with
-              any of its records deleted earlier.
-            {:else}
-              The connector is disabled, and deleted records are never imported again, even if
-              {displayName} still has them.
-            {/if}
-          </span>
-        </span>
-      </label>
-      {#if dataSummary && (dataSummary.total ?? 0) > 0}
-        <div class="mt-4 rounded-lg border bg-muted/50 p-4">
-          <p class="text-sm font-medium mb-2">Data to be deleted:</p>
-          <ul class="text-sm text-muted-foreground space-y-1">
-            {#each Object.entries(dataSummary.recordCounts ?? {}) as [key, count] (key)}
-              <li>{dataTypeCount(key, count)}</li>
-            {/each}
-          </ul>
-          <p class="text-sm font-medium mt-2">Total: {formatNumber(dataSummary.total)} records</p>
-        </div>
+    {#snippet description()}
+      Nocturne deletes all the records that this connector imported from
+      <strong>{displayName}</strong>. You cannot undo this action.
+    {/snippet}
+    {#snippet reimportNote(allowReimport)}
+      {#if allowReimport}
+        The connector stays enabled and imports this data again on its next sync, along with any of
+        its records deleted earlier.
+      {:else}
+        The connector is disabled, and deleted records are never imported again, even if
+        {displayName} still has them.
       {/if}
     {/snippet}
-
-    {#snippet result()}
-      {#if deleteDataResult}
-        {#if deleteDataResult.success}
-          <div class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4">
-            <div class="flex items-center gap-2 text-success">
-              <CheckCircle class="h-5 w-5" />
-              <span class="font-medium">Data deleted successfully</span>
-            </div>
-            <ul class="text-sm text-success mt-2 space-y-1">
-              {#each Object.entries(deleteDataResult.deletedCounts ?? {}) as [key, count] (key)}
-                <li>{dataTypeCount(key, count)}</li>
-              {/each}
-            </ul>
-            <p class="text-sm font-medium text-success mt-2">
-              Total: {formatNumber(deleteDataResult.totalDeleted)} records deleted
-            </p>
-          </div>
-        {:else}
-          <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4">
-            <div class="flex items-center gap-2 text-destructive">
-              <AlertCircle class="h-5 w-5" />
-              <span class="font-medium">Failed to delete data</span>
-            </div>
-            <p class="text-sm text-destructive mt-1">
-              {deleteDataResult.error}
-            </p>
-          </div>
-        {/if}
-      {/if}
-    {/snippet}
-  </DangerZoneDialog>
+  </DeleteRecordsConfirmDialog>
 {/if}
