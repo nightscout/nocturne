@@ -73,7 +73,8 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver,
             new ActiveProfileResolver(_resolver, _repository, stores), _therapy.Object, basal.Object,
-            carbRatio.Object, sensitivity.Object, targets.Object, audit, _time);
+            carbRatio.Object, sensitivity.Object, targets.Object,
+            new ProfileOrigins(new TestNocturneDbContextFactory(_context), _time), audit, _time);
     }
 
     public void Dispose()

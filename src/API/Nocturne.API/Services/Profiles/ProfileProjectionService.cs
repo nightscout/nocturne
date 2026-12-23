@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -776,6 +777,7 @@ public class ProfileProjectionService : IProfileProjectionService
                 srvModified = Math.Max(srvModified, modified);
         }
 
+        var uploader = UploaderOf(head, joined);
         var id = TherapySettings.DocumentIdOf(head);
         var defaultProfile = ServedDefaultProfile(id, rows, store, timeline);
 
@@ -791,27 +793,40 @@ public class ProfileProjectionService : IProfileProjectionService
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
-            LoopSettings = head.LoopSettings,
-            IsAPNSProduction = head.IsAPNSProduction,
+            LoopSettings = uploader.LoopSettings,
+            IsAPNSProduction = uploader.IsAPNSProduction,
             App = head.App,
             UtcOffset = head.UtcOffset,
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
-        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        ProfileUploaderFields.Restore(profile, uploader.AdditionalProperties);
+        if (!ReferenceEquals(uploader, head))
+            (profile.Date, profile.NsClientId) = (null, null);
 
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(head.AdditionalProperties) is not { } uploadedAt
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
                 || registration.ModifiedAt.ToMills() >= uploadedAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
         profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
         return profile;
     }
+
+    /// <summary>
+    /// The row a document's uploader fields (the Loop settings and what a caregiver app sends remote commands
+    /// with) are served from: its own, or, for a profile entered by hand, the newest row that an app uploaded
+    /// among the <paramref name="joined"/> stores. A caregiver app reads them off the newest document only, so a
+    /// hand-entered profile saved after an upload would otherwise end its remote control until the next upload.
+    /// </summary>
+    private static TherapySettings UploaderOf(TherapySettings head, IReadOnlyList<TherapySettings> joined) =>
+        head.DataSource == DataSources.ManualEntry
+            ? joined.Where(j => j.LegacyId is not null).MaxBy(j => j.Timestamp) ?? head
+            : head;
 
     /// <summary>
     /// The <c>defaultProfile</c> a document is served with: the one it was stored with when that names

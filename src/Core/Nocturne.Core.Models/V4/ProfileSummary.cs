@@ -13,6 +13,11 @@ public class ProfileSummary
     public string? DefaultProfileName { get; set; }
 
     /// <summary>
+    /// Where each stored profile comes from and whether its values can be changed here, one per profile name
+    /// </summary>
+    public IEnumerable<ProfileOrigin> Origins { get; set; } = [];
+
+    /// <summary>
     /// All therapy settings across all profile names
     /// </summary>
     public IEnumerable<TherapySettings> TherapySettings { get; set; } = [];

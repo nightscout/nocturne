@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -54,6 +55,7 @@ public sealed class NativeProfileSwitches
     private readonly ICarbRatioScheduleRepository _carbRatio;
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targets;
+    private readonly ProfileOrigins _origins;
     private readonly IAuditContext _audit;
     private readonly TimeProvider _time;
 
@@ -67,6 +69,7 @@ public sealed class NativeProfileSwitches
         ICarbRatioScheduleRepository carbRatio,
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targets,
+        ProfileOrigins origins,
         IAuditContext audit,
         TimeProvider time)
     {
@@ -79,6 +82,7 @@ public sealed class NativeProfileSwitches
         _carbRatio = carbRatio;
         _sensitivity = sensitivity;
         _targets = targets;
+        _origins = origins;
         _audit = audit;
         _time = time;
     }
@@ -175,7 +179,7 @@ public sealed class NativeProfileSwitches
         return new ProfileInUse
         {
             Name = name,
-            IsExternallyManaged = settings?.IsExternallyManaged ?? false,
+            Source = (await _origins.OfAsync(name, ct)).Source,
             DataSource = settings?.DataSource,
             EnteredBy = settings?.EnteredBy,
         };
