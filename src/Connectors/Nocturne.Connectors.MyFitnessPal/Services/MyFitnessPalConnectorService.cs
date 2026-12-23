@@ -171,7 +171,15 @@ public class MyFitnessPalConnectorService
                 await SetResumeStampAsync(MyFitnessPalConstants.FullWalkStamp, Clock.GetUtcNow().UtcDateTime, cancellationToken);
         }
 
-        if (stored is not null && read.CutShort && result.Success && !StoredInWindow().All(read.Ids.Contains))
+        if (!read.CutShort || !result.Success)
+            return result;
+
+        if (stored is null)
+        {
+            if (!read.WindowCovered)
+                RecordNamedFailure(result, ConnectorSyncReason.SyncCutShort, "The diary read stopped before it covered the requested range");
+        }
+        else if (!StoredInWindow().All(read.Ids.Contains))
         {
             result.UnreadBefore = read.OldestChange;
             RecordNamedFailure(result, ConnectorSyncReason.ReimportCutShort, "The re-import did not reach every stored entry");
@@ -301,6 +309,7 @@ public class MyFitnessPalConnectorService
         DateTimeOffset? oldestChange = null;
         string? before = null;
         var preWindowPages = 0;
+        var windowCovered = false;
 
         for (var page = 0; page < MyFitnessPalConstants.MaxPagesPerSync; page++)
         {
@@ -344,7 +353,18 @@ public class MyFitnessPalConnectorService
 
             // Running out of pages is the one outcome that proves the read saw the whole diary.
             if (connection.FoodDiaryEntryPaging?.HasPreviousPage != true)
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: true);
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: true, windowCovered);
+
+            // Pages run newest first, but their order tracks modification rather than diary date,
+            // so a block of recently edited old entries can sit ahead of the window. Read a few
+            // pages past the first that falls entirely before the window rather than stopping at
+            // it. A page with no dated entries (all deletions) is no evidence either way, so it
+            // neither ends the walk nor resets the count.
+            if (newestOnPage is { } newest)
+            {
+                preWindowPages = clock.EndsBefore(newest, from) ? preWindowPages + 1 : 0;
+                windowCovered |= preWindowPages >= MyFitnessPalConstants.PreWindowPageLookahead;
+            }
 
             // More pages exist but no cursor leads to them: a truncated or malformed response, not
             // the end of the diary.
@@ -353,34 +373,23 @@ public class MyFitnessPalConnectorService
                 _logger.LogWarning(
                     "[{ConnectorSource}] Diary paging claimed a previous page but supplied no cursor",
                     ConnectorSource);
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, CutShort: true, oldestChange);
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, CutShort: true, oldestChange);
             }
 
             // On a full walk nothing short of the end of the diary will do, so the lookahead that
-            // normally cuts the read short is set aside.
-            if (walkToEnd)
-                continue;
-
-            // Pages run newest first, but their order tracks modification rather than diary date,
-            // so a block of recently edited old entries can sit ahead of the window. Read a few
-            // pages past the first that falls entirely before the window rather than stopping at
-            // it. A page with no dated entries — an all-deletions page — is evidence either way,
-            // so it neither ends the walk nor resets the count.
-            if (newestOnPage == null)
-                continue;
-
-            preWindowPages = clock.EndsBefore(newestOnPage.Value, from) ? preWindowPages + 1 : 0;
-            if (preWindowPages >= MyFitnessPalConstants.PreWindowPageLookahead)
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false);
+            // normally ends the read is set aside.
+            if (windowCovered && !walkToEnd)
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered);
         }
 
         _logger.LogWarning(
-            "[{ConnectorSource}] Stopped after {MaxPages} pages without reaching {WindowStart:yyyy-MM-dd}",
+            "[{ConnectorSource}] Stopped after {MaxPages} pages without reaching the end of the diary; window from {WindowStart:yyyy-MM-dd} covered: {WindowCovered}",
             ConnectorSource,
             MyFitnessPalConstants.MaxPagesPerSync,
-            from);
+            from,
+            windowCovered);
 
-        return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, CutShort: true, oldestChange);
+        return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, CutShort: true, oldestChange);
     }
 
     /// <summary>
@@ -399,7 +408,11 @@ public class MyFitnessPalConnectorService
     /// but reading further would not change that, so it counts as reached.
     /// </param>
     /// <param name="WalkedEntireDiary">Whether the walk ran out of pages.</param>
-    /// <param name="CutShort">Whether the walk ended before the window it was asked for was covered.</param>
+    /// <param name="WindowCovered">
+    /// Whether the walk read the lookahead past the window, where one with no full walk due stops. A walk that
+    /// ran out of pages covers any window without it.
+    /// </param>
+    /// <param name="CutShort">Whether the walk stopped at the page limit or at a missing cursor.</param>
     /// <param name="OldestChange">
     /// When the entry changed longest ago of those read was last changed, a deleted one included, for a
     /// walk that was cut short. Pages run newest change first, so what it did not read was last changed
@@ -410,6 +423,7 @@ public class MyFitnessPalConnectorService
         HashSet<string> Undated,
         HashSet<string> Ids,
         bool WalkedEntireDiary,
+        bool WindowCovered,
         bool CutShort = false,
         DateTimeOffset? OldestChange = null)
     {
