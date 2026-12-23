@@ -452,13 +452,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private static DateTime? EntryTime(Entry entry) =>
         entry.Mills > 0 ? entry.Mills.ToUtcDateTime() : null;
 
-    private static DateTime? OldestEntryTime(Entry[] page)
-    {
-        var oldestMs = page.Min(e => e.Mills);
-        return oldestMs > 0
-            ? oldestMs.ToUtcDateTime()
-            : null;
-    }
+    private static DateTime? OldestEntryTime(Entry[] page) => page.Select(EntryTime).Min();
 
     private static DateTimeOffset? ParseCreatedAt(string? createdAt) =>
         UploaderTimestamp.TryParse(createdAt, out var parsed) ? parsed : null;

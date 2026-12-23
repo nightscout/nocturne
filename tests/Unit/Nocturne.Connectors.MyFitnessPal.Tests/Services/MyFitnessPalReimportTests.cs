@@ -236,8 +236,8 @@ public class MyFitnessPalReimportTests
     public async Task A_diary_page_with_an_unreadable_entry_fails_the_run_and_withdraws_nothing(string edges)
     {
         Stored("stored");
-        var source = MyFitnessPalDiary.Of().On("/graphql", _ => FakeHttpHandler.Json(
-            $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":{{{edges}}},"pageInfo":{"hasPreviousPage":false} } } } }"""));
+        var source = MyFitnessPalDiary.Answering(
+            $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":{{{edges}}},"pageInfo":{"hasPreviousPage":false} } } } }""");
 
         var result = await ScheduledAsync(source);
 

@@ -14,26 +14,26 @@ public class MyFitnessPalMealAttributorTests
 {
     private static MfpFoodDiaryEntryNode Item(
         string id, decimal calories, decimal protein, decimal carbs = 0, string? foodId = null) => new()
-    {
-        Id = id,
-        Date = "2025-05-23",
-        ConsumedNutrientSet =
+        {
+            Id = id,
+            Date = "2025-05-23",
+            ConsumedNutrientSet =
             new MfpNutrientSet { Calories = calories, Protein = protein, Carbs = carbs },
-        Food = new MfpFood { Id = foodId ?? id, Description = id },
-    };
+            Food = new MfpFood { Id = foodId ?? id, Description = id },
+        };
 
     private static MfpDiaryItem Meal(
         string name, decimal calories, decimal protein, string unit = "calories") => new()
-    {
-        Type = "diary_meal",
-        Date = "2025-05-23",
-        DiaryMeal = name,
-        NutritionalContents = new MfpDiaryNutrition
         {
-            Energy = new MfpDiaryEnergy { Unit = unit, Value = calories },
-            Protein = protein,
-        },
-    };
+            Type = "diary_meal",
+            Date = "2025-05-23",
+            DiaryMeal = name,
+            NutritionalContents = new MfpDiaryNutrition
+            {
+                Energy = new MfpDiaryEnergy { Unit = unit, Value = calories },
+                Protein = protein,
+            },
+        };
 
     [Fact]
     public void Attribute_RecoversTheMealOfEveryEntry()

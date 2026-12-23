@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -81,7 +82,13 @@ public static class BackwardTimePager
     ///     whole second. A page whose oldest record is newer than anything its bound admits sorts
     ///     differently in the source than it parses here, so the crawl warns and stops there
     ///     rather than step through it.
+    ///     <para>
+    ///     A full page on which no record has a usable time gives no bound to step to, and is widened in the
+    ///     same way. When it cannot widen further, or the higher count brings no more records, the crawl fails:
+    ///     to end there would report the older records as read.
+    ///     </para>
     /// </summary>
+    /// <exception cref="SourceFetchException">A full page held no usable time at the widest count.</exception>
     /// <param name="from">Optional inclusive lower bound, below which the crawl ends.</param>
     /// <param name="to">Optional inclusive upper bound of the first page.</param>
     /// <param name="pageSize">The count every page is first asked for.</param>
@@ -108,6 +115,7 @@ public static class BackwardTimePager
     {
         var currentTo = to;
         var count = pageSize;
+        var servedUndated = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         while (true)
@@ -125,7 +133,19 @@ public static class BackwardTimePager
 
             var oldestDate = oldestOf(page);
             if (!oldestDate.HasValue)
-                yield break;
+            {
+                if (served < count && served > servedUndated)
+                    yield break;
+
+                if (served < count || count >= widestPageSize)
+                    throw new SourceFetchException(
+                        $"None of the {served} {collection} records the source gave has a readable time, so the older ones cannot be read",
+                        ConnectorSyncReason.AnswerUnreadable);
+
+                servedUndated = served;
+                count = Math.Min(count * 2, widestPageSize);
+                continue;
+            }
 
             if (currentTo is { } bound && oldestDate.Value > admittedThrough(bound))
             {
