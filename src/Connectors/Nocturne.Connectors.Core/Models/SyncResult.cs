@@ -36,11 +36,16 @@ public class SyncResult
     /// tells when it is let go. Unset when a run in this process refused it.
     /// </summary>
     public bool LedgerHeld { get; set; }
+
+    /// <summary>
+    /// How many records of each type the run checked were saved, the unchanged ones it saved again included. A
+    /// batch whose save failed counts as 0, and a type the run did not check has no key.
+    /// </summary>
     public Dictionary<SyncDataType, int> ItemsSynced { get; init; } = new();
 
     /// <summary>
     /// Records the run fetched but did not write because the user had deleted them. Kept apart from
-    /// <see cref="ItemsSynced"/>, which counts what reached the publisher rather than what it wrote.
+    /// <see cref="ItemsSynced"/>, which counts them too when the rest of their batch was saved.
     /// </summary>
     public int ItemsSkipped { get; set; }
 

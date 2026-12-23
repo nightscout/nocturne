@@ -236,7 +236,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     p => PublishInBatchesAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
-                RecordPublishOutcome(result, SyncDataType.Glucose, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.Glucose, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -270,7 +270,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     outcome = outcome.Plus(await RecheckClosedSpansAsync(recent, config, cancellationToken));
 
                 foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
-                    RecordPublishOutcome(result, treatmentType, outcome.Count, outcome.Success);
+                    RecordPublishOutcome(result, treatmentType, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -318,7 +318,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     p => PublishByRouteAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
-                RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -355,7 +355,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     p => PublishByRouteAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
-                RecordPublishOutcome(result, SyncDataType.Activity, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.Activity, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -883,13 +883,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     {
         private readonly HashSet<T> _held = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>How many of <see cref="Held"/> are on a page the crawl counts, which a refused one is not.</summary>
+        private int _heldOnTakenPages;
+
         /// <summary>
         ///     The records held back, as the crawl read them. A publish rewrites a record's id, which
         ///     <see cref="RecentRecords{T}.TakesFromCrawl"/> reads, so it is not asked again.
         /// </summary>
         public IReadOnlySet<T> Held => _held;
 
-        public Task<bool> PublishAsync(T[] page)
+        public async Task<bool> PublishAsync(T[] page)
         {
             var crawled = new List<T>(page.Length);
             foreach (var record in page)
@@ -900,11 +903,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     crawled.Add(record);
             }
 
-            return crawled.Count > 0 ? publishAsync([.. crawled]) : Task.FromResult(true);
+            if (crawled.Count > 0 && !await publishAsync([.. crawled]))
+                return false;
+
+            _heldOnTakenPages += page.Length - crawled.Count;
+            return true;
         }
 
         /// <summary><paramref name="outcome"/> counting only what the crawl handed to its publish.</summary>
-        public PagedCrawlOutcome Counted(PagedCrawlOutcome outcome) => outcome with { Count = outcome.Count - _held.Count };
+        public PagedCrawlOutcome Counted(PagedCrawlOutcome outcome) => outcome with { Count = outcome.Count - _heldOnTakenPages };
     }
 
     /// <summary>
@@ -1657,14 +1664,18 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>
     ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
-    ///     newest few. <c>null</c> when the site served none on any route it was asked.
+    ///     newest few. <c>null</c> when the site has no profile route.
     /// </summary>
     private async Task<IReadOnlyList<Profile>?> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
     {
         const string operation = "FetchProfiles";
         var documents = wholeHistory
-            ? await NightscoutProfileHistory.ReadAllAsync(FetchProfilePageAsync, cancellationToken)
-            : await FetchDataAsync<JsonElement[]>("/" + NightscoutProfileHistory.LatestPath, operation, cancellationToken);
+            ? await NightscoutProfileHistory.ReadAllAsync(
+                (path, ct) => path == NightscoutProfileHistory.UnpagedPath
+                    ? FetchCollectionAsync(path, operation, ct)
+                    : FetchProfilePageAsync(path, ct),
+                cancellationToken)
+            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken);
         var profiles = documents is null ? null : ReadPublished(documents, operation, new NightscoutDocumentReader<Profile>());
 
         _logger.LogInformation(
@@ -1676,7 +1687,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         return profiles;
     }
 
-    /// <summary>One page of profile documents, or <c>null</c> when the site has no such route or the read failed.</summary>
+    /// <summary>
+    ///     One page of profile documents, or <c>null</c> when the site has no such route or the read failed,
+    ///     which <see cref="NightscoutProfileHistory.ReadAllAsync"/> answers with the unpaged route.
+    /// </summary>
     private Task<JsonElement[]?> FetchProfilePageAsync(string path, CancellationToken cancellationToken) =>
         ExecuteWithRetryAsync<JsonElement[]?>(
             async () =>
@@ -1694,13 +1708,39 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             operationName: "FetchProfiles",
             cancellationToken: cancellationToken);
 
+    /// <summary>
+    ///     A collection read in one request, or <c>null</c> when the site has no such route: it answers 404.
+    ///     Any other failure throws (<see cref="BaseConnectorService{TConfig}.FetchFailed"/>).
+    /// </summary>
+    private async Task<JsonElement[]?> FetchCollectionAsync(
+        string path, string operation, CancellationToken cancellationToken)
+    {
+        var noRoute = false;
+        var documents = await ExecuteWithRetryAsync<JsonElement[]>(
+            async () =>
+            {
+                try
+                {
+                    return await FetchDataCoreAsync<JsonElement[]>("/" + path, cancellationToken) ?? [];
+                }
+                catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    noRoute = true;
+                    return [];
+                }
+            },
+            maxRetries: _currentConfig.MaxRetryAttempts,
+            operationName: operation,
+            cancellationToken: cancellationToken);
+
+        return documents is null ? throw FetchFailed(operation) : noRoute ? null : documents;
+    }
+
     private async Task<IEnumerable<Food>> FetchFoodAsync(CancellationToken cancellationToken)
     {
         const string operation = "FetchFood";
-        var documents = await FetchDataAsync<JsonElement[]>(
-            $"/api/v1/food.json?count={_currentConfig.MaxCount}",
-            operation,
-            cancellationToken);
+        var documents = await FetchCollectionAsync(
+            $"api/v1/food.json?count={_currentConfig.MaxCount}", operation, cancellationToken);
 
         if (documents == null || documents.Length == 0)
         {
