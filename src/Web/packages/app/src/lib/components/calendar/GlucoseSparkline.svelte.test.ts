@@ -241,3 +241,19 @@ describe("GlucoseSparkline with readings missing", () => {
     expect(container.querySelectorAll("circle")).toHaveLength(1);
   });
 });
+
+describe("GlucoseSparkline threshold lines", () => {
+  it("draws the low limit in the low colour, not in the very-low one", async () => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+    const { container } = await render(Harness, {
+      entries,
+      detailed: true,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
+    });
+
+    await expect
+      .poll(() => container.querySelector('[class*="stroke-glucose-low/50"]'))
+      .not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).toBeNull();
+  });
+});
