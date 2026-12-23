@@ -58,6 +58,16 @@ public class MetadataPublisherTests
         _mockSystemEventRepository = new Mock<ISystemEventRepository>();
         _mockSleepService = new Mock<ISleepService>();
 
+        _mockProfileDataService
+            .Setup(s => s.ReplaceProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockFoodService
+            .Setup(s => s.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockActivityService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _mockTenantOwnerResolver = new Mock<ITenantOwnerResolver>();
@@ -443,5 +453,30 @@ public class MetadataPublisherTests
         service.Verify(
             s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task A_record_the_service_refuses_is_counted_and_the_publish_succeeds()
+    {
+        var food = new Food { Name = "Rice" };
+        _mockFoodService
+            .Setup(s => s.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Food>([], 0) { Rejected = [new BulkWriteRejection<Food>(0, food, "too long")] });
+
+        (await CreatePublisher().PublishFoodAsync([food], "connector", WriteOrigin.Live)).Should().BeTrue();
+
+        _skips.Refused.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_system_event_whose_id_is_longer_than_its_column_is_left_out_alone()
+    {
+        SystemEvent Event(string id) => new() { OriginalId = id, Code = "c" };
+
+        (await CreatePublisher().PublishSystemEventsAsync(
+            [Event(new string('i', 256)), Event(new string('j', 255))], "connector", WriteOrigin.Live)).Should().BeTrue();
+
+        _mockSystemEventRepository.Verify(r => r.BulkUpsertAsync(
+            It.Is<IEnumerable<SystemEvent>>(e => e.Single().OriginalId == new string('j', 255)), It.IsAny<CancellationToken>()));
     }
 }

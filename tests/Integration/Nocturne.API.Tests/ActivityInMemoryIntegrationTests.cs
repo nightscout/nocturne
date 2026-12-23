@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;

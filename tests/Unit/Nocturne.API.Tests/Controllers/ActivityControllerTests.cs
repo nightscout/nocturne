@@ -132,7 +132,7 @@ public class ActivityControllerTests
         result.Should().NotBeNull();
         result.Result.Should().BeOfType<OkObjectResult>();
         var okResult = result.Result as OkObjectResult;
-        var activities = okResult!.Value as List<Activity>;
+        var activities = okResult!.Value as IReadOnlyList<Activity>;
         activities.Should().BeEmpty();
     }
 
@@ -346,7 +346,7 @@ public class ActivityControllerTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new List<Activity> { createdActivity });
+            .ReturnsAsync(new BulkWrite<Activity>(new List<Activity> { createdActivity }, 0));
 
         // Act
         var result = await _controller.CreateActivities(jsonElement, CancellationToken.None);
@@ -355,7 +355,7 @@ public class ActivityControllerTests
         result.Should().NotBeNull();
         result.Result.Should().BeOfType<OkObjectResult>();
         var okResult = result.Result as OkObjectResult;
-        var returnedActivities = okResult!.Value as List<Activity>;
+        var returnedActivities = okResult!.Value as IReadOnlyList<Activity>;
         returnedActivities.Should().ContainSingle();
         returnedActivities![0].Should().BeEquivalentTo(createdActivity);
     }
@@ -487,7 +487,7 @@ public class ActivityControllerTests
         result.Should().NotBeNull();
         result.Result.Should().BeOfType<OkObjectResult>();
         var okResult = result.Result as OkObjectResult;
-        var returnedActivities = okResult!.Value as List<Activity>;
+        var returnedActivities = okResult!.Value as IReadOnlyList<Activity>;
         returnedActivities.Should().HaveCount(2);
         returnedActivities.Should().BeEquivalentTo(createdActivities);
     }
