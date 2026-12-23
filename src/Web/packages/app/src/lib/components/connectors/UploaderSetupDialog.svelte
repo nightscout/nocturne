@@ -111,7 +111,9 @@
       <div class="space-y-6 py-4">
         {#if quickConnectApp && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
-            <QuickConnect app={quickConnectApp} instanceUrl={window.location.origin} />
+            {#key quickConnectApp.id}
+              <QuickConnect app={quickConnectApp} instanceUrl={window.location.origin} />
+            {/key}
           </div>
         {:else if selectedUploader?.id === "aaps" && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">

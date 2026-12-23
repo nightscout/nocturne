@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import PreludePage from "../../../routes/(fullscreen)/connect/prelude/+page.svelte";
+import XdripPage from "../../../routes/(fullscreen)/connect/xdrip/+page.svelte";
 import ConnectPage from "./ConnectPage.svelte";
 import { PRELUDE, XDRIP, appDeepLink } from "./quick-connect-apps.svelte.js";
 
@@ -11,6 +13,24 @@ describe("the page a pairing QR code opens", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ["xdrip", XdripPage, appDeepLink(XDRIP, window.location.origin)],
+    ["prelude", PreludePage, appDeepLink(PRELUDE, window.location.origin)],
+  ])("opens the app at once from /connect/%s", async (_id, Page, deepLink) => {
+    const opened: string[] = [];
+    const record = (event: NavigateEvent) => {
+      opened.push(event.destination.url);
+      event.preventDefault();
+    };
+    window.navigation.addEventListener("navigate", record);
+    try {
+      await render(Page, {});
+      await expect.poll(() => opened).toEqual([deepLink]);
+    } finally {
+      window.navigation.removeEventListener("navigate", record);
+    }
   });
 
   it.each([

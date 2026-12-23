@@ -8,7 +8,7 @@ export interface QuickConnectApp {
   downloadUrl: string;
   /** The `sourceType` of the app's records, for an app whose first data the setup waits for. */
   sourceType?: string;
-  /** Whether the QR code opens with the phone's camera, not with a scanner in the app. */
+  /** Whether the phone's camera reads the QR code, so its address is also useful as a link. */
   scansWithCamera: boolean;
 }
 
@@ -21,6 +21,7 @@ export const XDRIP: QuickConnectApp = {
   scansWithCamera: true,
 };
 
+// @wc-ignore
 export const PRELUDE: QuickConnectApp = {
   id: "prelude",
   name: "Prelude",
@@ -34,6 +35,7 @@ export function quickConnectText(app: QuickConnectApp) {
   if (app.id === PRELUDE.id)
     return {
       intro: "Scan the QR with Prelude, then approve the code it shows you here.",
+      scan: "In Prelude, select Settings → Account → Connect with QR and scan this code",
       code: "Prelude displays a short code after it scans. Enter it here to approve.",
       enterUrl:
         "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:",
@@ -41,6 +43,7 @@ export function quickConnectText(app: QuickConnectApp) {
     };
   return {
     intro: "Automatically configure xDrip+ with your Nocturne instance.",
+    scan: "Scan this QR code with your phone's camera",
     code: "If xDrip+ shows an authorization code, enter it here.",
     enterUrl: "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:",
     authorize: 'Then select "Connect to Nocturne" to authorize.',

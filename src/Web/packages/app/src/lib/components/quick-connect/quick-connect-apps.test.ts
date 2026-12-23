@@ -11,4 +11,9 @@ describe("the links of a quick-connect app", () => {
       expect(connectPageUrl(app, instance)).toBe(`https://demo.example${path}`);
     }
   });
+
+  it("download each app from its own project", () => {
+    expect(XDRIP.downloadUrl).toBe("https://github.com/NightscoutFoundation/xDrip/releases");
+    expect(PRELUDE.downloadUrl).toBe("https://github.com/nightscout/prelude/releases");
+  });
 });

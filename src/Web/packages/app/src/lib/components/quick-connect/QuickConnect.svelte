@@ -73,13 +73,7 @@
   {:else}
     {#if qrDataUrl}
       {@render qrCode(qrDataUrl)}
-      <p class="text-muted-foreground text-center text-sm">
-        {#if app.scansWithCamera}
-          Scan this QR code with your phone's camera
-        {:else}
-          In {app.name}, select Settings → Account → Connect with QR and scan this code
-        {/if}
-      </p>
+      <p class="text-muted-foreground text-center text-sm">{text.scan}</p>
     {/if}
     {#if app.scansWithCamera}
       <details class="text-sm">
