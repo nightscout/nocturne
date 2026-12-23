@@ -117,7 +117,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         await _treatmentFoodService.AddAsync(entry, ct);
-        await SendCarbsUpstreamAsync(id, ct);
+        await HttpContext.FoodsWrittenAsync(id, ct);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);
@@ -152,7 +152,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (updated == null)
             return NotFound();
 
-        await SendCarbsUpstreamAsync(id, ct);
+        await HttpContext.FoodsWrittenAsync(id, ct);
         var updatedBreakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(updatedBreakdown);
     }
@@ -177,18 +177,10 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return NotFound();
 
         await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
-        await SendCarbsUpstreamAsync(id, ct);
+        await HttpContext.FoodsWrittenAsync(id, ct);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);
-    }
-
-    /// <summary>The foods of carbs give the treatment they are served as its food type, fat and protein.</summary>
-    private async Task SendCarbsUpstreamAsync(Guid id, CancellationToken ct)
-    {
-        if (HttpContext?.RequestServices?.GetService<V4TreatmentWrites>() is { } writes
-            && await _carbIntakeRepo.GetByIdAsync(id, ct) is { } carbs)
-            writes.Touch(carbs);
     }
 
     #endregion

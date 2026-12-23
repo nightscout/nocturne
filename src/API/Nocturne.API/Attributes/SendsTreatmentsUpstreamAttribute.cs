@@ -25,3 +25,10 @@ public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
         await writes.SendAsync();
     }
 }
+
+internal static class TreatmentsUpstreamExtensions
+{
+    /// <inheritdoc cref="V4TreatmentWrites.FoodsWrittenAsync"/>
+    public static Task FoodsWrittenAsync(this HttpContext? http, Guid carbIntakeId, CancellationToken ct) =>
+        http?.RequestServices?.GetService<V4TreatmentWrites>()?.FoodsWrittenAsync(carbIntakeId, ct) ?? Task.CompletedTask;
+}

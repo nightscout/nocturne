@@ -1,0 +1,364 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Xunit;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>What a person or an app writes through the v4 API reaches Nightscout as the treatment v1 serves it as.</summary>
+public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+{
+    private const string Boluses = "insulin/boluses";
+    private const string Carbs = "nutrition/carbs";
+    private const string DeviceEvents = "observations/device-events";
+
+    private static Kind Treatments => Kinds["treatment"];
+
+    private Task<List<JsonObject>> TreatmentsUpstreamAsync() => UpstreamAsync(Treatments);
+
+    private async Task<JsonObject> TreatmentUpstreamAsync() => (await TreatmentsUpstreamAsync()).Should().ContainSingle().Subject;
+
+    private async Task<JsonObject> V4Async(HttpMethod method, string route, JsonNode body)
+    {
+        using var request = new HttpRequestMessage(method, $"/api/v4/{route}") { Content = JsonContent.Create(body) };
+        using var response = await AuthenticatedClient.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, route, text);
+        return text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject ?? [];
+    }
+
+    private async Task<string> CreateV4Async(string route, JsonObject body) => (string)(await V4Async(HttpMethod.Post, route, body))["id"]!;
+
+    private JsonObject V4(Action<JsonObject> fill, int minutes = 0) => And(new JsonObject { ["timestamp"] = Iso(_at.AddMinutes(minutes)) }, fill);
+
+    private JsonObject BolusOf(double units, Guid? group = null) => V4(d =>
+    {
+        d["insulin"] = units;
+        d["correlationId"] = group?.ToString();
+    });
+
+    private JsonObject CarbsOf(double grams, Guid? group = null) => V4(d =>
+    {
+        d["carbs"] = grams;
+        d["correlationId"] = group?.ToString();
+    });
+
+    private static double? Number(JsonObject document, string name) =>
+        document[name] is { } value ? double.Parse(value.ToString(), System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    /// <summary>A pull of what was sent changes nothing and sends nothing.</summary>
+    private async Task AssertPullsBackAsEchoAsync()
+    {
+        var stored = await StoredAsync(Treatments);
+        var writes = _upstream.Writes.Count;
+
+        await SyncAsync();
+
+        (await StoredAsync(Treatments)).Select(d => d.ToJsonString()).Should().Equal(stored.Select(d => d.ToJsonString()));
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    public static TheoryData<string, string, string, double, double> V4Records => new()
+    {
+        { Boluses, "insulin", "insulin", 2.5, 3.5 },
+        { Carbs, "carbs", "carbs", 25, 35 },
+        { "observations/bg-checks", "glucose", "glucose", 120, 130 },
+        { "insulin/temp-basals", "rate", "rate", 1.5, 0.5 },
+    };
+
+    [Theory]
+    [MemberData(nameof(V4Records))]
+    public async Task ARecordWrittenThroughV4_IsSentOnce_OnItsCreate_ItsEdit_AndItsDelete(
+        string route, string field, string served, double first, double second)
+    {
+        JsonObject Body(double value) => V4(d =>
+        {
+            d[field] = value;
+            if (field == "rate")
+                d["durationMinutes"] = 30;
+            if (field == "glucose")
+                d["units"] = "MgDl";
+        });
+        var id = await CreateV4Async(route, Body(first));
+        Number(await TreatmentUpstreamAsync(), served).Should().Be(first);
+        Sent.Should().ContainSingle();
+        await AssertPullsBackAsEchoAsync();
+
+        await V4Async(HttpMethod.Put, $"{route}/{id}", Body(second));
+        Number(await TreatmentUpstreamAsync(), served).Should().Be(second);
+        Sent.Should().HaveCount(2);
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync($"/api/v4/{route}/{id}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADeleteThroughV1_OfARecordWrittenThroughV4_RemovesItsCopy()
+    {
+        await CreateV4Async(Boluses, BolusOf(2.5));
+        var id = (string)(await StoredAsync(Treatments)).Single()["_id"]!;
+
+        await DeleteAsync($"/api/v1/treatments/{id}");
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARestoreThroughV4_SendsTheRecordAgain()
+    {
+        var id = await CreateV4Async(Boluses, BolusOf(2.5));
+        await DeleteAsync($"/api/v4/{Boluses}/{id}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+
+        await V4Async(HttpMethod.Post, $"{Boluses}/{id}/restore", new JsonObject());
+
+        Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(2.5);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task AMealSavedInTwoRequests_IsOneDocument_AndTheDeleteOfAHalfLeavesTheOther(bool bolusFirst, bool deleteBolus)
+    {
+        var group = Guid.CreateVersion7();
+        string bolus = "", carbs = "";
+        if (bolusFirst)
+            bolus = await CreateV4Async(Boluses, BolusOf(2.5, group));
+        carbs = await CreateV4Async(Carbs, CarbsOf(25, group));
+        if (!bolusFirst)
+            bolus = await CreateV4Async(Boluses, BolusOf(2.5, group));
+
+        var meal = await TreatmentUpstreamAsync();
+        ((string?)meal["eventType"]).Should().Be("Meal Bolus");
+        Number(meal, "insulin").Should().Be(2.5);
+        Number(meal, "carbs").Should().Be(25);
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync(deleteBolus ? $"/api/v4/{Boluses}/{bolus}" : $"/api/v4/{Carbs}/{carbs}");
+
+        var half = await TreatmentUpstreamAsync();
+        (Number(half, "insulin") ?? 0).Should().Be(deleteBolus ? 0 : 2.5);
+        (Number(half, "carbs") ?? 0).Should().Be(deleteBolus ? 25 : 0);
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync(deleteBolus ? $"/api/v4/{Carbs}/{carbs}" : $"/api/v4/{Boluses}/{bolus}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMealSavedInOneRequest_IsSentOnce_AndItsEditToo()
+    {
+        await V4Async(HttpMethod.Post, "nutrition/meals", V4(d =>
+        {
+            d["insulin"] = 2.5;
+            d["carbs"] = 25;
+        }));
+
+        var meal = await TreatmentUpstreamAsync();
+        Number(meal, "insulin").Should().Be(2.5);
+        Number(meal, "carbs").Should().Be(25);
+        Sent.Should().ContainSingle();
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task CarbsThatLeaveAMeal_GetADocumentOfTheirOwn_AndTheMealLosesThem()
+    {
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, BolusOf(2.5, group));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(25, group));
+        await TreatmentUpstreamAsync();
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(25, Guid.CreateVersion7()));
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        documents.Should().ContainSingle(d => Number(d, "insulin") == 2.5 && (Number(d, "carbs") ?? 0) == 0);
+        documents.Should().ContainSingle(d => Number(d, "carbs") == 25 && (Number(d, "insulin") ?? 0) == 0);
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task CarbsAnEditPutsInABolusesGroup_BecomeItsMeal()
+    {
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, BolusOf(2.5, group));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(25));
+        (await TreatmentsUpstreamAsync()).Should().HaveCount(2);
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(25, group));
+
+        var meal = await TreatmentUpstreamAsync();
+        Number(meal, "insulin").Should().Be(2.5);
+        Number(meal, "carbs").Should().Be(25);
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task AnEditThroughV4_OfAPulledRecord_IsSentOnceOverIt_AndItsDeleteLeavesIt()
+    {
+        await WriteUpstreamAsync(Treatments, Treatments.Document(_at, 2.5));
+        await SyncAsync();
+        _upstream.Writes.Should().BeEmpty();
+        var id = (string)JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{Boluses}"))!["data"]!.AsArray().Single()!["id"]!;
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{id}", BolusOf(3.5));
+
+        var edited = await TreatmentUpstreamAsync();
+        Number(edited, "insulin").Should().Be(3.5);
+        ((string?)edited["enteredBy"]).Should().Be(OtherApp);
+        Sent.Should().ContainSingle();
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync($"/api/v4/{Boluses}/{id}");
+        (await TreatmentsUpstreamAsync()).Should().ContainSingle();
+        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+    }
+
+    [Theory]
+    [InlineData("SiteChange", "Site Change")]
+    [InlineData("ReservoirChange", "Reservoir Change")]
+    public async Task ADeviceEventAPersonLogged_IsSent_AndItsDeleteBySyncIdRemovesIt(string type, string served)
+    {
+        var body = V4(d =>
+        {
+            d["eventType"] = type;
+            d["dataSource"] = "phone";
+            d["syncIdentifier"] = "change-1";
+        });
+        await CreateV4Async(DeviceEvents, body);
+
+        ((string?)(await TreatmentUpstreamAsync())["eventType"]).Should().Be(served);
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync($"/api/v4/{DeviceEvents}/by-sync-id?dataSource=phone&syncIdentifier=change-1");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AReservoirFill_IsSent_AndASpotReadingIsNot()
+    {
+        JsonObject Report(string kind, int minutes) => V4(d =>
+        {
+            d["units"] = 200;
+            d["kind"] = kind;
+        }, minutes);
+        await V4Async(HttpMethod.Post, "reservoir/reports", Report("Reading", 0));
+        _upstream.Writes.Should().BeEmpty();
+
+        await V4Async(HttpMethod.Post, "reservoir/reports", Report("Fill", 5));
+
+        ((string?)(await TreatmentUpstreamAsync())["eventType"]).Should().Be("Reservoir Change");
+    }
+
+    /// <summary>What a connector stores and what Nocturne inferred are written in no v4 action, or not by a person.</summary>
+    [Fact]
+    public async Task AConnectorsRecords_AndAnInferredDeviceEvent_StayHere()
+    {
+        await using var scope = OpenScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
+        (await publisher.Treatments.PublishBolusesAsync(
+            [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 2.5, DataSource = "pump-connector", LegacyId = "pump-1" }],
+            "pump-connector", WriteOrigin.Live)).Should().BeTrue();
+        var inferred = await scope.ServiceProvider.GetRequiredService<IDeviceEventRepository>().CreateAsync(
+            new DeviceEvent { Timestamp = _at.UtcDateTime, EventType = DeviceEventType.SiteChange, IsInferred = true }, WriteOrigin.Live);
+
+        await V4Async(HttpMethod.Put, $"{DeviceEvents}/{inferred.Id}", V4(d =>
+        {
+            d["eventType"] = "SiteChange";
+            d["notes"] = "left";
+        }));
+
+        (await StoredAsync(Treatments)).Should().NotBeEmpty();
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ATreatmentsSpanEditedAndDeletedThroughV4_IsSentAsTheTreatmentItIs()
+    {
+        var kind = Kinds["target"];
+        await UploadAsync(kind, 40);
+        Guid row;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            row = db.StateSpans.Single().Id;
+
+        await V4Async(HttpMethod.Put, $"state-spans/{row}", new JsonObject { ["endMills"] = _at.AddMinutes(20).ToUnixTimeMilliseconds() });
+
+        (await OneUpstreamAsync(kind)).Should().Be(20);
+        await AssertPullsBackAsEchoAsync();
+
+        await DeleteAsync($"/api/v4/state-spans/{row}");
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheFoodsOfAPersonsCarbs_AreSentWithThem()
+    {
+        var carbs = await CreateV4Async(Carbs, CarbsOf(25));
+
+        await V4Async(HttpMethod.Post, $"{Carbs}/{carbs}/foods", new JsonObject { ["carbs"] = 25, ["note"] = "porridge" });
+
+        var sent = await TreatmentUpstreamAsync();
+        Number(sent, "carbs").Should().Be(25);
+        ((string?)sent["foodType"]).Should().Be("porridge");
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task AFoodMatchAPersonAccepts_IsSentWithTheCarbs()
+    {
+        var carbs = await CreateV4Async(Carbs, CarbsOf(25));
+        var food = new FoodEntity { Id = Guid.CreateVersion7(), Type = "food", Name = "Porridge", Portion = 100, Unit = "g", Carbs = 25 };
+        var entry = new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(), ConnectorSource = "food-log", ExternalEntryId = "1", ExternalFoodId = "1", FoodId = food.Id,
+            ConsumedAt = _at, MealName = "Breakfast", Carbs = 25, Servings = 1,
+        };
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.AddRange(food, entry);
+            await db.SaveChangesAsync();
+        }
+
+        await V4Async(HttpMethod.Post, "meal-matching/accept", new JsonObject
+        {
+            ["foodEntryId"] = entry.Id.ToString(), ["carbIntakeId"] = carbs, ["carbs"] = 25, ["timeOffsetMinutes"] = 0,
+        });
+
+        ((string?)(await TreatmentUpstreamAsync())["foodType"]).Should().Be("Porridge");
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    private async Task SetWriteBackAsync(bool on)
+    {
+        await using var scope = OpenScope();
+        await scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>().SaveConfigurationAsync(
+            Connector, JsonSerializer.SerializeToDocument(new { enabled = false, url = _upstream.Url, writeBackEnabled = on }));
+    }
+
+    [Fact]
+    public async Task ARecordWrittenWhileWriteBackIsOff_IsNotDeletedUpstream()
+    {
+        await SetWriteBackAsync(false);
+        var id = await CreateV4Async(Boluses, BolusOf(2.5));
+        await SetWriteBackAsync(true);
+
+        await DeleteAsync($"/api/v4/{Boluses}/{id}");
+
+        _upstream.Writes.Should().BeEmpty();
+    }
+}

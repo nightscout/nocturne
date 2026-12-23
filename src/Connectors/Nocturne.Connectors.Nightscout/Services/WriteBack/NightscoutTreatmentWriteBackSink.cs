@@ -35,9 +35,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// an ObjectId, as up to 15.0.6 a PUT saves it. The read serves both alike, so
 /// <c>find[_id]</c>, which matches only an ObjectId, tells them apart. An ObjectId takes the PUT
 /// above. A string takes a POST under it: up to 15.0.6 a POST upserts by <c>created_at</c> and
-/// <c>eventType</c>, and an edit that moved either is refused as a duplicate key rather than
-/// stored twice, where a PUT, saving under <c>new ObjectID(_id)</c>, would store a second
-/// copy.</item>
+/// <c>eventType</c>, and refuses one that moved either as a duplicate key, so such a copy, which only
+/// write-back creates, is removed first (<see cref="RewriteAsync"/>). A PUT, saving under
+/// <c>new ObjectID(_id)</c>, would store a second copy.</item>
 /// <item>Under any other string <c>_id</c>: a POST under that <c>_id</c>, upserted as above. An
 /// edit that moved the time or event type is refused up to 15.0.6 rather than inserted beside it;
 /// 15.0.7 and later drop the <c>_id</c> and match the identifier.</item>
@@ -415,7 +415,7 @@ public class NightscoutTreatmentWriteBackSink(
                 if (await FindAsync(config, IdQuery(copy.Id), ct) is not { } underObjectId)
                     return false;
                 if (underObjectId.Count == 0)
-                    return await PostAsync(config, item, copy, identifier, identifier, ct);
+                    return await RewriteAsync(config, item, copy, ct);
             }
 
             return await PutAsync(config, item, copy, copy.Id, identifier, ct);
@@ -441,6 +441,19 @@ public class NightscoutTreatmentWriteBackSink(
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.Payload(item, key, key) }, [item], null, ct);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="item"/> onto <paramref name="copy"/>, held under its identifier as a string <c>_id</c>.
+    /// If the POST that follows a removal then fails, upstream lacks the treatment until its next edit.
+    /// </summary>
+    private async Task<bool> RewriteAsync(NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    {
+        var moved = Mills(copy.CreatedAt) != item.Mills || copy.Read<Treatment>().EventType != item.EventType;
+        if (moved && !await RemoveAsync(config, copy.AsStringId(), ct))
+            return false;
+
+        return await PostAsync(config, item, copy, copy.Id, copy.Id, ct);
     }
 
     private Task<bool> PostAsync(

@@ -33,7 +33,7 @@ namespace Nocturne.API.Tests.Integration;
 /// change made at Nightscout afterwards is applied.
 /// </summary>
 [Trait("Category", "Integration")]
-public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>(
+public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>(
     ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output), IClassFixture<TNightscout>
     where TNightscout : WriteBackFingerprintNightscout
@@ -513,7 +513,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity"])
+            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps"])
                 foreach (var row in (string[])["pulled live", "pulled before", "edited and sent", "another uploader's"])
                     data.Add(kind, row);
             return data;
@@ -778,6 +778,44 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         _upstream.Writes.Should().BeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task ARecordWhoseUpstreamDeleteFailed_IsNotPulledBack(string name)
+    {
+        var kind = Kinds[name];
+        var id = await UploadAsync(kind, 40);
+        _upstream.Refuses = write => write.Method == "DELETE";
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+        (await OneUpstreamAsync(kind)).Should().Be(40);
+
+        await SyncAsync();
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>A migration stores the documents of an export and sends none of them.</summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("activity")]
+    [InlineData("heart rate")]
+    public async Task ADeleteOfAnImportedRecordNocturneEdited_LeavesTheOriginal(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        _upstream.Refuses = _ => true;
+        await SendAsync(
+            AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray((await UpstreamAsync(kind)).Single().DeepClone()));
+        _upstream.Refuses = null;
+        await EditAsync(kind, 45);
+        (await OneUpstreamAsync(kind)).Should().Be(45);
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
     private async Task SetWrittenLiveAsync(bool live)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -796,6 +834,8 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
     [InlineData("sgv")]
     [InlineData("treatment")]
     [InlineData("activity")]
+    [InlineData("heart rate")]
+    [InlineData("steps")]
     public async Task AChangeAtNightscoutBackToWhatNocturneSent_IsAppliedOnceItCanBeNoStalePull(string name)
     {
         var kind = Kinds[name];

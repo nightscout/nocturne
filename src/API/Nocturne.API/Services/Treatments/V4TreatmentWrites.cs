@@ -1,18 +1,18 @@
-using System.Collections.Concurrent;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Row = Nocturne.API.Services.Treatments.V4TreatmentChanges.Row;
 
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Sends upstream what one V4 action wrote to the records v1 and v3 serve as treatments, as the treatments they are
 /// served as once the action ends (<see cref="SendsTreatmentsUpstreamAttribute"/>). It hears of the records from the
-/// repositories, so a create, an edit, a delete, a restore and what any of them writes beside the record it names
-/// all reach it, and each treatment is sent once.
+/// repositories (<see cref="V4TreatmentChanges"/>), so a create, an edit, a delete, a restore and what any of them
+/// writes beside the record it names all reach it, and each treatment is sent once.
 /// </summary>
 /// <remarks>
 /// It is a V4 writer's counterpart of <see cref="TreatmentService"/>, whose writes are sent whoever made them, a
@@ -25,68 +25,41 @@ namespace Nocturne.API.Services.Treatments;
 /// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
+    V4TreatmentChanges changes,
     ITreatmentStore store,
     LegacyTreatmentRepositories repositories,
     IWriteBackSentRecords sentRecords,
     ILogger<V4TreatmentWrites> logger,
-    ITreatmentUpstream? upstream = null) : IRecordChangeSubscriber
+    ITreatmentUpstream? upstream = null)
 {
-    /// <summary>A stored row of a treatment.</summary>
-    /// <param name="Key">What upstream finds its own document by: its legacy id, else its uuid.</param>
-    private sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource);
-
-    private readonly ConcurrentDictionary<Guid, Row> _written = new();
-    private readonly ConcurrentDictionary<Guid, Row> _deleted = new();
-    private readonly ConcurrentDictionary<Guid, byte> _created = new();
-    private readonly ConcurrentDictionary<Guid, byte> _groups = new();
-    private bool _collecting;
-
-    public RecordChangeStage Stage => RecordChangeStage.HandOff;
-
-    public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct)
-    {
-        if (!_collecting)
-            return Task.CompletedTask;
-
-        foreach (var change in batch.Changes.Where(c => c.Origin == WriteOrigin.Live))
-        {
-            foreach (var row in change.Created.Select(RowOf).OfType<Row>())
-            {
-                _created[row.Id] = 0;
-                _written[row.Id] = row;
-            }
-
-            foreach (var row in change.Updated.Select(RowOf).OfType<Row>())
-                _written[row.Id] = row;
-            foreach (var row in change.Deleted.Select(RowOf).OfType<Row>())
-                _deleted[row.Id] = row;
-        }
-
-        return Task.CompletedTask;
-    }
-
     /// <summary>Starts keeping what the scope writes.</summary>
-    public void Collect() => _collecting = upstream is not null;
+    public void Collect() => changes.Collecting = upstream is not null;
 
-    /// <summary>Says a record left the group <paramref name="correlationId"/>, whose meal is then another.</summary>
-    public void LeftGroup(Guid correlationId) => _groups[correlationId] = 0;
-
-    /// <summary>Says a part of <paramref name="record"/> was written that no change names, as the foods of its carbs are.</summary>
-    public void Touch(IV4Record record)
+    /// <summary>
+    /// Says an edit moved <paramref name="moved"/> out of the group <paramref name="left"/>, whose meal is then another,
+    /// or into its first one. The correlation id alone is no change a repository reports.
+    /// </summary>
+    public void Regrouped(IV4Record moved, Guid? left)
     {
-        if (RowOf(record) is { } row)
-            _written[row.Id] = row;
+        if (!changes.Collecting || V4TreatmentChanges.RowOf(moved) is not { } row)
+            return;
+
+        changes.Written[row.Id] = row;
+        if (left is { } group)
+            changes.LeftGroups[group] = 0;
     }
 
-    private static Row? RowOf(object record) => record switch
+    /// <summary>
+    /// Says the foods of a carb intake were written, which no change names. They give the treatment it is served as its
+    /// food type, fat and protein.
+    /// </summary>
+    public async Task FoodsWrittenAsync(Guid carbIntakeId, CancellationToken ct)
     {
-        DeviceEvent { IsInferred: true } or ProfileActivation => null,
-        IV4Record v4 when LegacyTreatmentTables.Models.Contains(v4.GetType()) =>
-            new(v4.GetType(), v4.Id, v4.Mills, v4.LegacyId ?? v4.Id.ToString(), v4.LegacyId, v4.CorrelationId, v4.DataSource),
-        StateSpan { RecordId: { } id, OriginalId: { } legacyId } span when LegacyTreatmentTables.ServesStateSpan(span) =>
-            new(typeof(StateSpan), id, span.StartMills, legacyId, legacyId, null, span.Source),
-        _ => null,
-    };
+        if (changes.Collecting
+            && await repositories.CarbIntakes.GetByIdAsync(carbIntakeId, ct) is { } carbs
+            && V4TreatmentChanges.RowOf(carbs) is { } row)
+            changes.Written[row.Id] = row;
+    }
 
     /// <summary>
     /// Sends what was kept. The writes have committed, so nothing here is cancelled by the request, and a failure is
@@ -94,8 +67,8 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     public async Task SendAsync()
     {
-        _collecting = false;
-        if (upstream is null || (_written.IsEmpty && _deleted.IsEmpty && _groups.IsEmpty))
+        changes.Collecting = false;
+        if (upstream is null || changes.IsEmpty)
             return;
 
         try
@@ -106,15 +79,15 @@ internal sealed class V4TreatmentWrites(
         catch (Exception ex)
         {
             logger.LogWarning(
-                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", _written.Count, _deleted.Count);
+                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", changes.Written.Count, changes.Deleted.Count);
         }
     }
 
     private async Task SendKeptAsync(ITreatmentUpstream to)
     {
         var ct = CancellationToken.None;
-        foreach (var id in _deleted.Keys)
-            _written.TryRemove(id, out _);
+        foreach (var id in changes.Deleted.Keys)
+            changes.Written.TryRemove(id, out _);
 
         var rows = await WithSiblingsAsync(ct);
         var served = await ServedAsync(rows, ct);
@@ -129,10 +102,10 @@ internal sealed class V4TreatmentWrites(
                 continue;
 
             stillServed.Add(key);
-            if (parts.All(p => _created.ContainsKey(p.Row.Id)))
+            if (parts.All(p => changes.Created.ContainsKey(p.Row.Id)))
                 created.Add(treatment);
             else
-                updated.Add((treatment, [.. parts.Where(p => p.Row.Key != key && !_created.ContainsKey(p.Row.Id)).Select(p => p.Row.Key).Distinct()]));
+                updated.Add((treatment, [.. parts.Where(p => p.Row.Key != key && !changes.Created.ContainsKey(p.Row.Id)).Select(p => p.Row.Key).Distinct()]));
         }
 
         if (created.Count > 0)
@@ -140,7 +113,7 @@ internal sealed class V4TreatmentWrites(
         foreach (var (treatment, absorbed) in updated)
             await to.AbsorbAsync(treatment, absorbed, ct);
 
-        var gone = _deleted.Values.Where(r => !stillServed.Contains(r.Key) && !DataSources.IsNightscoutConnector(r.DataSource)).ToList();
+        var gone = changes.Deleted.Values.Where(r => !stillServed.Contains(r.Key) && !DataSources.IsNightscoutConnector(r.DataSource)).ToList();
         var sent = await sentRecords.GetSentDeletedRowsAsync([.. gone.Select(r => r.Id)], ct);
         foreach (var row in gone.Where(r => sent.Contains(r.Id)))
         {
@@ -155,12 +128,12 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private async Task<IReadOnlyList<Row>> WithSiblingsAsync(CancellationToken ct)
     {
-        var rows = new Dictionary<Guid, Row>(_written);
-        List<Row> touched = [.. _written.Values, .. _deleted.Values];
+        var rows = new Dictionary<Guid, Row>(changes.Written);
+        List<Row> touched = [.. changes.Written.Values, .. changes.Deleted.Values];
         List<Guid> groups =
         [
             .. touched.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)).Select(r => r.CorrelationId).OfType<Guid>()
-                .Concat(_groups.Keys).Distinct(),
+                .Concat(changes.LeftGroups.Keys).Distinct(),
         ];
         if (groups.Count > 0)
         {
@@ -179,7 +152,7 @@ internal sealed class V4TreatmentWrites(
 
         void Add(IEnumerable<IV4Record> found)
         {
-            foreach (var row in found.Select(RowOf).OfType<Row>())
+            foreach (var row in found.Select(V4TreatmentChanges.RowOf).OfType<Row>())
                 rows.TryAdd(row.Id, row);
         }
     }

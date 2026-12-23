@@ -431,6 +431,7 @@ public class StateSpansController : ControllerBase
             Metadata = request.Metadata ?? existing.Metadata,
             OriginalId = existing.OriginalId,
         };
+        DropUploadedDurationOf(updated, existing);
 
         try
         {
@@ -445,6 +446,20 @@ public class StateSpansController : ControllerBase
         {
             return DataExclusionWithoutEnd();
         }
+    }
+
+    /// <summary>
+    /// Leaves out the length <paramref name="updated"/> was uploaded with when the edit gave it another end or start.
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    private static void DropUploadedDurationOf(StateSpan updated, StateSpan existing)
+    {
+        if (updated.EndTimestamp is not { } end || end - updated.StartTimestamp == existing.EndTimestamp - existing.StartTimestamp)
+            return;
+
+        updated.Metadata = updated.Metadata?
+            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .ToDictionary(field => field.Key, field => field.Value);
     }
 
     /// <summary>

@@ -897,7 +897,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<HiddenTreatmentCopies>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
         services.AddScoped<V4TreatmentWrites>();
-        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentWrites>());
+        services.AddScoped<V4TreatmentChanges>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
         services.AddScoped<ITreatmentService, TreatmentService>();
         services.AddScoped<ITreatmentStore, TreatmentReadService>();
         services.AddScoped<Nocturne.Core.Contracts.Uploads.IRejectedUploadRecorder, Nocturne.API.Services.Uploads.RejectedUploadRecorder>();
