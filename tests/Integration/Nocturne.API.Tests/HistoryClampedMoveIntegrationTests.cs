@@ -275,7 +275,8 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
 
     /// <summary>
     /// A suspension the clamp shows covers a suspend it hides, of another source. A late resume between them cuts the
-    /// suspension, and the hidden suspend opens a span of its own that ends in the window.
+    /// suspension, and the hidden suspend opens a span of its own that ends in the window. A status says its pump clock,
+    /// which here starts that span in the window too.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -284,14 +285,14 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         var hidden = $"stored-{NewId()}";
         var path = treatments ? "/api/v1/treatments" : "/api/v4/device-status/pump";
-        object Said(double hoursAgo, bool suspended, string source)
+        object Said(double hoursAgo, bool suspended, string source, double clockAhead = 0)
         {
             var at = DateTime.UtcNow.AddHours(-hoursAgo);
             return treatments
                 ? new { _id = NewId(), eventType = suspended ? "Pump Suspend" : "Pump Resume", created_at = Iso(at), app = source, data_source = source }
-                : new { timestamp = Iso(at), clock = Iso(at), device = source, dataSource = source, syncIdentifier = NewId(), suspended, pumpMode = suspended ? "Manual" : source == "late" ? "Limited" : "Automatic" };
+                : new { timestamp = Iso(at), clock = Iso(at.AddHours(clockAhead)), device = source, dataSource = source, syncIdentifier = NewId(), suspended, pumpMode = suspended ? "Manual" : source == "late" ? "Limited" : "Automatic" };
         }
-        foreach (var said in new[] { Said(30, true, "first"), Said(2, false, "first"), Said(26, true, hidden) })
+        foreach (var said in new[] { Said(30, true, "first"), Said(2, false, "first"), Said(26, true, hidden, clockAhead: 3) })
             (await AuthenticatedClient.PostAsJsonAsync(path, new[] { said })).IsSuccessStatusCode.Should().BeTrue();
         // The snapshots and their spans commit separately, so a mode's span can be missing.
         await ExecuteAsync("DELETE FROM state_spans WHERE state = 'Manual' AND source = @key", "first");

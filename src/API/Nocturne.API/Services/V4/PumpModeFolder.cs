@@ -172,7 +172,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
-            var foldedAgain = !ids.Contains(fold.Pump.Id);
+            DateTime? storedAt = ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);
@@ -181,7 +181,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 if (folded.Opened is { } opened)
                 {
                     owners[opened] = owner;
-                    opened.OpenedFromStoredRecord = foldedAgain;
+                    opened.OpenedFromRecordAt = storedAt;
                 }
             }
 
@@ -191,8 +191,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 fold.Pump, ReportedSuspensions.NewestBefore(modePriors, fold.Pump.Timestamp), spans, openerOf))
             {
                 owners[span] = owner;
-                if (foldedAgain && span.OriginalId == $"{ModeSpanKey}{fold.Pump.Id}")
-                    span.OpenedFromStoredRecord = true;
+                if (span.OriginalId == $"{ModeSpanKey}{fold.Pump.Id}")
+                    span.OpenedFromRecordAt = storedAt;
             }
         }
 

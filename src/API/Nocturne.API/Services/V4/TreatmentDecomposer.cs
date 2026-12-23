@@ -4001,7 +4001,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (folded.Opened is { } opened)
             {
                 sources[opened] = owner;
-                opened.OpenedFromStoredRecord = folded.By is PumpTransition.Suspend { OnlyInsideACut: true };
+                opened.OpenedFromRecordAt = folded.By is PumpTransition.Suspend { OnlyInsideACut: true } covered ? covered.Clock.At : null;
             }
             if (folded.Unmatched && stored.FoldedAgain.All(e => e.Transition != folded.By))
                 Logger.LogWarning(

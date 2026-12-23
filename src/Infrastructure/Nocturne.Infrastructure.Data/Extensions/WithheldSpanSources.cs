@@ -35,8 +35,7 @@ public static class WithheldSpanSources
     /// that cuts the suspension over a hidden suspend. The span has the source of that record.
     /// </summary>
     internal static bool OpenedFromHidden(NocturneDbContext db, StateSpan span) =>
-        db.HistoryClamped && span.OpenedFromStoredRecord
-        && !HistoryClamp.Shows(span.StartTimestamp, db.Clock.GetUtcNow().UtcDateTime);
+        db.HistoryClamped && span.OpenedFromRecordAt is { } at && !HistoryClamp.Shows(at, db.Clock.GetUtcNow().UtcDateTime);
 
     /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>
     internal static StateSpan AsAnswered(this NocturneDbContext db, StateSpanEntity row, StateSpan span)

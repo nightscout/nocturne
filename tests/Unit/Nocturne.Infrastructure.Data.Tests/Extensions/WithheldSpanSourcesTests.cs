@@ -28,19 +28,23 @@ public class WithheldSpanSourcesTests
     }
 
     [Theory]
-    [InlineData(true, true, 26, true)]
-    [InlineData(true, true, 23, false)]
-    [InlineData(true, false, 26, false)]
-    [InlineData(false, true, 26, false)]
+    [InlineData(true, 26, 23, true)]
+    [InlineData(true, 23, 26, false)]
+    [InlineData(true, null, 26, false)]
+    [InlineData(false, 26, 26, false)]
     public void OnlyASpanAClampedWriteOpensFromAStoredRecordBeforeTheWindow_IsMarked(
-        bool clamped, bool fromStored, int hoursAgo, bool marked)
+        bool clamped, int? recordHoursAgo, int startHoursAgo, bool marked)
     {
         var reader = new CategoryReadContext();
         if (clamped)
             reader.ClampMemberHistory();
         using var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().Options);
         db.ReadContext = new TenantReadContext(null, reader, null);
-        var span = new StateSpan { StartTimestamp = DateTime.UtcNow.AddHours(-hoursAgo), OpenedFromStoredRecord = fromStored };
+        var span = new StateSpan
+        {
+            StartTimestamp = DateTime.UtcNow.AddHours(-startHoursAgo),
+            OpenedFromRecordAt = recordHoursAgo is { } hours ? DateTime.UtcNow.AddHours(-hours) : null,
+        };
 
         WithheldSpanSources.OpenedFromHidden(db, span).Should().Be(marked);
     }
