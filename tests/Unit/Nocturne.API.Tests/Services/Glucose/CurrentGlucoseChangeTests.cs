@@ -92,6 +92,28 @@ public class CurrentGlucoseChangeTests
         (await ChangeOf(Reading(0, 10), Reading(1, 160), Reading(6, 150))).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public async Task IsUnknown_WhenAReadingItIsTakenBetweenWasPastTheSensorsRange(int minutesAgo)
+    {
+        SensorGlucose[] readings = [Reading(0, 401), Reading(1, 401), Reading(5, 401), Reading(6, 401)];
+        readings.Single(r => r.Timestamp == Now.AddMinutes(-minutesAgo)).OutsideSensorRange = SensorRangeSide.Above;
+
+        (await ChangeOf(readings[0], readings[1..])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task IsKnown_WhenOnlyAnOlderReadingWasPastTheSensorsRange()
+    {
+        var older = Reading(12, 401);
+        older.OutsideSensorRange = SensorRangeSide.Above;
+
+        (await ChangeOf(Reading(0, 360), Reading(5, 380), older)).Should().Be(-20);
+    }
+
     [Fact]
     public async Task IsUnknown_WhenTheStreamCannotBeRead()
     {

@@ -11,8 +11,9 @@
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta, getUnitLabel, time, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, getUnitLabel, time } from "#lib/utils/formatting.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
 
   interface ComponentProps {
@@ -57,7 +58,10 @@
               <div>
                 <div class="font-medium tabular-nums">
                   {#if entry.sgv}
-                    {bgText(entry.sgv, units)} {unitLabel}
+                    {shownGlucose(entry.sgv, rangeSideOf(entry.outsideSensorRange), units)}
+                    {#if !rangeSideOf(entry.outsideSensorRange)}
+                      {unitLabel}
+                    {/if}
                   {/if}
                   {#if entry.notes}
                     - {entry.notes}

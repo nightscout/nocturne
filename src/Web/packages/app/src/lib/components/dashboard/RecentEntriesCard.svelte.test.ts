@@ -30,6 +30,20 @@ describe("RecentEntriesCard", () => {
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
   });
 
+  it("lists LOW or HIGH, with no unit, for a reading past the sensor's range", async () => {
+    await render(Harness, {
+      entries: [
+        { _id: "a", type: "sgv", sgv: 401, mills: Date.now(), outsideSensorRange: "Above" },
+        { _id: "b", type: "sgv", sgv: 401, mills: Date.now() - 300_000 },
+      ],
+    });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(0)).toMatchTextContent("HIGH");
+    await expect.element(rows.nth(0)).not.toMatchTextContent(/401|mg\/dL/);
+    await expect.element(rows.nth(1)).toMatchTextContent(/401\s+mg\/dL/);
+  });
+
   describe("while the readings have a gap", () => {
     const NOTICE = "Could not load all data.";
     const held = (count: number) =>
