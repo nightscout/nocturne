@@ -62028,7 +62028,7 @@ msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, 
 msgid "You have no profile, so there is no target range to change."
 msgstr "No tienes ningún perfil, así que no hay ningún rango objetivo que cambiar."
 
-#. 0: bgText(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(loop.v); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr "{0} {1} del lazo"

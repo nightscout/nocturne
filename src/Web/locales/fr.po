@@ -61092,7 +61092,7 @@ msgstr "Cette plage devient la plage cible de votre profil par défaut, « {0} �
 msgid "You have no profile, so there is no target range to change."
 msgstr "Vous n'avez aucun profil, il n'y a donc aucune plage cible à modifier."
 
-#. 0: bgText(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(loop.v); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr "{0} {1} de la boucle"

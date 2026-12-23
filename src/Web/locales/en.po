@@ -61089,7 +61089,7 @@ msgstr "This range becomes the target range of your default profile, “{0}”."
 msgid "You have no profile, so there is no target range to change."
 msgstr "You have no profile, so there is no target range to change."
 
-#. 0: bgText(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(loop.v); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr "{0} {1} from the loop"
