@@ -34,7 +34,7 @@ public class AlarmHubIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     private async Task ListenAsync()
     {
         var connection = await CreateAlarmHubConnectionAsync();
-        foreach (var name in new[] { "treatment_announcement", "announcement", "clear_alarm", "engine_clear_alarm", "engine_alarm", "engine_urgent_alarm" })
+        foreach (var name in new[] { "treatment_announcement", "announcement", "clear_alarm", "overlay_clear_alarm", "engine_clear_alarm", "engine_alarm", "engine_urgent_alarm" })
             connection.On<NotificationBase>(name, notify => _heard.Enqueue((name, notify)));
         await connection.StartAsync();
         await connection.InvokeAsync("Subscribe", new { secret = HashUtils.Sha256Hex(ApiIntegrationTestFixture.InstanceKey) });
@@ -90,7 +90,7 @@ public class AlarmHubIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await SnoozedUntilAsync(limited)).Should().BeNull();
         await HearsAsync("the announcement sent last", () => _heard.Any(h => h.Event == "treatment_announcement"));
-        _heard.Should().NotContain(h => h.Event.EndsWith("clear_alarm"));
+        _heard.Where(h => h.Event.EndsWith("clear_alarm")).Select(h => h.Event).Should().Equal("overlay_clear_alarm");
     }
 
     private static object Announcement(string notes, DateTimeOffset? at = null) => new

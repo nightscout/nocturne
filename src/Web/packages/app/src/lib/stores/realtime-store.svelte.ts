@@ -1022,10 +1022,8 @@ export class RealtimeStore {
 
   /** Handle alarm clearing */
   private handleClearAlarm(): void {
-    // Clear alarm overlay, sound, and snooze state
-    alarmState.clear();
-
-    toast.success("Glucose alarm cleared");
+    // An all-clear also arrives when the alarm that still sounds is one the overlay never holds.
+    if (alarmState.clear()) toast.success("Glucose alarm cleared");
   }
 
   private trackersStarted = 0;

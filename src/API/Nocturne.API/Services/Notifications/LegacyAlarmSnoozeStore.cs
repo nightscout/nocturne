@@ -4,10 +4,10 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Services.Notifications;
 
 /// <summary>
-/// Nightscout's alarm table for the alarms raised through v2 notifications: until when each tenant's alarm of a level and group is snoozed. One per
-/// instance, because <see cref="NotificationV1Service"/> lives for one request and a snooze must
-/// outlast it. A snooze lasts at most <see cref="AlarmAckHandler.MaxSilence"/>, a tenant holds at
-/// most <see cref="MaxAlarmsPerTenant"/>, and a group is cut to <see cref="MaxGroupLength"/>
+/// Nightscout's alarm table for the alarms raised through v2 notifications: until when each tenant's alarm of a
+/// level and group is snoozed. One per instance, because <see cref="NotificationV1Service"/> lives for one
+/// request and a snooze must outlast it. A snooze lasts at most <see cref="AlarmAckHandler.MaxSilence"/>, a
+/// tenant holds at most <see cref="MaxAlarmsPerTenant"/>, and a group is cut to <see cref="MaxGroupLength"/>
 /// characters, so a caller that only holds the right to snooze cannot grow the table without bound.
 /// </summary>
 public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)

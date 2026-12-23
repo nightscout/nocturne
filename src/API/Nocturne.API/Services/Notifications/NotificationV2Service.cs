@@ -1,5 +1,5 @@
-using Nocturne.API.Services.Alerts;
 using System.Globalization;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles;
