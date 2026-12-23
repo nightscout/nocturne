@@ -1125,9 +1125,10 @@ backend's sweep asks it which rules to evaluate.
 A rule that reads `target_range` (§5.2) and is not wall-clock is evaluated once more, where the
 range can move with no write (`TargetRangeHoldsUntil`, §4), so a rule below a target of 70 that
 rises to 80 at 07:00 opens there with glucose at 78 and not at the next reading. It is not evaluated
-there when the newest reading has no value or is stale by the rule's bound (§3), whatever leaf reads
-the range: the evaluation could only start a hold (§6.4), which an outage starts for no other rule
-over readings alone, so the rule waits for the next reading. The backend's sweep
+there when the newest reading has no value or is stale by the rule's bound (§3). For a leaf that
+judges the reading the evaluation could only start a hold (§6.4), which an outage starts for no other
+rule over readings alone. A `predicted` or `eventual_glucose` leaf could still be known then, and by
+choice waits as well, for the next reading or the next write of its forecast or determination. The backend's sweep
 does it at its first run at or after that instant: it reads the rule's recorded `next_change_at`
 (§5.3), which is no later than the instant until an evaluation past it records a later one. The
 rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next

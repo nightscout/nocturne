@@ -444,7 +444,8 @@ When a predicted glucose condition starts an alert, the alert tells you what mad
 the condition true. It gives the curve, the time ahead and the value, for example
 "COB forecast: 65 mg/dL in 20 minutes". **Eventual glucose** and **Carbs needed** give
 their value. Chat bot messages, in-app notifications, the **Alerts** page and
-**Alerts > History** show it, and a webhook message has it in `MetBy`. When Nocturne
+**Alerts > History** show it, and a webhook message has it in `MetBy`. In-app
+notifications do not show the carbs needed or the limit that a target gives. When Nocturne
 sends an alert again, for example after a snooze, the message shows what started
 the alert, not the forecast at that time.
 
