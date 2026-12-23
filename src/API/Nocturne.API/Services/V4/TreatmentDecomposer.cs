@@ -1669,7 +1669,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// it, when it is known which treatments were refused.
     /// </summary>
     /// <returns>The table and the legacy id of each such part.</returns>
-    private static HashSet<(Type Model, string LegacyId)> NoteRetyped(
+    private HashSet<(Type Model, string LegacyId)> NoteRetyped(
         IReadOnlyCollection<BatchTreatment> treatments, StoredRows stored, BatchModels models)
     {
         var noted = new HashSet<(Type Model, string LegacyId)>();
