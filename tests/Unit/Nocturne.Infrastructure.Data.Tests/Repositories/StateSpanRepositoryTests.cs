@@ -850,11 +850,7 @@ public class StateSpanRepositoryTests : IDisposable
     private static StateSpan ExerciseWithNoDuration(string id, DateTime start, string? source, string notes = "edited") =>
         Nocturne.Infrastructure.Data.Mappers.ActivityStateSpanMapper.ToStateSpan(new Activity
         {
-            Id = id,
-            Type = "exercise",
-            Mills = start.ToMills(),
-            DataSource = source,
-            Notes = notes,
+            Id = id, Type = "exercise", Mills = start.ToMills(), DataSource = source, Notes = notes,
         });
 
     private async Task<DateTime> RunningExerciseAsync(string id, string? source)
@@ -1688,6 +1684,50 @@ public class StateSpanRepositoryTests : IDisposable
         (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
             .Should().Be((category, "Active", BatchDay.AddHours(11), (DateTime?)BatchDay.AddHours(13)));
         row.MetadataJson.Should().Contain(keepsMetadata ? "theirs" : "upstream");
+    }
+
+    /// <summary>An edit made upstream of a treatment write-back sent is decomposed again, and written by the upsert.</summary>
+    [Theory]
+    [InlineData("PUT /api/v4/state-spans/ov-b", nameof(StateSpanCategory.Exercise), "theirs")]
+    [InlineData("POST /api/v1/treatments", nameof(StateSpanCategory.TemporaryTarget), "upstream")]
+    public async Task ANightscoutPull_KeepsOnlyTheCategoryAPersonGaveTheSpan_AndStillClaimsIt(
+        string endpoint, string category, string metadata)
+    {
+        var stored = Span(StateSpanCategory.Override, "Custom", 10, "ov-b");
+        stored.Source = null;
+        await _repository.UpsertStateSpanAsync(stored, WriteOrigin.Backfill);
+        _auditContext.Endpoint = endpoint;
+        var moved = Span(StateSpanCategory.Exercise, "Run", 10, "ov-b", endHour: 12);
+        moved.Metadata = new Dictionary<string, object> { ["note"] = "theirs" };
+        await _repository.UpdateStateSpanAsync("ov-b", moved, WriteOrigin.Backfill);
+        var sent = Span(StateSpanCategory.TemporaryTarget, "Active", 11, "ov-b", endHour: 13);
+        sent.Metadata = new Dictionary<string, object> { ["note"] = "upstream" };
+
+        using (NightscoutPull.Begin())
+            await _repository.BulkUpsertAsync([sent], WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-b"];
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp, row.Source)
+            .Should().Be((category, "Active", BatchDay.AddHours(11), (DateTime?)BatchDay.AddHours(13), sent.Source));
+        row.MetadataJson.Should().Contain(metadata);
+    }
+
+    [Fact]
+    public async Task ADeleteOfASourcesActivities_AnnouncesTheMotionSpanItOpened()
+    {
+        await _repository.BulkUpsertAsync(
+        [
+            Span(StateSpanCategory.Motion, "walking", 8, "mo-a"),
+            Span(StateSpanCategory.Motion, "driving", 10, "mo-b"),
+        ], WriteOrigin.Live);
+        (await LiveRowsAsync())["mo-a"].EndTimestamp.Should().Be(BatchDay.AddHours(10));
+        var changes = new RecordingRecordChanges();
+
+        await new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System, changes)
+            .DeleteFromSourceAsync("connector", new HashSet<string> { "mo-b" });
+
+        changes.Batches.Should().HaveCount(2);
+        await AssertReopenedAsync(changes.Batches[1], "mo-a", end: null);
     }
 
     [Fact]

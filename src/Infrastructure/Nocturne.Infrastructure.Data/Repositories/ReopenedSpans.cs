@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 public static class ReopenedSpans
 {
     /// <summary>
-    /// Publishes those of <paramref name="reopened"/> that are live as updated by a live write, as now stored: a later
+    /// Publishes those of <paramref name="reopened"/> that are live and that the caller's history clamp shows as updated by a live write, as now stored: a later
     /// step of the delete can have deleted or ended one an earlier step opened. Of more than
     /// <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>, the newest are published, which are the
     /// ones that can be running.

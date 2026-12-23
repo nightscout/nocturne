@@ -503,7 +503,7 @@ public class StateSpanRepository : IStateSpanRepository
             {
                 vacated.AddRange(VacatedBy(row, writes[row.Id].Category));
                 if (moved.Contains(row.Id))
-                    TakeTimesAndState(row, writes[row.Id]);
+                    (row.State, row.StartTimestamp) = (writes[row.Id].State ?? string.Empty, writes[row.Id].StartTimestamp);
                 else
                     row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, writes[row.Id]));
             }
@@ -703,7 +703,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// Whether the spans are a v4 client's, which <see cref="KeyedWriteOver"/> weighs against the rows their
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
     /// A Nightscout pull (<see cref="NightscoutPull"/>) is written as a v1/v3 fold is: it restates a whole site, whose
-    /// records name every uploader that sent them there.
+    /// records name every uploader that sent them there. It keeps only the category a person gave a span
+    /// (<see cref="MovedByAPersonAsync"/>).
     /// </param>
     /// <param name="activities">Whether the spans are mapped from activities (<see cref="KeepExerciseOpen"/>).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -739,6 +740,14 @@ public class StateSpanRepository : IStateSpanRepository
             ? await db.SupersedersAsync(notDeleted, cancellationToken)
             : await db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(notDeleted, token), cancellationToken);
         var settlement = new StateSpanSettlement(db, notDeleted, superseders);
+        var movedByAPerson = NightscoutPull.IsUnderWay
+            ? await MovedByAPersonAsync(
+                db,
+                [.. stateSpans.Where(s => s.OriginalId is { Length: > 0 } id
+                        && governingByOriginalId.TryGetValue(id, out var row) && row.Category != s.Category.ToString())
+                    .Select(s => governingByOriginalId[s.OriginalId!].Id).Distinct()],
+                cancellationToken)
+            : [];
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
         var inserted = new List<StateSpanEntity>();
@@ -754,7 +763,9 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                var write = guarded ? KeyedWriteOver(governing, stateSpan) : KeyedWrite.Whole;
+                var write = guarded ? KeyedWriteOver(governing, stateSpan)
+                    : movedByAPerson.Contains(governing.Id) && governing.Category != stateSpan.Category.ToString() ? KeyedWrite.TimesAndState
+                    : KeyedWrite.Whole;
                 if (write == KeyedWrite.Nothing)
                 {
                     _logger.LogWarning(
@@ -777,12 +788,19 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 vacated.AddRange(VacatedBy(governing, sent.Category));
-                if (write == KeyedWrite.TimesAndState)
-                    TakeTimesAndState(governing, sent);
-                else if (EditedUpstream(governing))
-                    governing.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
+                void Map()
+                {
+                    if (write == KeyedWrite.TimesAndState)
+                        (governing.State, governing.StartTimestamp, governing.Source) =
+                            (sent.State ?? string.Empty, sent.StartTimestamp, stateSpan.Source);
+                    else
+                        StateSpanMapper.UpdateEntity(governing, sent);
+                }
+
+                if (EditedUpstream(governing))
+                    governing.EditKeepingSyncKey(Map);
                 else
-                    governing.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
+                    governing.UpsertKeepingSyncKey(Map);
 
                 settlement.Take(governing, sent, SpanEndBy.Upload);
                 var entry = db.Entry(governing);
@@ -1000,13 +1018,6 @@ public class StateSpanRepository : IStateSpanRepository
         written.StartTimestamp = span.StartTimestamp;
         written.EndTimestamp = span.EndTimestamp;
         return written;
-    }
-
-    /// <summary>Maps <paramref name="written"/>, from <see cref="TimesAndStateOf"/>, onto <paramref name="row"/>, all but its end.</summary>
-    private static void TakeTimesAndState(StateSpanEntity row, StateSpan written)
-    {
-        row.State = written.State ?? string.Empty;
-        row.StartTimestamp = written.StartTimestamp;
     }
 
     /// <summary>
@@ -1285,7 +1296,8 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
-    /// treatment, so a category that differs from the one sent does not tell who set it.
+    /// treatment, so a category that differs from the one sent does not tell who set it. The audit log does, for as long
+    /// as the tenant keeps it: past that, the upstream type wins again.
     /// </summary>
     private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
     {
