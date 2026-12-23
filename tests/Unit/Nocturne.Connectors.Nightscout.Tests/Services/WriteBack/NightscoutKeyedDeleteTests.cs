@@ -43,7 +43,30 @@ public class NightscoutKeyedDeleteTests
         return Task.FromResult(found);
     }
 
-    private static string Held(string id) => $$"""[{"_id":"{{id}}","type":"running","created_at":"2026-12-01T08:00:00.000Z"}]""";
+    private static string Held(string id, string? identifier = Id) =>
+        $$"""[{"_id":"{{id}}","type":"running","created_at":"2026-12-01T08:00:00.000Z"{{(identifier is null ? "" : $",\"identifier\":\"{identifier}\"")}}}]""";
+
+    /// <summary>An edit of an imported record is written onto the document the import read, which holds no identifier.</summary>
+    [Fact]
+    public async Task The_original_of_an_imported_record_stays()
+    {
+        var upstream = new HeldUpstream { ById = Held(Id, identifier: null) };
+
+        await Activities(upstream, Id).DeletingAsync([Id], () => Delete(upstream), d => d);
+
+        upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_once_the_delete_is_done_does_not_stop_the_rest()
+    {
+        var upstream = new HeldUpstream { ById = Held(Id) };
+        using var caller = new CancellationTokenSource();
+
+        (await Activities(upstream, Id).DeletingAsync([Id], () => { caller.Cancel(); return Delete(upstream); }, d => d, caller.Token)).Should().BeTrue();
+
+        upstream.Writes.Should().Equal($"DELETE /api/v1/activity/{Id}");
+    }
 
     [Fact]
     public async Task What_was_sent_is_asked_before_the_delete_and_every_copy_removed_after_it()
@@ -59,7 +82,7 @@ public class NightscoutKeyedDeleteTests
     [Fact]
     public async Task An_entry_held_under_a_string_id_is_removed_by_a_query()
     {
-        var upstream = new HeldUpstream { ByStringId = Held("reading-1") };
+        var upstream = new HeldUpstream { ByStringId = Held("reading-1", "reading-1") };
 
         await Entries(upstream, "reading-1").DeletingAsync(["reading-1"], () => Delete(upstream), d => d);
 

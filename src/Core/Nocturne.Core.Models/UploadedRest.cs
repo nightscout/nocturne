@@ -17,7 +17,8 @@ namespace Nocturne.Core.Models;
 /// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c> and
 /// <c>durationInMilliseconds</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
 /// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
-/// has that dose. <c>isSMB</c> is served only while the bolus is still automatic, which it makes it.
+/// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
+/// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
 /// </para>
 /// </remarks>
 public static class UploadedRest
@@ -53,11 +54,21 @@ public static class UploadedRest
     public static bool RestatesDose(string name) => DoseInAnotherForm.Contains(name);
 
     /// <summary>
-    /// Whether a document an edit replaces may give the edit its <paramref name="name"/>, a field no treatment
-    /// model reads: one that repeats neither a stored value nor the dose.
+    /// The fields of <paramref name="replaced"/>, the document an edit takes the place of, that the edit would
+    /// lose, since <paramref name="edit"/> is of a record stored before any were kept. A record that keeps some
+    /// keeps them all, so one missing there was removed.
     /// </summary>
-    public static bool IsUploadersAlone(string name) =>
-        IsKeepable(name) && !RestatesDose(name) && name != IsSmb;
+    public static IEnumerable<KeyValuePair<string, object>> LostBy(Treatment edit, Treatment replaced) =>
+        edit.KeepsUploadedRest
+            ? []
+            : (replaced.AdditionalProperties ?? []).Where(field =>
+                IsKeepable(field.Key)
+                && (!RestatesDose(field.Key) || StandingOf(edit).Dose == StandingOf(replaced).Dose)
+                && !Contradicts(edit, field.Key, field.Value));
+
+    /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
+    private static bool Contradicts(Treatment treatment, string name, object? value) =>
+        name == IsSmb && treatment.Automatic != true && (value is true or JsonElement { ValueKind: JsonValueKind.True });
 
     /// <summary>MongoDB refuses a stored name of either shape, and one refused document stops a batch.</summary>
     private static bool IsKeepable(string name) =>
@@ -113,6 +124,7 @@ public static class UploadedRest
         if (Fields(record, dose) is not { } rest)
             return;
 
+        treatment.KeepsUploadedRest = true;
         treatment.InsulinType ??= KeptField.String(rest, InsulinType);
         treatment.Automatic ??= KeptField.Bool(rest, Automatic);
         treatment.BolusType ??= KeptField.String(rest, Type);
@@ -133,7 +145,7 @@ public static class UploadedRest
 
     /// <summary>What an edit of <paramref name="treatment"/> compares to tell a changed dose.</summary>
     public static (string Dose, bool? Automatic) StandingOf(Treatment treatment) =>
-        (string.Join('/', Text(treatment.Insulin), Text(treatment.Rate), Text(treatment.Percent), Text(treatment.Duration)), treatment.Automatic);
+        (string.Join('/', Text(treatment.Insulin), Text(treatment.Absolute), Text(treatment.Rate), Text(treatment.Percent), Text(treatment.Duration)), treatment.Automatic);
 
     /// <summary>
     /// Takes from <paramref name="edited"/>, a stored treatment with a patch merged into it, the fields the patch
@@ -146,10 +158,10 @@ public static class UploadedRest
     public static void DropOutdated(Treatment edited, (string Dose, bool? Automatic) before, IReadOnlyCollection<string> named)
     {
         var after = StandingOf(edited);
-        foreach (var name in (edited.AdditionalProperties?.Keys ?? Enumerable.Empty<string>()).Except(named).ToList())
+        foreach (var (name, value) in (edited.AdditionalProperties ?? []).Where(field => !named.Contains(field.Key)).ToList())
         {
             if ((RestatesDose(name) && after.Dose != before.Dose)
-                || (name == IsSmb && after.Automatic != before.Automatic && after.Automatic != true))
+                || (after.Automatic != before.Automatic && Contradicts(edited, name, value)))
                 edited.AdditionalProperties!.Remove(name);
         }
     }
@@ -170,7 +182,7 @@ public static class UploadedRest
     {
         foreach (var (name, value) in rest)
         {
-            if (ReadByTheModel.Contains(name) || (name == IsSmb && treatment.Automatic != true) || KeptField.Present(value) is not { } sent)
+            if (ReadByTheModel.Contains(name) || Contradicts(treatment, name, value) || KeptField.Present(value) is not { } sent)
                 continue;
             (treatment.AdditionalProperties ??= new()).TryAdd(name, sent);
         }

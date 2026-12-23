@@ -36,6 +36,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Treatments")]
 [Route("api/v4/state-spans")]
 [Authorize]
+[SendsTreatmentsUpstream]
 public class StateSpansController : ControllerBase
 {
     // Writes are gated per record by StateSpanWriteScopeGuard rather than by a single declared

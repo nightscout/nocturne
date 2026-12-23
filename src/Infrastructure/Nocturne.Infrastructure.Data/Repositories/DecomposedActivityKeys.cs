@@ -202,15 +202,18 @@ public sealed class DecomposedActivityKeys(
             .ToList();
     }
 
-    /// <summary>The live rows of a health series uploaded with no id, which go upstream under their uuid.</summary>
+    /// <summary>
+    /// The rows of a health series that hold no id of their own, which go upstream under their uuid. A deleted one
+    /// is among them, so a copy still held upstream does not bring it back.
+    /// </summary>
     private static async Task<IEnumerable<UnkeyedOwnId>> UnkeyedSeriesAsync<T>(
         IQueryable<T> rows, Dictionary<Guid, string> names, CancellationToken ct)
-        where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable =>
-        (await rows.AsNoTracking().Where(r => r.OriginalId == null && names.Keys.Contains(r.Id))
-            .Select(r => new { r.Id, r.DataSource, r.WriteBackSentFingerprint })
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable, ISoftDeletable =>
+        (await rows.IncludingDeleted().AsNoTracking().Where(r => r.OriginalId == null && names.Keys.Contains(r.Id))
+            .Select(r => new { r.Id, r.DataSource, r.WriteBackSentFingerprint, r.DeletedAt })
             .ToListAsync(ct))
         .Select(r => new UnkeyedOwnId(
-            names[r.Id], r.WriteBackSentFingerprint is not null, r.DataSource, r.WriteBackSentFingerprint, Live: true));
+            names[r.Id], r.WriteBackSentFingerprint is not null, r.DataSource, r.WriteBackSentFingerprint, r.DeletedAt is null));
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(

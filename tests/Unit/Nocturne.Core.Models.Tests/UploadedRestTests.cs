@@ -31,19 +31,26 @@ public class UploadedRestTests
     public void AFieldHeldElsewhere_OrNoDatabaseTakes_IsNotKept_NorTakenFromAnUpstreamCopy(string name)
     {
         UploadedRest.Keep(null, Uploaded($$"""{"{{name}}":"x"}"""), []).Should().BeNull();
-        UploadedRest.IsUploadersAlone(name).Should().BeFalse();
+        UploadedRest.LostBy(new Treatment(), Uploaded($$"""{"{{name}}":"x"}""")).Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("madeUp", true)]
-    [InlineData("remoteAddress", true)]
-    [InlineData("insulinInjections", false)]
-    [InlineData("rawRate", false)]
-    [InlineData("rawDuration", false)]
-    [InlineData("extendedEmulated", false)]
-    [InlineData("isSMB", false)]
-    public void OnlyAFieldThatSaysNothingOfTheDose_IsTakenFromAnUpstreamCopy(string name, bool taken) =>
-        UploadedRest.IsUploadersAlone(name).Should().Be(taken);
+    [InlineData("madeUp", 1, true, true)]
+    [InlineData("madeUp", 2, false, true)]
+    [InlineData("insulinInjections", 1, true, true)]
+    [InlineData("insulinInjections", 2, true, false)]
+    [InlineData("rawRate", 2, true, false)]
+    [InlineData("isSMB", 2, true, true)]
+    [InlineData("isSMB", 1, false, false)]
+    public void AFieldOfTheDocumentAnEditReplaces_IsLostToIt_UnlessTheEditMakesItUntrue(string name, double insulin, bool automatic, bool lost)
+    {
+        var replaced = Uploaded($$"""{"insulin":1,"{{name}}":true}""");
+
+        UploadedRest.LostBy(new Treatment { Insulin = insulin, Automatic = automatic }, replaced).Select(f => f.Key)
+            .Should().Equal(lost ? [name] : []);
+        UploadedRest.LostBy(new Treatment { Insulin = insulin, Automatic = automatic, KeepsUploadedRest = true }, replaced)
+            .Should().BeEmpty("a record that keeps some keeps them all");
+    }
 
     [Fact]
     public void ANullField_IsNotKept() =>

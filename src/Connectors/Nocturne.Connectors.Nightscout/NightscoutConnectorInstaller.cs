@@ -67,6 +67,7 @@ public class NightscoutConnectorInstaller()
         RegisterWriteBackClient<NightscoutFoodWriteBackSink>();
         RegisterWriteBackClient<NightscoutActivityWriteBackSink>();
         services.AddTransient<ITreatmentUpstreamDeletion>(sp => sp.GetRequiredService<NightscoutTreatmentWriteBackSink>());
+        services.AddTransient<ITreatmentUpstream>(sp => sp.GetRequiredService<NightscoutTreatmentWriteBackSink>());
         services.AddTransient<IUpstreamDeletion<Activity>>(sp => sp.GetRequiredService<NightscoutActivityWriteBackSink>());
         services.AddTransient<IUpstreamDeletion<Entry>>(sp => sp.GetRequiredService<NightscoutEntryWriteBackSink>());
 

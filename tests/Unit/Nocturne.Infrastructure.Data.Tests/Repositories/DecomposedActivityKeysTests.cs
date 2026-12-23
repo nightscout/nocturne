@@ -294,6 +294,7 @@ public class DecomposedActivityKeysTests : IDisposable
             row.OriginalId = null;
         steps.OriginalId = null;
         sent.WriteBackSentFingerprint = "sent";
+        steps.DeletedAt = Stamp;
         await StoreAsync(_tenant, From(sent, "uploader"), From(unsent, "uploader"), From(steps, "uploader"), From(keyed, "uploader"));
         await StoreAsync(_otherTenant, From(theirs, "uploader"));
         string[] ids = [sent.Id.ToString(), unsent.Id.ToString(), steps.Id.ToString(), keyed.Id.ToString(), theirs.Id.ToString(), "not-a-uuid"];
@@ -303,6 +304,7 @@ public class DecomposedActivityKeysTests : IDisposable
 
         found.Keys.Should().BeEquivalentTo(unkeyed);
         found[sent.Id.ToString()].Should().Match<UnkeyedOwnId>(f => f.WriteBackMaySend && f.SentFingerprint == "sent" && f.DataSource == "uploader");
+        found[steps.Id.ToString()].Live.Should().BeFalse("a deleted one is found, so a copy held upstream does not bring it back");
         found[unsent.Id.ToString()].WriteBackMaySend.Should().BeFalse("it keeps nothing of a send");
 
         (await Keys(_tenant).AdoptOwnIdsAsync(ids)).Should().BeEquivalentTo(unkeyed);

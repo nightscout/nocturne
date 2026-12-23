@@ -7,7 +7,7 @@ namespace Nocturne.Core.Contracts.Events;
 /// The counterpart of <see cref="ITreatmentUpstreamDeletion"/> for records an upstream finds by one id. The
 /// caller wraps each single delete in it and no other: a bulk delete, a source's sweep and any other system
 /// delete stay local. A failure upstream, or in reading its configuration, is logged and never reaches the
-/// caller; a failure of the delete itself, or a cancellation the caller asked for, does.
+/// caller; a failure of the delete itself does.
 /// </remarks>
 /// <typeparam name="T">The document the records go upstream as.</typeparam>
 public interface IUpstreamDeletion<T>
@@ -20,7 +20,7 @@ public interface IUpstreamDeletion<T>
     /// <param name="ids">The ids the records are deleted by: a legacy id or a row's uuid.</param>
     /// <param name="delete">The local delete, always run once.</param>
     /// <param name="deleted">Whether the delete removed anything.</param>
-    /// <param name="ct">Cancels the operation.</param>
+    /// <param name="ct">Cancels the operation up to the delete, and nothing after it.</param>
     Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default);
 }
@@ -34,4 +34,16 @@ public static class UpstreamDeletionExtensions
     public static Task<TResult> AroundAsync<T, TResult>(
         this IUpstreamDeletion<T>? deletion, string id, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct) =>
         deletion is null ? delete() : deletion.DeletingAsync([id], delete, deleted, ct);
+
+    /// <summary>The same for the delete of the row <paramref name="id"/>, which throws when it finds none.</summary>
+    public static Task AroundAsync<T>(this IUpstreamDeletion<T>? deletion, Guid id, Func<Task> delete, CancellationToken ct) =>
+        deletion.AroundAsync(
+            id.ToString(),
+            async () =>
+            {
+                await delete();
+                return true;
+            },
+            deleted => deleted,
+            ct);
 }

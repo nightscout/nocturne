@@ -171,7 +171,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [MemberData(nameof(KeyedTables))]
     public async Task A_record_upstream_accepted_a_send_of_is_named_by_the_key_it_went_under(string table)
     {
-        const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        // A heart rate and a step count keep an ObjectId of their own and nothing else.
+        var uuid = table is "heart rate" or "steps" ? "65a1b2c3d4e5f60718293a4b" : "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
         var (named, inUuid, own) = (Row(table, "named"), Row(table, uuid), Row(table, null));
         var (never, refused, deleted) = (Row(table, "never"), Row(table, "refused"), Row(table, "deleted"));
         foreach (var row in (IWriteBackFingerprinted[])[named, inUuid, own, deleted])
@@ -181,7 +182,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await StoreAsync(named, inUuid, own, never, refused, deleted);
         var keys = (IWriteBackSentKeys)Keys(table);
 
-        (await keys.GetSentKeysAsync(["named", uuid.ToUpperInvariant(), own.Id.ToString(), "never", "refused", "deleted"]))
+        (await keys.GetSentKeysAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
             .Should().BeEquivalentTo(["named", uuid, own.Id.ToString()]);
         (await keys.GetSentKeysAsync([named.Id.ToString()])).Should().Equal(["named"], "a V4 delete names the row, and upstream its legacy id");
     }

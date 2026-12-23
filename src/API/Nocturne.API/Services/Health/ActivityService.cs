@@ -379,9 +379,9 @@ public class ActivityService : IActivityService
     }
 
     /// <summary>
-    /// Gives each of <paramref name="activities"/> uploaded without an id the one its record is served by, so it is
-    /// answered, announced and written upstream under it: a copy upstream holds under none could be neither
-    /// told from another app's nor deleted with the record.
+    /// Gives each of <paramref name="activities"/> the id its record is served by, which is another where it was
+    /// uploaded with none or with one that is no ObjectId, so it is answered, announced and written upstream under
+    /// it: a copy upstream holds under any other could be neither told from another app's nor deleted with the record.
     /// </summary>
     private static void NameAsStored(IReadOnlyList<Activity> activities, ActivityDecomposition decomposed)
     {
@@ -394,7 +394,7 @@ public class ActivityService : IActivityService
 
         for (var i = 0; i < activities.Count; i++)
         {
-            if (string.IsNullOrEmpty(activities[i].Id) && ids.GetValueOrDefault(decomposed.Groups[i]) is { } id)
+            if (ids.GetValueOrDefault(decomposed.Groups[i]) is { } id)
                 activities[i].Id = id;
         }
     }

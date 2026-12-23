@@ -14,8 +14,10 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// each, which also removes the copies of the records a person deletes.
 /// </summary>
 /// <remarks>
-/// A delete is sent for the keys <see cref="IWriteBackSentKeys.GetSentKeysAsync"/> answers, and removes every copy
-/// upstream holds under them. One that fails upstream is not retried, so the copy stays there.
+/// A delete is sent for the keys <see cref="IWriteBackSentKeys.GetSentKeysAsync"/> answers, and removes the copies
+/// upstream holds with one as their <c>identifier</c>, which write-back gives every document it creates. One held by
+/// its <c>_id</c> alone is the original a migration imported or an app uploaded, which an edit wrote onto. A delete
+/// that fails upstream is not retried, so the copy stays there.
 /// </remarks>
 public abstract class NightscoutKeyedWriteBackSink<T>(
     HttpClient httpClient,
@@ -42,7 +44,8 @@ public abstract class NightscoutKeyedWriteBackSink<T>(
 
         var result = await delete();
         if (sent.Count > 0 && deleted(result))
-            await LoggingFailureAsync(() => RemoveHeldAsync(sent, ct), ct);
+            // The delete stands by now, so its caller giving up must not keep it from being answered and announced.
+            await LoggingFailureAsync(() => RemoveHeldAsync(sent, CancellationToken.None), CancellationToken.None);
         return result;
     }
 
@@ -53,7 +56,8 @@ public abstract class NightscoutKeyedWriteBackSink<T>(
             if (await ResolveIfReadyAsync(ct) is not { } config)
                 return;
 
-            foreach (var copy in await FindHeldAsync(config, key, _ => false, ct) ?? [])
+            var held = await FindHeldAsync(config, key, _ => false, ct) ?? [];
+            foreach (var copy in held.Where(copy => LegacyIdCase.NamesUpstream(copy.Identifier, key)))
             {
                 if (CanRemove(copy))
                     await RemoveAsync(config, copy, ct);

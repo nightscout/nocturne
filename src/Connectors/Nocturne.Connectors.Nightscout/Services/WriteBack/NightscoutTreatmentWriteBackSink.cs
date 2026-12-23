@@ -81,7 +81,7 @@ public class NightscoutTreatmentWriteBackSink(
     ITenantAccessor tenant,
     IWriteBackSentRecords sentRecords,
     ILogger<NightscoutTreatmentWriteBackSink> logger)
-    : NightscoutRecordedWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, sentRecords, logger), ITreatmentUpstreamDeletion
+    : NightscoutRecordedWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, sentRecords, logger), ITreatmentUpstream
 {
     protected override string Endpoint => "/api/v1/treatments";
 
@@ -101,6 +101,59 @@ public class NightscoutTreatmentWriteBackSink(
 
         var held = item.ShallowCopy();
         held.LegacyId = pulled;
+        return held;
+    }
+
+    public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
+        !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;
+
+    /// <remarks>
+    /// In that order, so a failure between the two leaves both documents and never neither, and the next edit removes
+    /// the one left behind. A document of the same time and event type is removed first: up to 15.0.6 a POST upserts
+    /// onto it and is refused for the <c>_id</c> it would change. The identifier of a document cannot be changed
+    /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
+    /// </remarks>
+    public async Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
+    {
+        if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
+            return;
+
+        treatment = await AsHeldUpstreamAsync(treatment, ct);
+        var absorbed = new List<UpstreamCopy>();
+        foreach (var key in absorbedKeys)
+            absorbed.AddRange(await FindOwnAsync(config, key, ct));
+
+        foreach (var copy in absorbed.Where(IsInItsWay).ToList())
+        {
+            if (!await RemoveAsync(config, copy, ct))
+                return;
+            absorbed.Remove(copy);
+        }
+
+        if (!await SendUpdatedAsync(config, treatment, ct))
+            return;
+
+        await AfterWrittenAsync(config, [treatment], ct);
+        foreach (var copy in absorbed)
+            await RemoveAsync(config, copy, ct);
+
+        bool IsInItsWay(UpstreamCopy copy) =>
+            Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
+    }
+
+    /// <summary>Every document upstream holds of the record <paramref name="key"/> names, under any form it may have gone as.</summary>
+    private async Task<IReadOnlyList<UpstreamCopy>> FindOwnAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
+    {
+        var held = new List<UpstreamCopy>();
+        foreach (var form in new[] { MongoObjectId.Coerce(key), key }.OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            foreach (var copy in await FindHeldAsync(config, form, _ => false, ct) ?? [])
+            {
+                if (held.All(h => h.Id != copy.Id))
+                    held.Add(copy);
+            }
+        }
+
         return held;
     }
 
@@ -399,15 +452,13 @@ public class NightscoutTreatmentWriteBackSink(
         => SendAsync(config, HttpMethod.Put, Replacement(item, replaced, id, identifier), null, ct);
 
     /// <summary>
-    /// <paramref name="item"/> as the document that takes the place of <paramref name="replaced"/>, with the fields of
-    /// it only its uploader set (<see cref="UploadedRest.IsUploadersAlone"/>): a record stored before Nocturne kept
-    /// them has them there alone.
+    /// <paramref name="item"/> as the document that takes the place of <paramref name="replaced"/>, with the fields it
+    /// would lose (<see cref="UploadedRest.LostBy"/>).
     /// </summary>
     private static JsonObject Replacement(Treatment item, UpstreamCopy replaced, string id, string? identifier)
     {
         var payload = UpstreamIdentityJson.Payload(item, id, identifier);
-        KeepUploaderFields(
-            payload, replaced.Read<Treatment>().AdditionalProperties?.Where(field => UploadedRest.IsUploadersAlone(field.Key)));
+        KeepUploaderFields(payload, UploadedRest.LostBy(item, replaced.Read<Treatment>()));
         return payload;
     }
 

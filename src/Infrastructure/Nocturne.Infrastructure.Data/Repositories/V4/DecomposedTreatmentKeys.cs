@@ -426,7 +426,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
     /// read.
     /// </remarks>
-    public async Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentRowsAsync(rowIds, deleted: false, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentRowsAsync(rowIds, deleted: true, ct);
+
+    private async Task<IReadOnlySet<Guid>> SentRowsAsync(IReadOnlyCollection<Guid> rowIds, bool deleted, CancellationToken ct)
     {
         var sent = new HashSet<Guid>();
         if (rowIds.Count == 0)
@@ -435,9 +442,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds];
         foreach (var table in DecomposedTreatmentTables.All)
-            sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
-        sent.UnionWith(await TreatmentSpans(db).AsNoTracking().WhereSendAccepted()
-            .Where(s => ids.Contains(s.Id) && s.Source != DataSources.NightscoutConnector)
+            sent.UnionWith(await table.SentRowsAsync(db, ids, deleted, ct));
+        sent.UnionWith(await TreatmentSpans(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()
+            .Where(s => ids.Contains(s.Id) && (s.DeletedAt != null) == deleted && s.Source != DataSources.NightscoutConnector)
             .Select(s => s.Id)
             .ToListAsync(ct));
         return sent;

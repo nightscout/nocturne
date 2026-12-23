@@ -171,7 +171,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             [
                 ("Correction Bolus", "\"insulin\":1.5"), ("Meal Bolus", "\"insulin\":1.5,\"carbs\":20"), ("Carb Correction", "\"carbs\":20"),
                 ("BG Check", "\"glucose\":120"), ("Note", "\"notes\":\"x\""), ("Site Change", "\"notes\":\"x\""),
-                ("Bolus Wizard", "\"insulin\":1.5,\"bloodGlucoseInput\":120"), ("Temp Basal", "\"absolute\":0.8,\"duration\":30"),
+                ("Bolus Wizard", "\"bloodGlucoseInput\":120"), ("Temp Basal", "\"absolute\":0.8,\"duration\":30"),
                 ("Profile Switch", "\"profile\":\"Day\",\"duration\":0"),
             ];
             foreach (var (eventType, own) in kinds)
@@ -184,6 +184,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             data.Add("Correction Bolus", "\"insulin\":1.5", "\"programmed\":2");
             data.Add("Correction Bolus", "\"insulin\":1.5", "\"unabsorbed\":0.4");
             data.Add("Correction Bolus", "\"insulin\":1.5", "\"isSMB\":true");
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"isSMB\":false");
             data.Add("Correction Bolus", "\"insulin\":1.5", "\"insulinInjections\":\"[1.5]\"");
             data.Add("Meal Bolus", "\"insulin\":1.5,\"carbs\":20", "\"programmed\":2");
             data.Add("Temp Basal", "\"absolute\":0.8,\"duration\":30", "\"rawRate\":0.8");
@@ -215,6 +216,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [Theory]
     [InlineData("Correction Bolus", "\"insulin\":1.5", "insulinInjections", "\"[1.5]\"", """{"insulin":2}""")]
     [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawRate", "0.8", """{"absolute":1.1,"rate":1.1}""")]
+    [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawRate", "0.8", """{"absolute":1.1}""")]
     [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawDuration", "30", """{"duration":10}""")]
     [InlineData("Correction Bolus", "\"insulin\":1.5", "isSMB", "true", """{"automatic":false}""")]
     public async Task AFieldThatRestatesTheDose_GoesWhenAnEditChangesIt(

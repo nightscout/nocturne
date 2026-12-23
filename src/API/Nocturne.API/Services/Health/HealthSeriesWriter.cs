@@ -50,12 +50,17 @@ internal sealed class HealthSeriesWriter<T>(
 
     public async Task<bool> DeleteAsync(string id, CancellationToken ct)
     {
-        if (!await upstreamDeletion.AroundAsync(id, () => repository.DeleteAsync(id, ct), deleted => deleted, ct))
-            return false;
+        return await upstreamDeletion.AroundAsync(id, DeleteAndAnnounceAsync, deleted => deleted, ct);
 
-        await signalRBroadcastService.BroadcastStorageDeleteAsync(
-            collection,
-            new StorageDeleteEvent(collection, id));
-        return true;
+        async Task<bool> DeleteAndAnnounceAsync()
+        {
+            if (!await repository.DeleteAsync(id, ct))
+                return false;
+
+            await signalRBroadcastService.BroadcastStorageDeleteAsync(
+                collection,
+                new StorageDeleteEvent(collection, id));
+            return true;
+        }
     }
 }

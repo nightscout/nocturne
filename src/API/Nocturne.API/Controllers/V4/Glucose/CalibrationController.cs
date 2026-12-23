@@ -39,15 +39,7 @@ public class CalibrationController(ICalibrationRepository repo, IUpstreamDeletio
     /// <inheritdoc/>
     /// <remarks>Removes the copy write-back sent of it too, as the v1 delete of the entry does.</remarks>
     protected override Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
-        upstreamDeletion.AroundAsync(
-            id.ToString(),
-            async () =>
-            {
-                await base.DeleteRecordAsync(id, ct);
-                return true;
-            },
-            deleted => deleted,
-            ct);
+        upstreamDeletion.AroundAsync(id, () => base.DeleteRecordAsync(id, ct), ct);
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Calibration", "calibrations");
