@@ -16,6 +16,9 @@ internal sealed record LinkedCopies(
     ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
     IReadOnlySet<Guid> DeletedCopies)
 {
+    /// <summary>The records it changed or inserted; one it wrote as it was is not among them.</summary>
+    public IReadOnlySet<Guid> Written { get; init; } = new HashSet<Guid>();
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
@@ -30,6 +33,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _written = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -44,6 +48,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
+            Keep(_written, change.Created.Concat(change.Updated).Select(RowOf).OfType<Guid>());
 
             void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
             {
@@ -57,7 +62,10 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
     /// <summary>The records kept since the last call.</summary>
     public LinkedCopies Take() => new(
-        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)));
+        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)))
+    {
+        Written = Ids(Drain(_written)),
+    };
 
     private static Guid? RowOf(object record) => record switch
     {

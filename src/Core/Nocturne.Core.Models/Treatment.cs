@@ -955,6 +955,13 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
+    /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,
+    /// or a connector other than the Nightscout one stored either.
+    /// </summary>
+    [JsonIgnore]
+    public bool JoinsRecords { get; set; }
+
+    /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.
     /// Captures DIA, peak, curve, and concentration so IOB calculations use the correct values
     /// regardless of future changes to the patient's insulin configuration.

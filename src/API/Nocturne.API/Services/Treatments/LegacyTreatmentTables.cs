@@ -1765,6 +1765,8 @@ internal static class LegacyTreatmentTables
         };
         BolusUploadedFields.Restore(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
+        treatment.JoinsRecords = bolus.LegacyId is null || bolus.LegacyId != carb.LegacyId
+            || V4TreatmentChanges.IsOfAConnector(bolus.DataSource) || V4TreatmentChanges.IsOfAConnector(carb.DataSource);
         return treatment;
     }
 

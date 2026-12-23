@@ -367,22 +367,22 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
     }
 
-    /// <summary>The larger bolus of a group is served with its carbs, so a person's that is larger goes up with them.</summary>
+    /// <summary>The larger bolus of a group is served with its carbs, which stay here also when it is the person's.</summary>
     [Theory]
-    [InlineData(1, 1.5, 0)]
-    [InlineData(7, 8, 40)]
-    public async Task ABolusAPersonAddsToAPumpConnectorsMeal_IsSentWithoutItsBolus(double units, double edited, double carbs)
+    [InlineData(1, 1.5)]
+    [InlineData(7, 8)]
+    public async Task ABolusAPersonAddsToAPumpConnectorsMeal_IsSentWithoutIt(double units, double edited)
     {
         var group = Guid.CreateVersion7();
         await using (var scope = OpenScope())
         {
             var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
             (await treatments.PublishBolusesAsync(
-                [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 6, DataSource = "pump", LegacyId = "pump-1", CorrelationId = group }],
-                "pump", WriteOrigin.Live)).Should().BeTrue();
+                [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 6, DataSource = Pump, LegacyId = "pump-1", CorrelationId = group }],
+                Pump, WriteOrigin.Live)).Should().BeTrue();
             (await treatments.PublishCarbIntakesAsync(
-                [new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = "pump", LegacyId = "pump-2", CorrelationId = group }],
-                "pump", WriteOrigin.Live)).Should().BeTrue();
+                [new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = Pump, LegacyId = "pump-2", CorrelationId = group }],
+                Pump, WriteOrigin.Live)).Should().BeTrue();
         }
 
         var bolus = await CreateV4Async(Boluses, BolusOf(units, group));
@@ -390,7 +390,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         var sent = await TreatmentUpstreamAsync();
         Number(sent, "insulin").Should().Be(edited);
-        (Number(sent, "carbs") ?? 0).Should().Be(carbs);
+        (Number(sent, "carbs") ?? 0).Should().Be(0);
 
         await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();

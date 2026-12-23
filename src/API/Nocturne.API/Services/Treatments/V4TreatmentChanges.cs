@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -10,7 +11,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
-/// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>.
+/// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
+/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -40,6 +42,16 @@ internal sealed class V4TreatmentChanges(
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
 
+    /// <summary>
+    /// The rows a v1 or v3 write changed, of which only those in one of its meals are sent; null for a V4 action, whose
+    /// <see cref="Written"/> holds them all.
+    /// </summary>
+    public IReadOnlySet<Guid>? Touched { get; private init; }
+
+    /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
+    public static bool IsOfAConnector(string? dataSource) =>
+        DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
+
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
@@ -50,9 +62,28 @@ internal sealed class V4TreatmentChanges(
     public async Task EndAsync()
     {
         _collecting = false;
-        if (IsEmpty)
-            return;
+        if (!IsEmpty)
+            await SendInTimeAsync();
+    }
 
+    /// <summary>
+    /// Sends the meals whose boluses are <paramref name="boluses"/>, as a V4 action that edited them does: each half to
+    /// the document that holds it.
+    /// </summary>
+    /// <param name="boluses">The boluses of the meals.</param>
+    /// <param name="written">What the write did.</param>
+    public Task SendMealsAsync(IReadOnlyCollection<Guid> boluses, LinkedCopies written)
+    {
+        var meals = new V4TreatmentChanges(scopes, tenant, logger) { Touched = written.Written };
+        foreach (var id in boluses)
+            meals.Written[id] = new Row(typeof(Bolus), id, 0, id.ToString(), null, null, null, id);
+        foreach (var id in written.Inserted.SelectMany(ids => ids))
+            meals.Created[id] = 0;
+        return meals.SendInTimeAsync();
+    }
+
+    private async Task SendInTimeAsync()
+    {
         var caller = tenant.Context;
         Task sending;
         using (ExecutionContext.SuppressFlow())

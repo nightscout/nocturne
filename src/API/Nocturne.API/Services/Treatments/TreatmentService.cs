@@ -46,6 +46,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
     private readonly HiddenTreatmentCopies? _hiddenCopies;
+    private readonly V4TreatmentChanges? _meals;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -60,6 +61,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
     /// <param name="hiddenCopies">Told of the record changes of the service's scope; none in tests that link no copies.</param>
+    /// <param name="meals">Sends the meals that do not go upstream as one document; none in tests that send none.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -70,8 +72,10 @@ internal class TreatmentService : ITreatmentService
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
         IServiceProvider? services = null,
-        HiddenTreatmentCopies? hiddenCopies = null)
+        HiddenTreatmentCopies? hiddenCopies = null,
+        V4TreatmentChanges? meals = null)
     {
+        _meals = meals;
         _hiddenCopies = hiddenCopies;
         _services = services;
         _rejected = rejected;
@@ -424,10 +428,29 @@ internal class TreatmentService : ITreatmentService
         foreach (var treatment in deleted)
             await _events.OnDeletedAsync(treatment, CancellationToken.None);
 
+        var apart = await SendMealsApartAsync(distinct, linked);
+        inserted.RemoveAll(apart.Contains);
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
-        foreach (var reupload in reuploads)
+        foreach (var reupload in reuploads.Where(t => !apart.Contains(t)))
             await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Sends upstream the meals of <paramref name="written"/> that are not one document there
+    /// (<see cref="Treatment.JoinsRecords"/>). What a connector stores is sent as it is announced.
+    /// </summary>
+    /// <returns>Those meals, which no sink is to send again.</returns>
+    private async Task<HashSet<Treatment>> SendMealsApartAsync(IReadOnlyList<Treatment> written, LinkedCopies? copies)
+    {
+        var apart = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        if (_meals is null || copies is null || NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish)
+            return apart;
+
+        apart.UnionWith(written.Where(t => t is { JoinsRecords: true, RecordId: not null }));
+        if (apart.Count > 0)
+            await _meals.SendMealsAsync([.. apart.Select(t => t.RecordId!.Value)], copies);
+        return apart;
     }
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
@@ -740,7 +763,8 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceServedAsync(
             await ServedAfterEditAsync(written, copies), [], copies, copies?.Inserted.SelectMany(ids => ids).ToHashSet());
-        await _events.OnUpdatedAsync(written, ct);
+        if ((await SendMealsApartAsync([written], copies)).Count == 0)
+            await _events.OnUpdatedAsync(written, ct);
     }
 
     /// <summary>

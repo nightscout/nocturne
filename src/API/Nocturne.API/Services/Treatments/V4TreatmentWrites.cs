@@ -27,6 +27,10 @@ namespace Nocturne.API.Services.Treatments;
 /// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
 /// of them joined another meal.
 /// </para>
+/// <para>
+/// The half of a meal a connector stored stays here, whoever gave the other: the meal goes as the half a person or an
+/// app added. A connector's half that a person changed is theirs, and one an app changes goes with that change.
+/// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
     ITreatmentStore store,
@@ -76,7 +80,9 @@ internal sealed class V4TreatmentWrites(
     {
         await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
-        var (parts, unsure) = await ApartAsync(to, Parts(rows, await ServedAsync(rows, ct)), changes, ct);
+        KeepTouched(rows, changes);
+        var whole = Parts(rows, await ServedAsync(rows, ct));
+        var (parts, unsure) = await ApartAsync(to, await WithoutConnectorsHalvesAsync(whole, changes, ct), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), changes, ct);
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
@@ -121,6 +127,70 @@ internal sealed class V4TreatmentWrites(
                     changes.Written.TryRemove(id, out _);
             }
         }
+    }
+
+    /// <summary>
+    /// Takes the rows of its meals a v1 or v3 write changed as written. A meal's bolus is one also when it was left as it
+    /// was, since the edit may be of its note, unless a connector stored it.
+    /// </summary>
+    private static void KeepTouched(IReadOnlyList<Row> rows, V4TreatmentChanges changes)
+    {
+        if (changes.Touched is not { } touched)
+            return;
+
+        foreach (var row in rows)
+        {
+            if (touched.Contains(row.Id))
+                changes.Written[row.Id] = row;
+            else if (V4TreatmentChanges.IsOfAConnector(row.DataSource))
+                changes.Written.TryRemove(row.Id, out _);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="parts"/> without the bolus and carbs a connector stored and no one changed since. A half that is
+    /// left absorbs the document an earlier version sent with both.
+    /// </summary>
+    private async Task<List<Part>> WithoutConnectorsHalvesAsync(List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        var stay = parts.SelectMany(part => part.Rows)
+            .Where(row => V4TreatmentChanges.IsOfAConnector(row.DataSource) && !changes.Written.ContainsKey(row.Id)
+                && row.Record is Bolus { EditedFields: null } or CarbIntake { EditedFields: null })
+            .ToHashSet();
+        if (stay.Count == 0)
+            return parts;
+
+        var sent = await sentRecords.GetSentRowsAsync([.. stay.Select(row => row.Id)], ct);
+        var left = new List<Part>();
+        foreach (var part in parts)
+        {
+            List<Row> kept = [.. part.Rows.Where(row => !stay.Contains(row))];
+            if (kept.Count == part.Rows.Count)
+                left.Add(part);
+            else if (kept.FirstOrDefault(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)) is { } half)
+                left.Add(new Part(
+                    HalfOf(part.Treatment, half, parts), kept,
+                    [.. part.Rows.Where(row => stay.Contains(row) && sent.Contains(row.Id) && row.Key != half.Key).Select(row => row.Key)]));
+        }
+
+        return left;
+    }
+
+    /// <summary>One half of <paramref name="meal"/> as it is served alone.</summary>
+    private static Treatment HalfOf(Treatment meal, Row half, IEnumerable<Part> parts)
+    {
+        var treatment = LegacyTreatmentTables.AssembleWritten(
+            [(IV4Record)half.Record, .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<Note>()])[0];
+        treatment.SrvCreated = meal.SrvCreated;
+        treatment.SrvModified = meal.SrvModified;
+        if (half.Model == typeof(CarbIntake))
+        {
+            treatment.FoodType = meal.FoodType;
+            treatment.Fat = meal.Fat;
+            treatment.Protein = meal.Protein;
+        }
+
+        return treatment;
     }
 
     private static List<Part> Parts(IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served) =>
@@ -215,28 +285,12 @@ internal sealed class V4TreatmentWrites(
                 continue;
             }
 
-            result.Add(new Part(HalfOf(part.Treatment, bolus), [.. part.Rows.Where(r => r != carbs)]));
+            result.Add(new Part(HalfOf(part.Treatment, bolus, parts), [.. part.Rows.Where(r => r != carbs)]));
             if (shared || changes.Written.ContainsKey(carbs.Id))
-                result.Add(new Part(HalfOf(part.Treatment, carbs), [carbs]));
+                result.Add(new Part(HalfOf(part.Treatment, carbs, parts), [carbs]));
         }
 
         return (result, unsure);
-
-        Treatment HalfOf(Treatment meal, Row half)
-        {
-            var treatment = LegacyTreatmentTables.AssembleWritten(
-                [(IV4Record)half.Record, .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<Note>()])[0];
-            treatment.SrvCreated = meal.SrvCreated;
-            treatment.SrvModified = meal.SrvModified;
-            if (half.Model == typeof(CarbIntake))
-            {
-                treatment.FoodType = meal.FoodType;
-                treatment.Fat = meal.Fat;
-                treatment.Protein = meal.Protein;
-            }
-
-            return treatment;
-        }
     }
 
     /// <summary>
