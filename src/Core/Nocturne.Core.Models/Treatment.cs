@@ -70,8 +70,8 @@ public class Treatment : ProcessableDocumentBase
     public TreatmentCopies? Copies { get; set; }
 
     /// <summary>
-    /// The id of the record the treatment is read from, which its uploader keeps from the answer to its create;
-    /// <see cref="Id"/> names the whole duplicate group.
+    /// The id of the record the treatment is read from, while <see cref="Id"/> names the whole duplicate group. It is the
+    /// record shown, so not always the one a client named (#6725).
     /// </summary>
     public string? OwnId() =>
         Copies is { } copies && RecordId is { } record && copies.Ids.TryGetValue(record, out var own) ? own : Id;

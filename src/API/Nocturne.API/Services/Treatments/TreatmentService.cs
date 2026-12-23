@@ -543,7 +543,7 @@ internal class TreatmentService : ITreatmentService
                 return (true, written);
 
             now.DataSource ??= written.DataSource;
-            if (now.Copies is not null && now.RecordId == written.RecordId)
+            if (now.Copies is not null)
                 now.Id = written.Id;
             return (true, now);
         }

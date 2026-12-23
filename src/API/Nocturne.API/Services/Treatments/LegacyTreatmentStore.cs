@@ -723,6 +723,8 @@ internal sealed class LegacyTreatmentStore(
     /// <remarks>
     /// A temp basal is read from its own row, so an edit writes over what that row holds, and is named by the id lists
     /// serve its duplicate group under.
+    /// NIGHTSCOUT-COMPAT: a read by the id of one copy answers a document with the id of the group, which can be
+    /// another. Nightscout stores each copy as its own document.
     /// </remarks>
     private async Task<Treatment?> ProjectAsync(IV4Record record, ServedGroup? group, CancellationToken ct)
     {
