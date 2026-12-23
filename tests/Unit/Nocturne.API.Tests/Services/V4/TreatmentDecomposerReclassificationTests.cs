@@ -263,11 +263,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _legacyReads.Models.Should().Contain(typeof(StateSpan));
     }
 
-    /// <summary>A dropped site change is announced, so a site-age rule waiting on it is evaluated.</summary>
+    /// <summary>A dropped site change is announced, so a site-age rule waiting on it is evaluated and a v4 client drops it.</summary>
     [Theory]
     [InlineData("Note", typeof(Nocturne.Core.Models.V4.Note))]
     [InlineData("Site Change", typeof(Nocturne.Core.Models.V4.DeviceEvent))]
-    public async Task A_reclassification_announces_the_types_it_dropped_once_naming_no_record(string eventType, Type dropped)
+    public async Task A_reclassification_announces_the_records_it_dropped_once(string eventType, Type dropped)
     {
         await DecomposeAsync(new Treatment
         {
@@ -278,8 +278,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await DecomposeAsync(new Treatment { Id = "aaps-1", EventType = "Correction Bolus", Mills = At, Insulin = 1 });
 
         _published.Batches.Should().ContainSingle(batch =>
-            batch.Changes.Any(c => c.RecordType == dropped) && batch.Changes.All(c => !c.HasRecords),
-            "the dropped record is announced by type, apart from the bolus the repository announces itself");
+            batch.Changes.Count == 1 && batch.Changes[0].RecordType == dropped && batch.Changes[0].Deleted.Count == 1,
+            "the dropped record is announced apart from the bolus the repository announces itself");
     }
 
     [Fact]

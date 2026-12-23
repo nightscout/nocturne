@@ -554,16 +554,16 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     /// <summary>
     /// The deletes around the repositories announce once, after the commit and type by type, the tables
     /// that lost rows, as a repository's write does, so the alert rules over a deleted site change are
-    /// evaluated and a table that lost nothing moves no fact.
+    /// evaluated, a table that lost nothing moves no fact, and a v4 client is told of each row.
     /// </summary>
     [Fact]
-    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingNoRecord()
+    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingItsRecords()
     {
         SeedEveryTable();
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly([.. DecomposedModels, typeof(StateSpan)]);
+        _published.ShouldHaveAnnouncedDeletesOf([.. DecomposedModels, typeof(StateSpan)]);
     }
 
     [Fact]
@@ -577,7 +577,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
+        _published.ShouldHaveAnnouncedDeletesOf(typeof(Nocturne.Core.Models.V4.Bolus));
     }
 
     /// <summary>
@@ -592,7 +592,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
+        _published.ShouldHaveAnnouncedDeletesOf(typeof(Nocturne.Core.Models.V4.Bolus));
         var moved = Nocturne.API.Services.Alerts.ContextFactWrites.MovedIn(_published.Batches.Single());
         moved.Facts.Should().NotContain(Nocturne.API.Services.Alerts.ContextFactWrites.Glucose);
         moved.GlucoseWithoutReading.Should().BeFalse();
@@ -605,7 +605,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.DeviceEvent));
+        _published.ShouldHaveAnnouncedDeletesOf(typeof(Nocturne.Core.Models.V4.DeviceEvent));
     }
 
     [Fact]
@@ -616,18 +616,30 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.ProfileActivation));
+        _published.ShouldHaveAnnouncedDeletesOf(typeof(Nocturne.Core.Models.V4.ProfileActivation));
     }
 
     [Fact]
-    public async Task DeleteFromSource_AnnouncesTheTablesThatLostRowsAndTheServedSpansOnceNamingNoRecord()
+    public async Task DeleteFromSource_AnnouncesTheTablesThatLostRowsAndTheServedSpansOnceNamingTheirRecords()
     {
         SeedActivation("ps-1", "aaps", Inside);
         SeedStateSpan("override-1", "Override", "aaps", """{"collection":"treatments","utcOffset":0}""", Inside);
 
         await DeleteFromSourceAsync("ps-1", "override-1");
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.ProfileActivation), typeof(StateSpan));
+        _published.ShouldHaveAnnouncedDeletesOf(typeof(Nocturne.Core.Models.V4.ProfileActivation), typeof(StateSpan));
+    }
+
+    /// <summary>A backfill tells no client of a record; the caches and the alert rules still hear of its tables.</summary>
+    [Fact]
+    public async Task A_backfills_delete_names_no_record()
+    {
+        SeedOneOfEachType(type => type == "bolus" ? LegacyTreatmentId : $"{type}-1");
+
+        await using (var ctx = NewContext())
+            await CreateDecomposer(ctx, _userAuditContext).DeleteByLegacyIdAsync(LegacyTreatmentId, WriteOrigin.Backfill);
+
+        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
     }
 
     [Fact]
