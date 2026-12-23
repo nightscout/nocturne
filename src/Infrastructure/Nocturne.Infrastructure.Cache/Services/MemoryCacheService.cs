@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -100,8 +99,7 @@ public class MemoryCacheService : ICacheService, IDisposable
     {
         try
         {
-            var fullPattern = GetFullKey(pattern);
-            var regex = CreateRegexFromPattern(fullPattern);
+            var regex = CacheKeyPattern.ToRegex(GetFullKey(pattern));
             var bucketName = Bucket(pattern);
             IEnumerable<ConcurrentDictionary<string, object>> buckets;
             if (bucketName.IndexOfAny(['*', '?']) >= 0)
@@ -177,18 +175,6 @@ public class MemoryCacheService : ICacheService, IDisposable
 
         _memoryCache.Set(fullKey, value, options);
         bucket[fullKey] = token;
-    }
-
-    /// <summary>
-    /// Creates a regex pattern from a cache key pattern with wildcards
-    /// </summary>
-    private static Regex CreateRegexFromPattern(string pattern)
-    {
-        // Escape regex special characters except * and ?
-        var escaped = Regex.Escape(pattern);
-        // Replace escaped wildcards with regex equivalents
-        escaped = escaped.Replace("\\*", ".*").Replace("\\?", ".");
-        return new Regex($"^{escaped}$", RegexOptions.IgnoreCase);
     }
 
     public void Dispose()

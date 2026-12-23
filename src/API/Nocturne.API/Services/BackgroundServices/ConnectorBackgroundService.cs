@@ -583,7 +583,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
-                    lastErrorReason: timedOut ? ConnectorSyncReason.TimedOut : ConnectorSyncReason.Failed,
+                    lastErrorReason: timedOut
+                        ? ConnectorSyncReason.TimedOut
+                        : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed,
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
             }

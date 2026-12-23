@@ -76,7 +76,7 @@ internal sealed class AlertOrchestrator(
         var open = new OpenSet(await repository.GetSupersessionAsync(ct));
 
         var anomalies = new Dictionary<string, ClockAnomaly>(StringComparer.Ordinal);
-        var outcome = AlertPassOutcome.Decided;
+        var outcome = enriched.HasUnreadFacts ? AlertPassOutcome.Failed : AlertPassOutcome.Decided;
         foreach (var rule in open.Supersession.Order(evaluable, r => r.Id))
         {
             try
@@ -150,7 +150,7 @@ internal sealed class AlertOrchestrator(
             return null;
         }
         if (evaluation.Skipped) return [];
-        open.Record(rule.Id, evaluation);
+        open.Record(rule.Id, evaluation, DndSuppressionGate.IsSuppressed(rule, context.ActiveDndScopes));
 
         switch (evaluation.Transition.Type)
         {
@@ -202,16 +202,17 @@ internal sealed class AlertOrchestrator(
         /// <summary>Whether the pass closed an excursion or resumed one from hysteresis.</summary>
         public bool MayRelease { get; private set; }
 
-        public void Record(Guid ruleId, AlertEngineEvaluation evaluation)
+        /// <summary>Counts what <paramref name="evaluation"/> did; Do Not Disturb mutes an opening it <paramref name="suppresses"/>.</summary>
+        public void Record(Guid ruleId, AlertEngineEvaluation evaluation, bool suppresses)
         {
             if (evaluation.AutoResolveTransition is { Type: ExcursionTransitionType.ExcursionClosed }
                 || evaluation.Transition.Type == ExcursionTransitionType.ExcursionClosed)
             {
-                Supersession = Supersession.WithOpen(ruleId, false);
+                Supersession = Supersession.WithClosed(ruleId);
                 MayRelease = true;
             }
             else if (evaluation.Transition.Type == ExcursionTransitionType.ExcursionOpened)
-                Supersession = Supersession.WithOpen(ruleId, true);
+                Supersession = Supersession.WithOpened(ruleId, muted: suppresses);
             else if (evaluation.Transition.Type == ExcursionTransitionType.HysteresisResumed)
                 MayRelease = true;
         }
