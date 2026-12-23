@@ -29,11 +29,11 @@
      * the tooltip.
      */
     tooltipExtras?: import("svelte").Snippet<[{ time: Date }]>;
-    /** Makes the time label a link; the app passes `openDayInReview`. */
-    onTimeClick?: (time: Date | undefined) => void;
+    /** The address the time label links to; without it the label is plain text. */
+    timeHref?: (time: Date | undefined) => string;
   }
 
-  let { tooltipExtras, onTimeClick }: Props = $props();
+  let { tooltipExtras, timeHref }: Props = $props();
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext<GlucosePoint>();
@@ -346,20 +346,26 @@
   {/snippet}
 </Tooltip.Root>
 
-<!-- Time axis tooltip -->
+<!--
+  Time axis tooltip. Its link must be reachable from the plot: the box touches the plot's edge, because a
+  pointer in a gap between them closes the tooltip, and it stays out of the portal, because an open dialog
+  turns off the pointer everywhere outside itself.
+-->
 <Tooltip.Root
   x="data"
   y={chartCtx.height + chartCtx.padding.top}
-  yOffset={2}
+  yOffset={0}
   anchor="top"
   variant="none"
+  portal={timeHref === undefined}
+  pointerEvents={timeHref !== undefined}
   class="text-sm font-semibold leading-3 px-2 py-1 rounded-sm whitespace-nowrap bg-background print:hidden"
 >
   {#snippet children({ data })}
-    <Tooltip.Item
-      value={data?.time}
-      format={time}
-      onclick={onTimeClick && (() => onTimeClick(data?.time))}
-    />
+    {#if timeHref}
+      <a href={timeHref(data?.time)} class="underline underline-offset-2">{time(data?.time)}</a>
+    {:else}
+      {time(data?.time)}
+    {/if}
   {/snippet}
 </Tooltip.Root>
