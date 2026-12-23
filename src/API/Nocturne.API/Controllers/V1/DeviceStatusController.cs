@@ -153,7 +153,9 @@ public class DeviceStatusController : ControllerBase
 
             if (deviceStatusEntries.Count == 0)
             {
-                return Ok(Array.Empty<DeviceStatus>());
+                return NightscoutJsonBody.IsEmptyUpload(body)
+                    ? Ok(Array.Empty<DeviceStatus>())
+                    : BadRequest("At least one device status entry is required");
             }
 
             // Validate entries - device name is required (Relaxed for parity with Nightscout V1)

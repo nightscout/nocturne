@@ -228,7 +228,9 @@ public class FoodController : ControllerBase
 
             if (foodsToCreate.Count == 0)
             {
-                return Ok(Array.Empty<Food>());
+                return NightscoutJsonBody.IsEmptyUpload(foods)
+                    ? Ok(Array.Empty<Food>())
+                    : BadRequest("No food records provided");
             }
 
             // Validate and prepare food records

@@ -69,6 +69,18 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
         answer.GetArrayLength().Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("activity")]
+    public async Task AnUploadOfNullsAlone_IsRefused(string collection)
+    {
+        using var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", new object?[] { null });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task AV3EditOfABolus_KeepsItsProgrammedInsulin()
     {
