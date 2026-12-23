@@ -96,7 +96,7 @@
       {#if !run.isActive}
         <div class="space-y-2">
           <Label for="runDefinition">Tracker</Label>
-          <Select.Root type="single" bind:value={() => definitionId, chooseDefinition}>
+          <Select.Root type="single" bind:value={() => definitionId ?? "", chooseDefinition}>
             <Select.Trigger id="runDefinition">
               {offered.find((d) => d.id === definitionId)?.name ?? run.definitionName}
             </Select.Trigger>
