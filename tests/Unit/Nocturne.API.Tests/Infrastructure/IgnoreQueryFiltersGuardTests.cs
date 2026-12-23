@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -31,54 +32,64 @@ public class IgnoreQueryFiltersGuardTests
             "proves no tenant's rows name a subject about to be deleted, naming each tenant in turn",
     };
 
-    private static IEnumerable<SourceFile> OutsideTheApi => RepoSources.Src
-        .Where(s => !s.Path.StartsWith("src/API/", StringComparison.Ordinal)
-                    && !s.Path.StartsWith(Migrations, StringComparison.Ordinal));
+    private static readonly AllowlistFence ApiCalls = new(
+        "IgnoreQueryFilters can drop tenant isolation; use IncludingDeleted()",
+        Array.Empty<string>(),
+        (compilation, source) => source.Path.StartsWith("src/API/", StringComparison.Ordinal) ? Calls(compilation, source, _ => true) : MemberUses.None);
+
+    private static readonly AllowlistFence Lifts = new(
+        "a lift of the tenant filter rests on a hand-written predicate; use IncludingDeleted()",
+        TenantLifts,
+        (compilation, source) => source.Path.StartsWith("src/API/", StringComparison.Ordinal) || source.Path.StartsWith(Migrations, StringComparison.Ordinal)
+            ? MemberUses.None
+            : Calls(compilation, source, call => !LiftsOnlyNonTenantKeys(call.Model, call.Use)));
 
     [Fact]
-    public void NoApiCodeCallsIgnoreQueryFilters()
-    {
-        RepoSources.Under("src/API")
-            .SelectMany(s => Calls(s.Tree).Select(n => $"{s.Path}: {EnclosingMember.Of(n)}"))
-            .Should().BeEmpty("IgnoreQueryFilters can drop tenant isolation; use IncludingDeleted()");
-    }
+    public void NoApiCodeCallsIgnoreQueryFilters() => ApiCalls.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void OnlyTheListedMembersLiftMoreThanTheSoftDeleteFilter()
-    {
-        Unlisted(OutsideTheApi, TenantLifts.Keys).Should().BeEmpty(
-            "a lift of the tenant filter rests on a hand-written predicate; use IncludingDeleted()");
-    }
+    public void OnlyTheListedMembersLiftMoreThanTheSoftDeleteFilter() => Lifts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryListedMemberStillLiftsTheTenantFilter()
-    {
-        Stale(OutsideTheApi, TenantLifts.Keys).Should().BeEmpty(
-            "a stale entry would silently cover a future lift in that member");
-    }
+    public void EveryListedMemberStillLiftsTheTenantFilter() => Lifts.ShouldHaveNoStaleEntry();
+
+    private const string Usings = """
+        global using Microsoft.EntityFrameworkCore;
+        global using Nocturne.Infrastructure.Data;
+        global using Nocturne.Infrastructure.Data.Entities;
+        global using Nocturne.Infrastructure.Data.Extensions;
+        public class Other { public const string SoftDeleteFilterKey = "x"; public const string InferredSensorSessionFilterKey = "y"; }
+        """;
 
     [Theory]
-    [InlineData("class C { void M(DbContext db) { db.Set<T>().IgnoreQueryFilters(); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IgnoreQueryFilters([NocturneDbContext.TenantFilterKey]); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IgnoreQueryFilters([\"tenant_isolation\"]); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IgnoreQueryFilters(new[] { NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.TenantFilterKey }); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q?.IgnoreQueryFilters(); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { EntityFrameworkQueryableExtensions.IgnoreQueryFilters(q); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IgnoreQueryFilters<T>(); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { IgnoreQueryFilters(q); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q\n    .Where(e => e.Id == id)\n    .IgnoreQueryFilters(\n    ); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { Func<IQueryable<T>> f = () => q.IgnoreQueryFilters(); } }", true)]
-    [InlineData("class C { void M(IQueryable<T> q) { q.IncludingDeleted(); } }", false)]
-    public void DetectsAnyCall(string source, bool expected) =>
-        Calls(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(expected);
+    [InlineData("class C { object M(DbContext db) => db.Set<SubjectEntity>().IgnoreQueryFilters(); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([NocturneDbContext.TenantFilterKey]); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([\"tenant_isolation\"]); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]); }", true)]
+    [InlineData("class C { object? M(IQueryable<SubjectEntity>? q) => q?.IgnoreQueryFilters(); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => EntityFrameworkQueryableExtensions.IgnoreQueryFilters(q); }", true)]
+    [InlineData("using E = Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions;\nclass C { object M(IQueryable<SubjectEntity> q) => E.IgnoreQueryFilters(q); }", true)]
+    [InlineData("using static Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions;\nclass C { object M(IQueryable<SubjectEntity> q) => IgnoreQueryFilters(q); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters<SubjectEntity>(); }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => (Func<IQueryable<SubjectEntity>>)q.IgnoreQueryFilters; }", true)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => (Func<object>)(() => q.IgnoreQueryFilters()); }", true)]
+    [InlineData("class Mine { public void IgnoreQueryFilters() { } } class C { void M(Mine m) => m.IgnoreQueryFilters(); }", false)]
+    [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.AsNoTracking(); }", false)]
+    public void DetectsAnyCall(string source, bool expected)
+    {
+        var found = ApiCalls.FoundIn(new SourceFile("src/API/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected ? ["src/API/X.cs: C.M"] : []);
+    }
 
     [Theory]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])", true)]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])", true)]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey])", true)]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey, NocturneDbContext.TenantFilterKey])", false)]
-    [InlineData("q.IgnoreQueryFilters([InferredSensorSessionFilterKey])", true)]
+    [InlineData("q.IgnoreQueryFilters([Db.InferredSensorSessionFilterKey])", true)]
+    [InlineData("q.IgnoreQueryFilters([Db.TenantFilterKey])", false)]
     [InlineData("q.IgnoreQueryFilters([Other.InferredSensorSessionFilterKey])", false)]
     [InlineData("q.IgnoreQueryFilters([SoftDeleteFilterKey])", true)]
     [InlineData("q.IgnoreQueryFilters(new[] { NocturneDbContext.SoftDeleteFilterKey })", true)]
@@ -86,83 +97,85 @@ public class IgnoreQueryFiltersGuardTests
     [InlineData("EntityFrameworkQueryableExtensions.IgnoreQueryFilters(q, [NocturneDbContext.SoftDeleteFilterKey])", true)]
     [InlineData("q.IgnoreQueryFilters()", false)]
     [InlineData("q?.IgnoreQueryFilters()", false)]
+    [InlineData("(Func<object>)q.IgnoreQueryFilters", false)]
     [InlineData("EntityFrameworkQueryableExtensions.IgnoreQueryFilters(q)", false)]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.TenantFilterKey])", false)]
     [InlineData("q.IgnoreQueryFilters([\"soft_delete\"])", false)]
     [InlineData("q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.TenantFilterKey])", false)]
     [InlineData("q.IgnoreQueryFilters(new[] { NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.TenantFilterKey })", false)]
     [InlineData("q.IgnoreQueryFilters(keys)", false)]
+    [InlineData("q.IgnoreQueryFilters([.. keys])", false)]
     [InlineData("q.IgnoreQueryFilters([])", false)]
     [InlineData("q.IgnoreQueryFilters([Other.SoftDeleteFilterKey])", false)]
     public void AllowsOnlyTheNonTenantKeys(string call, bool allowed)
     {
-        var tree = CSharpSyntaxTree.ParseText($"class C {{ object M(IQueryable<T> q) => {call}; }}");
+        var found = Lifts.FoundIn(
+            new SourceFile(
+                $"{Data}/Repo.cs",
+                "using static Nocturne.Infrastructure.Data.NocturneDbContext;\nusing Db = Nocturne.Infrastructure.Data.NocturneDbContext;\n"
+                + $"class C {{ object? M(IQueryable<SubjectEntity> q, string[] keys) => {call}; }}"),
+            Usings);
 
-        Calls(tree).Should().ContainSingle().Which.Should().Match<InvocationExpressionSyntax>(
-            c => LiftsOnlyNonTenantKeys(c) == allowed);
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(allowed ? [] : [$"{Data}/Repo.cs: C.M"]);
     }
 
     [Fact]
-    public void AnUnlistedMemberLiftingTheTenantFilterIsReported()
-    {
-        var sources = Sources(
-            "class Repo { IQueryable<T> Kept(IQueryable<T> q) => q.IncludingDeleted(); "
-            + "IQueryable<T> Keyed(IQueryable<T> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]); "
-            + "IQueryable<T> Bare(IQueryable<T> q) => q.IgnoreQueryFilters(); "
-            + "IQueryable<T> Listed(IQueryable<T> q) => q.IgnoreQueryFilters(); }");
-
-        Unlisted(sources, [$"{Data}/Repo.cs: Repo.Listed"]).Should().Equal($"{Data}/Repo.cs: Repo.Bare");
-    }
+    public void ACallTheScanCannotBindIsReported() =>
+        ApiCalls.FoundIn(new SourceFile("src/API/X.cs", "class C { object M(Missing m) => m.IgnoreQueryFilters(); }")).Unbound.Should().ContainSingle();
 
     [Fact]
-    public void AKeylessCallInAMemberThatAlsoLiftsTheInferenceKeyIsStillReported()
+    public void AMemberThatAlsoLiftsAnAllowedKeyIsStillReported()
     {
-        var sources = Sources(
-            "class Repo { IQueryable<T> Keyed(IQueryable<T> q) => q.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]); "
-            + "IQueryable<T> Both(IQueryable<T> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]); "
-            + "IQueryable<T> Keyless(IQueryable<T> q) => q.IgnoreQueryFilters(); }");
+        var source = Source(
+            "object Keyed(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]); "
+            + "object Both(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).IgnoreQueryFilters();");
 
-        Unlisted(sources, []).Should().Equal($"{Data}/Repo.cs: Repo.Keyless");
+        Lifts.Unlisted(source, Usings).Should().Equal($"{Data}/Repositories/SubjectRepository.cs: SubjectRepository.Both");
     }
 
     [Fact]
     public void AListedMemberThatLiftsOnlyTheSoftDeleteFilterIsStale()
     {
-        var sources = Sources(
-            "class Repo { IQueryable<T> Kept(IQueryable<T> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]); "
-            + "IQueryable<T> Lifts(IQueryable<T> q) => q.IgnoreQueryFilters(); }");
+        var source = Source(
+            "object ScrubTenantRowsAsync(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]); "
+            + "object TenantRowsNaming(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters();");
 
-        Stale(sources, [$"{Data}/Repo.cs: Repo.Kept", $"{Data}/Repo.cs: Repo.Lifts", $"{Data}/Repo.cs: Repo.Gone"])
-            .Should().Equal($"{Data}/Repo.cs: Repo.Kept", $"{Data}/Repo.cs: Repo.Gone");
+        Lifts.Stale(source, Usings).Should().Equal($"{Data}/Repositories/SubjectRepository.cs: SubjectRepository.ScrubTenantRowsAsync");
     }
 
-    private static IEnumerable<SourceFile> Sources(string code) => [new SourceFile($"{Data}/Repo.cs", code)];
+    private static SourceFile Source(string members) =>
+        new($"{Data}/Repositories/SubjectRepository.cs", $"class SubjectRepository {{ {members} }}");
 
-    private static List<string> TenantLiftingMembers(IEnumerable<SourceFile> sources) => sources
-        .SelectMany(s => Calls(s.Tree)
-            .Where(call => !LiftsOnlyNonTenantKeys(call))
-            .Select(call => $"{s.Path}: {EnclosingMember.Of(call)}"))
-        .Distinct()
-        .ToList();
+    private const string Method = nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters);
 
-    private static List<string> Unlisted(IEnumerable<SourceFile> sources, IEnumerable<string> listed) =>
-        TenantLiftingMembers(sources).Except(listed).ToList();
+    /// <summary>The members with a use of the method, a call or a method group, that <paramref name="counts"/>.</summary>
+    private static MemberUses Calls(CSharpCompilation compilation, SourceFile source, Func<(SemanticModel Model, ExpressionSyntax Use), bool> counts)
+    {
+        if (!source.Text.Contains(Method, StringComparison.Ordinal))
+            return MemberUses.None;
 
-    private static List<string> Stale(IEnumerable<SourceFile> sources, IEnumerable<string> listed) =>
-        listed.Except(TenantLiftingMembers(sources)).ToList();
+        var model = compilation.GetSemanticModel(source.Tree);
+        var uses = new MemberUses([], []);
+        foreach (var name in source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => name.Identifier.ValueText == Method))
+        {
+            if (model.BoundLoosely(name) is not { } symbol)
+                uses.Unbound.Add($"{source.Path}: {EnclosingMember.Of(name)}");
+            else if (symbol.IsMember(typeof(EntityFrameworkQueryableExtensions), Method) && counts((model, name.Operand())))
+                uses.Members.Add($"{source.Path}: {EnclosingMember.Of(name)}");
+        }
 
-    private static IEnumerable<InvocationExpressionSyntax> Calls(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(call => SimpleName(call.Expression) == "IgnoreQueryFilters");
+        return uses.Distinct();
+    }
 
     /// <summary>
     /// Whether the call's last argument, its key list in either the extension or the static form, is a
     /// collection holding only <see cref="NocturneDbContext.SoftDeleteFilterKey"/> and
-    /// <see cref="NocturneDbContext.InferredSensorSessionFilterKey"/>, at least one.
+    /// <see cref="NocturneDbContext.InferredSensorSessionFilterKey"/>, at least one. A method group passes no keys.
     /// </summary>
-    private static bool LiftsOnlyNonTenantKeys(InvocationExpressionSyntax call)
+    private static bool LiftsOnlyNonTenantKeys(SemanticModel model, ExpressionSyntax use)
     {
-        if (call.ArgumentList.Arguments.LastOrDefault()?.Expression is not { } keys)
+        if (use.Parent is not InvocationExpressionSyntax call || call.ArgumentList.Arguments.LastOrDefault()?.Expression is not { } keys)
             return false;
 
         IEnumerable<ExpressionSyntax>? elements = keys switch
@@ -174,26 +187,11 @@ public class IgnoreQueryFiltersGuardTests
             _ => null,
         };
 
-        return elements?.ToList() is { Count: > 0 } keyList && keyList.All(IsANonTenantKey);
+        return elements?.ToList() is { Count: > 0 } keyList && keyList.All(key => IsANonTenantKey(model.Bound(key)));
     }
 
-    private static readonly string[] NonTenantKeys =
-        [nameof(NocturneDbContext.SoftDeleteFilterKey), nameof(NocturneDbContext.InferredSensorSessionFilterKey)];
-
-    /// <summary>A key that leaves tenant isolation on, by its own name, bare or qualified by <see cref="NocturneDbContext"/> and by nothing else.</summary>
-    private static bool IsANonTenantKey(ExpressionSyntax key) => key switch
-    {
-        IdentifierNameSyntax name => NonTenantKeys.Contains(name.Identifier.ValueText),
-        MemberAccessExpressionSyntax { Expression: var owner } member =>
-            NonTenantKeys.Contains(member.Name.Identifier.ValueText) && SimpleName(owner) == nameof(NocturneDbContext),
-        _ => false,
-    };
-
-    private static string? SimpleName(ExpressionSyntax expression) => expression switch
-    {
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
-        SimpleNameSyntax name => name.Identifier.ValueText,
-        _ => null,
-    };
+    /// <summary>A key that leaves tenant isolation on: the constant itself, whatever its spelling, and not its text.</summary>
+    private static bool IsANonTenantKey(ISymbol? key) =>
+        key.IsMember(typeof(NocturneDbContext), nameof(NocturneDbContext.SoftDeleteFilterKey))
+        || key.IsMember(typeof(NocturneDbContext), nameof(NocturneDbContext.InferredSensorSessionFilterKey));
 }

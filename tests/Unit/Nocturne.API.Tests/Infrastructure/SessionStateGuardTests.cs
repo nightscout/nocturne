@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data.Interceptors;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -63,21 +65,30 @@ public partial class SessionStateGuardTests
     /// session; open it with <c>Database.OpenConnection</c> or <c>OpenConnectionAsync</c>.
     /// </summary>
     [Fact]
-    public void NoContextConnectionIsOpenedByHand()
-    {
-        Sources
-            .SelectMany(s => RawContextOpens(s.Tree).Select(n => $"{s.Path}: {EnclosingMember.Of(n)}"))
-            .Should().BeEmpty("only EF's open runs TenantConnectionInterceptor");
-    }
+    public void NoContextConnectionIsOpenedByHand() =>
+        RawContextOpens.ShouldAdmitOnlyTheListed("only EF's open runs TenantConnectionInterceptor");
+
+    private const string Usings = "global using Microsoft.EntityFrameworkCore; global using Npgsql;";
 
     [Theory]
     [InlineData("class C { async Task M(DbContext db) => await db.Database.GetDbConnection().OpenAsync(); }", true)]
     [InlineData("class C { void M(DbContext db) { var c = db.Database.GetDbConnection(); c.Open(); } }", true)]
-    [InlineData("class C { async Task M(DbContext db) { var c = db.Database.GetDbConnection(); if (c.State != Open) await c.OpenAsync(); } }", true)]
+    [InlineData("class C { void M(DbContext db) { var c = (NpgsqlConnection)db.Database.GetDbConnection(); c.Open(); } }", true)]
+    [InlineData("class C { void M(DbContext db) { System.Data.Common.DbConnection c; c = db.Database.GetDbConnection(); c.Open(); } }", true)]
+    [InlineData("class C { void M(DbContext db) { if (db.Database.GetDbConnection() is NpgsqlConnection c) c.Open(); } }", true)]
+    [InlineData("class C { async Task M(DbContext db) { var c = db.Database.GetDbConnection(); if (c.State != System.Data.ConnectionState.Open) await c.OpenAsync(); } }", true)]
+    [InlineData("using static Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions;\nclass C { void M(DbContext db) => GetDbConnection(db.Database).Open(); }", true)]
+    [InlineData("class C { void M(DbContext db) { var c = db.Database.GetDbConnection(); Func<CancellationToken, Task> open = c.OpenAsync; } }", true)]
     [InlineData("class C { async Task M(DbContext db) { await db.Database.OpenConnectionAsync(); var c = db.Database.GetDbConnection(); } }", false)]
     [InlineData("class C { async Task M(NpgsqlDataSource ds) { await using var c = ds.CreateConnection(); await c.OpenAsync(); } }", false)]
-    public void DetectsAContextConnectionOpenedByHand(string source, bool expected) =>
-        RawContextOpens(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(expected);
+    [InlineData("class C { void M(DbContext db, NpgsqlDataSource ds) { var v = db.Database.GetDbConnection().ServerVersion; using var c = ds.CreateConnection(); c.Open(); } }", false)]
+    public void DetectsAContextConnectionOpenedByHand(string source, bool expected)
+    {
+        var found = RawContextOpens.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected ? ["src/X.cs: C.M"] : []);
+    }
 
     [Theory]
     [InlineData("SELECT pg_advisory_lock(1)", true)]
@@ -158,22 +169,54 @@ public partial class SessionStateGuardTests
         SqlLiterals.In(tree).Select(l => l.Text).Should().Contain("SET {} = {}");
     }
 
-    private static IEnumerable<SyntaxNode> RawContextOpens(SyntaxTree tree)
-    {
-        var root = tree.GetRoot();
-        var contextConnections = root.DescendantNodes().OfType<VariableDeclaratorSyntax>()
-            .Where(v => v.Initializer?.Value.ToString().Contains("GetDbConnection()", StringComparison.Ordinal) == true)
-            .Select(v => v.Identifier.ValueText)
-            .ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// The members that call <c>Open</c> or <c>OpenAsync</c> of a connection on what <c>GetDbConnection</c> gave,
+    /// directly or through a local the same member sets from it. A connection handed on as an argument is
+    /// not followed.
+    /// </summary>
+    private static readonly AllowlistFence RawContextOpens = new(
+        "a context's connection opened by hand reads the previous lessee's session",
+        Array.Empty<string>(),
+        (compilation, source) =>
+        {
+            if (!source.Text.Contains(GetConnection, StringComparison.Ordinal))
+                return MemberUses.None;
 
-        return root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(i => i.Expression is MemberAccessExpressionSyntax
-            {
-                Name.Identifier.ValueText: "Open" or "OpenAsync",
-                Expression: var receiver,
-            } && (receiver.ToString().EndsWith("GetDbConnection()", StringComparison.Ordinal)
-                || receiver is IdentifierNameSyntax { Identifier.ValueText: var name } && contextConnections.Contains(name)));
-    }
+            var model = compilation.GetSemanticModel(source.Tree);
+            var nodes = source.Tree.GetRoot().DescendantNodes().ToList();
+            var locals = nodes.Select(node => node switch
+                {
+                    VariableDeclaratorSyntax { Initializer.Value: var value } declarator when GivesTheConnection(model, value) => model.GetDeclaredSymbol(declarator),
+                    AssignmentExpressionSyntax assignment when GivesTheConnection(model, assignment.Right) => model.Bound(assignment.Left),
+                    SingleVariableDesignationSyntax designation
+                        when designation.FirstAncestorOrSelf<IsPatternExpressionSyntax>() is { } pattern && GivesTheConnection(model, pattern.Expression) =>
+                        model.GetDeclaredSymbol(designation),
+                    _ => null,
+                })
+                .OfType<ISymbol>()
+                .ToHashSet(SymbolEqualityComparer.Default);
+
+            var opens = nodes.OfType<MemberAccessExpressionSyntax>()
+                .Where(access => access.Name.Identifier.ValueText is nameof(DbConnection.Open) or nameof(DbConnection.OpenAsync))
+                .Where(access => model.BoundLoosely(access) is IMethodSymbol method && method.ContainingType.IsOrDerivesFrom(typeof(DbConnection).FullName!)
+                    || model.GetSymbolInfo(access).CandidateSymbols.Any(method => method.ContainingType.IsOrDerivesFrom(typeof(DbConnection).FullName!)))
+                .Where(access => GivesTheConnection(model, access.Expression)
+                    || model.Bound(access.Expression) is { } receiver && locals.Contains(receiver));
+
+            return new([.. opens.Select(open => $"{source.Path}: {EnclosingMember.Of(open)}").Distinct()], []);
+        });
+
+    private const string GetConnection = nameof(RelationalDatabaseFacadeExtensions.GetDbConnection);
+
+    private static bool GivesTheConnection(SemanticModel model, ExpressionSyntax value) => value switch
+    {
+        ParenthesizedExpressionSyntax parenthesized => GivesTheConnection(model, parenthesized.Expression),
+        CastExpressionSyntax cast => GivesTheConnection(model, cast.Expression),
+        PostfixUnaryExpressionSyntax suppressed => GivesTheConnection(model, suppressed.Operand),
+        BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } conversion => GivesTheConnection(model, conversion.Left),
+        InvocationExpressionSyntax call => model.BoundLoosely(call).IsMember(typeof(RelationalDatabaseFacadeExtensions), GetConnection),
+        _ => false,
+    };
 
     private static bool LeavesSessionState(string sql) =>
         SessionAdvisoryLock().IsMatch(sql)

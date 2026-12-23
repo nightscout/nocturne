@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -36,12 +38,21 @@ internal static class SymbolMatching
     /// spelling the symbol's own name, so a guard that skips files by their text admits these too.
     /// </summary>
     public static IReadOnlySet<string> GlobalAliases(this CSharpCompilation compilation, Func<ISymbol, bool> matches) =>
-        compilation.SyntaxTrees
-            .SelectMany(tree => ((CompilationUnitSyntax)tree.GetRoot()).Usings
-                .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is not null)
-                .Where(directive => compilation.GetSemanticModel(tree).GetDeclaredSymbol(directive) is IAliasSymbol alias && matches(alias.Target))
-                .Select(directive => directive.Alias!.Name.Identifier.ValueText))
+        AliasesByCompilation.GetValue(compilation, static all => [.. GlobalAliasesOf(all)])
+            .Where(alias => matches(alias.Target))
+            .Select(alias => alias.Name)
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>The aliases of one compilation, read once: a scan asks for them at every file.</summary>
+    private static readonly ConditionalWeakTable<CSharpCompilation, IReadOnlyList<(string Name, ISymbol Target)>> AliasesByCompilation = new();
+
+    private static IEnumerable<(string Name, ISymbol Target)> GlobalAliasesOf(CSharpCompilation compilation) =>
+        from tree in compilation.SyntaxTrees
+        from directive in ((CompilationUnitSyntax)tree.GetRoot()).Usings
+        where directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is not null
+        let alias = compilation.GetSemanticModel(tree).GetDeclaredSymbol(directive) as IAliasSymbol
+        where alias is not null
+        select (directive.Alias!.Name.Identifier.ValueText, (ISymbol)alias.Target);
 
     private static readonly HashSet<string> UnresolvedNameErrors =
         ["CS0103", "CS0104", "CS0117", "CS0121", "CS0122", "CS0229", "CS0234", "CS0246", "CS1061"];
@@ -85,21 +96,102 @@ internal static class SymbolMatching
 
     /// <summary>
     /// The members of <paramref name="tree"/> that construct a type <paramref name="matches"/> accepts
-    /// with <c>new</c>, a target-typed <c>new()</c> included, however the type is spelt, and the
-    /// creations the model cannot bind. A file can construct a type without spelling its name, so the
-    /// caller chooses which trees to bind.
+    /// with <c>new</c>, a target-typed <c>new()</c> included, or copy one with <c>with</c>, however the
+    /// type is spelt, and the creations the model cannot bind. A file can construct a type without
+    /// spelling its name, so the caller chooses which trees to bind.
     /// </summary>
     public static MemberUses MembersConstructing(this CSharpCompilation compilation, SyntaxTree tree, Func<INamedTypeSymbol, bool> matches)
     {
-        var model = compilation.GetSemanticModel(tree);
         var uses = new MemberUses([], []);
 
-        foreach (var creation in tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+        foreach (var (creation, type) in compilation.Creations(tree))
         {
-            if (model.BoundLoosely(creation) is not IMethodSymbol constructor)
+            if (type is null)
                 uses.Unbound.Add(Line(tree, creation));
-            else if (matches(constructor.ContainingType))
+            else if (matches(type))
                 uses.Members.Add($"{tree.FilePath}: {EnclosingMember.Of(creation)}");
+        }
+
+        return uses.Distinct();
+    }
+
+    /// <summary><see cref="MembersConstructing(CSharpCompilation, SyntaxTree, Func{INamedTypeSymbol, bool})"/> of types the guard can name.</summary>
+    public static MemberUses MembersConstructing(this CSharpCompilation compilation, SourceFile source, params Type[] types) =>
+        compilation.MembersConstructing(source.Tree, constructed => types.Any(type => constructed.Is(type)));
+
+    /// <summary>
+    /// Each <c>new</c> and <c>with</c> of <paramref name="tree"/> with the type it makes, null when it does not
+    /// bind. Kept for the life of the compilation, since each guard over who builds a row binds them all.
+    /// </summary>
+    public static IReadOnlyList<(ExpressionSyntax Node, INamedTypeSymbol? Type)> Creations(this CSharpCompilation compilation, SyntaxTree tree) =>
+        CreationsByCompilation.GetOrCreateValue(compilation).GetOrAdd(tree, key =>
+        {
+            var model = compilation.GetSemanticModel(key);
+            return [.. key.GetRoot().DescendantNodes().Select(node => node switch
+            {
+                BaseObjectCreationExpressionSyntax creation => (creation, (model.BoundLoosely(creation) as IMethodSymbol)?.ContainingType),
+                WithExpressionSyntax copy => ((ExpressionSyntax)copy, model.GetTypeInfo(copy).Type as INamedTypeSymbol),
+                _ => ((ExpressionSyntax, INamedTypeSymbol?)?)null,
+            }).OfType<(ExpressionSyntax, INamedTypeSymbol?)>()];
+        });
+
+    private static readonly ConditionalWeakTable<CSharpCompilation, ConcurrentDictionary<SyntaxTree, IReadOnlyList<(ExpressionSyntax, INamedTypeSymbol?)>>> CreationsByCompilation = new();
+
+    /// <summary>
+    /// The members of <paramref name="source"/> that write a property <paramref name="matches"/> accepts, spelt as
+    /// one of <paramref name="names"/> (<see cref="IsWritten"/>, or an <c>ExecuteUpdate</c> setter that selects it), and
+    /// the names the model cannot bind.
+    /// </summary>
+    public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches)
+    {
+        if (!names.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            return MemberUses.None;
+
+        var model = compilation.GetSemanticModel(source.Tree);
+        var uses = new MemberUses([], []);
+        foreach (var name in source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
+        {
+            if (model.BoundLoosely(name) is not { } symbol)
+                uses.Unbound.Add(Line(source.Tree, name));
+            else if (matches(symbol) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
+                uses.Members.Add($"{source.Path}: {EnclosingMember.Of(name)}");
+        }
+
+        return uses.Distinct();
+    }
+
+    /// <summary>
+    /// The members of <paramref name="source"/> that name one of <paramref name="types"/> as the type of a
+    /// field, property, parameter or local, a type argument, a static receiver or in <c>nameof</c>, under its own
+    /// name or an alias, and the names spelt like one that the model cannot bind. A type that implements one,
+    /// naming it in its base list, is not counted, nor is a <c>using</c>.
+    /// </summary>
+    /// <param name="describe">What to report of a use; <see cref="EnclosingMember.Of"/> when null.</param>
+    public static MemberUses MembersNaming(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<Type> types, Func<SyntaxNode, string>? describe = null)
+    {
+        var full = types.Select(DisplayName).ToHashSet(StringComparer.Ordinal);
+        bool IsNamed(ISymbol? symbol) => symbol is INamedTypeSymbol type && full.Contains(type.OriginalDefinition.ToDisplayString());
+
+        var names = types.Select(type => type.Name).Concat(compilation.GlobalAliases(IsNamed)).ToHashSet(StringComparer.Ordinal);
+        if (!names.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            return MemberUses.None;
+
+        var model = compilation.GetSemanticModel(source.Tree);
+        var root = source.Tree.GetRoot();
+        names.UnionWith(root.DescendantNodes().OfType<UsingDirectiveSyntax>()
+            .Where(directive => directive.Alias is not null && model.GetDeclaredSymbol(directive) is IAliasSymbol alias && IsNamed(alias.Target))
+            .Select(directive => directive.Alias!.Name.Identifier.ValueText));
+
+        var uses = new MemberUses([], []);
+        foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>()
+                     .Where(name => names.Contains(name.Identifier.ValueText)
+                         && name.FirstAncestorOrSelf<BaseListSyntax>() is null
+                         && name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null))
+        {
+            if (model.BoundLoosely(name) is not { } symbol)
+                uses.Unbound.Add(Line(source.Tree, name));
+            else if (IsNamed(symbol))
+                uses.Members.Add($"{source.Path}: {(describe ?? EnclosingMember.Of)(name)}");
         }
 
         return uses.Distinct();
@@ -188,6 +280,19 @@ internal static class SymbolMatching
 
         return false;
     }
+
+    /// <summary><see cref="IsMember(ISymbol?, string, string)"/> of a type the guard can name.</summary>
+    public static bool IsMember(this ISymbol? symbol, Type type, string name) => symbol.IsMember(DisplayName(type), name);
+
+    /// <summary><see cref="IsMemberOrImplementation(ISymbol?, string, string)"/> of a type the guard can name.</summary>
+    public static bool IsMemberOrImplementation(this ISymbol? symbol, Type type, string name) =>
+        symbol.IsMemberOrImplementation(DisplayName(type), name);
+
+    /// <summary>Whether <paramref name="symbol"/> is <paramref name="type"/>, which is not generic.</summary>
+    public static bool Is(this ITypeSymbol? symbol, Type type) => symbol?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() == DisplayName(type);
+
+    /// <summary>The name <see cref="ISymbol.ToDisplayString"/> gives a type that is not generic.</summary>
+    private static string DisplayName(Type type) => type.FullName!.Replace('+', '.');
 
     private static ISymbol? Overridden(ISymbol symbol) => symbol switch
     {

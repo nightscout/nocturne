@@ -1,5 +1,16 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Controllers.V4;
+using Nocturne.API.Extensions;
+using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -16,14 +27,12 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// member is added deliberately or not at all.
 /// </summary>
 /// <remarks>
-/// <see cref="SessionIssueAllowlistTests"/> pins who issues the session. The scan is syntactic, so
-/// these are not seen: a target-typed <c>new(...)</c>, or a <c>with</c> copy, of a pinned type (an
-/// attempt in a member that already holds the module, an admission re-targeted from another); a
-/// nested type reached through <c>using static</c> or an alias, which leaves its qualifier unwritten;
-/// a <c>Login</c> row whose event type is written as the literal string; a last-login set in an object
-/// initializer; a session cookie appended under a name read into a local first, or written as a raw
-/// <c>Set-Cookie</c> header (the cookie still needs a token a fenced minter made). An allowlist key
-/// names a member, not an overload, so a new overload of a listed member shares its entry.
+/// <see cref="SessionIssueAllowlistTests"/> pins who issues the session. Each use is bound, so an alias, a
+/// <c>using static</c>, a target-typed <c>new(...)</c> and a <c>with</c> copy count. Not seen: a <c>Login</c> row
+/// whose event type is written as the literal string; a session cookie appended under a name read into a
+/// local first, or written as a raw <c>Set-Cookie</c> header (the cookie still needs a token a fenced minter
+/// made). An allowlist key names a member, not an overload, so a new overload of a listed member shares its
+/// entry.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -34,11 +43,11 @@ public class SignInCompletionAllowlistTests
     private const string ModuleReason = "the sign-in completion";
     private const string Enrolment = Api + "Services/Auth/PasskeyEnrolment.cs: PasskeyEnrolment.";
 
-    private const string LastLogin = "LastLoginAt";
+    private const string LastLogin = nameof(SubjectEntity.LastLoginAt);
 
     /// <summary>
-    /// The members that move last-login: a call of <c>UpdateLastLoginAsync</c>, an edit that names it,
-    /// and a write to the property.
+    /// The members that move last-login: a call of <c>UpdateLastLoginAsync</c>, an edit given one, by name or
+    /// by position, and a write to the row's property.
     /// </summary>
     private static readonly AllowlistFence LastLoginWriters = new(
         "last-login moves only when a sign-in completes",
@@ -52,14 +61,28 @@ public class SignInCompletionAllowlistTests
             [Api + "Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.ImportScopedSnapshot"] =
                 "dev-only (SessionIssueAllowlistTests): restores a snapshot's subjects as exported",
         },
-        source => SourceMentions.Calling(source, [nameof(ISubjectService.UpdateLastLoginAsync)])
-            .Concat(!source.Text.Contains(LastLogin, StringComparison.Ordinal) ? [] :
-                SourceMentions.Where(source, node => node switch
-                {
-                    ArgumentSyntax { NameColon.Name.Identifier.ValueText: LastLogin } => true,
-                    AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Name.Identifier.ValueText: LastLogin } } => true,
-                    _ => false,
-                })));
+        (compilation, source) => MemberUses.Of(
+        [
+            compilation.MembersUsing(
+                source,
+                [nameof(ISubjectService.UpdateLastLoginAsync)],
+                symbol => symbol.IsMemberOrImplementation(typeof(ISubjectService), nameof(ISubjectService.UpdateLastLoginAsync))),
+            compilation.MembersWriting(source, [LastLogin], symbol => symbol.IsMember(typeof(SubjectEntity), LastLogin) || symbol.IsMember(typeof(SubjectEdit), LastLogin)),
+            EditsGivenALastLogin(compilation, source),
+        ]));
+
+    private static MemberUses EditsGivenALastLogin(CSharpCompilation compilation, SourceFile source)
+    {
+        var model = compilation.GetSemanticModel(source.Tree);
+        return new(
+            [.. compilation.Creations(source.Tree)
+                .Where(creation => creation.Type.Is(typeof(SubjectEdit)))
+                .Where(creation => model.GetOperation(creation.Node) is not IObjectCreationOperation operation
+                    || operation.Arguments.Any(argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.Name: LastLogin }))
+                .Where(creation => creation.Node is not WithExpressionSyntax)
+                .Select(creation => $"{source.Path}: {EnclosingMember.Of(creation.Node)}")],
+            []);
+    }
 
     private static readonly AllowlistFence LoginRowWriters = new(
         "the Login row is written by the sign-in completion",
@@ -70,12 +93,12 @@ public class SignInCompletionAllowlistTests
                 "the pending row (success false) of a spent recovery code, which issues no session but a recovery "
                 + "session admitting one enrolment; the sign-in with what is enrolled writes the success row",
         },
-        source => SourceMentions.Reading(source, nameof(AuthAuditEventType), nameof(AuthAuditEventType.Login)));
+        AllowlistFence.Using(typeof(AuthAuditEventType), nameof(AuthAuditEventType.Login)));
 
     private static readonly AllowlistFence StepUpMinters = new(
         "a step-up token is minted only when the gate owes a code",
         new Dictionary<string, string> { [Module] = ModuleReason },
-        source => SourceMentions.Calling(source, [nameof(ITotpService.CreateStepUpTokenAsync)]));
+        AllowlistFence.Using(typeof(ITotpService), nameof(ITotpService.CreateStepUpTokenAsync)));
 
     private const string RefreshesTheSession = "refresh: the renewed pair of a session the caller already holds";
     private const string IssuesItself = "sets the cookies of the session it issues (SessionIssueAllowlistTests)";
@@ -100,10 +123,19 @@ public class SignInCompletionAllowlistTests
             [Api + "Middleware/Handlers/SessionCookieHandler.cs: SessionCookieHandler.SetSessionCookies"] =
                 RefreshesTheSession + "; the helper TryRefreshSessionAsync calls",
         },
-        source => SourceMentions.Calling(source, ["SetSessionCookies"]));
+        AllowlistFence.Using(
+            [SetCookies],
+            symbol => symbol.IsMember(typeof(SessionCookieExtensions), SetCookies)
+                || symbol.IsMember(typeof(OidcController), SetCookies)
+                || symbol.IsMember(typeof(SessionCookieHandler), SetCookies)));
+
+    private const string SetCookies = nameof(SessionCookieExtensions.SetSessionCookies);
 
     private static readonly string[] SessionCookieNames =
-        ["AccessTokenName", "RefreshTokenName", "IsAuthenticatedCookieName"];
+    [
+        nameof(CookieSettings.AccessTokenName), nameof(CookieSettings.RefreshTokenName),
+        nameof(SessionCookieExtensions.IsAuthenticatedCookieName),
+    ];
 
     private static readonly AllowlistFence SessionCookieAppenders = new(
         "the session cookies are appended by SetSessionCookies alone, so their attributes cannot drift",
@@ -112,13 +144,25 @@ public class SignInCompletionAllowlistTests
             [Api + "Extensions/SessionCookieExtensions.cs: SessionCookieExtensions.SetSessionCookies"] =
                 "the one writer",
         },
-        source => !SessionCookieNames.Any(name => source.Text.Contains(name, StringComparison.Ordinal)) ? [] :
-            SourceMentions.Where(source, node => node is InvocationExpressionSyntax
-        {
-            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Append" },
-            ArgumentList.Arguments: [var name, ..],
-        } && name.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-            .Any(id => SessionCookieNames.Contains(id.Identifier.ValueText))));
+        SessionCookieAppends);
+
+    private static MemberUses SessionCookieAppends(CSharpCompilation compilation, SourceFile source)
+    {
+        if (!SessionCookieNames.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            return MemberUses.None;
+
+        var model = compilation.GetSemanticModel(source.Tree);
+        var appends = source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => model.BoundLoosely(call).IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append)))
+            .Where(call => call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => IsSessionCookieName(model.BoundLoosely(name))));
+
+        return new([.. appends.Select(call => $"{source.Path}: {EnclosingMember.Of(call)}").Distinct()], []);
+    }
+
+    private static bool IsSessionCookieName(ISymbol? symbol) =>
+        symbol.IsMember(typeof(CookieSettings), nameof(CookieSettings.AccessTokenName))
+        || symbol.IsMember(typeof(CookieSettings), nameof(CookieSettings.RefreshTokenName))
+        || symbol.IsMember(typeof(SessionCookieExtensions), nameof(SessionCookieExtensions.IsAuthenticatedCookieName));
 
     private static readonly AllowlistFence TrustedClaimBuilders = new(
         "the module checks no membership for Invite or Account and asks no gate for CodeVerified",
@@ -138,8 +182,10 @@ public class SignInCompletionAllowlistTests
             [Api + "Services/Auth/TotpService.cs: TotpService.VerifyStepUpAsync"] =
                 "the result of a code accepted for the subject its step-up token names",
         },
-        source => SourceMentions.Constructing(
-            source, ["SignInAdmission.Invite", "SignInAdmission.Account", "EnrolmentStanding.WithoutTenant", "CodeVerified", nameof(TotpLoginResult)]));
+        (compilation, source) => compilation.MembersConstructing(
+            source,
+            typeof(SignInAdmission.Invite), typeof(SignInAdmission.Account), typeof(EnrolmentStanding.WithoutTenant),
+            typeof(SecondFactorProof.CodeVerified), typeof(TotpLoginResult)));
 
     private const string Passkey = Api + "Controllers/Authentication/PasskeyController.cs: PasskeyController.";
     private const string Totp = Api + "Controllers/Authentication/TotpController.cs: TotpController.";
@@ -184,9 +230,19 @@ public class SignInCompletionAllowlistTests
             [Api + "Extensions/ServiceRegistrationExtensions.cs: ServiceRegistrationExtensions.AddAuthenticationAndIdentity"] =
                 "registers the module",
         },
-        source => SourceMentions.Constructing(source, [nameof(SignInAttempt)])
-            .Concat(SourceMentions.Naming(source, [nameof(SignInCompletion)]))
-            .Concat(SourceMentions.Calling(source, ["SignInOwnerAsync", "CompleteLoginAsync"])));
+        (compilation, source) => MemberUses.Of(
+        [
+            compilation.MembersConstructing(source, typeof(SignInAttempt)),
+            compilation.MembersNaming(source, [typeof(SignInCompletion)]),
+            compilation.MembersUsing(
+                source,
+                [SignInOwner, CompleteLogin],
+                symbol => symbol.IsMember(typeof(SetupController), SignInOwner) || symbol.IsMember(typeof(OidcAuthService), CompleteLogin)),
+        ]));
+
+    private const string SignInOwner = "SignInOwnerAsync";
+
+    private const string CompleteLogin = "CompleteLoginAsync";
 
     private static readonly IReadOnlyDictionary<string, AllowlistFence> Fences =
         new Dictionary<string, AllowlistFence>
@@ -202,88 +258,116 @@ public class SignInCompletionAllowlistTests
 
     public static TheoryData<string> FenceNames => new(Fences.Keys);
 
-    [Theory]
-    [MemberData(nameof(FenceNames))]
-    public void OnlyTheAllowlistDoesIt(string fence)
-    {
-        Fences[fence].Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{Fences[fence].Rule}; send a person's sign-in through SignInCompletion, and allowlist any other member "
-            + $"in {fence} with its reason: the proof it holds, or why it is not a person's sign-in");
-    }
+    private const string Admissions = "send a person's sign-in through SignInCompletion, and allowlist any other member with its reason: "
+        + "the proof it holds, or why it is not a person's sign-in";
 
     [Theory]
     [MemberData(nameof(FenceNames))]
-    public void EveryAllowlistEntryStillDoesIt(string fence)
-    {
-        Fences[fence].Stale(RepoSources.Src).Should().BeEmpty(
-            "a stale entry would silently cover a future call in that member");
-    }
+    public void OnlyTheAllowlistDoesIt(string fence) => Fences[fence].ShouldAdmitOnlyTheListed(Admissions);
+
+    [Theory]
+    [MemberData(nameof(FenceNames))]
+    public void EveryAllowlistEntryStillDoesIt(string fence) => Fences[fence].ShouldHaveNoStaleEntry();
 
     [Theory]
     [InlineData(
         nameof(LoginRowWriters), "Controllers/Authentication/PasskeyController.cs", "PasskeyController.RecoveryVerify",
-        "class PasskeyController { Task RecoveryVerify() => audit.LogAsync(AuthAuditEventType.FailedAuth, s, false); }",
-        "class PasskeyController { Task RecoveryVerify() => audit.LogAsync(AuthAuditEventType.Login, s, false); }")]
+        "class PasskeyController { object RecoveryVerify() => AuthAuditEventType.FailedAuth; }",
+        "class PasskeyController { object RecoveryVerify() => AuthAuditEventType.Login; }")]
     [InlineData(
         nameof(SignInAttempts), "Controllers/Authentication/TotpController.cs", "TotpController.Login",
         "class TotpController { Task Login() => Task.CompletedTask; }",
-        "class TotpController { Task Login() => _signIn.CompleteAsync(new SignInAttempt(r.SubjectId, m, a, p, c)); }")]
+        "class TotpController { SignInAttempt Login() => new(default, default, null!, null!, null!); }")]
     [InlineData(
         nameof(LastLoginWriters), "Services/Auth/SubjectService.cs", "SubjectService.UpdateLastLoginAsync",
-        "class SubjectService { Task UpdateLastLoginAsync(Guid id) => _subjects.UpdateAsync(id, new SubjectEdit(Name: n)); }",
-        "class SubjectService { Task UpdateLastLoginAsync(Guid id) => _subjects.UpdateAsync(id, new SubjectEdit(LastLoginAt: now)); }")]
+        "class SubjectService { object UpdateLastLoginAsync() => new SubjectEdit(Name: \"n\"); }",
+        "class SubjectService { object UpdateLastLoginAsync() => new SubjectEdit(LastLoginAt: default); }")]
     public void AnEntryWhoseMemberNoLongerDoesItIsStale(string fence, string file, string member, string without, string with)
     {
         var entry = $"{Api}{file}: {member}";
 
-        Fences[fence].Stale([new SourceFile(Api + file, without)]).Should().Contain(entry);
-        Fences[fence].Stale([new SourceFile(Api + file, with)]).Should().NotContain(entry);
+        Fences[fence].Stale(new SourceFile(Api + file, without), Usings).Should().Contain(entry);
+        Fences[fence].Stale(new SourceFile(Api + file, with), Usings).Should().NotContain(entry);
+    }
+
+    private const string Usings = """
+        global using Nocturne.API.Extensions;
+        global using Nocturne.API.Services.Auth;
+        global using Nocturne.Core.Contracts.Auth;
+        global using Nocturne.Core.Models.Authorization;
+        global using Nocturne.Core.Models.Configuration;
+        global using Nocturne.Infrastructure.Data.Entities;
+        """;
+
+    [Theory]
+    [InlineData(nameof(LastLoginWriters), "class C { Task M(ISubjectService s) => s.UpdateLastLoginAsync(default); }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { Task M(SubjectService s) => s.UpdateLastLoginAsync(default); }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { Task M(ISubjectService s) => s.GetSubjectByIdAsync(default); }", null)]
+    [InlineData(nameof(LastLoginWriters), "class C { object M() => new SubjectEdit(LastLoginAt: default); }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { SubjectEdit M() => new(LastLoginAt: default); }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { object M(SubjectEdit e) => e with { LastLoginAt = default }; }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { object M(SubjectEdit e) => e with { Name = \"n\" }; }", null)]
+    [InlineData(nameof(LastLoginWriters), "class C { object M() => new SubjectEdit(Name: \"n\"); }", null)]
+    [InlineData(nameof(LastLoginWriters), "class C { void M(SubjectEntity s) => s.LastLoginAt = default; }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { object M() => new SubjectEntity { LastLoginAt = default }; }", "C.M")]
+    [InlineData(nameof(LastLoginWriters), "class C { DateTime? M(SubjectEntity s) => s.LastLoginAt; }", null)]
+    [InlineData(nameof(LastLoginWriters), "class Dto { public DateTime? LastLoginAt; } class C { void M(Dto d) => d.LastLoginAt = null; }", null)]
+    [InlineData(nameof(LoginRowWriters), "class C { object M() => AuthAuditEventType.Login; }", "C.M")]
+    [InlineData(nameof(LoginRowWriters), "class C { string T = Nocturne.Core.Contracts.Auth.AuthAuditEventType.Login; }", "C.T")]
+    [InlineData(nameof(LoginRowWriters), "using static Nocturne.Core.Contracts.Auth.AuthAuditEventType;\nclass C { string M() => Login; }", "C.M")]
+    [InlineData(nameof(LoginRowWriters), "using E = Nocturne.Core.Contracts.Auth.AuthAuditEventType;\nclass C { string M() => E.Login; }", "C.M")]
+    [InlineData(nameof(LoginRowWriters), "class C { object M() => AuthAuditEventType.Logout; }", null)]
+    [InlineData(nameof(LoginRowWriters), "class C { object Login() => 1; object M() => Login(); }", null)]
+    [InlineData(nameof(StepUpMinters), "class C { Task M(ITotpService t) => t.CreateStepUpTokenAsync(default, null, false); }", "C.M")]
+    [InlineData(nameof(SessionCookieWriters), "class C { void M(HttpResponse r, SessionTokenPair s, OidcOptions o) => r.SetSessionCookies(s, o); }", "C.M")]
+    [InlineData(nameof(SessionCookieWriters), "class C { void M(HttpResponse r, SessionTokenPair s, OidcOptions o) => SessionCookieExtensions.SetSessionCookies(r, s, o); }", "C.M")]
+    [InlineData(nameof(SessionCookieWriters), "class C { void SetSessionCookies() { } void M() => SetSessionCookies(); }", null)]
+    [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Append(o.Cookie.AccessTokenName, \"t\"); }", "C.M")]
+    [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r) => r.Cookies.Append(SessionCookieExtensions.IsAuthenticatedCookieName, \"true\"); }", "C.M")]
+    [InlineData(nameof(SessionCookieAppenders), "using static Nocturne.API.Extensions.SessionCookieExtensions;\nclass C { void M(HttpResponse r) => r.Cookies.Append(IsAuthenticatedCookieName, \"true\"); }", "C.M")]
+    [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Append(o.Cookie.StateCookieName, \"s\"); }", null)]
+    [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Delete(o.Cookie.RefreshTokenName); }", null)]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SignInAdmission.Account(); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new Nocturne.API.Services.Auth.SignInAdmission.Invite(null); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "using static Nocturne.API.Services.Auth.SignInAdmission;\nclass C { object M() => new Invite((Guid?)null); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "using A = Nocturne.API.Services.Auth.SignInAdmission.Account;\nclass C { object M() => new A(); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { SignInAdmission.Account M() => new(); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M(SignInAdmission.Invite i) => i with { TenantId = null }; }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.CodeVerified(null!); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new TotpLoginResult(default, default, false); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.WithoutTenant(); }", "C.M")]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.Member(default); }", null)]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SignInAdmission.Member(default); }", null)]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentMatch.Invite(null!); }", null)]
+    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.Primary(null); }", null)]
+    [InlineData(nameof(SignInAttempts), "class C { SignInAttempt M() => new(default, default, null!, null!, null!); }", "C.M")]
+    [InlineData(nameof(SignInAttempts), "class C { object M(SignInAttempt a) => a with { SubjectId = default }; }", "C.M")]
+    [InlineData(nameof(SignInAttempts), "class C { private readonly SignInCompletion _signIn = null!; }", "C._signIn")]
+    [InlineData(nameof(SignInAttempts), "class C { C(SignInCompletion signIn) { } }", "C.C")]
+    [InlineData(nameof(SignInAttempts), "using Module = Nocturne.API.Services.Auth.SignInCompletion;\nclass C { C(Module signIn) { } }", "C.C")]
+    [InlineData(nameof(SignInAttempts), "class C { object M(OidcAuthService o) => o.CompleteLoginAsync(); }", "C.M")]
+    [InlineData(nameof(SignInAttempts), "class C { void Apply(SignInOutcome o) { } void M(SignInOutcome o) => Apply(o); }", null)]
+    public void FindsTheMemberDoingIt(string fence, string source, string? expected)
+    {
+        var found = Fences[fence].FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
     }
 
     [Theory]
-    [InlineData(nameof(LastLoginWriters), "class C { Task M(ISubjectService s) => s.UpdateLastLoginAsync(id); }", "C.M")]
-    [InlineData(nameof(LastLoginWriters), "class C { Task M(ISubjectService s) => s.GetSubjectByIdAsync(id); }", null)]
-    [InlineData(nameof(LoginRowWriters), "class C { Task M(IAuthAuditService a) => a.LogAsync(AuthAuditEventType.Login, s, true); }", "C.M")]
-    [InlineData(nameof(LoginRowWriters), "class C { string T = Nocturne.Core.Contracts.Auth.AuthAuditEventType.Login; }", "C.T")]
-    [InlineData(nameof(LoginRowWriters), "class C { Task M(IAuthAuditService a) => a.LogAsync(AuthAuditEventType.Logout, s, true); }", null)]
-    [InlineData(nameof(LoginRowWriters), "class C { IActionResult M() => Login(); }", null)]
-    [InlineData(nameof(StepUpMinters), "class C { Task M(ITotpService t) => t.CreateStepUpTokenAsync(s, null, false); }", "C.M")]
-    [InlineData(nameof(SessionCookieWriters), "class C { void M() => Response.SetSessionCookies(session, options); }", "C.M")]
-    [InlineData(nameof(SessionCookieWriters), "class C { void M() => Response.SetLastSignInCookie(\"passkey\", null, options); }", null)]
-    [InlineData(nameof(SessionCookieAppenders), "class C { void M() => Response.Cookies.Append(o.Cookie.AccessTokenName, t, c); }", "C.M")]
-    [InlineData(nameof(SessionCookieAppenders), "class C { void M() => Response.Cookies.Append(SessionCookieExtensions.IsAuthenticatedCookieName, \"true\", c); }", "C.M")]
-    [InlineData(nameof(SessionCookieAppenders), "class C { void M() => Response.Cookies.Append(RecoverySession.CookieName, code, c); }", null)]
-    [InlineData(nameof(SessionCookieAppenders), "class C { void M() => Response.Cookies.Delete(o.Cookie.RefreshTokenName, c); }", null)]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SignInAdmission.Account(); }", "C.M")]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new Nocturne.API.Services.Auth.SignInAdmission.Invite(t); }", "C.M")]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.CodeVerified(r); }", "C.M")]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new TotpLoginResult(s, t, false); }", "C.M")]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.WithoutTenant(); }", "C.M")]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentStanding.Member(t); }", null)]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SignInAdmission.Member(t); }", null)]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new EnrolmentMatch.Invite(u); }", null)]
-    [InlineData(nameof(TrustedClaimBuilders), "class C { object M() => new SecondFactorProof.Primary(d); }", null)]
-    [InlineData(nameof(LastLoginWriters), "class C { Task M(ISubjectRepository r) => r.UpdateAsync(id, new SubjectEdit(LastLoginAt: now)); }", "C.M")]
-    [InlineData(nameof(LastLoginWriters), "class C { void M(SubjectEntity s) => s.LastLoginAt = now; }", "C.M")]
-    [InlineData(nameof(LastLoginWriters), "class C { DateTime? M(SubjectEntity s) => s.LastLoginAt; }", null)]
-    [InlineData(nameof(SignInAttempts), "class C { Task M() => _signIn.CompleteAsync(new SignInAttempt(id, k, a, p, c)); }", "C.M")]
-    [InlineData(nameof(SignInAttempts), "class C { private readonly SignInCompletion _signIn; }", "C._signIn")]
-    [InlineData(nameof(SignInAttempts), "class C { C(SignInCompletion signIn) { } }", "C.C")]
-    [InlineData(nameof(SignInAttempts), "class C { Task M() => SignInOwnerAsync(id, t, k, d); }", "C.M")]
-    [InlineData(nameof(SignInAttempts), "class C { Task M() => CompleteLoginAsync(s, p, c, t, i, u, d); }", "C.M")]
-    [InlineData(nameof(SignInAttempts), "class C { Task M(SignInOutcome o) => Apply(o); }", null)]
-    public void FindsTheMemberDoingIt(string fence, string source, string? expected) =>
-        Fences[fence].FoundIn([new SourceFile("src/X.cs", source)])
-            .Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
-
-    [Theory]
-    [InlineData(nameof(LastLoginWriters), "class Elsewhere { Task M(ISubjectService s) => s.UpdateLastLoginAsync(id); }")]
-    [InlineData(nameof(SignInAttempts), "class Elsewhere { Task M(SignInCompletion m) => m.CompleteAsync(new SignInAttempt(id, k, a, p, c)); }")]
-    [InlineData(nameof(SignInAttempts), "class Elsewhere { Task M(IServiceProvider p) => p.GetRequiredService<SignInCompletion>().CompleteAsync(new(id, k, a, p, c)); }")]
+    [InlineData(nameof(LastLoginWriters), "class Elsewhere { Task M(ISubjectService s) => s.UpdateLastLoginAsync(default); }")]
+    [InlineData(nameof(SignInAttempts), "class Elsewhere { Task M(SignInCompletion m) => m.CompleteAsync(new SignInAttempt(default, default, null!, null!, null!)); }")]
+    [InlineData(nameof(SignInAttempts), "class Elsewhere { Task M(IServiceProvider p) => p.GetRequiredService<SignInCompletion>().CompleteAsync(new(default, default, null!, null!, null!)); }")]
     public void AnUnlistedMemberIsReported(string fence, string source)
     {
         var elsewhere = new SourceFile(Api + "Controllers/V4/Elsewhere.cs", source);
 
-        Fences[fence].Unlisted([elsewhere]).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
+        Fences[fence].Unlisted(elsewhere, Usings).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
+
+    [Fact]
+    public void ANameTheScanCannotBindIsReported() =>
+        Fences[nameof(StepUpMinters)].FoundIn(new SourceFile("src/X.cs", "class C { object M(Missing m) => m.CreateStepUpTokenAsync(); }"))
+            .Unbound.Should().ContainSingle();
 }

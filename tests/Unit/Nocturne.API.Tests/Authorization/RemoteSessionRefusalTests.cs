@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
@@ -59,10 +58,7 @@ public class RemoteSessionRefusalTests
             [Api + "RateLimiting/DelegatedConnectorSyncLimiter.cs: LimitDelegatedConnectorSyncAttribute.OnActionExecutionAsync"] =
                 "its connector syncs are rate limited as a delegated credential's are",
         },
-        source => SourceMentions.Where(source, node => node is InvocationExpressionSyntax
-        {
-            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: nameof(RequireInteractiveSessionAttribute.Refuses) } access,
-        } && SourceMentions.Rightmost(access.Expression) == nameof(RequireInteractiveSessionAttribute)));
+        AllowlistFence.Using(typeof(RequireInteractiveSessionAttribute), nameof(RequireInteractiveSessionAttribute.Refuses)));
 
     /// <summary>
     /// The actions an account holder of this server takes for themselves, which no scope or interactive
@@ -173,20 +169,27 @@ public class RemoteSessionRefusalTests
     [Trait("Category", "Guard")]
     public void OnlyTheListedMembersAskTheGateInTheirBody()
     {
-        BodyChecks.Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{BodyChecks.Rule}; list a new member with what that session gets there");
-        BodyChecks.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future check in that member");
+        BodyChecks.ShouldAdmitOnlyTheListed("list a new member with what that session gets there");
+        BodyChecks.ShouldHaveNoStaleEntry();
+    }
+
+    [Theory]
+    [InlineData("using Nocturne.API.Authorization;\nclass Elsewhere { bool M(HttpContext c) => RequireInteractiveSessionAttribute.Refuses(c); }")]
+    [InlineData("using Gate = Nocturne.API.Authorization.RequireInteractiveSessionAttribute;\nclass Elsewhere { bool M(HttpContext c) => Gate.Refuses(c); }")]
+    [InlineData("using static Nocturne.API.Authorization.RequireInteractiveSessionAttribute;\nclass Elsewhere { bool M(HttpContext c) => Refuses(c); }")]
+    [InlineData("using Nocturne.API.Authorization;\nclass Elsewhere { Func<HttpContext, bool> M() => RequireInteractiveSessionAttribute.Refuses; }")]
+    public void ABodyCheckInAnUnlistedMemberIsReported(string source)
+    {
+        var elsewhere = new SourceFile(Api + "Controllers/V4/Elsewhere.cs", source);
+
+        BodyChecks.Unlisted(elsewhere).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
 
     [Fact]
-    public void ABodyCheckInAnUnlistedMemberIsReported()
-    {
-        var elsewhere = new SourceFile(
-            Api + "Controllers/V4/Elsewhere.cs",
-            "class Elsewhere { bool M(HttpContext c) => RequireInteractiveSessionAttribute.Refuses(c); }");
-
-        BodyChecks.Unlisted([elsewhere]).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
-    }
+    public void AnotherGatesRefusalIsNotABodyCheck() =>
+        BodyChecks.FoundIn(new SourceFile(
+                "src/X.cs", "using Nocturne.API.Authorization;\nclass C { bool M(HttpContext c) => DenyRemoteSessionAttribute.Refuses(c); }"))
+            .Should().BeEquivalentTo(MemberUses.None);
 
     [Fact]
     public void TheActionsAnAccountHolderTakesForThemselves_RefuseARemoteSession()
