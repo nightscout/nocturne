@@ -123,7 +123,14 @@ public static class ConnectorMetadataService
         }
 
         foreach (var (id, brand) in DataSourceNames.Brands)
-            labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = brand };
+        {
+            labels[id] = new DataSourceLabel
+            {
+                Id = id.ToLowerInvariant(),
+                BrandName = brand,
+                AppSignatures = DataSourceNames.AppSignatures.GetValueOrDefault(id) ?? [],
+            };
+        }
 
         foreach (var (id, kind) in DataSourceNames.Kinds)
             labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), Kind = kind };
