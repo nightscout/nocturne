@@ -120,6 +120,78 @@ public class MyFitnessPalMealAttributorTests
         MyFitnessPalMealAttributor.Attribute(entries, meals)["a"].Should().Be("Breakfast");
     }
 
+    /// <summary>Each meal's total may be off by the rounding, so a day of many meals may be off by more.</summary>
+    [Theory]
+    [InlineData(1, 0.7)]
+    [InlineData(4, 0.3)]
+    public void Attribute_ToleratesTheRoundingOfEachMeal(int meals, double error)
+    {
+        var entries = Enumerable.Range(1, meals).Select(i => Item($"e{i}", i * 100 + (decimal)error, 5)).ToList();
+        var totals = Enumerable.Range(1, meals).Select(i => Meal($"Meal {i}", i * 100, 5)).ToList();
+
+        MyFitnessPalMealAttributor.Attribute(entries, totals).Should().Equal(
+            Enumerable.Range(1, meals).ToDictionary(i => $"e{i}", i => $"Meal {i}"));
+    }
+
+    [Fact]
+    public void Attribute_NamesEntriesWithNoEnergyOrNoProtein()
+    {
+        List<MfpFoodDiaryEntryNode> entries = [Item("oil", 90, 0), Item("protein", 0, 20), Item("bread", 180, 8)];
+        List<MfpDiaryItem> meals = [Meal("Breakfast", 180, 28), Meal("Lunch", 90, 0)];
+
+        MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["oil"] = "Lunch",
+            ["protein"] = "Breakfast",
+            ["bread"] = "Breakfast",
+        });
+    }
+
+    [Fact]
+    public void Attribute_ReturnsNothing_WhenOnlyTheEnergyAddsUp()
+    {
+        List<MfpFoodDiaryEntryNode> entries = [Item("a", 100, 5), Item("b", 250, 10)];
+        List<MfpDiaryItem> meals = [Meal("Breakfast", 100, 5), Meal("Lunch", 250, 30)];
+
+        MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEmpty();
+    }
+
+    /// <summary>Which of the two was eaten when cannot be known, though their nutrients are the same.</summary>
+    [Theory]
+    [InlineData("bar-nut", "bar-berry", "2025-05-23T08:00:00Z", "2025-05-23T08:00:00Z")]
+    [InlineData("bar-nut", "bar-nut", "2025-05-23T08:00:00Z", "2025-05-23T18:00:00Z")]
+    public void Attribute_ReturnsNothing_WhenOnlyTheFoodOrTheLoggedTimeDiffers(
+        string firstFood, string secondFood, string firstLogged, string secondLogged)
+    {
+        var first = Item("a", 200, 10, carbs: 25, foodId: firstFood);
+        var second = Item("b", 200, 10, carbs: 25, foodId: secondFood);
+        first.LoggedAt = firstLogged;
+        second.LoggedAt = secondLogged;
+
+        MyFitnessPalMealAttributor.Attribute([first, second], [Meal("Breakfast", 200, 10), Meal("Dinner", 200, 10)])
+            .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// x, y and z fit either meal, so the day has more than one answer. The doubling entries between
+    /// them make the search reach its limit after the first answer and before the second.
+    /// </summary>
+    [Fact]
+    public void Attribute_ReturnsNothing_WhenTheSearchStopsBeforeItProvedItsAnswerTheOnlyOne()
+    {
+        var doubling = Enumerable.Range(0, 21).Select(i => 8m * (1 << i)).ToList();
+        List<MfpFoodDiaryEntryNode> entries =
+        [
+            Item("x", 4, 0), Item("y", 4, 0),
+            .. doubling.Select((calories, i) => Item($"d{i}", calories, 0)),
+            Item("z", 4, 0),
+        ];
+        List<MfpDiaryItem> meals =
+            [Meal("Breakfast", 8 + doubling.SkipLast(1).Sum(), 0), Meal("Dinner", 4 + doubling[^1], 0)];
+
+        MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEmpty();
+    }
+
     [Fact]
     public void Attribute_ReturnsNothing_WhenTheDayHasNoMeals()
     {
