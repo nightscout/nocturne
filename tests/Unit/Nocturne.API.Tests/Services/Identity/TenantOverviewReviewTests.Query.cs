@@ -33,6 +33,7 @@ public partial class TenantOverviewReviewTests
 
         review.People.Select(p => p.TenantId).Should().Equal(matched);
         review.PeopleWithRulesPending.Should().Be(1);
+        review.PeopleLeftOutPending.Should().Be(1);
         harness.Reads.Select(r => r.Tenant).Should().NotContain(unmatched, "no figure of a person the query leaves out is read");
     }
 
@@ -114,9 +115,9 @@ public partial class TenantOverviewReviewTests
             subjectId, 14, OverviewRuleSet.All, new PeopleQuery(null, [QueryFilter(PeopleFilterKind.GoalNotMet)], sort));
 
         sorted.People.Select(p => p.TenantId).Should().Equal(more, fewer, pending);
-        sorted.PeopleWithRulesPending.Should().Be(0);
+        sorted.PeopleLeftOutPending.Should().Be(0);
         filtered.People.Select(p => p.TenantId).Should().Equal(more, fewer);
-        filtered.PeopleWithRulesPending.Should().Be(1);
+        filtered.PeopleLeftOutPending.Should().Be(1);
     }
 
     [Fact]

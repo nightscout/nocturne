@@ -24,6 +24,8 @@ import {
   paintOrder,
   placeGlyphs,
   rawAcross,
+  reachedWords,
+  type ReachedMark,
   rowMatch,
   rowsAt,
   sharedValueExtents,
@@ -1126,11 +1128,42 @@ describe("the room over a step", () => {
   });
 });
 
-describe("the words of a mark", () => {
+describe("the words of a reached mark", () => {
+  const mark = (cx: number, over: Partial<ReachedMark> = {}): ReachedMark => ({
+    key: String(cx),
+    cx,
+    cy: 50,
+    color: "",
+    at: 0,
+    ...over,
+  });
+  const reached = (date: string) => `Reached ${date}`;
+
   it("are over the mark, and inside the plot where the mark is near an edge", () => {
-    expect(wordsWithin(100, "Reached", 200)).toEqual({ x: 100, anchor: "middle" });
-    expect(wordsWithin(190, "Reached", 200)).toEqual({ x: 200, anchor: "end" });
-    expect(wordsWithin(5, "Reached", 200)).toEqual({ x: 0, anchor: "start" });
+    expect(wordsWithin(100, "Reached", 200)).toMatchObject({ x: 100, anchor: "middle" });
+    expect(wordsWithin(190, "Reached", 200)).toMatchObject({ x: 200, anchor: "end" });
+    expect(wordsWithin(5, "Reached", 200)).toMatchObject({ x: 0, anchor: "start" });
+    expect(wordsWithin(15, "Reached", 19)).toMatchObject({ x: 0, anchor: "start" });
+  });
+
+  it("end before the riser after the mark, and are the date alone where the room there is too short", () => {
+    expect(reachedWords([mark(195, { until: 200 })], ["Nov 18"], reached, 400)).toEqual([
+      { words: "Reached Nov 18", x: 196, anchor: "end" },
+    ]);
+    expect(reachedWords([mark(60, { until: 70 })], ["Nov 18"], reached, 400)).toEqual([
+      { words: "Nov 18", x: 66, anchor: "end" },
+    ]);
+  });
+
+  it("are the dates alone where two would meet as they are placed, not only where their marks are near", () => {
+    const words = (marks: ReachedMark[], limit: number) =>
+      reachedWords(marks, ["Nov 1", "Nov 18"], reached, limit).map((each) => each.words);
+    expect(words([mark(100), mark(195)], 196)).toEqual(["Nov 1", "Nov 18"]);
+    expect(words([mark(100), mark(195)], 400)).toEqual(["Reached Nov 1", "Reached Nov 18"]);
+    expect(words([mark(100), mark(110, { cy: 80 })], 400)).toEqual([
+      "Reached Nov 1",
+      "Reached Nov 18",
+    ]);
   });
 });
 

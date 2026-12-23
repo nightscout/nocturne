@@ -44,7 +44,11 @@ public record TenantReviewResponse(
     List<TenantReviewPerson> People,
     int PeopleWithRulesPending,
     TenantReviewThresholds? Thresholds,
-    double SufficientWear);
+    double SufficientWear)
+{
+    /// <summary>As <see cref="TenantOverviewResponse.PeopleLeftOutPending"/>.</summary>
+    public int PeopleLeftOutPending { get; init; }
+}
 
 /// <summary>The glucose band edges of a review, in mg/dL, and the sensor wear its figures need.</summary>
 /// <param name="VeryLow">Below it is very low.</param>

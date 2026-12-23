@@ -196,7 +196,11 @@ describe("the Goals column of the Review lens", () => {
 
   it("says how many people a filter by a goal not met is still being checked for", async () => {
     const response = { tenants: [makePerson({ slug: "amy", goals: judged })] };
-    reads.overviews[overviewAt(false)] = { ...response, peopleWithRulesPending: 2 };
+    reads.overviews[overviewAt(false)] = {
+      ...response,
+      peopleWithRulesPending: 9,
+      peopleLeftOutPending: 2,
+    };
     pageState.url = new URL("http://localhost/?filters=goal-not-met");
     nav.address = new URL(pageState.url.href);
     await render(PeoplePage);

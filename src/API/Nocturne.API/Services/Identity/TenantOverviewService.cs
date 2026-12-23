@@ -88,14 +88,15 @@ public partial class TenantOverviewService : ITenantOverviewService
         CancellationToken ct = default,
         bool goals = false)
     {
-        var (items, hiddenCount, rulesPending, ruleTeams) = await BuildOverviewAsync(
+        var overview = await BuildOverviewAsync(
             subjectId, await GetGlucoseReadTenantsAsync(subjectId, ct), null, rules, query,
             credentialLimitTo24Hours, goals, ct);
+        var (items, hiddenCount, rulesPending, ruleTeams) = overview;
         var firstGroups = await _teams.GetFirstGroupOfPeopleAsync(subjectId, _time.GetUtcNow().UtcDateTime, ct);
         var headed = items
             .Select(item => firstGroups.TryGetValue(item.TenantId, out var group) ? item with { FirstGroupId = group } : item)
             .ToList();
-        return new(headed, hiddenCount, rulesPending, ruleTeams);
+        return new(headed, hiddenCount, rulesPending, ruleTeams) { PeopleLeftOutPending = overview.PeopleLeftOutPending };
     }
 
     public Task<IReadOnlyList<StaffGroup>> GetGroupsAsync(Guid subjectId, CancellationToken ct) =>
@@ -151,7 +152,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         CancellationToken ct)
     {
         var kept = await KeptItemsAsync(subjectId, glucoseReadTenants, rules, query, credentialLimitTo24Hours, goals, ct);
-        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams]);
+        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams]) { PeopleLeftOutPending = kept.LeftOutPending };
     }
 
     /// <summary>
@@ -299,7 +300,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             FirstGroupId: null)
         {
             Goals = access.Goals ? new TenantOverviewGoals(TenantOverviewGoalsState.Failed, [], 0, 0, 0) : null,
-        }, !hasFactFilters, RulesPending: false);
+        }, !hasFactFilters);
     }
 
     public async Task<TenantReviewResponse> GetReviewAsync(
@@ -331,12 +332,14 @@ public partial class TenantOverviewService : ITenantOverviewService
     {
         IReadOnlyList<GlucoseReadTenant> people;
         var pending = 0;
+        var leftOut = 0;
         if (PeopleOrder.NeedsItems(query))
         {
             var kept = await KeptItemsAsync(subjectId, glucoseReadTenants, rules, query, credentialLimitTo24Hours, goals: false, ct);
             var byTenant = glucoseReadTenants.ToDictionary(t => t.Tenant.Id);
             people = [.. kept.Items.Select(item => byTenant[item.TenantId])];
             pending = kept.Pending;
+            leftOut = kept.LeftOutPending;
         }
         else
         {
@@ -346,7 +349,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var review = await ReadReviewAsync(people, days, credentialLimitTo24Hours, ct);
         if (query.Sort is { } sort && PeopleOrder.OrdersReview(sort))
             review.People.Sort((a, b) => PeopleOrder.CompareReview(a, b, sort));
-        return review with { PeopleWithRulesPending = pending };
+        return review with { PeopleWithRulesPending = pending, PeopleLeftOutPending = leftOut };
     }
 
     private async Task<TenantReviewResponse> ReadReviewAsync(
@@ -652,8 +655,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
     /// <summary>A person's item as the run judged it.</summary>
     /// <param name="MatchesFilters">Whether every fact filter of the run matched for them (<see cref="ViewerJudgement.MatchesFilters"/>).</param>
-    /// <param name="RulesPending">As <see cref="ViewerJudgement.RulesPending"/>.</param>
-    private readonly record struct BuiltItem(TenantOverviewItem Item, bool MatchesFilters, bool RulesPending);
+    private readonly record struct BuiltItem(TenantOverviewItem Item, bool MatchesFilters);
 
     private async Task<BuiltItem> BuildItemAsync(
         IServiceProvider services, GlucoseReadTenant readable, ItemAccess access, IViewerFlagRuleRun? rules, CancellationToken ct) =>
@@ -825,14 +827,12 @@ public partial class TenantOverviewService : ITenantOverviewService
             status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
             reads.ActiveAlertNames);
         var matchesFilters = true;
-        var rulesPending = false;
         TenantOverviewGoals? goals = null;
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
                 readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
-            rulesPending = judged.RulesPending;
             goals = judged.Goals;
             attention = attention
                 .Concat(judged.Reasons)
@@ -848,7 +848,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             ThinToBuckets(reads.Recent),
             reads.Therapy, reads.Devices, reads.Trackers,
             attention,
-            FirstGroupId: null) { Goals = goals }, matchesFilters, rulesPending);
+            FirstGroupId: null) { Goals = goals }, matchesFilters);
     }
 
     /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>

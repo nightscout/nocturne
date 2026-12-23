@@ -14,9 +14,10 @@ namespace Nocturne.API.Services.Identity;
 /// </remarks>
 public partial class TenantOverviewService
 {
-    /// <summary>The kept items of one read, in order, how many people are still being checked, and the teams whose rules it judged.</summary>
+    /// <summary>The kept items of one read, in order, how many people wait on the rules or fact filters, and the teams whose rules it judged.</summary>
+    /// <param name="LeftOutPending">As <see cref="TenantOverviewResponse.PeopleLeftOutPending"/>.</param>
     private sealed record KeptItems(
-        List<TenantOverviewItem> Items, int Pending, IReadOnlyList<TenantOverviewRuleTeam> RuleTeams);
+        List<TenantOverviewItem> Items, int Pending, int LeftOutPending, IReadOnlyList<TenantOverviewRuleTeam> RuleTeams);
 
     /// <summary>
     /// The items of the people of <paramref name="glucoseReadTenants"/> <paramref name="query"/> keeps, in its order
@@ -74,10 +75,12 @@ public partial class TenantOverviewService
             .ToList();
         items.Sort((a, b) => PeopleOrder.Compare(a, b, query, now));
 
+        // A person who waits on a fact filter matches none, so they are no candidate and are counted once.
+        var factsPending = hasFactFilters ? run?.PeopleWithRulesPending ?? 0 : 0;
         var goalsPending = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.GoalNotMet)
-            ? candidates.Count(b => !b.RulesPending && b.Item.Goals?.State == TenantOverviewGoalsState.Pending)
+            ? candidates.Count(b => b.Item.Goals?.State == TenantOverviewGoalsState.Pending)
             : 0;
-        return new KeptItems(items, (run?.PeopleWithRulesPending ?? 0) + goalsPending, run?.Teams ?? []);
+        return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, factsPending + goalsPending, run?.Teams ?? []);
     }
 
     /// <summary>

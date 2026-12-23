@@ -240,7 +240,6 @@ public partial class FlagFactEvaluatorTests
         cold.Single().Goals!.State.Should().Be(TenantOverviewGoalsState.Pending, "the period before is not kept yet");
         cold.Single().Reasons.Should().BeEquivalentTo(before.Reasons, "a goal still being read does not hide a rule's reason");
         cold.Single().MatchesFilters.Should().BeTrue("a goal still being read does not fail a filter");
-        cold.Single().RulesPending.Should().BeFalse();
         pending.Should().Be(0);
         warm.Single().Goals!.State.Should().Be(TenantOverviewGoalsState.Judged);
         warm.Single().Reasons.Should().BeEquivalentTo(before.Reasons);
@@ -286,7 +285,6 @@ public partial class FlagFactEvaluatorTests
         cold.Single().Reasons.Should().BeEmpty("the rule's own read is not kept yet");
         cold.Single().Goals!.State.Should().Be(TenantOverviewGoalsState.Judged);
         cold.Single().Goals!.Goals.Single().Progress.Should().NotBeNull();
-        cold.Single().RulesPending.Should().BeTrue();
         pending.Should().Be(1);
     }
 

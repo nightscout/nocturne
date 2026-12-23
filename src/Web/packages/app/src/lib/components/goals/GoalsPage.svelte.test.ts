@@ -193,10 +193,12 @@ describe("the Goals page", () => {
     [6, [3, 3]],
     [7, [4, 3]],
     [9, [3, 3, 3]],
+    [10, [4, 3, 3]],
+    [13, [4, 3, 3, 3]],
   ])("shares %i goals between rows on a wide page, each row filled", async (count, expected) => {
     goals.data = makeGoals(
       Array.from({ length: count }, (_, i) =>
-        makeGoal({ id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${i}` })
+        makeGoal({ id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa${10 + i}` })
       )
     );
     await render(GoalsPage);

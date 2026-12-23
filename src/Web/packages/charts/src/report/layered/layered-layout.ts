@@ -1056,16 +1056,55 @@ export interface ReachedMark {
 /** About the width of one character of the plot's 10 to 11 px words. */
 export const WORD_PIXELS = 6.5;
 
-/** Where a mark's words sit so that they stay between the plot's left edge and `limit`. */
-export function wordsWithin(
-  center: number,
-  words: string,
+/** A mark's words, and where they sit. */
+export interface MarkWords {
+  words: string;
+  x: number;
+  anchor: "start" | "middle" | "end";
+}
+
+/**
+ * Where a mark's words sit so that they stay between the plot's left edge and `limit`; from the
+ * left edge where they are too long for both.
+ */
+export function wordsWithin(center: number, words: string, limit: number): MarkWords {
+  const width = words.length * WORD_PIXELS;
+  if (width > limit || center - width / 2 < 0) return { words, x: 0, anchor: "start" };
+  if (center + width / 2 > limit) return { words, x: limit, anchor: "end" };
+  return { words, x: center, anchor: "middle" };
+}
+
+const startOf = ({ words, x, anchor }: MarkWords): number =>
+  x - words.length * WORD_PIXELS * { start: 0, middle: 0.5, end: 1 }[anchor];
+
+/**
+ * The words of each reached mark, placed: the host's words around its date, or the date alone for
+ * every mark where the words of one do not fit or those of two would meet.
+ */
+export function reachedWords(
+  marks: readonly ReachedMark[],
+  dates: readonly string[],
+  reachedText: ((date: string) => string) | undefined,
   limit: number
-): { x: number; anchor: "start" | "middle" | "end" } {
-  const half = (words.length * WORD_PIXELS) / 2;
-  if (center + half > limit) return { x: limit, anchor: "end" };
-  if (center - half < 0) return { x: 0, anchor: "start" };
-  return { x: center, anchor: "middle" };
+): MarkWords[] {
+  const limitOf = (mark: ReachedMark) => Math.min(limit, (mark.until ?? Infinity) - 4);
+  const place = (texts: readonly string[]) =>
+    marks.map((mark, i) => wordsWithin(mark.cx, texts[i], limitOf(mark)));
+  if (!reachedText) return place(dates);
+  const full = place(dates.map(reachedText));
+  const width = (i: number) => full[i].words.length * WORD_PIXELS;
+  const crowded = full.some(
+    (words, i) =>
+      width(i) > limitOf(marks[i]) ||
+      full.some(
+        (other, j) =>
+          j > i &&
+          Math.abs(marks[i].cy - marks[j].cy) < 14 &&
+          startOf(words) < startOf(other) + width(j) &&
+          startOf(other) < startOf(words) + width(i)
+      )
+  );
+  return crowded ? place(dates) : full;
 }
 
 /**

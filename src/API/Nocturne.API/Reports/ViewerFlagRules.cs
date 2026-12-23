@@ -187,7 +187,7 @@ internal sealed class ViewerFlagRules(
                 person, personScope, new FlagLiveReads(latest, activeTrackers, pump, onBoard, glucoseRate), [.. ruled, .. filtered], ct, own);
             var stated = inForce?.Of(judged, today);
             if (judged.State != FlagPersonState.Judged)
-                return new ViewerJudgement([], filters.Count == 0) { Goals = stated, RulesPending = judged.State == FlagPersonState.Pending };
+                return new ViewerJudgement([], filters.Count == 0) { Goals = stated };
 
             var reasons = new List<TenantOverviewAttention>();
             for (var k = 0; k < ruled.Count; k++)

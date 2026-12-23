@@ -132,16 +132,6 @@ export function factFilterOf(
 }
 
 /**
- * Whether a filter of the query leaves a person out while the API still reads the figures it is
- * checked on.
- */
-export function hasCheckedFilter(query: QueryState): boolean {
-  return query.filters.some(
-    (filter) => filter.kind === PeopleFilterKind.Fact || filter.kind === PeopleFilterKind.GoalNotMet
-  );
-}
-
-/**
  * Whether the API lists the query in its own order, flagged people first: with no sort, no data
  * filter and no flagged filter, as `PeopleQuery.HasDefaultOrder` states it.
  */

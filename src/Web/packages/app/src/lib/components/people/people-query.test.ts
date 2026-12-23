@@ -30,7 +30,6 @@ import {
   encodeSort,
   factFilterOf,
   hasFilter,
-  hasCheckedFilter,
   isReviewSort,
   isWorthKeeping,
   nextSort,
@@ -409,14 +408,6 @@ describe("the sort", () => {
       direction: PeopleSortDirection.Ascending,
     });
     expect(nextSort(second, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending)).toBeNull();
-  });
-
-  it("waits for figures only under a filter by a figure or by a goal not met", () => {
-    const waits = (kind: PeopleFilterKind) =>
-      hasCheckedFilter({ ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }, { kind }] });
-    expect(Object.values(PeopleFilterKind).filter(waits).sort()).toEqual(
-      [PeopleFilterKind.Fact, PeopleFilterKind.GoalNotMet].sort()
-    );
   });
 
   it("keeps the API's own order only with no sort, no data filter and no flagged filter", () => {

@@ -242,7 +242,7 @@ public partial class TenantOverviewServiceTests
     private static readonly TenantOverviewGoals FailedGoals = new(TenantOverviewGoalsState.Failed, [], 0, 0, 0);
 
     [Fact]
-    public async Task A_goal_not_met_filter_keeps_only_the_people_with_one_and_counts_each_person_still_being_checked_once()
+    public async Task A_goal_not_met_filter_keeps_only_the_people_with_one_and_counts_only_the_people_whose_goals_are_still_being_read()
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
@@ -251,28 +251,27 @@ public partial class TenantOverviewServiceTests
         var allMet = Seed("all-met", Scope.ReportsRead);
         var notJudged = Seed("not-judged", Scope.ReportsRead);
         var pending = Seed("pending", Scope.ReportsRead);
-        var pendingTwice = Seed("pending-twice", Scope.ReportsRead);
         var failed = Seed("failed", Scope.ReportsRead);
         var unreadable = Seed("unreadable");
         var stores = new GoalStores();
         var rules = new ScriptedRules
         {
-            Pending = 1,
-            StillChecking = { pendingTwice },
+            Pending = 7,
             Goals =
             {
                 [missed] = Counted(1, 2), [allMet] = Counted(2, 2), [notJudged] = Counted(0, 0, 3), [pending] = PendingGoals,
-                [pendingTwice] = PendingGoals, [failed] = FailedGoals, [unreadable] = Counted(0, 2),
+                [failed] = FailedGoals, [unreadable] = Counted(0, 2),
             },
         };
-        Guid[] everyone = [missed, allMet, notJudged, pending, pendingTwice, failed, unreadable];
+        Guid[] everyone = [missed, allMet, notJudged, pending, failed, unreadable];
 
         var response = await ReadAsync(
             NewService(options, fakes: QuietFakes(everyone), flagRules: rules, goalsOf: stores.Of), subjectId,
             Filtered(Filter(PeopleFilterKind.GoalNotMet)));
 
         response.Tenants.Select(t => t.Slug).Should().Equal("missed");
-        response.PeopleWithRulesPending.Should().Be(2, "one person waits on the rules and the goals, and one on the goals alone");
+        response.PeopleLeftOutPending.Should().Be(1, "a rule still being checked leaves no one out of a goal filter");
+        response.PeopleWithRulesPending.Should().Be(7);
         rules.GoalsBegunFor.Should().Equal(new[] { true }, "the query needs the goals, though the read did not ask for them");
         stores.Read.Should().NotContain(unreadable);
     }
@@ -286,6 +285,7 @@ public partial class TenantOverviewServiceTests
         var unmatched = SeedMembership(options, subjectId, "unmatched", [Scope.GlucoseRead, Scope.ReportsRead]);
         var rules = new ScriptedRules
         {
+            Pending = 1,
             FailingFilters = { unmatched },
             Goals = { [pending] = PendingGoals, [unmatched] = PendingGoals },
         };
@@ -295,8 +295,8 @@ public partial class TenantOverviewServiceTests
         var both = await ReadAsync(service, subjectId, Filtered(FactFilter(), Filter(PeopleFilterKind.GoalNotMet)));
 
         none.Tenants.Should().BeEmpty("a person whose goals are still being read has goals");
-        none.PeopleWithRulesPending.Should().Be(0);
-        both.PeopleWithRulesPending.Should().Be(1, "the fact filter already leaves the other out");
+        none.PeopleLeftOutPending.Should().Be(0);
+        both.PeopleLeftOutPending.Should().Be(2, "one waits on the fact filter, and is not counted again for their goals");
     }
 
     [Fact]

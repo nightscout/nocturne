@@ -174,6 +174,11 @@ handlers.overview = (args) => {
         : {
             tenants: state.peopleOf(args),
             peopleWithRulesPending: state.pending,
+            peopleLeftOutPending: args.query?.filters?.some(
+              (filter: { kind?: PeopleFilterKind }) => filter.kind === PeopleFilterKind.Fact
+            )
+              ? state.pending
+              : 0,
           },
     { loading: () => state.unanswered(args) }
   );
@@ -432,6 +437,8 @@ describe("the tab strip and the filter control", () => {
       "Age at most",
       "Therapy type",
       "Flagged only",
+      "A goal is not met",
+      "No goals set",
       "Followed directly",
       "Followed through a team",
       "In a group",
@@ -776,7 +783,7 @@ describe("the reads", () => {
     state.pending = 3;
     state.review = {
       ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
-      peopleWithRulesPending: 1,
+      peopleLeftOutPending: 1,
     };
     await openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
 
@@ -790,20 +797,23 @@ describe("the reads", () => {
       .toMatchTextContent("Still checking 1 person. The list may grow.");
   });
 
-  it("reads the review again sooner while the review says people are still being checked", async () => {
-    vi.useFakeTimers();
-    state.review = {
-      ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
-      peopleWithRulesPending: 2,
-    };
-    await openAt("?lens=review&days=14");
-    flushSync();
+  it.each(["peopleWithRulesPending", "peopleLeftOutPending"])(
+    "reads the review again sooner while the review counts people in %s",
+    async (count) => {
+      vi.useFakeTimers();
+      state.review = {
+        ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
+        [count]: 2,
+      };
+      await openAt("?lens=review&days=14");
+      flushSync();
 
-    await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
-    expect(calls.reviewRefreshes).toBe(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls.reviewRefreshes).toBe(1);
-  });
+      await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
+      expect(calls.reviewRefreshes).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls.reviewRefreshes).toBe(1);
+    }
+  );
 
   it("does not read the review again sooner once no one is pending", async () => {
     vi.useFakeTimers();
@@ -924,6 +934,17 @@ describe("the filters", () => {
     await expect
       .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
       .toEqual([{ kind: PeopleFilterKind.Therapy, therapyTypes: ["Pump", "Injections"] }]);
+  });
+
+  it("adds a goal not met and no goals, each at once and only one time", async () => {
+    await openAt("");
+    await chooseFilter("A goal is not met");
+    await chooseFilter("No goals set");
+    await expect
+      .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
+      .toEqual([{ kind: PeopleFilterKind.GoalNotMet }, { kind: PeopleFilterKind.NoGoals }]);
+    await openFilterMenu();
+    expect(menuItem("A goal is not met").element().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("adds flagged only, followed directly, a team and a group", async () => {

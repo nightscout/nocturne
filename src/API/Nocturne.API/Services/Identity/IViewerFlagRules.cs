@@ -38,9 +38,6 @@ public sealed record ViewerJudgement(IReadOnlyList<TenantOverviewAttention> Reas
 {
     /// <summary>The person's goals in force, judged for the viewer; null when the run was given none of the person's goals.</summary>
     public TenantOverviewGoals? Goals { get; init; }
-
-    /// <summary>Whether the person is one of <see cref="IViewerFlagRuleRun.PeopleWithRulesPending"/>.</summary>
-    public bool RulesPending { get; init; }
 }
 
 /// <summary>One overview read's judging of the rules that apply to the viewer's people, and of the fact filters of their query.</summary>

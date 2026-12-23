@@ -20,11 +20,10 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// everyone the caller follows.
 /// </param>
 /// <param name="PeopleWithRulesPending">
-/// How many people the flag rules or the filters the read judges are still being checked for. A person whose goals are
-/// still being read is counted only under a filter for a goal not met, which leaves them out until then; otherwise that is
-/// the state of their goals alone (<see cref="TenantOverviewGoals.State"/>), and changes neither their reasons nor whether
-/// a filter keeps them. People the rules are still being checked for carry only the fixed reasons until a later read, and
-/// while the query has a fact filter they are left out of it, since a person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
+/// How many people the flag rules or the fact filters the read judges are still being checked for. A person whose goals
+/// are still being read is not counted here: that is the state of their goals (<see cref="TenantOverviewGoals.State"/>).
+/// Those people carry only the fixed reasons until a later read, and while the query has a fact filter they are left out
+/// of it, since a person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
 /// neither.
 /// </param>
 /// <param name="RuleTeams">
@@ -32,7 +31,15 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// one of them. Empty for a read of the fixed reasons only.
 /// </param>
 public record TenantOverviewResponse(
-    List<TenantOverviewItem> Tenants, int? HiddenCount, int PeopleWithRulesPending, List<TenantOverviewRuleTeam> RuleTeams);
+    List<TenantOverviewItem> Tenants, int? HiddenCount, int PeopleWithRulesPending, List<TenantOverviewRuleTeam> RuleTeams)
+{
+    /// <summary>
+    /// How many people a filter leaves out only while it is still being checked for them: a fact filter
+    /// (<paramref name="PeopleWithRulesPending"/>), or a filter for a goal not met whose goals are still being read. The
+    /// list may grow by them on a later read, which a page makes soon.
+    /// </summary>
+    public int PeopleLeftOutPending { get; init; }
+}
 
 /// <summary>A team whose flag rules a read judged, as a reason it gives names it.</summary>
 public record TenantOverviewRuleTeam(Guid Id, string Name);
