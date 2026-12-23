@@ -158,7 +158,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return [];
 
         await using var db = await _contexts.CreateAsync(ct);
-        var rows = await FetchAsync(table => table.AtAsync(db, at, RowsPerInstant, ct));
+        var rows = new List<FetchedRecord>();
+        foreach (var table in LegacyTreatmentTables.Lookups)
+            rows.AddRange(await FetchSafe(table, t => t.AtAsync(db, at, RowsPerInstant, ct)));
+
         return await AssembleAsync(db, rows, ct, pairedWithin: StartOf);
     }
 
@@ -486,7 +489,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         if (noteKeys.Count > 0)
         {
             var holders = before.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            foreach (var table in LegacyTreatmentTables.All.Where(t => t.Model != typeof(Note)))
+            foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
             {
                 holders.UnionWith((await table.LiveByTreatmentKeyAsync(db, noteKeys, ct))
                     .Where(r => !newlyShown.Contains(r.Id))
@@ -604,13 +607,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         var forms = LegacyIdCase.LookupForms([id]);
+        var spans = await LegacyTreatmentTables.StateSpanLookup.Rows(db)
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .ToListAsync(ct);
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            var stored = await table.Rows(db)
-                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
-                .Select(s => s.Id)
-                .ToListAsync(ct);
-            if (stored.Count > 0 && (await table.ReachedAsync(db, stored, ct)).Count > 0)
+            Guid[] stored = [.. table.Of(spans).Select(s => s.Id)];
+            if (stored.Length > 0 && (await table.ReachedAsync(db, stored, ct)).Count > 0)
                 return true;
         }
 
@@ -658,24 +661,26 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         var found = new Dictionary<string, FetchedRecord>(StringComparer.Ordinal);
         var unresolved = ids.Distinct(StringComparer.Ordinal).ToList();
+        var spans = new List<StateSpanEntity>();
+        foreach (var chunk in unresolved.Chunk(SpanIdsPerStatement))
+        {
+            var bounds = chunk.Concat(Enumerable.Repeat(chunk[^1], SpanIdsPerStatement - chunk.Length))
+                .Select(SpanIdBounds.Of);
+            spans.AddRange(await LegacyTreatmentTables.StateSpanLookup.Named(db)
+                .Where(SpanIdBounds.MatchingAny(bounds)).ToListAsync(ct));
+        }
+
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            if (unresolved.Count == 0)
-                break;
-
-            var spans = new List<StateSpanEntity>();
-            foreach (var chunk in unresolved.Chunk(SpanIdsPerStatement))
-            {
-                var bounds = chunk.Concat(Enumerable.Repeat(chunk[^1], SpanIdsPerStatement - chunk.Length))
-                    .Select(SpanIdBounds.Of);
-                spans.AddRange(await table.Named(db).Where(SpanIdBounds.MatchingAny(bounds)).ToListAsync(ct));
-            }
+            var own = table.Of(spans).ToList();
+            if (own.Count == 0)
+                continue;
 
             var named = new Dictionary<string, Guid>(StringComparer.Ordinal);
             foreach (var id in unresolved)
             {
                 var bounds = SpanIdBounds.Of(id);
-                if (spans.Where(bounds.Matches)
+                if (own.Where(bounds.Matches)
                         .OrderBy(s => s.LegacyId == bounds.Id ? 0 : 1)
                         .ThenBy(s => s.Id.ToString("N"), StringComparer.Ordinal)
                         .FirstOrDefault() is { } span)
@@ -768,13 +773,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// </summary>
     private async Task<FetchedRecord?> FindStateSpanAsync(NocturneDbContext db, string id, CancellationToken ct)
     {
+        var bounds = SpanIdBounds.Of(id);
+        var spans = await MatchingId(LegacyTreatmentTables.StateSpanLookup.Named(db), id).ToListAsync(ct);
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            var bounds = SpanIdBounds.Of(id);
-            var span = await MatchingId(table.Named(db), id)
+            var span = table.Of(spans)
                 .OrderBy(s => s.LegacyId == bounds.Id || s.LegacyId == bounds.UpperId ? 0 : 1)
                 .ThenBy(s => s.Id)
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefault();
 
             if (span is not null && (await table.ReachedAsync(db, [span.Id], ct)).TryGetValue(span.Id, out var reached))
                 return table.Fetched(reached);
@@ -789,16 +795,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
-        var found = new List<StoredTombstone>();
-        foreach (var spans in LegacyTreatmentTables.StateSpanTables)
-        {
-            found.AddRange(await MatchingId(spans.Tombstones(db), id)
-                .Select(s => new StoredTombstone(
-                    table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
-                .ToListAsync(ct));
-        }
-
-        return found;
+        return await MatchingId(LegacyTreatmentTables.StateSpanLookup.Tombstones(db), id)
+            .Select(s => new StoredTombstone(
+                table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -879,7 +879,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
             var holders = new List<FetchedRecord>();
-            foreach (var table in LegacyTreatmentTables.All.Where(t => t.RecordType != nameof(Note)))
+            foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
                 holders.AddRange(await FetchSafe(table, t => t.LiveByTreatmentKeyAsync(db, noteKeys, ct)));
             var live = holders
                 .Select(r => LegacyTreatmentTables.ServedKey(r.Record))
@@ -1070,7 +1070,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return rows;
 
         var keys = deletes.Keys.ToList();
-        foreach (var table in LegacyTreatmentTables.All.Where(t => t.RecordType != nameof(Note)))
+        foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
         {
             foreach (var holder in await FetchSafe(table, t => t.LiveByTreatmentKeyAsync(db, keys, ct)))
             {
@@ -1118,8 +1118,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc cref="LegacyTreatmentTables.GuardedAsync"/>
-    private Task<IReadOnlyList<FetchedRecord>> FetchSafe(
-        ILegacyTreatmentTable table,
-        Func<ILegacyTreatmentTable, Task<IReadOnlyList<FetchedRecord>>> fetch
-    ) => LegacyTreatmentTables.GuardedAsync(table, _logger, () => fetch(table), []);
+    private Task<IReadOnlyList<FetchedRecord>> FetchSafe<TTable>(
+        TTable table,
+        Func<TTable, Task<IReadOnlyList<FetchedRecord>>> fetch
+    ) where TTable : ILegacyTreatmentLookup => LegacyTreatmentTables.GuardedAsync(table, _logger, () => fetch(table), []);
 }
