@@ -382,12 +382,12 @@
   <div
     data-testid="clock-face-rows"
     class="relative z-10 flex flex-col items-center p-2"
-    style="gap: {12 * scale}px;"
+    style="gap: min({12 * scale}px, 2vmin);"
   >
     {@render editor?.above()}
     {#each config?.rows ?? [] as row, rowIndex (rowIndex)}
       {#snippet rowContent()}
-        <div class="flex items-center" style="gap: {8 * scale}px;">
+        <div class="flex items-center" style="gap: min({8 * scale}px, 2vmin);">
           {#each row.elements ?? [] as element, elementIndex (elementIndex)}
             {#if !isBackgroundChart(element)}
               {#snippet content()}

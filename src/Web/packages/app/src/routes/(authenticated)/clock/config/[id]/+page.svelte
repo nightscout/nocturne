@@ -544,11 +544,11 @@
   <title>Edit clock - Nocturne</title>
 </svelte:head>
 
-{#snippet removeButton(rowIndex: number, elementId: string)}
+{#snippet removeButton(rowIndex: number, elementId: string, offset: string)}
   <Button
     variant="destructive"
     size="icon-2xs"
-    class="absolute -right-5 -top-5 z-10"
+    class="absolute z-10 {offset}"
     onclick={(e) => {
       e.stopPropagation();
       removeElement(rowIndex, elementId);
@@ -590,7 +590,7 @@
       {@render content()}
     </button>
     {#if selectedElementId === element._id}
-      {@render removeButton(rowIndex, element._id)}
+      {@render removeButton(rowIndex, element._id, "-right-5 -top-5")}
     {/if}
   </div>
 {/snippet}
@@ -635,7 +635,8 @@
   </button>
 
   {#if selectedElementId === element._id}
-    {@render removeButton(rowIndex, element._id)}
+    <!-- Nearer, as this button is at the canvas's top edge, which cuts off what is above it. -->
+    {@render removeButton(rowIndex, element._id, "-right-2 -top-2")}
   {/if}
 {/snippet}
 

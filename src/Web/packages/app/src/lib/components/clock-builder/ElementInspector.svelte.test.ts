@@ -270,3 +270,26 @@ describe("ElementInspector: visibility threshold", () => {
     await expect.element(page.getByText("Always show")).toBeVisible();
   });
 });
+
+describe("ElementInspector: an element saved smaller than its type allows", () => {
+  it("shows the size it is drawn at and leaves the clock unchanged", async () => {
+    const onUpdateElement = vi.fn();
+    await render(ElementInspector, {
+      element: { _id: "age-1", type: "age", size: 10 },
+      trackerDefinitions: [],
+      parts: [],
+      options: served,
+      onClose: () => {},
+      onRemove: () => {},
+      onUpdateElement,
+      onUpdateStyle: () => {},
+      onUpdateCustomStyle: () => {},
+      onRemoveCustomStyle: () => {},
+    });
+
+    await expect
+      .element(page.getByRole("slider", { name: "Size" }))
+      .toHaveAttribute("aria-valuenow", "18");
+    expect(onUpdateElement).not.toHaveBeenCalled();
+  });
+});
