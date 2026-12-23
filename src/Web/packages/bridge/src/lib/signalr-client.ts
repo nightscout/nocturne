@@ -327,6 +327,10 @@ class SignalRClient {
       this.messageHandler.handleClearAlarm(clear);
     });
 
+    this.alarmConnection.on("overlay_clear_alarm", (clear: unknown) => {
+      this.messageHandler.handleOverlayClearAlarm(clear);
+    });
+
     this.alarmConnection.on(EngineAlarmEvents.Alarm, (alarm: unknown) => {
       this.messageHandler.handleEngineAlarm("alarm", alarm);
     });

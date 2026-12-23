@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts;
 using System.Globalization;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
@@ -19,6 +20,7 @@ public class NotificationV2Service : INotificationV2Service
     private readonly ISignalRBroadcastService _signalRBroadcastService;
     private readonly IProfileProjectionService _profileProjectionService;
     private readonly ILoopService _loopService;
+    private readonly IEngineAlarmRelay _engineAlarms;
     private readonly TimeProvider _time;
 
     // Notification levels (replaces legacy notification levels)
@@ -34,6 +36,7 @@ public class NotificationV2Service : INotificationV2Service
         ISignalRBroadcastService signalRBroadcastService,
         IProfileProjectionService profileProjectionService,
         ILoopService loopService,
+        IEngineAlarmRelay engineAlarms,
         TimeProvider timeProvider
     )
     {
@@ -41,6 +44,7 @@ public class NotificationV2Service : INotificationV2Service
         _signalRBroadcastService = signalRBroadcastService;
         _profileProjectionService = profileProjectionService;
         _loopService = loopService;
+        _engineAlarms = engineAlarms;
         _time = timeProvider;
     }
 
@@ -201,7 +205,9 @@ public class NotificationV2Service : INotificationV2Service
         // Broadcast appropriate WebSocket event based on notification properties (replaces legacy ctx.bus.emit('notification', notify))
         if (notification.Clear)
         {
-            await _signalRBroadcastService.BroadcastClearAlarmAsync(notification);
+            var sounding = await _engineAlarms.SoundingAsync(cancellationToken);
+            await _signalRBroadcastService.BroadcastClearAlarmAsync(
+                notification, sounding.Count == 0 ? AlarmClearReach.Every : AlarmClearReach.WebOverlay);
         }
         else if (notification.IsAnnouncement)
         {

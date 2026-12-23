@@ -21,8 +21,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <para>
 /// As in Nightscout, level 2 acknowledges level 1 too, and an ack never silences an alarm more severe than
 /// its level. Every unresolved instance of an excursion is snoozed, all or none
-/// (<see cref="IAlertSnoozeService.SnoozeTogetherAsync"/>); one excursion at its snooze limit does not keep
-/// another sounding.
+/// (<see cref="IAlertSnoozeService.SnoozeTogetherAsync"/>); one excursion that is refused, at its snooze limit
+/// for example, does not keep another sounding.
 /// </para>
 /// <para>
 /// Snooze only, never an acknowledgement: the caller may be a relay acting for a subscriber that has
@@ -67,63 +67,66 @@ internal sealed class AlarmAckHandler(
         if (Guid.TryParse(group, out var excursionId))
             return await AckExcursionAsync(level, excursionId, silenceTimeMs, actingFor, ct);
 
-        var refused = group == DefaultGroup
-            ? await SnoozeSoundingAsync(level, silenceTimeMs, actingFor, ct)
+        List<Guid> named = group == DefaultGroup
+            ? [.. (await engineAlarms.SoundingAsync(ct)).Where(s => s.Level <= level).Select(s => s.ExcursionId)]
             : [];
+        var snoozed = 0;
+        foreach (var id in named)
+        {
+            if (await TrySnoozeAsync(id, silenceTimeMs, actingFor, ct))
+                snoozed++;
+        }
 
+        var sounding = (await engineAlarms.SoundingAsync(ct)).Select(s => s.ExcursionId).ToHashSet();
         var legacy = await legacyNotifications.AckNotificationAsync(new NotificationAckRequest
         {
             Level = level,
             Group = group,
             Time = silenceTimeMs,
-            // A clear_alarm dismisses every alarm a client holds (EngineAlarmRelay), the engine's too.
-            SendClear = (await engineAlarms.SoundingAsync(ct)).Count == 0,
+            // The snooze that left no engine alarm sounding has sent every alarm client its all-clear.
+            Clear = sounding.Count == 0 && snoozed == 0 ? AlarmClearReach.Every : AlarmClearReach.WebOverlay,
         }, ct);
 
-        return refused.Count == 0
-            ? legacy
-            : Response(success: false, stillSounds: true,
-                $"Still sounding: {string.Join("; ", refused.Select(id => Refusal(id, SnoozeResult.LimitReached)))}");
+        var still = named.Where(sounding.Contains).ToList();
+        if (still.Count > 0)
+            return Response(success: false, stillSounds: true, $"Not silenced, still sounding: {string.Join(", ", still)}");
+        return snoozed > 0
+            ? Response(success: true, stillSounds: false, $"Snoozed {snoozed} alarms for {SilenceMinutes(silenceTimeMs)} minutes")
+            : legacy;
     }
 
     private async Task<NotificationAckResponse> AckExcursionAsync(
         int level, Guid excursionId, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct)
     {
-        var sounding = (await engineAlarms.SoundingAsync(ct)).FirstOrDefault(s => s.ExcursionId == excursionId);
-        if (sounding?.Level > level)
+        AlertRuleSeverity? severity;
+        await using (var db = await contextFactory.CreateAsync(ct))
         {
-            logger.LogWarning(
-                "Alarm ack of level {Level} for excursion {ExcursionId} was refused: its alarm is of level {AlarmLevel}",
-                level, excursionId, sounding.Level);
-            return Response(success: false, stillSounds: true,
-                $"Excursion {excursionId} was not snoozed: its alarm is of level {sounding.Level}");
+            severity = await db.AlertInstances
+                .AsNoTracking()
+                .OfCondition(includeTest: true)
+                .Where(i => i.AlertExcursionId == excursionId && i.AlertExcursion!.AlertRule != null)
+                .Select(i => (AlertRuleSeverity?)i.AlertExcursion!.AlertRule!.Severity)
+                .FirstOrDefaultAsync(ct);
         }
 
-        var result = await SnoozeAsync(excursionId, silenceTimeMs, actingFor, ct);
-        return result == SnoozeResult.Snoozed
-            ? Response(success: true, stillSounds: false,
-                $"Snoozed excursion {excursionId} for {SilenceMinutes(silenceTimeMs)} minutes")
-            : Response(success: false, stillSounds: sounding is not null && result == SnoozeResult.LimitReached,
-                Refusal(excursionId, result));
+        var tooSevere = severity is { } stored && EngineAlarmRelay.LevelOf(stored) > level;
+        if (!tooSevere && await TrySnoozeAsync(excursionId, silenceTimeMs, actingFor, ct))
+            return Response(success: true, stillSounds: false,
+                $"Snoozed excursion {excursionId} for {SilenceMinutes(silenceTimeMs)} minutes");
+
+        return Response(
+            success: false,
+            stillSounds: (await engineAlarms.SoundingAsync(ct)).Any(s => s.ExcursionId == excursionId),
+            tooSevere
+                ? $"Excursion {excursionId} was not snoozed: its alarm is more severe than level {level}"
+                : $"Excursion {excursionId} was not snoozed");
     }
 
     /// <summary>
-    /// Snoozes every sounding engine alarm of <paramref name="level"/> or lower, and returns those that
-    /// refused it and still sound. One that ended meanwhile is not among them.
+    /// Snoozes one excursion, and returns whether it did. A refusal or a lost race is logged, not thrown, so
+    /// it keeps no other excursion of the same ack sounding.
     /// </summary>
-    private async Task<List<Guid>> SnoozeSoundingAsync(
-        int level, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct)
-    {
-        var refused = new List<Guid>();
-        foreach (var alarm in (await engineAlarms.SoundingAsync(ct)).Where(s => s.Level <= level))
-        {
-            if (await SnoozeAsync(alarm.ExcursionId, silenceTimeMs, actingFor, ct) == SnoozeResult.LimitReached)
-                refused.Add(alarm.ExcursionId);
-        }
-        return refused;
-    }
-
-    private async Task<SnoozeResult> SnoozeAsync(
+    private async Task<bool> TrySnoozeAsync(
         Guid excursionId, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct)
     {
         List<Guid> instanceIds;
@@ -137,16 +140,20 @@ internal sealed class AlarmAckHandler(
                 .ToListAsync(ct);
         }
 
-        var at = timeProvider.GetUtcNow().UtcDateTime;
-        var outcome = await snoozeService.SnoozeTogetherAsync(
-            instanceIds, SilenceMinutes(silenceTimeMs), actingFor, at, ct);
-        if (outcome.Result != SnoozeResult.Snoozed)
+        try
+        {
+            var outcome = await snoozeService.SnoozeTogetherAsync(
+                instanceIds, SilenceMinutes(silenceTimeMs), actingFor, timeProvider.GetUtcNow().UtcDateTime, ct);
+            if (outcome.Result == SnoozeResult.Snoozed)
+                return true;
             logger.LogWarning("Alarm ack for excursion {ExcursionId} was refused: {Refusal}", excursionId, outcome.Result);
-        return outcome.Result;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            logger.LogWarning(ex, "Alarm ack for excursion {ExcursionId} lost to other changes of its snooze", excursionId);
+        }
+        return false;
     }
-
-    private static string Refusal(Guid excursionId, SnoozeResult result) =>
-        $"Excursion {excursionId} was not snoozed: {result}";
 
     private NotificationAckResponse Response(bool success, bool stillSounds, string message) => new()
     {

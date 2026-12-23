@@ -57,6 +57,11 @@ class MessageTranslator {
     }
   }
 
+  handleOverlayClearAlarm(clear: unknown): void {
+    this.socketIOServer.broadcastOverlayClearAlarm(clear, this.tenantSlug);
+    this.socketIOServer.broadcastOverviewUpdate(this.tenantId);
+  }
+
   handleEngineAlarm(event: AlarmEvent, alarm: unknown): void {
     try {
       this.socketIOServer.broadcastToAlarmNamespace(event, this.translateAlarm(event, alarm), this.tenantSlug);

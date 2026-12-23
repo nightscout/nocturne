@@ -79,7 +79,7 @@ public class NotificationV1Service : INotificationV1Service
             );
 
             // Send clear alarm notification if requested (replaces legacy ctx.bus.emit('notification', notify))
-            if (request.SendClear == true)
+            if (request.Clear is { } reach)
             {
                 var clearNotification = new NotificationBase
                 {
@@ -91,7 +91,7 @@ public class NotificationV1Service : INotificationV1Service
                     Timestamp = currentTime,
                 };
 
-                await _signalRBroadcastService.BroadcastClearAlarmAsync(clearNotification);
+                await _signalRBroadcastService.BroadcastClearAlarmAsync(clearNotification, reach);
             }
 
             // If level 2 (URGENT), also acknowledge level 1 (WARN) - legacy behavior

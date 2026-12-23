@@ -60,7 +60,7 @@ public class NotificationsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <response code="200">The body is <c>OK</c>: no alarm that was acknowledged still sounds.</response>
     /// <response code="400">The level is not 1 or 2.</response>
-    /// <response code="409">An alarm that was acknowledged still sounds: it is at its snooze limit, or more severe than the level.</response>
+    /// <response code="409">An alarm that was acknowledged still sounds: it is at its snooze limit, or the group names one more severe than the level.</response>
     [HttpGet("notifications/ack")]
     [Authorize]
     [RequireScope(Scope.AlertsAcknowledge)]

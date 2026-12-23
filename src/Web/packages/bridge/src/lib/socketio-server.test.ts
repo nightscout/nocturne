@@ -2887,6 +2887,18 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     io.close();
   });
 
+  it('relays the all-clear of the overlay to the web tenant room only, never /alarm', async () => {
+    const server = await startedServer();
+    const { translator, tenantEmit, alarmEmit } = relayTo(server);
+    const clear = { clear: true, title: 'All Clear', group: 'default' };
+
+    translator.handleOverlayClearAlarm(clear);
+
+    expect(tenantEmit).toHaveBeenCalledExactlyOnceWith('clear_alarm', clear);
+    expect(alarmEmit).not.toHaveBeenCalled();
+    server.getIO()!.close();
+  });
+
   it('relays an engine all-clear to /alarm only, never the web tenant room', async () => {
     const server = await startedServer();
     const { translator, tenantEmit, alarmEmit } = relayTo(server);

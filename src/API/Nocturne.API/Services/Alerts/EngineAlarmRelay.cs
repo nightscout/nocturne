@@ -247,7 +247,7 @@ internal sealed class EngineAlarmRelay(
     private static bool IsCritical(AlertRuleSeverity stored) =>
         AlertRuleMapper.Readable(stored) == AlertRuleSeverity.Critical;
 
-    private static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
+    internal static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
 
     private static string DisplayTypeOf(
         RuleScopeClass scope, AlertConditionType condition, AlertRuleSeverity severity)

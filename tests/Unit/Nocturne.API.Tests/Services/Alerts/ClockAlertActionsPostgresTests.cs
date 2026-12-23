@@ -344,7 +344,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             2, excursion.ToString(), 15 * 60_000, new AlertActor(AlertActorKind.NightscoutClient, null), CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain(nameof(SnoozeResult.LimitReached));
+        result.StillSounds.Should().BeTrue();
         await AssertNothingSnoozedAsync(tenant, instances, [1, 0]);
         (await EventsAsync(tenant)).Should().BeEmpty();
     }
@@ -369,7 +369,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         (await EventsAsync(tenant)).Should().HaveCount(snoozed ? instances.Length : 0);
         (await EventsAsync(other)).Should().BeEmpty();
         legacy.Verify(l => l.AckNotificationAsync(
-            It.Is<NotificationAckRequest>(r => r.SendClear == snoozed), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<NotificationAckRequest>(r => r.Clear == AlarmClearReach.WebOverlay), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private AlarmAckHandler AckHandler(Guid tenant, INotificationV1Service legacy)

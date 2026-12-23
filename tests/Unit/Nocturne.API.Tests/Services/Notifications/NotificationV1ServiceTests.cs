@@ -74,11 +74,11 @@ public class NotificationV1ServiceTests
     public async Task AckNotificationAsync_SendsOneAllClearInNightscoutsWords(int level, string message)
     {
         await _service.AckNotificationAsync(
-            new NotificationAckRequest { Level = level, Group = "default", SendClear = true }, CancellationToken.None);
+            new NotificationAckRequest { Level = level, Group = "default", Clear = AlarmClearReach.WebOverlay }, CancellationToken.None);
 
-        _mockSignalRBroadcastService.Verify(b => b.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>()), Times.Once);
+        _mockSignalRBroadcastService.Verify(b => b.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()), Times.Once);
         _mockSignalRBroadcastService.Verify(b => b.BroadcastClearAlarmAsync(It.Is<NotificationBase>(n =>
-            n.Clear && n.Title == "All Clear" && n.Message == message && n.Group == "default")), Times.Once);
+            n.Clear && n.Title == "All Clear" && n.Message == message && n.Group == "default"), AlarmClearReach.WebOverlay), Times.Once);
     }
 
     [Fact]
