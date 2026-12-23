@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { timeDay } from "d3-time";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -54,11 +55,10 @@
     timeOnDay,
     toDayString,
   } from "#lib/utils/date-range.js";
+  import { reportInstants, reportToday } from "#lib/reports/report-day.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
-  // Get date from URL search params. The default is the local calendar day —
-  // taking it from `toISOString()` names yesterday for anyone east of UTC.
-  const today = toDayString();
+  const today = reportToday();
   const dateParam = $derived.by(() => {
     const fromUrl = page.url.searchParams.get("date");
     return isDayString(fromUrl) ? dayPart(fromUrl) : today;
@@ -304,6 +304,8 @@
 
 {#if dayDataResource.current}
   <div class="@container space-y-6">
+    <ExcludedTimeNotice periods={[reportInstants({ from: dateParam, to: dateParam })]} />
+
     <div
       class="flex flex-col gap-3 print:hidden @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:justify-between"
     >

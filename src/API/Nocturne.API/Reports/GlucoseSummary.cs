@@ -104,7 +104,7 @@ internal static class GlucoseSummary
 
         var cuts = Thresholds(thresholds);
         var tir = statistics.CalculateTimeInRange(readings, cuts);
-        var range = $"{Format(cuts.TargetBottom, useMmol)}-{Format(cuts.TargetTop, useMmol)} {Reports.ReportFacts.GlucoseUnit(useMmol)}";
+        ReportText range = $"{ReportFacts.GlucoseNumber(cuts.TargetBottom, useMmol)}-{ReportFacts.GlucoseNumber(cuts.TargetTop, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
         Reports.ReportFact[] facts =
         [
             Reports.ReportFacts.Percent("In range", Math.Round(tir.Percentages.Target), range),
@@ -135,7 +135,7 @@ internal static class GlucoseSummary
         percent is > 0 and < 1 ? "less than 1%" : $"{Percent(percent)}%";
 
     internal static string Format(double mgdl, bool useMmol) =>
-        ReportGlucose.Scale(mgdl, useMmol).ToString(useMmol ? "0.0" : "0", CultureInfo.InvariantCulture);
+        ReportFacts.Number(ReportGlucose.Scale(mgdl, useMmol), ReportFacts.GlucoseFormat(useMmol));
 
     private static string Percent(double percent) =>
         Math.Round(percent).ToString("0", CultureInfo.InvariantCulture);

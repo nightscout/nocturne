@@ -75,6 +75,7 @@ type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   return {
     opening: null,
+    reportTimeZone: null,
     tenantless: true,
     dataSourceLabels: [],
     isAuthenticated: true,

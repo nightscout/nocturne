@@ -15,7 +15,8 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 /// <summary>
 /// What a SQLite test database needs to run the queries PostgreSQL runs: the <c>"C"</c> collation
 /// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, and
-/// translators for the Npgsql JSON functions and <see cref="Array.IndexOf{T}(T[], T)"/>. Every
+/// translators for the Npgsql JSON functions, <see cref="Array.IndexOf{T}(T[], T)"/> and
+/// <see cref="double.IsNaN(double)"/>. Every
 /// SQLite harness applies it through <see cref="Apply"/>, and defines it on a connection it opened
 /// itself through <see cref="Define"/>.
 /// </summary>
@@ -89,6 +90,7 @@ public static class SqliteNpgsqlCompat
             [
                 new NpgsqlJsonTranslator(dependencies.SqlExpressionFactory),
                 new ArrayIndexOfTranslator(dependencies.SqlExpressionFactory),
+                new IsNaNTranslator(dependencies.SqlExpressionFactory),
             ]);
     }
 #pragma warning restore EF1001
@@ -106,6 +108,17 @@ public static class SqliteNpgsqlCompat
                 argumentsPropagateNullability: [true, true], typeof(int));
             return sql.Coalesce(sql.Subtract(position, sql.Constant(1)), sql.Constant(-1));
         }
+    }
+
+    /// <summary>SQLite stores NaN as NULL, hence IS NULL.</summary>
+    private sealed class IsNaNTranslator(ISqlExpressionFactory sql) : IMethodCallTranslator
+    {
+        private static readonly MethodInfo IsNaN = typeof(double).GetMethod(nameof(double.IsNaN))!;
+
+        public SqlExpression? Translate(
+            SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments,
+            IDiagnosticsLogger<DbLoggerCategory.Query> logger) =>
+            method == IsNaN ? sql.IsNull(arguments[0]) : null;
     }
 
     /// <summary>

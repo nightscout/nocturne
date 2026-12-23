@@ -152,11 +152,15 @@ public class GlookoConnectorServicePublishFailureTests
         var matched = new ConnectorFoodEntry { Id = Guid.NewGuid(), Carbs = 12m };
         var alreadyMatched = new ConnectorFoodEntry
         {
-            Id = Guid.NewGuid(), Status = ConnectorFoodEntryStatus.Matched, Carbs = 5m,
+            Id = Guid.NewGuid(),
+            Status = ConnectorFoodEntryStatus.Matched,
+            Carbs = 5m,
         };
         var unmatched = new ConnectorFoodEntry
         {
-            Id = Guid.NewGuid(), ExternalEntryId = "no-such-food", Carbs = 7m,
+            Id = Guid.NewGuid(),
+            ExternalEntryId = "no-such-food",
+            Carbs = 7m,
         };
 
         var metadata = new Mock<IMetadataPublisher>();
@@ -205,8 +209,8 @@ public class GlookoConnectorServicePublishFailureTests
     }
 
     /// <summary>
-    /// With no publisher to reach, the import is neither attempted nor matched, and the batch is
-    /// counted once as a failed publish.
+    /// With no publisher to reach, the import is neither attempted nor matched, and none of the batch
+    /// is counted.
     /// </summary>
     [Fact]
     public async Task SyncDataAsync_WhenThePublisherIsUnavailable_FailsTheFoodImportAndMatchesNothing()
@@ -224,7 +228,7 @@ public class GlookoConnectorServicePublishFailureTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain("Food publish failed");
-        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        result.ItemsSynced[SyncDataType.Food].Should().Be(0);
         metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
             It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(),
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);

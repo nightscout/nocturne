@@ -1,6 +1,6 @@
 // How each chapter looks: its hour, its sky and its accent.
-import type { PaletteId } from "water-ui";
 import type { ChapterId } from "./chapter-ids.js";
+import type { HorizonPalette } from "./paintings.js";
 
 export interface ChapterSky {
   top: string;
@@ -14,8 +14,8 @@ export interface ChapterSky {
 export interface ChapterLook {
   /** The hour of the night the chapter stands for, on the 24-hour clock. */
   clock: string;
-  /** The water-ui palette of the horizon wash. */
-  palette: PaletteId;
+  /** The palette its horizon is painted in. */
+  palette: HorizonPalette;
   accent: string;
   sky: ChapterSky;
   /** Whether a chapter card opens the chapter. The cover and the coda are their own openings. */
