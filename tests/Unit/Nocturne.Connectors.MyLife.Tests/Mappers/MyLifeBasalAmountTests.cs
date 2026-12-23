@@ -119,6 +119,19 @@ public class MyLifeBasalAmountTests
             .Should().Be(TempBasalOrigin.Manual);
 
     [Fact]
+    public void AMarkedRateThatCannotBeReadDoesNotMakeAnAmountShowAStop() =>
+        OriginAt(2, Amount(0, 0.8), Program(1, "\"Percentage\": 50", 3), Rate(1, "-1", temporary: true), Amount(2, 0.4))
+            .Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void EachRecordOfAProgramKeepsItsPercentage() =>
+        MyLifeStateSpanMapper.MapTempBasals(
+            [
+                Amount(0, 0.8), Program(1, "\"Percentage\": 50", 4), Amount(2, 0.4), Rate(3, "0.5"), Rate(6, "0.8"),
+            ])
+            .Select(t => t.ReportedPercent).Should().Equal(null, -50, -50, -50, null);
+
+    [Fact]
     public void AnAmountUnderARateSaysNothingAboutTheProgram() =>
         OriginAt(3, Rate(0, "0.8"), Program(1, "\"Percentage\": 50", 4), Rate(1, "0.4"), Amount(2, 0.8), Rate(3, "0.5"))
             .Should().Be(TempBasalOrigin.Manual);

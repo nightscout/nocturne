@@ -381,6 +381,21 @@ public class MyLifeConnectorServiceSyncWindowTests
         fixture.TempBasals[^1].Origin.Should().Be(expected);
     }
 
+    /// <summary>A program can start in the month before the window, so that month is read on the first day of the next.</summary>
+    [Theory]
+    [InlineData(SyncDataType.StateSpans, -1)]
+    [InlineData(SyncDataType.Boluses, 0)]
+    public async Task SyncDataAsync_ReadsADayMoreForTheBasalContext(SyncDataType type, int days)
+    {
+        var from = new DateTime(2026, 4, 1, 1, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(TempBasalAt(from.AddHours(-3)));
+
+        await fixture.RunAsync(new SyncRequest { From = from, To = from.AddHours(1), DataTypes = [type] });
+
+        fixture.Sync.Since.Should().Be(from.AddDays(days));
+        fixture.TempBasals.Should().BeEmpty("the context is not published");
+    }
+
     [Fact]
     public void AStoredConfigurationWithTheRemovedTempBasalSettings_StillLoads()
     {
@@ -395,7 +410,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
     /// <summary>
     /// A scheduled run streams from the family furthest behind. Once the first run has published
-    /// the stranded bolus, the second streams only from it, less the catch-up overlap.
+    /// the stranded bolus, the second streams only from it, less the catch-up overlap
+    /// and the day of basal context.
     /// </summary>
     [Fact]
     public async Task ScheduledSyncTwice_SecondRunStreamsOnlyFromTheFirstRunsNewestTreatment()
@@ -407,8 +423,8 @@ public class MyLifeConnectorServiceSyncWindowTests
         var firstSince = fixture.Sync.Since;
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
 
-        firstSince.Should().Be(TreatmentWatermark - CatchUpOverlap);
-        fixture.Sync.Since.Should().Be(strandedBolus - CatchUpOverlap);
+        firstSince.Should().Be(TreatmentWatermark - CatchUpOverlap - TempBasal.MaxDuration);
+        fixture.Sync.Since.Should().Be(strandedBolus - CatchUpOverlap - TempBasal.MaxDuration);
     }
 
     /// <summary>

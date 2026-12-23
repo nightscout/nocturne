@@ -22,16 +22,18 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 ///     shows the stop, or the program's end. A percentage of a new segment can equal the schedule rate before the
 ///     program, and then counts as a stop.
 ///     An amount can hold time from before the program, or of two rates, so one that is not the program's rate does
-///     not show a stop. Only the schedule's amount from before the program does.
+///     not show a stop. Only the schedule's amount from before the program does. An amount never carries the mark,
+///     so one after a marked rate says nothing about it.
 /// </remarks>
 internal static class ManualProgramRates
 {
     /// <summary>Floating-point noise guard, in U/h.</summary>
     private const double RateTolerance = 0.005;
 
-    internal static HashSet<MyLifeEvent> Of(IEnumerable<MyLifeEvent> events)
+    /// <returns>Each event of a program, with the record of that program.</returns>
+    internal static Dictionary<MyLifeEvent, TempBasal> Of(IEnumerable<MyLifeEvent> events)
     {
-        var ofPrograms = new HashSet<MyLifeEvent>();
+        var ofPrograms = new Dictionary<MyLifeEvent, TempBasal>();
         TempBasal? program = null;
         var markedSinceStart = false;
         double? scheduleRate = null;
@@ -73,12 +75,12 @@ internal static class ManualProgramRates
             var atStart = at == program.StartTimestamp;
             var isProgramRate = program.Rate is { } programRate && IsSameRate(rate, programRate);
             var isNotTheSchedule = atStart || scheduleRate is not { } before || !IsSameRate(rate, before);
-            var isOfProgram = (atStart || !markedSinceStart)
+            var isOfProgram = (isAmount || atStart || !markedSinceStart)
                 && (isProgramRate || ((isAmount || program.Rate is null) && isNotTheSchedule));
 
             if (isOfProgram)
             {
-                ofPrograms.Add(ev);
+                ofPrograms.Add(ev, program);
             }
             else if (!atStart)
             {

@@ -9,6 +9,7 @@ using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -130,7 +131,10 @@ public class MyLifeConnectorService(
             var treatmentSince = ResumeFrom(
                 request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
 
-            var overallSince = TimeBounds.Earlier(glucoseSince, treatmentSince);
+            // A rate or a temp basal program from before the window can still run in it, and says what the basal
+            // events in it are. The source answers in months, so this reads one more only on the first day of one.
+            var overallSince = TimeBounds.Earlier(
+                glucoseSince, needStateSpans ? treatmentSince - TempBasal.MaxDuration : treatmentSince);
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 

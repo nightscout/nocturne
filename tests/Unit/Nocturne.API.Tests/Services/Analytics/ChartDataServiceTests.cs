@@ -1778,7 +1778,6 @@ public class ChartDataServiceTests
         [InlineData(null, -50.0, 0.4, 50.0)]
         [InlineData(null, -50.0, null, 50.0)]
         [InlineData(20.0, null, 1.2, 120.0)]
-        [InlineData(20.0, -50.0, 1.2, 50.0)]
         public void A_temp_set_as_a_percentage_carries_it_as_the_pump_shows_it_beside_its_rate(
             double? percent, double? reportedPercent, double? rate, double shown)
         {

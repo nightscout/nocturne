@@ -10,11 +10,13 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 ///     one delivery, and the rate is the exact one.
 /// </summary>
 /// <remarks>
-///     A pump that an algorithm drives reports each rate it sets, beside the amounts it delivered. Both come in one
-///     month without covering the same time when the pump or its mode changed in that month. No capture of such a
-///     month exists, so this follows from what the events say: a rate holds until the next one, readable or not, and
+///     As far as is known, a pump that an algorithm drives reports each rate it sets, beside the amounts it delivered,
+///     and both come in one month without covering the same time when the pump or its mode changed in that month. No
+///     capture of such a month exists, so this follows from what the events say: a rate holds until the next one, readable or not, and
 ///     for at most <see cref="TempBasal.MaxDuration"/>, as readers take any record with no end. A rate that cannot be
 ///     read covers nothing, since the amounts then say more than it does.
+///     After a change back to amounts, the last rate therefore still hides up to a day of them. Nothing in the events
+///     is known to show that change: the device id can differ between the two kinds of event on one pump.
 /// </remarks>
 internal static class ReportedRateCover
 {

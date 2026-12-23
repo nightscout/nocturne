@@ -13,7 +13,7 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 /// </summary>
 public sealed class MyLifeContext
 {
-    private MyLifeContext(HashSet<MyLifeEvent> amountsUnderARate, HashSet<MyLifeEvent> manualProgramRates)
+    private MyLifeContext(HashSet<MyLifeEvent> amountsUnderARate, Dictionary<MyLifeEvent, TempBasal> manualProgramRates)
     {
         AmountsUnderARate = amountsUnderARate;
         ManualProgramRates = manualProgramRates;
@@ -24,8 +24,8 @@ public sealed class MyLifeContext
     /// <summary>The basal amounts of time that a rate event covers (<see cref="ReportedRateCover"/>).</summary>
     internal HashSet<MyLifeEvent> AmountsUnderARate { get; }
 
-    /// <summary>The basal events that report a temp basal program a person set (<see cref="Mappers.ManualProgramRates"/>).</summary>
-    internal HashSet<MyLifeEvent> ManualProgramRates { get; }
+    /// <summary>The basal events that report a temp basal program a person set, with that program (<see cref="Mappers.ManualProgramRates"/>).</summary>
+    internal Dictionary<MyLifeEvent, TempBasal> ManualProgramRates { get; }
 
     /// <summary>The carbs of each bolus, by the key of its event.</summary>
     internal Dictionary<string, double> BolusCarbMatches { get; } = [];

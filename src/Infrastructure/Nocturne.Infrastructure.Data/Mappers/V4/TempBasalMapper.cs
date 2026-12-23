@@ -109,11 +109,12 @@ public static class TempBasalMapper
         entity.DataSource = model.DataSource;
         entity.CorrelationId = model.CorrelationId;
         entity.LegacyId = model.LegacyId;
+        // No edit states the pump's percentage, and it describes the pump's rate alone
+        entity.ReportedPercent = model.ReportedPercent
+            ?? (model.Percent is null && model.Rate == entity.Rate ? entity.ReportedPercent : null);
         entity.Rate = model.Rate;
         entity.ScheduledRate = model.ScheduledRate;
         entity.Percent = model.Percent;
-        // No edit states it, so one that rebuilds the record from a request or a treatment must not drop it
-        entity.ReportedPercent = model.ReportedPercent ?? entity.ReportedPercent;
         entity.RateFromSchedule = model.RateFromSchedule;
         entity.Origin = origin.Origin.ToString();
         entity.OriginEvidence = origin.Evidence?.ToString();

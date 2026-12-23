@@ -35,11 +35,13 @@ internal sealed class BasalAmountHandler : IMyLifeStateSpanHandler
         var estimatedRate = RateOf(ev);
 
         // Basal amount events come from a program that a person set (ManualProgramRates) or from the pump's
-        // programmed schedule, not from algorithm adjustments. An hour that delivered 0 U is a zero rate, not a suspension - mylife reports
-        // suspension as its own PumpSuspend/PumpResume event pair.
-        var origin = context.ManualProgramRates.Contains(ev) ? TempBasalOrigin.Manual : TempBasalOrigin.Scheduled;
+        // programmed schedule, not from algorithm adjustments. An hour that delivered 0 U is a zero rate, not a
+        // suspension - mylife reports suspension as its own PumpSuspend/PumpResume event pair.
+        var program = context.ManualProgramRates.GetValueOrDefault(ev);
+        var origin = program is null ? TempBasalOrigin.Scheduled : TempBasalOrigin.Manual;
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, estimatedRate, origin);
+        tempBasal.ReportedPercent = program?.ReportedPercent;
         return [tempBasal];
     }
 
