@@ -32,7 +32,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// with it. <see cref="TempBasal.PatientDeviceId"/> is
 /// preserved unless <see cref="TempBasal.Device"/> changes, which attributes the span afresh.
 /// <see cref="TempBasal.ScheduledRate"/> is replaced by the request like <see cref="TempBasal.Rate"/>,
-/// so an update that omits it clears it.
+/// so an update that omits it clears it. <see cref="TempBasal.ReportedPercent"/> stays while the rate does.
 /// <see cref="TempBasal.CorrelationId"/> falls back to the existing value if the request does not supply one.
 /// </remarks>
 /// <seealso cref="ITempBasalRepository"/>

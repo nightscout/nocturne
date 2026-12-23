@@ -47,6 +47,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IDecomposedActivityKeys _activityKeys;
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
+    private readonly IBasalScheduleRepository _basalSchedules;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -66,6 +67,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IDecomposedActivityKeys activityKeys,
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
+        IBasalScheduleRepository basalSchedules,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -74,6 +76,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
+        _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -143,6 +146,19 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             LogPublishFailure(ex, profileList, source);
             return false;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
+        string source,
+        IReadOnlyCollection<string> profileNames,
+        CancellationToken cancellationToken = default)
+    {
+        var stored = new List<BasalSchedule>();
+        foreach (var name in profileNames.Distinct(StringComparer.Ordinal))
+            stored.AddRange((await _basalSchedules.GetByProfileNameAsync(name, cancellationToken))
+                .Where(schedule => schedule.DataSource == source));
+        return stored;
     }
 
     public async Task<bool> PublishFoodAsync(
