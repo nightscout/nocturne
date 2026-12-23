@@ -47,5 +47,6 @@ public static class BolusUploadedFields
         treatment.SplitExt = KeptField.Double(bolus.AdditionalProperties, SplitExt);
         treatment.Relative = KeptField.Double(bolus.AdditionalProperties, Relative);
         treatment.IsBasalInsulin = KeptField.Bool(bolus.AdditionalProperties, IsBasalInsulin);
+        UploadedRest.Restore(treatment, bolus.AdditionalProperties, UploadedRest.DoseOf(bolus));
     }
 }

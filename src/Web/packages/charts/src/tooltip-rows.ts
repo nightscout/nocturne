@@ -15,16 +15,31 @@ interface TooltipRow {
   color: string;
 }
 
+/** The value of `reading` in the person's unit, or the word for a reading past the sensor's range. */
+export function readingValue(
+  chart: Pick<GlucoseChartContext, "labels" | "glucoseUnits" | "format">,
+  reading: Pick<GlucosePoint, "sgv" | "outsideSensorRange">
+): string {
+  if (reading.outsideSensorRange === "Below") return chart.labels.belowSensorRange;
+  if (reading.outsideSensorRange === "Above") return chart.labels.aboveSensorRange;
+  return `${glucoseText(reading.sgv, chart.glucoseUnits, chart.format.locale)} ${glucoseUnitLabel(chart.glucoseUnits)}`;
+}
+
 /** The glucose the pointer is on: a reading in its own colour, or a value of the forecast. */
 export function glucoseTooltipRow(
   chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits" | "format">,
   hovered: GlucosePoint | ForecastLinePoint
 ): TooltipRow | undefined {
-  const value = `${glucoseText(hovered.sgv, chart.glucoseUnits, chart.format.locale)} ${glucoseUnitLabel(chart.glucoseUnits)}`;
-  if (isForecast(hovered))
-    return { label: chart.labels.forecast, value, color: "var(--pred-main)" };
+  if (isForecast(hovered)) {
+    const { sgv } = hovered;
+    return {
+      label: chart.labels.forecast,
+      value: readingValue(chart, { sgv }),
+      color: "var(--pred-main)",
+    };
+  }
   if (!hasReading(hovered) || chart.view.finders.isInvalidReading(hovered)) return undefined;
-  return { label: chart.labels.glucose, value, color: hovered.color };
+  return { label: chart.labels.glucose, value: readingValue(chart, hovered), color: hovered.color };
 }
 
 /** The fingerstick reading near `time`, written as the glucose row is. */

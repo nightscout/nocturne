@@ -93,12 +93,17 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("state_spans", "write_back_sent_fingerprint", "text"),
         ("heart_rates", "write_back_sent_fingerprint", "text"),
         ("step_counts", "write_back_sent_fingerprint", "text"),
+        ("boluses", "edited_fields", "text"),
+        ("carb_intakes", "edited_fields", "text"),
+        ("bg_checks", "edited_fields", "text"),
+        ("device_events", "edited_fields", "text"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
         ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
         ("device_events", "latest_possible_mills", "bigint"),
         ("device_events", "inference_hidden", "boolean NOT NULL DEFAULT false"),
         ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+        ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
     ];
 

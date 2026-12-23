@@ -126,6 +126,23 @@ public class ScheduledBasalTests
     }
 
     [Fact]
+    public async Task AnOverrideThatEnded_ScalesTheScheduleOnlyWhileItRan()
+    {
+        var spans = MockStateSpans.With(new StateSpan
+        {
+            Category = StateSpanCategory.Override,
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(TempStart).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(TempEnd).UtcDateTime,
+            Metadata = new Dictionary<string, object> { ["insulinNeedsScaleFactor"] = 2.0 },
+        });
+
+        var scheduled = new ScheduledBasal(
+            [new BasalSegment(From, To, 1.0, 1.0, "Default")], await ScheduledBasal.OverridesAsync(spans.Object, From, To, default));
+
+        new[] { TempStart - 1, TempStart, TempEnd - 1, TempEnd }.Select(scheduled.At).Should().Equal(1.0, 2.0, 2.0, 1.0);
+    }
+
+    [Fact]
     public void WhereNoScheduleIsInForce_ThereIsNoRateUnlessTheTempCarriesOne()
     {
         var scheduled = new ScheduledBasal([new BasalSegment(From, TempStart, 1.0, 1.0, "Default")], []);

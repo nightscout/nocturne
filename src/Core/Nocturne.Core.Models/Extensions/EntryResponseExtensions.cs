@@ -181,6 +181,10 @@ public class EntryV1Response
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SensorStatus => _entry.SensorStatus;
 
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutsideSensorRange => _entry.OutsideSensorRange;
+
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Slope => _entry.Slope;
@@ -344,6 +348,10 @@ public class EntryV3Response
     [JsonPropertyName("sensorStatus")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SensorStatus => _entry.SensorStatus;
+
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutsideSensorRange => _entry.OutsideSensorRange;
 
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
