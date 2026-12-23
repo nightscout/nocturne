@@ -278,7 +278,7 @@ describe("GlucoseChartCard fingerstick reading", () => {
       await clickLatestReading(await plotReady());
 
       const dialog = page.getByRole("dialog");
-      await expect.element(dialog.getByText(value, { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText(value, { exact: true }).first()).toBeVisible();
       if (delta) await expect.element(dialog.getByText(delta, { exact: true })).toBeVisible();
       else expect(dialog.getByText("Delta", { exact: true }).elements()).toHaveLength(0);
     }
