@@ -324,6 +324,8 @@ internal sealed class PumpSuspensionFold
         var span = SpanOf(
             suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
+        // No suspend carries metadata, so what the stored span has is what a person put there.
+        span.Metadata = keyed?.Metadata;
         if (_spanDeleted.Contains(suspend))
         {
             _spans.OpenUnseen(span);
