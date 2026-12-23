@@ -26,6 +26,7 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import {
+    dotScale,
     glucoseAxisMax,
     highestGlucose,
     loneRunPoints,
@@ -188,6 +189,11 @@
   const trace = $derived(tracePoints(glucose?.points ?? null));
   const drawnTrace = $derived(withRunBreaks(trace));
 
+  let plotWidth = $state(0);
+  const dots = $derived(dotScale(from, to, plotWidth, DOT_RADIUS));
+  const sensitivityDots = $derived(loneRunPoints(sensitivityLoop, (p) => p.v, dots));
+  const traceDots = $derived(loneRunPoints(trace, (p) => p.v, dots));
+
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
   const hasProfile = $derived(
@@ -243,13 +249,12 @@
   let plot = $state<HTMLDivElement | null>(null);
   let hoverAt = $state<number | null>(null);
   /** How far from a dot's middle the pointer is still on it. */
-  let dotReachMs = $state(0);
+  const dotReachMs = $derived(dots.radius * dots.msPerPixel);
 
   function onPointerMove(event: PointerEvent) {
     if (!plot) return;
     const box = plot.getBoundingClientRect();
     const fraction = (event.clientX - box.left) / box.width;
-    dotReachMs = (DOT_RADIUS / box.width) * (to - from);
     hoverAt = fraction >= 0 && fraction <= 1 ? from + fraction * (to - from) : null;
   }
 
@@ -292,7 +297,7 @@
         }
         case "sensitivity": {
           const sensitivity = stepAt(lanes?.sensitivity, at);
-          const loop = drawnPointAt(sensitivityLoop, at, dotReachMs);
+          const loop = drawnPointAt(sensitivityLoop, sensitivityDots, at, dotReachMs);
           const unit = attributeUnit(ProfileAttribute.Sensitivity);
           return {
             key,
@@ -325,7 +330,7 @@
           };
         }
         case "glucose": {
-          const average = drawnPointAt(trace, at, dotReachMs);
+          const average = drawnPointAt(trace, traceDots, at, dotReachMs);
           return {
             key,
             label: "Glucose",
@@ -420,7 +425,7 @@
             {
               key: "loop",
               points: withRunBreaks(sensitivityLoop),
-              dots: { points: loneRunPoints(sensitivityLoop), class: "fill-insulin" },
+              dots: { points: sensitivityDots, class: "fill-insulin" },
               class: "stroke-insulin stroke-1",
             },
             {
@@ -504,7 +509,7 @@
               key: "average",
               points: drawnTrace,
               dots: {
-                points: loneRunPoints(trace),
+                points: traceDots,
                 class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
               },
               class: thresholds
@@ -553,6 +558,7 @@
     <!-- The plot column, over every lane: the change marks and the pointer's rule. -->
     <div
       bind:this={plot}
+      bind:clientWidth={plotWidth}
       class="pointer-events-none absolute inset-y-0 right-(--tl-axis) left-(--tl-label)"
     >
       {#each visibleChanges as change (change.mills)}

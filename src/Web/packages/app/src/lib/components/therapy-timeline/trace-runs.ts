@@ -1,7 +1,8 @@
-import { drawnSegmentEnd, loneRunPoints, type RunPoint } from "@nocturne/charts/core";
+import { least } from "d3";
+import { drawnSegmentEnd, type RunPoint } from "@nocturne/charts/core";
 import type { GlucoseTracePoint } from "#lib/api/index.js";
 
-/** The radius, in pixels, of the dot drawn for a run too short for a line. */
+/** The radius, in pixels, of a dot in a run too short for a line. */
 export const DOT_RADIUS = 2;
 
 export interface TracePoint extends RunPoint {
@@ -24,23 +25,21 @@ export function tracePoints(trace: GlucoseTracePoint[] | null): TracePoint[] {
 }
 
 /**
- * The point to read at `mills`, or null where nothing is drawn: the nearer end of the line segment
- * drawn there, else the nearest point drawn as a dot, no more than `dotReachMs` away.
+ * The point to read at `mills`, or null where nothing is drawn: the nearest of `dots`, the points
+ * drawn as one, no more than `dotReachMs` away, else the nearer end of the line segment drawn
+ * there. The dots go first, so a run drawn as dots never reads a point that has none.
  */
 export function drawnPointAt<T extends RunPoint>(
   points: T[],
+  dots: T[],
   mills: number,
   dotReachMs: number
 ): T | null {
   const distance = (point: T) => Math.abs(point.time.getTime() - mills);
+  const nearest = least(dots, distance);
+  if (nearest !== undefined && distance(nearest) <= dotReachMs) return nearest;
   const end = drawnSegmentEnd(points, mills);
-  if (end !== null) {
-    const [before, after] = [points[end - 1], points[end]];
-    return distance(before) < distance(after) ? before : after;
-  }
-  let nearest: T | null = null;
-  for (const point of loneRunPoints(points)) {
-    if (nearest === null || distance(point) < distance(nearest)) nearest = point;
-  }
-  return nearest !== null && distance(nearest) <= dotReachMs ? nearest : null;
+  if (end === null) return null;
+  const [before, after] = [points[end - 1], points[end]];
+  return distance(before) < distance(after) ? before : after;
 }

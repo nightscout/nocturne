@@ -1,4 +1,4 @@
-import { bisector } from "d3";
+import { bisector, greatest, group, least } from "d3";
 
 /** A glucose reading as far as the line's runs go: the server marks the readings that start one. */
 export interface RunPoint {
@@ -50,16 +50,63 @@ export function withRunBreaks<T extends RunPoint>(points: T[]): BreakablePoint<T
   );
 }
 
+/** How a chart draws a reading's dot. */
+export interface DotScale {
+  /** The time one pixel of the x axis covers, or 0 while the plot has no width. */
+  msPerPixel: number;
+  /** The dot's radius in pixels. */
+  radius: number;
+}
+
+/** The dots of `radius` pixels on an x axis from `from` to `to` that is `width` pixels wide. */
+export function dotScale(
+  from: Date | number,
+  to: Date | number,
+  width: number,
+  radius: number
+): DotScale {
+  return { msPerPixel: width > 0 ? (Number(to) - Number(from)) / width : 0, radius };
+}
+
 /**
- * The reading to show as a dot for each run a line and an area leave undrawn: the last reading of a
- * run that spans less than a minute, such as one reading alone or one sent twice.
+ * The readings to show as dots because the line of their run is shorter than a dot is wide: every
+ * reading of the run, so a low one does not hide behind the one after it. Of readings at one time
+ * only the last is kept, and of those within one pixel only the lowest and the highest, so there
+ * are never more than two dots for each pixel. Without a width, only a run at a single time has
+ * dots.
  */
-export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
+export function loneRunPoints<T extends RunPoint>(
+  points: T[],
+  valueOf: (point: T) => number,
+  { msPerPixel, radius }: DotScale
+): T[] {
+  const dotMs = 2 * radius * msPerPixel;
+  const dots: T[] = [];
   let start = 0;
-  return points.filter((point, i) => {
-    if (point.startsRun) start = i;
-    const endsRun = i === points.length - 1 || points[i + 1].startsRun === true;
-    return endsRun && point.time.getTime() - points[start].time.getTime() < MS_PER_MINUTE;
+  for (let end = 1; end <= points.length; end++) {
+    if (end < points.length && !points[end].startsRun) continue;
+    const span = points[end - 1].time.getTime() - points[start].time.getTime();
+    if (span === 0 || span < dotMs) {
+      for (let i = start; i < end; i++) {
+        const resent = i + 1 < end && points[i + 1].time.getTime() === points[i].time.getTime();
+        if (!resent) dots.push(points[i]);
+      }
+    }
+    start = end;
+  }
+  return msPerPixel > 0 ? extremesPerPixel(dots, valueOf, msPerPixel) : dots;
+}
+
+function extremesPerPixel<T extends RunPoint>(
+  dots: T[],
+  valueOf: (point: T) => number,
+  msPerPixel: number
+): T[] {
+  const pixels = group(dots, (dot) => Math.floor(dot.time.getTime() / msPerPixel));
+  return [...pixels.values()].flatMap((pixel) => {
+    const lowest = least(pixel, valueOf);
+    const highest = greatest(pixel, valueOf);
+    return pixel.filter((dot) => dot === lowest || dot === highest);
   });
 }
 

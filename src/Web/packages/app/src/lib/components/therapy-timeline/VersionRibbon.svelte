@@ -9,6 +9,7 @@
   import { curveLinear } from "d3";
   import type { GlucoseTrace, ProfileChange, ProfileVersion } from "#lib/api/index.js";
   import {
+    dotScale,
     glucoseAxisMax,
     highestGlucose,
     isDrawn,
@@ -60,7 +61,10 @@
 
   const trace = $derived(tracePoints(glucose?.points ?? null));
   const drawnTrace = $derived(withRunBreaks(trace));
-  const loneBuckets = $derived(loneRunPoints(trace));
+  let trackWidth = $state(0);
+  const loneBuckets = $derived(
+    loneRunPoints(trace, (p) => p.v, dotScale(range[0], range[1], trackWidth, DOT_RADIUS))
+  );
 
   const glucoseYMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -134,6 +138,7 @@
 
   <div
     bind:this={track}
+    bind:clientWidth={trackWidth}
     class="relative touch-none select-none {stageWindow
       ? 'cursor-grab active:cursor-grabbing'
       : ''}"

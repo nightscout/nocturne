@@ -314,6 +314,58 @@ describe("GlucoseTrack rendering contract", () => {
       expect(container.querySelectorAll("circle").length).toBe(0);
     });
 
+    const domainFrom = (fromMinutes: number, minutes: number): [Date, Date] => [
+      new Date(base + fromMinutes * 60_000),
+      new Date(base + (fromMinutes + minutes) * 60_000),
+    ];
+
+    it("draws each reading of a run shorter than a dot in its own colour, and none zoomed in", async () => {
+      const glucoseData = [
+        reading(0, 100),
+        reading(60, 110),
+        reading(120, 60, true),
+        reading(125, 120),
+        reading(200, 100, true),
+        reading(260, 110),
+      ];
+      const screen = render(Harness, {
+        lineColorMode: "threshold",
+        areaMode: "off",
+        showPoints: false,
+        glucoseData,
+        xDomain: domainFrom(0, 24 * 60),
+      });
+      const fills = () =>
+        [...screen.container.querySelectorAll("circle")].map((c) => c.getAttribute("fill"));
+
+      await expect.poll(() => fills().length).toBe(2);
+      expect(fills()[0]).not.toBe(fills()[1]);
+
+      await screen.rerender({ xDomain: domainFrom(110, 30) });
+      await expect.poll(() => fills().length).toBe(0);
+    });
+
+    it.each([true, false])(
+      "draws no point for a long run cut near its end (visibleOnly %s)",
+      async (visibleOnly) => {
+        const glucoseData = [
+          ...Array.from({ length: 181 }, (_, minute) => reading(minute, 100)),
+          reading(400, 130, true),
+        ];
+        const { container } = render(Harness, {
+          lineColorMode: "single",
+          areaMode: "off",
+          showPoints: false,
+          visibleOnly,
+          glucoseData,
+          xDomain: domainFrom(179, 24 * 60),
+        });
+
+        // The one point is the reading alone after the gap.
+        await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
+      }
+    );
+
     it("still draws the reading that starts a run as a point", async () => {
       const { container } = render(Harness, {
         lineColorMode: "single",

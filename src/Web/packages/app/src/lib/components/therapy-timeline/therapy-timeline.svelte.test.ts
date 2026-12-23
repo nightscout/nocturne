@@ -468,7 +468,7 @@ describe("therapy timeline stage", () => {
     });
 
     it("draws a cycle between two gaps as a dot, and reads it there", async () => {
-      const screen = renderPoints([cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)], null);
+      const screen = renderPoints([cycle(1), cycle(2), cycle(5, true), cycle(9, true)], null);
       const readout = screen.getByTestId("timeline-readout");
 
       await expect
@@ -476,6 +476,26 @@ describe("therapy timeline stage", () => {
         .toBe(2);
       pointAt(screen.container, 5);
       await expect.element(readout).toHaveTextContent("from the loop");
+      pointAt(screen.container, 7);
+      await expect.element(readout).not.toHaveTextContent("from the loop");
+    });
+
+    it("draws a run shorter than a dot as dots, and reads them there", async () => {
+      const threeMinutes = 3 / 60;
+      const screen = renderPoints(
+        [cycle(1), cycle(3), cycle(5, true), cycle(5 + threeMinutes)],
+        [bucket(1), bucket(3), bucket(9, true), bucket(9 + threeMinutes)]
+      );
+      const readout = screen.getByTestId("timeline-readout");
+      const dots = (fill: string) => screen.container.querySelectorAll(`circle.${fill}`).length;
+
+      await expect.poll(() => dots("fill-insulin")).toBeGreaterThan(0);
+      await expect.poll(() => dots("fill-glucose-in-range")).toBeGreaterThan(0);
+
+      pointAt(screen.container, 5);
+      await expect.element(readout).toHaveTextContent("from the loop");
+      pointAt(screen.container, 9);
+      await expect.element(readout).toHaveTextContent(/120 mg\/dL|6\.7 mmol\/L/);
       pointAt(screen.container, 7);
       await expect.element(readout).not.toHaveTextContent("from the loop");
     });

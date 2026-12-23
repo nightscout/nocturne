@@ -12,7 +12,7 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseText, glucoseTickText } from "../format.js";
-  import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
+  import { dotScale, isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
@@ -106,12 +106,14 @@
 
   const glucoseData = $derived(ctx.view.glucoseData);
   const bisectTime = bisector((d: GlucosePoint) => d.time);
-  function inView(series: GlucosePoint[]): GlucosePoint[] {
-    if (!visibleOnly) return series;
+  function inWindow(series: GlucosePoint[], marginMs = 0): GlucosePoint[] {
     const [from, to] = chartCtx.xScale.domain();
-    const start = Math.max(0, bisectTime.left(series, from) - 2);
-    return series.slice(start, bisectTime.right(series, to) + 2);
+    const first = new Date(Number(from) - marginMs);
+    const last = new Date(Number(to) + marginMs);
+    const start = Math.max(0, bisectTime.left(series, first) - 2);
+    return series.slice(start, bisectTime.right(series, last) + 2);
   }
+  const inView = (series: GlucosePoint[]) => (visibleOnly ? inWindow(series) : series);
   const drawnData = $derived(inView(glucoseData));
   const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
@@ -122,10 +124,16 @@
   // Only show points when density is reasonable (less than 0.5 points per pixel)
   const pointDensity = $derived(glucoseData.length / chartCtx.width);
   const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
-  // A run too short for a line keeps a point wherever points are hidden.
-  const pointData = $derived(
-    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : []
-  );
+  // A run too short for a line keeps its points wherever points are hidden.
+  const loneRuns = $derived.by(() => {
+    const [from, to] = chartCtx.xScale.domain();
+    const dots = dotScale(from, to, chartCtx.width, pointRadius);
+    // Two dot widths past each edge, a run that the slice cuts and that reaches the plot is still
+    // longer than a dot is wide.
+    const marginMs = 4 * dots.radius * dots.msPerPixel;
+    return loneRunPoints(inWindow(glucoseData, marginMs), (d) => d.sgv, dots);
+  });
+  const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(

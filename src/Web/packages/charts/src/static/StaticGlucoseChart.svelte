@@ -22,7 +22,7 @@
     type StaticKeyItem,
   } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
-  import { loneRunPoints } from "../view/glucose-runs.js";
+  import { dotScale, loneRunPoints } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -33,6 +33,8 @@
     format: ChartFormat;
     lineColorMode: LineColorMode;
   }
+
+  const DOT_RADIUS = 3;
 
   let { still, view, thresholds, glucoseUnits, labels, format, lineColorMode }: Props = $props();
 
@@ -219,13 +221,19 @@
         fill="none"
       />
       {@const points =
-        glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+        glucose.length / Math.max(chart.width, 1) < 0.5
+          ? glucose
+          : loneRunPoints(
+              glucose,
+              (d) => d.sgv,
+              dotScale(domain[0], domain[1], chart.width, DOT_RADIUS)
+            )}
       {#if points.length > 0}
         <Circle
           data={points}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
-          r={3}
+          r={DOT_RADIUS}
           fill={(d: GlucosePoint) => pointFill(d.sgv)}
         />
       {/if}
@@ -234,7 +242,7 @@
           data={invalid}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
-          r={3}
+          r={DOT_RADIUS}
           fill={paint(theme, "var(--muted-foreground)")}
           stroke={paint(theme, "var(--foreground)")}
           strokeWidth={1}

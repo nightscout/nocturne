@@ -25,6 +25,7 @@
   } from "#lib/utils/formatting.js";
   import {
     distinctRangeStops,
+    dotScale,
     getGlucoseColor,
     glucoseColoring,
     isDrawn,
@@ -114,7 +115,6 @@
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const lineData = $derived(withRunBreaks(data));
-  const loneRuns = $derived(loneRunPoints(data));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -156,6 +156,9 @@
     if (!(v instanceof Date)) return String(v);
     return v.getHours() === 0 && v.getMinutes() === 0 ? formatWeekdayDate(v) : hourLabel(v);
   }
+
+  /** The radius, in pixels, of a reading in a run too short for a line. */
+  const LONE_DOT_RADIUS = 1.5;
 
   /** Widest range label at this font, used to keep it inside the strip. */
   const RANGE_LABEL_HALF_WIDTH = 60;
@@ -266,6 +269,11 @@
                   />
                 </ChartClipPath>
               {:else}
+                {@const loneRuns = loneRunPoints(
+                  data,
+                  (d) => d.sgv,
+                  dotScale(fullXDomain[0], fullXDomain[1], context.width, LONE_DOT_RADIUS)
+                )}
                 <ChartClipPath>
                   {#if fillStops}
                     <LinearGradient
@@ -327,7 +335,7 @@
                       key={(d) => d.time.getTime()}
                       cx={(d) => d.time}
                       cy={(d) => d.sgv}
-                      r={1.5}
+                      r={LONE_DOT_RADIUS}
                       fill={(d) => getGlucoseColor(d.sgv, thresholds)}
                     />
                   {/if}
