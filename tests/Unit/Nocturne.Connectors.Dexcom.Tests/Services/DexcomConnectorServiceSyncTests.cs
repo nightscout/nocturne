@@ -351,11 +351,17 @@ public class DexcomConnectorServiceSyncTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_ShareStaysBusy_IsAFailedRun()
+    public async Task SyncDataAsync_ShareStaysBusy_FailsTheRunAfterEveryAttempt()
     {
-        var (result, _) = await SyncAsync(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var calls = 0;
+        var (result, _) = await SyncAsync(call =>
+        {
+            calls = call;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
 
         result.Success.Should().BeFalse();
+        calls.Should().Be(3);
     }
 
     private static async Task<(SyncResult Result, IReadOnlyList<SensorGlucose> Stored)> SyncAsync(

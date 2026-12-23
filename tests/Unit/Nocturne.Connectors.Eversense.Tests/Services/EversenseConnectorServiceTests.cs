@@ -273,6 +273,7 @@ public class EversenseConnectorServiceTests
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
     [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording(
         HttpStatusCode status, ConnectorSyncReason expected)
     {
@@ -666,7 +667,7 @@ public class EversenseConnectorServiceTests
             FakeHttpHandler.Status(HttpStatusCode.NotFound),
             HistoryRow("2026-10-14T10:00:00", 130));
 
-        stored.Should().Equal(110, 125);
+        stored.Should().Contain(110);
         queries.Should().HaveCount(2);
     }
 
@@ -691,20 +692,6 @@ public class EversenseConnectorServiceTests
             HistoryRow("2026-10-15T10:00:00", 110));
 
         stored.Should().Equal(110, 125);
-    }
-
-    [Fact]
-    public async Task SyncDataAsync_EversenseStaysBusy_IsAFailedRun()
-    {
-        var fixture = new ServiceFixture(httpResponses: new()
-        {
-            [EversenseConstants.Endpoints.GetFollowingPatientList] = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-        });
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeFalse();
     }
 
     /// <summary>

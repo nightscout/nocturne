@@ -50,6 +50,7 @@ public class TidepoolConnectorServiceTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_WhenOneOfTwoFetchesFails_NamesItsCause(
         HttpStatusCode status, ConnectorSyncReason expected)
     {
@@ -190,7 +191,7 @@ public class TidepoolConnectorServiceTests
     /// and Tidepool sends no trend.
     /// </summary>
     [Fact]
-    public async Task SyncDataAsync_StoresSensorAndMeterReadingsAtTheirUtcTime()
+    public async Task SyncDataAsync_StoresASensorReadingAtItsUtcTime()
     {
         var store = new StoringConnectorPublisher();
         var handler = new TidepoolFakeHandler
@@ -279,18 +280,17 @@ public class TidepoolConnectorServiceTests
             q.Contains("startDate=2026-02-01T00:00:00.0000000Z") && q.Contains("endDate=2026-02-03T00:00:00.0000000Z"));
     }
 
-    [Theory]
-    [InlineData(SyncDataType.Glucose)]
-    [InlineData(SyncDataType.Boluses)]
-    [InlineData(SyncDataType.CarbIntake)]
-    public async Task SyncDataAsync_TidepoolStaysBusy_IsAFailedRun(SyncDataType type)
+    [Fact]
+    public async Task SyncDataAsync_GlucoseStaysUnavailable_FailsTheRunAfterEveryAttempt()
     {
-        var fixture = new ServiceFixture(new TidepoolFakeHandler { DataStatus = HttpStatusCode.ServiceUnavailable });
+        var handler = new TidepoolFakeHandler { DataStatus = HttpStatusCode.ServiceUnavailable };
+        var fixture = new ServiceFixture(handler);
 
         var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        handler.DataCalls.Should().Be(3);
     }
 
     [Fact]

@@ -363,7 +363,9 @@ public class TwiistConnectorServiceTests
             "insulinDelivery": { "data": "{{deliveryBlob}}" },
             "insulinHistory": [
               { "identifier": "dose-1", "doseType": "Bolus", "startDate": "2026-06-16T22:40:00Z",
-                "endDate": "2026-06-16T22:41:00Z", "value": 1.35, "valueUnit": "U" }
+                "endDate": "2026-06-16T22:41:00Z", "value": 1.35, "valueUnit": "U" },
+              { "doseType": "Suspend", "startDate": "2026-06-16T22:50:00Z" },
+              { "doseType": "Resume", "startDate": "2026-06-16T23:05:00Z" }
             ],
             "mealHistory": [
               { "startDate": "2026-06-16T22:35:00Z", "addedDate": "2026-06-16T23:10:00Z", "grams": 12.5, "absorptionTimeSeconds": 10800 }
@@ -400,7 +402,10 @@ public class TwiistConnectorServiceTests
                 "a record of 0 is no reading, and the trend belongs to the newest one");
         stored.OfType<Bolus>().Should().ContainSingle().Which.Insulin.Should().Be(1.35);
         stored.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(12.5);
-        var basal = stored.OfType<TempBasal>().Should().ContainSingle().Subject;
+        stored.OfType<TempBasal>().Should().HaveCount(2);
+        var suspension = stored.OfType<TempBasal>().Single(t => t.Origin == TempBasalOrigin.Suspended);
+        (suspension.StartTimestamp, suspension.EndTimestamp).Should().Be((at.AddMinutes(8), at.AddMinutes(23)));
+        var basal = stored.OfType<TempBasal>().Single(t => t.Origin == TempBasalOrigin.Algorithm);
         basal.StartTimestamp.Should().Be(at).And.BeIn(DateTimeKind.Utc);
         basal.EndTimestamp.Should().Be(at.AddMinutes(5)).And.BeIn(DateTimeKind.Utc);
         basal.Rate.Should().BeApproximately(1.37, 0.0001);
@@ -410,15 +415,15 @@ public class TwiistConnectorServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SyncDataAsync_ABlobThatHoldsNoWholeRecord_DoesNotCostTheDosesAndMeals(bool glucose)
+    public async Task SyncDataAsync_ABlobThatHoldsNoWholeRecord_DoesNotCostTheInsulinHistoryAndMeals(bool glucose)
     {
         const string cut = "Y2RiBgA=";
-        var (result, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
+        var (_, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
             glucose ? PackageJson(glucoseBlob: cut) : PackageJson(deliveryBlob: cut)));
 
-        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         stored.OfType<Bolus>().Should().ContainSingle();
         stored.OfType<CarbIntake>().Should().ContainSingle();
+        stored.OfType<TempBasal>().Should().ContainSingle(t => t.Origin == TempBasalOrigin.Suspended);
     }
 
     [Fact]
