@@ -233,7 +233,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         basal.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> times, CancellationToken _) => [.. times.Select(_ => (double?)1.0)]);
         var deviceEvents = Table<IDeviceEventRepository, V4Models.DeviceEvent>();
-        deviceEvents.Setup(r => r.GetDecomposedTimelineAsync(
+        deviceEvents.Setup(r => r.GetKeyedTimelineAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

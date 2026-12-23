@@ -4,7 +4,7 @@ import {
   type DeviceEventType,
   type LegacyConsumableKind,
   type SystemEventType,
-  type StateSpanCategory,
+  StateSpanCategory,
   type ChartSpanKind,
   type TrackerCategory,
   type MealPeriod,
@@ -614,7 +614,10 @@ export function createChartDataView(
       return span.startTime.getTime() <= now && spanEnd >= now;
     });
     if (activeSpan) return activeSpan;
-    return byStart.sort((a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now))[0];
+    // A loop suspension that ended says nothing of the mode the loop went back to.
+    return byStart
+      .filter((span) => span.category !== StateSpanCategory.LoopSuspension)
+      .sort((a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now))[0];
   });
   const currentPumpMode = $derived(currentPumpModeSpan?.state || undefined);
 
