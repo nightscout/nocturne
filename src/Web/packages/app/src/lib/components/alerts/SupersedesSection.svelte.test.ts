@@ -56,7 +56,7 @@ describe("SupersedesSection", () => {
     await expect
       .element(page.getByRole("checkbox", { name: "High" }))
       .toHaveAccessibleDescription(
-        "This alert already replaces the alert you are editing, directly or through other alerts."
+        "That alert already replaces this alert, directly or through other alerts."
       );
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeEnabled();
   });

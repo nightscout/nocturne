@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -21,7 +22,11 @@ internal sealed class BasalRateHandler : IMyLifeStateSpanHandler
     public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context)
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
-        if (!MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.BasalRate, out var rate)) return [];
+
+        // The pump changed its rate here even when the new one cannot be read, so the record before it ends.
+        var rate = MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.BasalRate, out var reported)
+            ? ReportedBasalRate.Known(reported)
+            : null;
 
         var isTemp = MyLifeMapperHelpers.TryGetInfoBool(info, MyLifeJsonKeys.IsTempBasalRate);
 

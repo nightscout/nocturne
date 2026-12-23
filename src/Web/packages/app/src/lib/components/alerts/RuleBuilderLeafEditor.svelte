@@ -14,6 +14,8 @@
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
   } from "#lib/utils/formatting.js";
+  import { page } from "$app/state";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { conditionIssueSentence } from "./conditionIssues.svelte";
   import { alertWeekdayLabel } from "./summarizeCondition.svelte";
   import { valueStep } from "./valueStep";
@@ -1257,7 +1259,11 @@
   {/if}
   {#if storedUnderSustained}
     <span class="text-xs text-destructive">
-      {conditionIssueSentence("margin_under_sustained", "clear_margin")}
+      {conditionIssueSentence(
+        "margin_under_sustained",
+        "clear_margin",
+        canChangeAlertRules(page.data.effectivePermissions)
+      )}
     </span>
     <Button
       type="button"

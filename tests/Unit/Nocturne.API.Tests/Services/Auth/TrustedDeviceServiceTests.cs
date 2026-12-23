@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -45,8 +46,8 @@ public class TrustedDeviceServiceTests : IDisposable
         _db.Dispose();
     }
 
-    private TrustedDeviceService CreateService(TimeSpan? lifetime = null) => new(
-        new TrustedDeviceRepository(_dbContext.AsFactory()),
+    private TrustedDeviceService CreateService(TimeSpan? lifetime = null, ITrustedDeviceRepository? devices = null) => new(
+        devices ?? new TrustedDeviceRepository(_dbContext.AsFactory()),
         Options.Create(new OidcOptions
         {
             Session = new SessionOptions { TrustedDeviceLifetime = lifetime ?? TimeSpan.FromDays(30) },
@@ -85,6 +86,27 @@ public class TrustedDeviceServiceTests : IDisposable
         await service.TrustAsync(_subjectId, null, Chrome);
 
         (await service.IsTrustedAsync(_subjectId, token)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ADeviceRemovedBetweenItsReadAndItsUse_IsNotTrusted()
+    {
+        var devices = new Mock<ITrustedDeviceRepository>();
+        var stored = new TrustedDeviceRepository(_dbContext.AsFactory());
+        devices
+            .Setup(d => d.FindByTokenHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns<string, CancellationToken>(async (hash, ct) =>
+            {
+                var found = await stored.FindByTokenHashAsync(hash, ct);
+                (await stored.RemoveAsync(found!.Id, _subjectId, ct)).Should().BeTrue();
+                return found;
+            });
+        devices
+            .Setup(d => d.MarkUsedAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, DateTime, CancellationToken>(stored.MarkUsedAsync);
+        var grant = await CreateService().TrustAsync(_subjectId, null, Chrome);
+
+        (await CreateService(devices: devices.Object).IsTrustedAsync(_subjectId, grant!.Token)).Should().BeFalse();
     }
 
     [Fact]

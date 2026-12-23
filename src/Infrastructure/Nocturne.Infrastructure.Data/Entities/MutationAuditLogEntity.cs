@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -12,6 +13,12 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("mutation_audit_log")]
 public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
 {
+    private const int ActorNameLength = 128;
+    private const int AuthTypeLength = 50;
+    private const int IpAddressLength = 45;
+    private const int TraceIdLength = 50;
+    private const int EndpointLength = 200;
+
     /// <summary>Primary key (UUID v7).</summary>
     [Key]
     [Column("id")]
@@ -53,17 +60,17 @@ public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
 
     /// <summary>Display name of the caller, denormalized for historical retention.</summary>
     [Column("actor_name")]
-    [MaxLength(128)]
+    [MaxLength(ActorNameLength)]
     public string? ActorName { get; set; }
 
     /// <summary>Authentication mechanism used (e.g. "Bearer", "ApiSecret", "Background").</summary>
     [Column("auth_type")]
-    [MaxLength(50)]
+    [MaxLength(AuthTypeLength)]
     public string? AuthType { get; set; }
 
     /// <summary>Client IP address of the request that triggered the mutation.</summary>
     [Column("ip_address")]
-    [MaxLength(45)]
+    [MaxLength(IpAddressLength)]
     public string? IpAddress { get; set; }
 
     /// <summary>OAuth grant or API token ID authorizing the request.</summary>
@@ -72,12 +79,12 @@ public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
 
     /// <summary>Request trace identifier for cross-service tracing.</summary>
     [Column("correlation_id")]
-    [MaxLength(50)]
+    [MaxLength(TraceIdLength)]
     public string? TraceId { get; set; }
 
     /// <summary>API route that handled the mutation (e.g. "PUT /api/v1/entries").</summary>
     [Column("endpoint")]
-    [MaxLength(200)]
+    [MaxLength(EndpointLength)]
     public string? Endpoint { get; set; }
 
     /// <summary>UTC timestamp when this audit record was written.</summary>
@@ -101,12 +108,14 @@ public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
         Action = action,
         ChangesJson = changesJson,
         ActorSubjectId = auditContext?.SubjectId,
-        ActorName = auditContext?.SubjectName,
-        AuthType = auditContext?.AuthType,
-        IpAddress = auditContext?.IpAddress,
+        ActorName = Fit(auditContext?.SubjectName, ActorNameLength),
+        AuthType = Fit(auditContext?.AuthType, AuthTypeLength),
+        IpAddress = Fit(auditContext?.IpAddress, IpAddressLength),
         TokenId = auditContext?.TokenId,
-        TraceId = auditContext?.TraceId,
-        Endpoint = auditContext?.Endpoint,
+        TraceId = Fit(auditContext?.TraceId, TraceIdLength),
+        Endpoint = Fit(auditContext?.Endpoint, EndpointLength),
         CreatedAt = createdAt
     };
+
+    private static string? Fit(string? text, int length) => text is null ? null : ColumnText.Fit(text, length);
 }

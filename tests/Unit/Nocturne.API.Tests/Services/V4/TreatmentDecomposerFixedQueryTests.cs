@@ -61,6 +61,18 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         one.Should().BeGreaterThan(0);
     }
 
+    /// <summary>The echoes a pull left out are read only for a batch that deletes carbs.</summary>
+    [Theory]
+    [InlineData("Meal Bolus")]
+    [InlineData("Note")]
+    public async Task Control_ABatchThatDeletesNoCarbsCostsTheSameWithEchoesLeftOut(string kind)
+    {
+        var alone = await CallsAsync(Batch(kind, 1));
+
+        using (EchoedTreatments.Open(["echoed-1", "echoed-2"]))
+            (await CallsAsync(Batch(kind, 1))).Should().Be(alone);
+    }
+
     /// <summary>
     /// The size from which a batch of the kind makes every call it can. Two suspends, with the resume between them, ask
     /// once which of their spans a person deleted; one alone does not.

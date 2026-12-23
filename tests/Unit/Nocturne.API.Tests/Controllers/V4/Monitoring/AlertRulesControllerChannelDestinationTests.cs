@@ -1056,15 +1056,23 @@ public class AlertRulesControllerChannelDestinationTests
     }
 
     [Fact]
-    public async Task A_read_only_caller_sees_no_channel_state()
+    public async Task A_read_only_caller_sees_each_channels_state_and_no_one_behind_it()
     {
         var (controller, db) = CreateController(grantedScope: Scope.AlertsRead);
-        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var sitter = Guid.CreateVersion7();
+        db.Subjects.Add(new SubjectEntity { Id = sitter, Name = "Sitter" });
+        await db.SaveChangesAsync();
+        var rule = await SeedStoppedRuleAsync(db, sitter);
 
-        OkRule(await controller.GetRule(rule.Id, CancellationToken.None)).Channels.Should().AllSatisfy(c =>
+        var channels = OkRule(await controller.GetRule(rule.Id, CancellationToken.None)).Channels;
+
+        channels.Single(c => c.ChannelType == ChannelType.DiscordChannel).State.Should().Be(AlertChannelState.Stopped);
+        channels.Single(c => c.ChannelType == ChannelType.InApp).State.Should().Be(AlertChannelState.NoRecipient);
+        channels.Should().AllSatisfy(c =>
         {
-            c.State.Should().BeNull();
+            c.Recipient.Should().BeNull();
             c.MemberName.Should().BeNull();
+            c.TypedIn.Should().BeNull();
             c.AddedByName.Should().BeNull();
             c.StopsAt.Should().BeNull();
         });

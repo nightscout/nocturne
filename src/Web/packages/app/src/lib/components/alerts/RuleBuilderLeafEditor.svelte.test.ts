@@ -291,6 +291,31 @@ describe("RuleBuilderLeafEditor clear margin", () => {
     }
   });
 
+  it("says how to correct a margin inside “for at least” only to a reader who can change it", async () => {
+    const leaf: ConditionNode = {
+      type: "threshold",
+      threshold: { operator: "<", value: 70, clear_margin: 5 },
+    };
+    const wrong = () =>
+      page.getByText(/A condition inside “for at least” cannot have a clear margin\./);
+    const fix = () => page.getByText(/Remove the margin or the “for at least”\./);
+    try {
+      pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+      const { unmount } = render(RuleBuilderLeafEditor, {
+        props: { node: leaf, underSustained: true },
+      });
+      await expect.element(fix()).toBeVisible();
+      unmount();
+
+      pageState.data = { effectivePermissions: ["alerts.read"] };
+      render(RuleBuilderLeafEditor, { props: { node: leaf, underSustained: true } });
+      await expect.element(wrong()).toBeVisible();
+      expect(fix().elements()).toHaveLength(0);
+    } finally {
+      pageState.data = {};
+    }
+  });
+
   it("says a stored margin inside “for at least” cannot run, and removes it", async () => {
     const leaf: ConditionNode = $state({
       type: "threshold",
