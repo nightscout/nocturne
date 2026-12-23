@@ -55,8 +55,9 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
     /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
     /// unrecorded.
     /// </summary>
-    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
-        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
+    public RustTrackerActResponse Ask(
+        RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action, RuleId = ruleId });
 
     /// <summary>
     /// What <paramref name="action"/> makes of the excursion, as the engine decides it.

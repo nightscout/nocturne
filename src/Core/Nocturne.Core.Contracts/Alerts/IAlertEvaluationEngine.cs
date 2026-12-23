@@ -129,6 +129,14 @@ public interface IAlertEvaluationEngine
         CancellationToken ct);
 
     /// <summary>
+    /// Whether an evaluation of the rule now, against the enriched <paramref name="context"/>, would find its
+    /// condition true and keep its open alert open.
+    /// It decides nothing and stores nothing. False when the condition is unknown or cannot be evaluated,
+    /// when auto-resolve would close the alert, and when the rule has no alert open.
+    /// </summary>
+    Task<bool> HoldsAsync(AlertRuleSnapshot rule, SensorContext context, CancellationToken ct);
+
+    /// <summary>
     /// Evaluates a rule's smart-snooze <paramref name="conditions"/>, as read from the stored rule, against
     /// the enriched <paramref name="context"/>, outside the per-rule driver (no tracker, no auto-resolve),
     /// under the reserved <c>snooze</c> path root. Sustained timers inside them are keyed by <c>(ruleId,
