@@ -2091,6 +2091,7 @@ describe('SocketIOServer v3 /storage namespace', () => {
 
     expect(socket.join).toHaveBeenLastCalledWith('storage:rhys:foods');
     expect(socket.leave.mock.calls).toEqual([['storage:rhys:food']]);
+    expect([...(socket.data.readmission as { collections: Map<string, unknown> }).collections.keys()]).toEqual(['foods']);
   });
 
   it('probes each collection against its own v3 endpoint, not a single blanket probe', async () => {

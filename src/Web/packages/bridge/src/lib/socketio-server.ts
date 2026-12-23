@@ -55,6 +55,12 @@ interface BridgeSocketData {
   readmission?: Readmission;
   /** The pending re-check of the socket's admission. */
   readmissionTimer?: ReturnType<typeof setTimeout>;
+  /** When {@link readmissionTimer} runs out, in Unix milliseconds. */
+  readmissionDue?: number;
+  /** The last v3 subscribe the socket sent, which the next one waits for. */
+  lastSubscribe?: Promise<void>;
+  /** How many v3 subscribes the socket sent that are not settled. */
+  subscribing?: number;
   /** Until when a browser that could not produce a fresh ticket keeps its admission. */
   ticketGraceUntil?: number;
   /** The tenants whose overview rooms an `/overview` socket's ticket names. */
@@ -111,16 +117,17 @@ type Readmission =
   | { kind: 'overview' }
   | { kind: 'credential'; apiSecret?: string; token?: string }
   | { kind: 'storage'; collections: Map<string, StorageSubscription> }
-  | { kind: 'alarm'; credential: ClientCredential };
+  | { kind: 'alarm'; credentials: ClientCredential[] };
 
 /**
  * One collection a `/storage` socket subscribed to, with the token that subscribed it: a socket may
- * subscribe again, for more collections or with a fresh token. `joined` is false while the API has not
- * yet answered for the collection.
+ * subscribe again, for more collections or with a fresh token. `answered` is whether the API has granted
+ * that token the collection; until it has, the socket is in the room only when an earlier token put it there.
  */
 interface StorageSubscription {
   readonly accessToken: string;
   readonly joined: boolean;
+  readonly answered: boolean;
 }
 
 /**
@@ -355,7 +362,7 @@ function ackSubscriberOf(grant: RealtimeGrant): AlarmAckSubscriber {
 
 /** How soon a `/storage` socket is re-checked: sooner while the API owes an answer for a collection. */
 function storageRecheckDelay(collections: Map<string, StorageSubscription>): number {
-  return [...collections.values()].every((subscription) => subscription.joined)
+  return [...collections.values()].every((subscription) => subscription.answered)
     ? ADMISSION_RECHECK_INTERVAL_MS
     : UNANSWERED_COLLECTION_RETRY_MS;
 }
@@ -386,6 +393,12 @@ function alarmCredentials(payload: unknown): ClientCredential[] {
     ...(apiSecret ? [{ token: apiSecret }] : []),
   ];
 }
+
+/**
+ * Whether an admission reaches the alarm room, which carries every category and every member's alert
+ * state: the API must admit the credential to the tenant relay, not merely let it read entries.
+ */
+const joinsAlarms = (admission: Admission): boolean => admission.tenantRelay;
 
 /** Room a `/alarm` socket joins for a tenant. */
 function alarmRoom(tenantSlug: string): string {
@@ -769,6 +782,25 @@ class SocketIOServer {
     const timer = setTimeout(() => void this.readmit(socket), Math.max(delayMs, 0));
     timer.unref();
     socket.data.readmissionTimer = timer;
+    socket.data.readmissionDue = Date.now() + Math.max(delayMs, 0);
+  }
+
+  /** Schedules the re-check after a subscribe, which proved only what it named: a re-check due sooner
+   *  for the rest is not put off, or a client could hold a withdrawn collection by subscribing again. */
+  private scheduleReadmissionWithin(socket: BridgeSocket, delayMs: number): void {
+    const due = socket.data.readmissionDue ?? Infinity;
+    this.scheduleReadmission(socket, Math.min(delayMs, due - Date.now()));
+  }
+
+  /** Runs a socket's v3 subscribes one after another, so the last one sent decides, not the last one
+   *  answered. One that waited behind a refusal, which closed the socket, is dropped. */
+  private inTurn(socket: BridgeSocket, subscribe: () => Promise<void>): Promise<void> {
+    socket.data.subscribing = (socket.data.subscribing ?? 0) + 1;
+    const turn = (socket.data.lastSubscribe ?? Promise.resolve())
+      .then(() => (socket.connected === false ? undefined : subscribe()))
+      .finally(() => { socket.data.subscribing = (socket.data.subscribing ?? 1) - 1; });
+    socket.data.lastSubscribe = turn.catch(() => {});
+    return turn;
   }
 
   /** Proves an admitted socket's admission again, narrows its rooms to what
@@ -836,9 +868,9 @@ class SocketIOServer {
           // A subscribe that landed meanwhile holds this collection on its own answer.
           if (collections.get(collection) !== subscription) return;
           const answer = answers[i];
-          if (answer === 'granted' && !subscription.joined) {
-            socket.join(storageRoom(tenantSlug, collection));
-            collections.set(collection, { ...subscription, joined: true });
+          if (answer === 'granted' && !subscription.answered) {
+            if (!subscription.joined) socket.join(storageRoom(tenantSlug, collection));
+            collections.set(collection, { ...subscription, joined: true, answered: true });
             joined = true;
           } else if (answer !== 'granted' && answer !== UNANSWERED) {
             if (subscription.joined) socket.leave(storageRoom(tenantSlug, collection));
@@ -848,6 +880,8 @@ class SocketIOServer {
         if (joined) this.onTenantAdmitted(tenantSlug);
 
         if (collections.size === 0) {
+          // The subscribe under way may bring a fresh token, and closes the socket if it does not.
+          if (socket.data.subscribing) return UNANSWERED_COLLECTION_RETRY_MS;
           logger.warn(`/storage client ${socket.id} lost every collection for tenant ${tenantSlug}; disconnecting`);
           socket.disconnect(true);
           return null;
@@ -855,14 +889,18 @@ class SocketIOServer {
         return storageRecheckDelay(collections);
       }
       case 'alarm': {
-        const admission = await this.probeRealtimeAdmission(tenantSlug, readmission.credential);
+        const admitted = await this.admitFirst(tenantSlug, readmission.credentials, joinsAlarms);
         // A subscribe that landed meanwhile holds the socket on its own admission.
-        if (admission === UNANSWERED || socket.data.readmission !== readmission) return ADMISSION_RECHECK_INTERVAL_MS;
-        if (admission?.tenantRelay !== true) {
+        if (admitted === UNANSWERED || socket.data.readmission !== readmission) return ADMISSION_RECHECK_INTERVAL_MS;
+        if (admitted === null) {
+          // The subscribe under way may bring a fresh credential, and closes the socket if it does not.
+          if (socket.data.subscribing) return UNANSWERED_COLLECTION_RETRY_MS;
           logger.warn(`/alarm client ${socket.id} lost its admission for tenant ${tenantSlug}; disconnecting`);
           socket.disconnect(true);
           return null;
         }
+        const { credential, admission } = admitted;
+        socket.data.readmission = { kind: 'alarm', credentials: [credential] };
         socket.data.mayAck = admission.mayAck;
         socket.data.ackSubscriber = ackSubscriberOf(admission);
         return ADMISSION_RECHECK_INTERVAL_MS;
@@ -971,7 +1009,7 @@ class SocketIOServer {
       { apiSecret: secret, token: stringField(payload, 'token') ?? socket.data.handshakeToken },
       ...(secret ? [{ token: secret }] : []),
     ]);
-    if (!admitted) return deny('API denied the credential');
+    if (admitted === null || admitted === UNANSWERED) return deny('API denied the credential');
     const { credential, admission } = admitted;
 
     this.setGrant(socket, tenantSlug, admission);
@@ -1197,16 +1235,18 @@ class SocketIOServer {
       : { ...readRealtimeGrant(admission), classic: classicPermissions(admission) };
   }
 
-  /** The first of `credentials` the API admits, with its admission. None is tried after one the API
-   *  gave no answer for, since a refusal of the next would say nothing about it. */
+  /** The first of `credentials` the API admits with an admission that `suffices`, null when it admits
+   *  none, or `unanswered` once it gives no answer for one: a refusal of the next would say nothing
+   *  about that one. */
   private async admitFirst(
     tenantSlug: string,
     credentials: ClientCredential[],
-  ): Promise<{ credential: ClientCredential; admission: Admission } | null> {
+    suffices: (admission: Admission) => boolean = () => true,
+  ): Promise<{ credential: ClientCredential; admission: Admission } | null | Unanswered> {
     for (const credential of credentials) {
       const admission = await this.probeRealtimeAdmission(tenantSlug, credential);
-      if (admission === UNANSWERED) return null;
-      if (admission !== null) return { credential, admission };
+      if (admission === UNANSWERED) return UNANSWERED;
+      if (admission !== null && suffices(admission)) return { credential, admission };
     }
     return null;
   }
@@ -1562,11 +1602,11 @@ class SocketIOServer {
    * A socket may subscribe again: the collections add up, and one it already
    * holds is held on the later token from then on.
    */
-  async handleStorageSubscribe(
-    socket: BridgeSocket,
-    payload: unknown,
-    ack?: (result: unknown) => void,
-  ): Promise<void> {
+  handleStorageSubscribe(socket: BridgeSocket, payload: unknown, ack?: Ack): Promise<void> {
+    return this.inTurn(socket, () => this.subscribeStorage(socket, payload, ack));
+  }
+
+  private async subscribeStorage(socket: BridgeSocket, payload: unknown, ack?: Ack): Promise<void> {
     const refuse = (message: string) => {
       logger.warn(`/storage subscribe denied for ${socket.id} (tenant ${tenantSlug}): ${message}`);
       ack?.({ success: false, message });
@@ -1606,19 +1646,20 @@ class SocketIOServer {
     for (const collection of [...authorized, ...unanswered]) {
       const held = [...collections.keys()].find((other) => collectionIdentity(other) === collectionIdentity(collection));
       // Until the API answers for the later token, a collection the socket receives stays joined.
-      const joined = authorized.includes(collection) || (held !== undefined && collections.get(held)?.joined === true);
+      const answered = authorized.includes(collection);
+      const joined = answered || (held !== undefined && collections.get(held)?.joined === true);
       if (held !== undefined && held !== collection) {
         socket.leave(storageRoom(tenantSlug, held));
         collections.delete(held);
       }
       if (joined) socket.join(storageRoom(tenantSlug, collection));
-      collections.set(collection, { accessToken, joined });
+      collections.set(collection, { accessToken, joined, answered });
     }
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
     if (authorized.length > 0) this.onTenantAdmitted(tenantSlug);
     socket.data.readmission = { kind: 'storage', collections };
-    this.scheduleReadmission(socket, storageRecheckDelay(collections));
+    this.scheduleReadmissionWithin(socket, storageRecheckDelay(collections));
     logger.info(
       `/storage client ${socket.id} subscribed for tenant ${tenantSlug}: ${authorized.join(', ')}`
         + (unanswered.length > 0 ? ` (awaiting the API for ${unanswered.join(', ')})` : ''),
@@ -1723,11 +1764,11 @@ class SocketIOServer {
    * connection rather than immediately retrying `subscribe` as a
    * credential-guessing oracle.
    */
-  async handleAlarmSubscribe(
-    socket: BridgeSocket,
-    payload: unknown,
-    ack?: (result: unknown) => void,
-  ): Promise<void> {
+  handleAlarmSubscribe(socket: BridgeSocket, payload: unknown, ack?: Ack): Promise<void> {
+    return this.inTurn(socket, () => this.subscribeAlarm(socket, payload, ack));
+  }
+
+  private async subscribeAlarm(socket: BridgeSocket, payload: unknown, ack?: Ack): Promise<void> {
     const refuse = (message: string) => {
       logger.warn(`/alarm subscribe denied for ${socket.id} (tenant ${tenantSlug})`);
       ack?.({ success: false, message });
@@ -1737,28 +1778,35 @@ class SocketIOServer {
     const tenantSlug = subscribingTenant(socket);
     if (!tenantSlug) return refuse('no resolvable tenant');
 
-    // The alarm room carries every category and every member's alert state, so
-    // the subscriber must be a credential the API admits to the tenant relay,
-    // not merely one that can read entries.
-    const admitted = await this.admitFirst(tenantSlug, alarmCredentials(payload));
-    if (admitted?.admission.tenantRelay !== true) return refuse(BAD_ACCESS_TOKEN);
+    const credentials = alarmCredentials(payload);
+    const subscribedBefore = socket.data.tenantSlug !== undefined;
+    const succeed = () => ack?.({
+      success: true,
+      message: 'Subscribed for alarms',
+      ...(stringField(payload, 'accessToken') ? {} : { read: true, ack: socket.data.mayAck === true }),
+    });
+
+    const admitted = await this.admitFirst(tenantSlug, credentials, joinsAlarms);
+    if (admitted === UNANSWERED && subscribedBefore) {
+      // The alarms go on under the admission the socket holds until the API answers for the new credential.
+      socket.data.readmission = { kind: 'alarm', credentials };
+      this.scheduleReadmissionWithin(socket, UNANSWERED_COLLECTION_RETRY_MS);
+      succeed();
+      return;
+    }
+    if (admitted === null || admitted === UNANSWERED) return refuse(BAD_ACCESS_TOKEN);
     const { credential, admission } = admitted;
 
-    const subscribedBefore = socket.data.tenantSlug !== undefined;
     socket.join(alarmRoom(tenantSlug));
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
     socket.data.mayAck = admission.mayAck;
     socket.data.ackSubscriber = ackSubscriberOf(admission);
     this.onTenantAdmitted(tenantSlug);
-    socket.data.readmission = { kind: 'alarm', credential };
+    socket.data.readmission = { kind: 'alarm', credentials: [credential] };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`/alarm client ${socket.id} subscribed for tenant ${tenantSlug}`);
-    ack?.({
-      success: true,
-      message: 'Subscribed for alarms',
-      ...(stringField(payload, 'accessToken') ? {} : { read: true, ack: admission.mayAck === true }),
-    });
+    succeed();
     if (!subscribedBefore) await this.replayCurrentAlarm(socket, tenantSlug);
   }
 
