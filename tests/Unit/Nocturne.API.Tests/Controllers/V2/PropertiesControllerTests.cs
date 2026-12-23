@@ -140,7 +140,7 @@ public class PropertiesControllerTests
 
         // Act
         var result = await _controller.GetAllProperties(
-            pretty: true,
+            pretty: "true",
             cancellationToken: CancellationToken.None
         );
 
@@ -169,7 +169,7 @@ public class PropertiesControllerTests
         // Act
         var result = await _controller.GetSpecificProperties(
             "bgnow",
-            pretty: true,
+            pretty: "true",
             cancellationToken: CancellationToken.None
         );
 
@@ -229,8 +229,8 @@ public class PropertiesControllerTests
             .Setup(x => x.GetPropertiesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(properties);
 
-        var all = await _controller.GetAllProperties(pretty: true, cancellationToken: CancellationToken.None);
-        var some = await _controller.GetSpecificProperties("buckets", pretty: true, cancellationToken: CancellationToken.None);
+        var all = await _controller.GetAllProperties(pretty: "true", cancellationToken: CancellationToken.None);
+        var some = await _controller.GetSpecificProperties("buckets", pretty: "true", cancellationToken: CancellationToken.None);
 
         foreach (var result in new[] { all, some })
         {

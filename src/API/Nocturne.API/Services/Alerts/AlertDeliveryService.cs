@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -92,7 +94,7 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause,
+                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause, i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -140,6 +142,8 @@ internal sealed class AlertDeliveryService(
             channels = AlertSendLevel.NoticeChannels(channels);
         else
         {
+            if (AlertMetPoints.Read(instance?.MetBy) is { Count: > 0 } metBy)
+                payload = payload with { MetBy = metBy };
             if (instance?.RenotifiedAt is not null)
             {
                 payload = payload with
@@ -813,6 +817,32 @@ internal sealed class AlertDeliveryService(
         AlertChannelStates.LoadOrUnreadAsync(
             channels, tenantAccessor.TenantId, timeProvider.GetUtcNow().UtcDateTime, members, contextFactory, relay, logger, ct);
 
+    /// <summary>
+    /// Adds where the profile in use comes from to a <paramref name="recipient"/> whose notice names a setting of
+    /// it (<see cref="ChatAlertRecipient.ProfileSource"/>). The notice goes out without it when the read fails.
+    /// </summary>
+    private async Task<ChatAlertRecipient> WithProfileAsync(
+        ChatAlertRecipient recipient, AlertPayload payload, CancellationToken ct)
+    {
+        if (!recipient.CanSetTherapy
+            || payload.MissingSetting is null or MissingTherapySetting.InsulinActionTime or MissingTherapySetting.AbsorptionRate
+            || serviceProvider.GetService<IActiveProfileResolver>() is not { } profiles
+            || serviceProvider.GetService<IProfileOrigins>() is not { } origins)
+            return recipient;
+
+        try
+        {
+            var name = await profiles.GetProfileNameAsync(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), ct);
+            var origin = await origins.OfAsync(name, ct);
+            return recipient with { ProfileSource = origin.Source, ProfileApp = origin.SourceName };
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "Could not read where the therapy profile comes from for a forecast notice");
+            return recipient;
+        }
+    }
+
     private async Task DispatchToProviderAsync(
         AlertDeliveryEntity delivery,
         AlertRuleChannelSnapshot channel,
@@ -860,7 +890,8 @@ internal sealed class AlertDeliveryService(
                 if (chatBotProvider is not null)
                 {
                     await chatBotProvider.SendAsync(
-                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, states.RecipientOf(channel), ct);
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload,
+                        await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
                 }
                 break;
 

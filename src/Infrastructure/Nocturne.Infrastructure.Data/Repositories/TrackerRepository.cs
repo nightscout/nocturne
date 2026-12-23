@@ -472,6 +472,34 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     }
 
     /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<TrackerInstance>> GetStartedByAsync(
+        IReadOnlyCollection<string> startTreatmentIds,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        if (startTreatmentIds.Count == 0)
+            return [];
+
+        var ids = startTreatmentIds.ToList();
+        return ToDomain(await Runs(lease.Context)
+            .Where(i => i.StartTreatmentId != null && ids.Contains(i.StartTreatmentId))
+            .OrderByDescending(i => i.StartedAt)
+            .ToListAsync(cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return (await DuplicateGroupPrimaries.SurvivorsAsync(
+            lease.Context, RecordType.DeviceEvent, [eventId], cancellationToken)).GetValueOrDefault(eventId);
+    }
+
+    /// <inheritdoc />
     public virtual async Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
         DateTime at,
@@ -489,20 +517,21 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     public virtual async Task<TrackerStartRevert?> RevertStartAsync(
         Guid definitionId,
         string startTreatmentId,
+        DateTime? completedAt = null,
         CancellationToken cancellationToken = default
     )
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
         var removed = await Runs(db).FirstOrDefaultAsync(
-            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == null,
+            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == completedAt,
             cancellationToken
         );
         if (removed == null)
             return null;
 
         var deleted = await db.TrackerInstances
-            .Where(i => i.Id == removed.Id && i.CompletedAt == null)
+            .Where(i => i.Id == removed.Id && i.CompletedAt == completedAt)
             .ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0)
             return null;
