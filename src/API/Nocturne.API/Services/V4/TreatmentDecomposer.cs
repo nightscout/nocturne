@@ -2060,8 +2060,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <remarks>
-    /// The length is kept whoever sent it: an open-ended suspension has no end to serve one from, and a running mode
-    /// can end it.
+    /// The length is kept whoever sent it, whole when no uploader did (<see cref="Treatment.DisownDuration"/>): an
+    /// open-ended suspension has no end to serve one from, and a running mode can end it.
     /// </remarks>
     private static Dictionary<string, object> BuildLoopSuspensionMetadata(Treatment treatment)
     {
@@ -2070,8 +2070,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
+        metadata.KeepUploadedDuration(treatment);
         if (treatment is { HasSetDuration: true, Duration: { } duration })
-            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+            metadata.TryAdd(StateSpanMetadataExtensions.UploadedDurationKey, Math.Round(duration));
 
         if (treatment.DurationInMilliseconds is { } milliseconds)
             metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = milliseconds;
@@ -3341,7 +3342,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default) =>
-        _repositories.DeviceEvents.GetDecomposedArrivalsAsync(from, storedAfter, FoldedEventTypes, count, ct);
+        _repositories.DeviceEvents.GetKeyedArrivalsAsync(from, storedAfter, V4Models.PumpSuspensionEvents.Types, count, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -3352,10 +3353,28 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default)
     {
-        var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
-        if (stored.Count == 0)
-            return new Dictionary<string, DateTime>();
+        var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(V4Models.PumpSuspensionEvents.Reads).ToList();
+        return stored.Count == 0
+            ? new Dictionary<string, DateTime>()
+            : (await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), origin, ct)).OpenedArrivals();
+    }
 
+    /// <inheritdoc />
+    public async Task FoldPumpSuspensionsAsync(
+        IReadOnlyList<V4Models.DeviceEvent> stored, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var folded = stored.Where(V4Models.PumpSuspensionEvents.Reads).ToList();
+        if (folded.Count > 0)
+            await FoldStoredAsync(folded, storedBy: null, origin, ct);
+    }
+
+    /// <summary>
+    /// Folds <paramref name="stored"/> as one upload and writes the spans it changed. Given <paramref name="storedBy"/>,
+    /// only the events stored by then are folded again after them.
+    /// </summary>
+    private async Task<SpanState> FoldStoredAsync(
+        List<V4Models.DeviceEvent> stored, DateTime? storedBy, WriteOrigin origin, CancellationToken ct)
+    {
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
         var arrivals = new Dictionary<int, DateTime>(stored.Count);
         var storedAs = new Dictionary<int, V4Models.DeviceEvent>(stored.Count);
@@ -3367,19 +3386,77 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var result = new TreatmentDecomposition();
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, stored.Max(e => e.CreatedAt), sources, ct);
+        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct);
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
-        return spans.OpenedArrivals();
+        return spans;
     }
 
-    /// <summary>The treatment <paramref name="deviceEvent"/> was decomposed from, under the legacy id its span is keyed to.</summary>
+    /// <inheritdoc />
+    /// <remarks>
+    /// A suspension that ends at another's start is not written: the store ends it again where that one now starts. One
+    /// whose own end does not move and falls before its new start keeps its length.
+    /// </remarks>
+    public async Task MovePumpSuspensionsAsync(
+        IReadOnlyCollection<V4Models.DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var sent = redated.Where(V4Models.PumpSuspensionEvents.Reads)
+            .GroupBy(e => (e.DataSource, LegacyId: LegacyIdCase.Stored(e.LegacyId)!))
+            .ToDictionary(g => g.Key, g => RecordTime.AtMillisecond(g.Last().Timestamp));
+        if (sent.Count == 0)
+            return;
+
+        var starts = new Dictionary<string, (DateTime From, DateTime To)>(StringComparer.Ordinal);
+        var resumes = new Dictionary<DateTime, DateTime>();
+        foreach (var stored in await _repositories.DeviceEvents.GetByLegacyIdsAsync(sent.Keys.Select(k => k.LegacyId), ct))
+        {
+            if (!V4Models.PumpSuspensionEvents.Reads(stored)
+                || !sent.TryGetValue((stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!), out var to)
+                || RecordTime.AtMillisecond(stored.Timestamp) is var from && from == to)
+                continue;
+            if (stored.EventType == DeviceEventType.PumpResume)
+                resumes[from] = to;
+            else
+                foreach (var key in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
+                    starts[key] = (from, to);
+        }
+
+        if (starts.Count == 0 && resumes.Count == 0)
+            return;
+
+        var spans = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
+            StateSpanCategory.PumpMode, [.. starts.Keys], [.. resumes.Keys], [], ct);
+        var moved = new List<StateSpan>();
+        foreach (var span in spans.Where(s =>
+            s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true))
+        {
+            var start = starts.TryGetValue(span.OriginalId!, out var own) && own.From == span.StartTimestamp ? own.To
+                : resumes.GetValueOrDefault(span.StartTimestamp, span.StartTimestamp);
+            var end = span.EndTimestamp;
+            if (end is { } ended && span.SupersededById is null)
+                end = resumes.TryGetValue(ended, out var to) ? to
+                    : ended < start ? ended + (start - span.StartTimestamp)
+                    : ended;
+            if ((start, end) == (span.StartTimestamp, span.EndTimestamp))
+                continue;
+            (span.StartTimestamp, span.EndTimestamp) = (start, end);
+            moved.Add(span);
+        }
+
+        if (moved.Count > 0)
+            await _stateSpanService.UpdateStateSpansAsync(moved, origin, ct);
+    }
+
+    /// <summary>
+    /// The treatment <paramref name="deviceEvent"/> was decomposed from, or is served as when a connector wrote it, under
+    /// the legacy id its span is keyed to.
+    /// </summary>
     private BatchTreatment Projected(V4Models.DeviceEvent deviceEvent, int index)
     {
         var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
         treatment.Id = deviceEvent.LegacyId;
-        return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value)
+        return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId ?? deviceEvent.Id)
         {
             AddedSpanSource = treatment.DataSource,
         };
@@ -3440,7 +3517,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 sources[opened] = owner;
             if (folded.Unmatched && stored.FoldedAgain.All(e => e.Transition != folded.By))
                 Logger.LogWarning(
-                    "PumpResume treatment {LegacyId} but no open PumpMode/Suspended StateSpan to close",
+                    "Pump Resume {LegacyId} but no open PumpMode/Suspended StateSpan to close",
                     LogText.Sanitize(owner.Treatment.Id));
         }
 
@@ -3498,7 +3575,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         private async Task<IReadOnlyCollection<PumpModeSpanClock.Transition>> FirstResumesAfterAsync(
             IReadOnlyCollection<DateTime> after, CancellationToken ct)
         {
-            var read = await decomposer._repositories.DeviceEvents.GetFirstDecomposedAfterAsync(
+            var read = await decomposer._repositories.DeviceEvents.GetFirstKeyedAfterAsync(
                 DeviceEventType.PumpResume, after, batch, storedBy, ct);
             return [.. read.Select(ClockOf)];
         }
@@ -3517,7 +3594,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var pumpModes = spans[StateSpanCategory.PumpMode];
             bool CanEnd(V4Models.DeviceEvent next)
             {
-                var forms = PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(next.LegacyId!));
+                var forms = PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(next.LegacyId!));
                 return pumpModes.Any(s => s.OriginalId is { } key && forms.Contains(key) && s.EndTimestamp != s.StartTimestamp);
             }
 
@@ -3548,20 +3625,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public async Task<IReadOnlyCollection<StateSpan>> MovedAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct)
         {
             var opened = spans
-                .Where(s => s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal) == true)
+                .Where(s => s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true)
                 .ToList();
             if (opened.Count == 0)
                 return [];
 
             var read = await decomposer._repositories.DeviceEvents.GetByLegacyIdsAsync(
-                opened.Select(s => s.OriginalId![PumpSuspensionSpanKeys.TreatmentPrefix.Length..]), ct);
+                opened.Select(s => s.OriginalId![PumpSuspensionSpanKeys.DeviceEventPrefix.Length..]), ct);
             return MovedOf(opened, [.. read]);
         }
 
         private static List<StateSpan> MovedOf(IEnumerable<StateSpan> spans, IReadOnlyCollection<V4Models.DeviceEvent> events) =>
             [.. spans.Where(s => events.Any(e => e.EventType == DeviceEventType.PumpSuspend && ClockOf(e).At < s.StartTimestamp
                 && e.LegacyId is { } id && s.OriginalId is { } key
-                && PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(id)).Contains(key)))];
+                && PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(id)).Contains(key)))];
 
         /// <remarks>
         /// It asks which spans are held before the fold, since opening one the store then refuses would end the
@@ -3573,7 +3650,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var from = startingAtACutEnd.Count == 0 ? cuts.Min(c => c.By.At) : cuts.Min(c => c.Suspension.StartTimestamp);
             var through = cuts.Select(c => c.Until).Concat(startingAtACutEnd.Select(s => s.EndTimestamp!.Value)).Max();
-            var read = await decomposer._repositories.DeviceEvents.GetDecomposedTimelineAsync(
+            var read = await decomposer._repositories.DeviceEvents.GetKeyedTimelineAsync(
                 from, through, [DeviceEventType.PumpSuspend], storedBy, ct);
             var moved = MovedOf(startingAtACutEnd, read);
             List<(DateTime From, DateTime Until, PumpTransition.Resume By)> uncovered =
@@ -3635,8 +3712,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (batch.Count == 0)
             return new(this, ids, [], storedBy);
 
-        var timeline = await _repositories.DeviceEvents.GetDecomposedTimelineAsync(
-            batch.Values.Min(e => e.Stored.Timestamp), batch.Values.Max(e => e.Stored.Timestamp), FoldedEventTypes,
+        var timeline = await _repositories.DeviceEvents.GetKeyedTimelineAsync(
+            batch.Values.Min(e => e.Stored.Timestamp), batch.Values.Max(e => e.Stored.Timestamp), V4Models.PumpSuspensionEvents.Types,
             storedBy, ct);
         var stored = new StoredSuspensions(this, ids, timeline, storedBy);
         var successors = PumpFoldSuccessors.Of(batch.Values.Select(e => e.Stored), timeline).Values;
@@ -3654,23 +3731,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return stored;
     }
 
-    private static readonly DeviceEventType[] FoldedEventTypes = [DeviceEventType.PumpSuspend, DeviceEventType.PumpResume];
-
     /// <summary>
     /// The index of a stored event folded again: below every treatment of the batch, so it folds before the
     /// batch's events at its time.
     /// </summary>
     private const int FoldedAgainIndex = -1;
-
-    /// <summary>
-    /// Whether the suspension fold read <paramref name="deviceEvent"/>: a suspend or resume a treatment was
-    /// decomposed into, which carries the treatment's correlation id and legacy id. A connector writes its
-    /// device events with neither, and no fold reads them.
-    /// </summary>
-    private static bool IsFolded(V4Models.DeviceEvent deviceEvent) =>
-        FoldedEventTypes.Contains(deviceEvent.EventType)
-        && deviceEvent.CorrelationId is not null
-        && !string.IsNullOrEmpty(deviceEvent.LegacyId);
 
     /// <summary>A suspend or resume event's transition, judged against when its device event was stored.</summary>
     private static PumpTransition TransitionOf(BatchTreatment batched, DeviceEventType type, DateTime? arrivedAt) =>
@@ -3684,7 +3749,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var clock = new PumpModeSpanClock.Transition(batched.Start, arrivedAt);
         return new(clock)
         {
-            Key = PumpSuspensionSpanKeys.OfTreatment(batched.Treatment.Id!),
+            Key = PumpSuspensionSpanKeys.OfDeviceEvent(batched.Treatment.Id!),
             Source = batched.AddedSpanSource,
             ArrivedAt = clock.ArrivedAt,
             MayMove = true,

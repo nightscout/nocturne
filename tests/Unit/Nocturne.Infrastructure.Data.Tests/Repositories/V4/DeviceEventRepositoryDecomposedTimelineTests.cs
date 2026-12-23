@@ -55,7 +55,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         Seed("next-too", 90);
         Seed("later", 120);
 
-        var read = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded);
+        var read = await _repo.GetKeyedTimelineAsync(T0, T0.AddMinutes(60), Folded);
 
         read.Select(e => e.LegacyId).Should().BeEquivalentTo(["from", "inside", "through", "next", "next-too"]);
     }
@@ -66,7 +66,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         Seed("stored-then", 0, storedAfter: TimeSpan.Zero);
         Seed("stored-after", 30, storedAfter: TimeSpan.FromHours(1));
 
-        var read = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded, storedBy: T0);
+        var read = await _repo.GetKeyedTimelineAsync(T0, T0.AddMinutes(60), Folded, storedBy: T0);
 
         read.Select(e => e.LegacyId).Should().Equal("stored-then");
     }
@@ -80,8 +80,8 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         Seed(null, 30);
         Seed("", 40);
 
-        var timeline = await _repo.GetDecomposedTimelineAsync(T0, T0.AddMinutes(60), Folded);
-        var arrivals = await _repo.GetDecomposedArrivalsAsync(T0, null, Folded, 10);
+        var timeline = await _repo.GetKeyedTimelineAsync(T0, T0.AddMinutes(60), Folded);
+        var arrivals = await _repo.GetKeyedArrivalsAsync(T0, null, Folded, 10);
 
         timeline.Select(e => e.LegacyId).Should().Equal("folded");
         arrivals.Select(a => a.LegacyId).Should().Equal("folded");
@@ -93,7 +93,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         Seed("before", -10);
         Seed("from", 0);
 
-        var arrivals = await _repo.GetDecomposedArrivalsAsync(T0, null, Folded, 10);
+        var arrivals = await _repo.GetKeyedArrivalsAsync(T0, null, Folded, 10);
 
         arrivals.Select(a => a.LegacyId).Should().Equal("from");
     }
@@ -114,11 +114,11 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         Seed("second", 20, DeviceEventType.PumpResume);
         Seed("stored-later", 15, DeviceEventType.PumpResume, storedAfter: TimeSpan.FromHours(1));
 
-        var read = await _repo.GetFirstDecomposedAfterAsync(
+        var read = await _repo.GetFirstKeyedAfterAsync(
             DeviceEventType.PumpResume, [T0, T0.AddMinutes(10), T0.AddMinutes(10), T0.AddMinutes(30)], [left], storedBy: T0);
 
         read.Select(e => e.LegacyId).Should().BeEquivalentTo(["first", "second"]);
-        (await _repo.GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [], [])).Should().BeEmpty();
+        (await _repo.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [], [])).Should().BeEmpty();
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
     {
         var ids = new[] { Seed("a", 10, DeviceEventType.PumpResume), Seed("b", 10, DeviceEventType.PumpResume) };
 
-        var read = await _repo.GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [T0], []);
+        var read = await _repo.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [T0], []);
 
         read.Should().ContainSingle().Which.Id.Should().Be(ids.Min());
     }

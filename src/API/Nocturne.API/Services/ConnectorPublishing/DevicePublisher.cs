@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -29,6 +30,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly IPatientDeviceRepository _patientDeviceRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IUploaderSnapshotRepository _uploaderSnapshotRepository;
+    private readonly ITreatmentDecomposer _decomposer;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -39,6 +41,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IPatientDeviceRepository patientDeviceRepository,
         IPumpSnapshotRepository pumpSnapshotRepository,
         IUploaderSnapshotRepository uploaderSnapshotRepository,
+        ITreatmentDecomposer decomposer,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
@@ -52,6 +55,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _patientDeviceRepository = patientDeviceRepository ?? throw new ArgumentNullException(nameof(patientDeviceRepository));
         _pumpSnapshotRepository = pumpSnapshotRepository ?? throw new ArgumentNullException(nameof(pumpSnapshotRepository));
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
+        _decomposer = decomposer ?? throw new ArgumentNullException(nameof(decomposer));
     }
 
     public async Task<bool> PublishPatientDevicesAsync(
@@ -132,12 +136,18 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
             records, _deviceEventRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => _patientDeviceStamper.StampDeviceEventsAsync(
-                recordList, source, cancellationToken));
+            beforeWrite: async recordList =>
+            {
+                await _patientDeviceStamper.StampDeviceEventsAsync(recordList, source, cancellationToken);
+                await _decomposer.MovePumpSuspensionsAsync(recordList, origin, cancellationToken);
+            },
+            afterWrite: written => _decomposer.FoldPumpSuspensionsAsync(
+                [.. written.OrderBy(e => e.Timestamp).ThenBy(e => e.LegacyId, StringComparer.Ordinal)], origin, cancellationToken));
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken,
+            beforeWrite: (moved, ct) => _decomposer.MovePumpSuspensionsAsync(moved, WriteOrigin.Backfill, ct));
 
     public Task<bool> RedatePumpSnapshotsAsync(
         IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default)

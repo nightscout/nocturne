@@ -270,7 +270,7 @@ public class PumpSuspensionFoldSequenceTests
         using var pump = new Pump(Source.Treatments);
         await pump.ArriveAsync(120, "S0 R60");
         await pump.ArriveAsync(130, "S50 R90");
-        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S50"), endedAt);
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfDeviceEvent("S50"), endedAt);
 
         await pump.ArriveAsync(140, late);
 
@@ -293,7 +293,7 @@ public class PumpSuspensionFoldSequenceTests
     {
         using var pump = new Pump(Source.Treatments);
         await pump.ArriveLateAsync(uploads.Split(" | "));
-        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S0"), at: 70);
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfDeviceEvent("S0"), at: 70);
 
         await pump.ArriveAsync(150, late);
 
@@ -558,7 +558,7 @@ public class PumpSuspensionFoldSequenceTests
         public async Task DeleteAsync(string suspend)
         {
             var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
-                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfTreatment(suspend));
+                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfDeviceEvent(suspend));
             _context.ActingAs(_audit);
             (await _spans.DeleteStateSpanAsync(span.Id!, WriteOrigin.Live)).Should().ContainSingle();
         }
@@ -576,7 +576,7 @@ public class PumpSuspensionFoldSequenceTests
         public async Task StartByHandAsync(string suspend, int at)
         {
             var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
-                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfTreatment(suspend));
+                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfDeviceEvent(suspend));
             span.StartTimestamp = T.AddMinutes(at);
             (await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
         }

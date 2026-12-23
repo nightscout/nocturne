@@ -1278,7 +1278,7 @@ public class StateSpanRepository : IStateSpanRepository
         return await spans
             .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
             .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))
+                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))
                 && p.Span.EndTimestamp == p.By.StartTimestamp
                 && (p.By.EndTimestamp == p.By.StartTimestamp || p.By.StartTimestamp > p.By.CreatedAt + aheadBy))
             .OrderBy(p => p.Span.StartTimestamp)
@@ -1480,7 +1480,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         string[] keys = [.. opened.Keys.Where(k =>
             k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
-            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal)
+            || k.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal)
             || (spans == PumpFoldSpans.SuspensionsAndLoopModes && k.StartsWith(PumpModeSpanKeys.Prefix, StringComparison.Ordinal)))];
         if (keys.Length == 0)
             return 0;
@@ -1601,7 +1601,7 @@ public class StateSpanRepository : IStateSpanRepository
         Expression.AndAlso,
         StateSpanSuccession.OnLine(PumpModeLine.Suspension),
         s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))!;
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))!;
 
     private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = ObservationWindow.Combine(
         Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))!;
@@ -1621,7 +1621,7 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The <see cref="Refolded"/> spans opened for a record dated from <paramref name="from"/> on: a pump
-    /// snapshot, or the device event of a Pump Suspend a treatment was decomposed into.
+    /// snapshot, or a Pump Suspend device event the suspension fold reads.
     /// </summary>
     private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from, PumpFoldSpans which)
     {
@@ -1629,22 +1629,23 @@ public class StateSpanRepository : IStateSpanRepository
         var snapshots = db.PumpSnapshots.Where(p => p.Timestamp >= from);
         var statuses = snapshots.Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
         var suspends = db.DeviceEvents
-            .Where(e => e.Timestamp >= from && e.EventType == suspend && e.CorrelationId != null && e.LegacyId != null);
-        var treatments = suspends.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId);
+            .Where(e => e.Timestamp >= from && e.EventType == suspend)
+            .Where(DeviceEventRepository.ReadByTheSuspensionFold);
+        var events = suspends.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId);
         // Either side may not be lower-cased yet; in memory, PumpSuspensionSpanKeys.LookupForms.
         var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
-        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToLower());
-        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToUpper());
+        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower());
+        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper());
         if (which == PumpFoldSpans.Suspensions)
         {
             return Refolded(db.StateSpans, which)
-                .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+                .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                     || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!));
         }
 
         var modes = snapshots.Select(p => PumpModeSpanKeys.Prefix + p.Id.ToString());
         return Refolded(db.StateSpans, which)
-            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+            .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                 || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 

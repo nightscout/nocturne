@@ -613,7 +613,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     /// than a deleted one, those left out and those stored after the instant read, in one statement.
     /// </summary>
     [Fact]
-    public async Task GetFirstDecomposedAfterAsync_ReadsTheFirstDecomposedResumeAfterEachTime_InOneStatement()
+    public async Task GetFirstKeyedAfterAsync_ReadsTheFirstDecomposedResumeAfterEachTime_InOneStatement()
     {
         await using var store = await OpenAsync();
         var suspend = Event(store, At(5), DeviceEventType.PumpSuspend);
@@ -631,7 +631,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             $"UPDATE device_events SET sys_created_at = now() + interval '1 hour' WHERE id = {storedLater.Id}");
         store.Recorder.Clear();
 
-        var read = await Events(store).GetFirstDecomposedAfterAsync(
+        var read = await Events(store).GetFirstKeyedAfterAsync(
             DeviceEventType.PumpResume, [At(0), At(10), At(10), At(30)], [left.Id], storedBy: DateTime.UtcNow.AddMinutes(1));
 
         store.Recorder.Count("SELECT").Should().Be(1);
@@ -639,7 +639,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
-    public async Task GetFirstDecomposedAfterAsync_OfResumesDatedTogether_ReadsTheLowerId()
+    public async Task GetFirstKeyedAfterAsync_OfResumesDatedTogether_ReadsTheLowerId()
     {
         await using var store = await OpenAsync();
         var (lower, higher) = Ids();
@@ -647,7 +647,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Event(store, At(10), DeviceEventType.PumpResume, id: higher), Event(store, At(10), DeviceEventType.PumpResume, id: lower));
         await store.Context.SaveChangesAsync();
 
-        var read = await Events(store).GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [At(0)], []);
+        var read = await Events(store).GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [At(0)], []);
 
         read.Should().ContainSingle().Which.Id.Should().Be(lower);
     }
@@ -666,7 +666,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         store.Recorder.Clear();
 
         await Snapshots(store).GetFirstDeliveringAfterAsync([At(0)], except);
-        await Events(store).GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [At(0)], except);
+        await Events(store).GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [At(0)], except);
 
         store.Recorder.Count("SET LOCAL plan_cache_mode").Should().Be(2 * planned);
     }

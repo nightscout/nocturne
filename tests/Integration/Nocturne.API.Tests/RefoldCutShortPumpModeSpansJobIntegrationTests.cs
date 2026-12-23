@@ -260,8 +260,8 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         await RunJobAsync(tenant);
 
         await AssertRebuiltAsync(tenant);
-        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.TreatmentPrefix)
-            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfTreatment("tandem-resume"));
+        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.DeviceEventPrefix)
+            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfDeviceEvent("tandem-resume"));
     }
 
     /// <summary>
