@@ -329,6 +329,9 @@ public class ConnectionServiceTests
             .Setup(d => d.GetDataSourceStatsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
                 dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
+        _dataSources
+            .Setup(d => d.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
             [],

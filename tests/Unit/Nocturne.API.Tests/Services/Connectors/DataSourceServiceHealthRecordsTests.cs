@@ -14,7 +14,6 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -58,8 +57,15 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
 
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
-    private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+    private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) =>
+        CreateService(
+            context,
+            new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+            dataPurges);
+
+    private DataSourceService CreateService(
+        NocturneDbContext context, ISourceOwnedDataReader reader, params IConnectorDataPurge[] dataPurges) => new(
+        reader,
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
@@ -245,51 +251,21 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["TempBasals"] = 1 });
     }
 
-    [Theory]
-    [MemberData(nameof(HealthTypes))]
-    public async Task AConnectorHasARecentRecord_WhenItIsAHealthReading(string type)
-    {
-        var now = DateTime.UtcNow;
-        SeedFor(type)(this, GoogleHealthDataSourceId, now.AddHours(-2));
-        SeedFor(type)(this, GlookoDataSourceId, now.AddHours(-30));
-
-        await using var ctx = NewContext();
-        var recent = await CreateService(ctx).ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
-
-        recent.Should().BeEquivalentTo([GoogleHealthDataSourceId]);
-    }
-
-    [Theory]
-    [InlineData(ConnectorFoodEntryStatus.Pending, true)]
-    [InlineData(ConnectorFoodEntryStatus.Deleted, false)]
-    public async Task AConnectorHasARecentRecord_WhenItIsAFoodEntryNotWithdrawn(ConnectorFoodEntryStatus entryStatus, bool expected)
-    {
-        var now = DateTime.UtcNow;
-        await using (var db = NewContext())
-        {
-            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
-            {
-                Id = Guid.NewGuid(), TenantId = TenantId, ConnectorSource = GlookoDataSourceId,
-                ExternalEntryId = "entry-1", ConsumedAt = now.AddHours(-2), Status = entryStatus,
-            });
-            await db.SaveChangesAsync();
-        }
-
-        await using var ctx = NewContext();
-        var recent = await CreateService(ctx).ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
-
-        recent.Contains(GlookoDataSourceId).Should().Be(expected);
-    }
-
+    /// <summary><c>SourcesSinceTests</c> covers what the reader finds on PostgreSQL.</summary>
     [Fact]
-    public async Task AConnectorHasARecentRecord_WhenItsOwnReaderDescribesOne()
+    public async Task AConnectorHasARecentRecord_WhenATableOrItsOwnReaderHoldsOne()
     {
-        var now = DateTime.UtcNow;
+        var since = DateTime.UtcNow.AddHours(-24);
+        var reader = new Mock<ISourceOwnedDataReader>();
+        reader.Setup(r => r.SourcesSinceAsync(since, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { GlookoDataSourceId, "openaps://rig" });
 
         await using var ctx = NewContext();
-        var recent = await CreateService(ctx, GoogleHealthSleep(now.AddHours(-8)).Object)
-            .ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
+        var withSleep = await CreateService(ctx, reader.Object, GoogleHealthSleep(since.AddHours(16)).Object)
+            .ConnectorsWithRecordsSinceAsync(since);
+        var withoutSleep = await CreateService(ctx, reader.Object).ConnectorsWithRecordsSinceAsync(since);
 
-        recent.Should().BeEquivalentTo([GoogleHealthDataSourceId]);
+        withSleep.Should().BeEquivalentTo([GlookoDataSourceId, GoogleHealthDataSourceId]);
+        withoutSleep.Should().BeEquivalentTo([GlookoDataSourceId]);
     }
 }
