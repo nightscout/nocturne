@@ -3,8 +3,10 @@ import { getRequestEvent, query, form } from "$app/server";
 import { z } from "zod";
 import { error, invalid, redirect } from "@sveltejs/kit";
 import { deviceApprove } from "#lib/api/generated/oAuths.generated.remote.js";
-import { isWorthRetrying } from "#lib/api/api-outage.js";
-import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+import {
+  deviceAnswerRetryMessage,
+  deviceCodeRetryMessage,
+} from "#lib/components/auth/redeem-retry.svelte.js";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
@@ -31,8 +33,8 @@ export const getDeviceInfo = query(
     try {
       return await fetchDeviceInfo(userCode);
     } catch (err) {
-      if (isWorthRetrying(err))
-        throw error(errorStatus(err) ?? 503, "Could not look up the device code");
+      const unchecked = deviceCodeRetryMessage(err);
+      if (unchecked) throw error(errorStatus(err) ?? 503, unchecked);
       throw error(400, "Invalid or expired device code");
     }
   }
@@ -72,10 +74,8 @@ export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => 
   } catch (err) {
     invalid(
       issue.user_code(
-        redeemRetryMessage(
-          err,
-          "Nocturne could not check the code. Wait a minute and try again."
-        ) ?? "Invalid or expired device code. Please check the code and try again."
+        deviceCodeRetryMessage(err) ??
+          "Invalid or expired device code. Please check the code and try again."
       )
     );
   }
@@ -87,7 +87,7 @@ const deviceApproveSchema = z.object({
 
 function describeUndecided(err: unknown): string {
   return (
-    redeemRetryMessage(err, "Nocturne could not save your answer. Wait a minute and try again.") ??
+    deviceAnswerRetryMessage(err) ??
     describeSubmitError(err, "The device code has expired or is no longer valid")
   );
 }

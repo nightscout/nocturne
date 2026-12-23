@@ -14,7 +14,7 @@
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
 
   // Read state token from URL
@@ -43,14 +43,7 @@
     return "confirm" as const;
   });
 
-  const retryReason = $derived(
-    pendingError
-      ? redeemRetryMessage(
-          pendingError,
-          "Nocturne could not check the link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(linkRetryMessage(pendingQuery?.error));
 
   const errorMessage = $derived.by(() => {
     if (!stateToken) return "Missing state token.";

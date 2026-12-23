@@ -21,7 +21,7 @@
   import { teamProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
   import { FormError } from "#lib/forms/index.js";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
 
   interface Props {
@@ -43,14 +43,7 @@
 
   const invite = $derived(inviteQuery?.current);
 
-  const retryReason = $derived(
-    inviteQuery?.error
-      ? redeemRetryMessage(
-          inviteQuery.error,
-          "Nocturne could not check the invite link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(inviteRetryMessage(inviteQuery?.error));
 
   const unusableReason = $derived.by(() => {
     if (!token) return "This link has no invite token. Check the link that you were given.";
@@ -110,7 +103,7 @@
         <Card.Title class="text-2xl font-bold">Joining...</Card.Title>
       </Card.Header>
     {:else if unusableReason}
-      <Card.Header class="space-y-1 text-center">
+      <Card.Header class="space-y-1 text-center" aria-live="polite">
         <div
           class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
         >

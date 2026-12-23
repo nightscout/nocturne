@@ -60,7 +60,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/api/wrapped-links.remote.ts": [SERVER_SENTENCES, 8],
   "routes/(authenticated)/compatibility/data.remote.ts": [SERVER_SENTENCES, 3],
   "routes/(authenticated)/compatibility/test/data.remote.ts": [SERVER_SENTENCES, 1],
-  "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
+  "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 10],
   "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],
   "routes/(authenticated)/settings/integrations/chat/discord.remote.ts": [SERVER_SENTENCES, 2],

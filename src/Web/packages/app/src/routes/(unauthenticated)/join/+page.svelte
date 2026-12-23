@@ -21,7 +21,7 @@
   import { inviteOptions, inviteComplete } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
@@ -62,14 +62,7 @@
   // An invite that can no longer be accepted comes back as an error carrying the reason, not as a
   // record with its validity flags set — the details of a spent invite aren't served to whoever
   // holds the link.
-  const retryReason = $derived(
-    inviteInfoQuery?.error
-      ? redeemRetryMessage(
-          inviteInfoQuery.error,
-          "Nocturne could not check the invite link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(inviteRetryMessage(inviteInfoQuery?.error));
   const inviteError = $derived.by(() => {
     if (!token) return "No invite token provided. Check the link you were given.";
     if (retryReason) return retryReason;

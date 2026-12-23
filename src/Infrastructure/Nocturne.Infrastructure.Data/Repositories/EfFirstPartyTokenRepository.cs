@@ -114,7 +114,8 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     /// <para>
     /// Expired and revoked rows go first, so a live session is only displaced once there is nothing
     /// dead left to clear. A row rotated inside <see cref="RefreshTokenRotation.GracePeriod"/> is
-    /// kept: it is how a request still carrying it finds the successor to replay. So the rows a
+    /// kept: it is how a request still carrying it finds the successor to replay. An older one goes, so a
+    /// visitor whose lost answer is older starts a new session. So the rows a
     /// visitor looping refresh holds are bounded by that window rather than by the cap. Concurrent
     /// callers can each observe a count under the cap and each insert, so the true ceiling is the
     /// cap plus the number of simultaneous writers: bounded, which is the property being bought

@@ -165,4 +165,16 @@ describe("invite join page", () => {
     await expect.element(retry).toBeEnabled();
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("offers the retry again after one that failed too", async () => {
+    live.error = new TypeError("Failed to fetch");
+    mocks.refresh.mockRejectedValue(new TypeError("Failed to fetch"));
+    await render(JoinPage);
+    const retry = browserPage.getByRole("button", { name: "Try again" });
+
+    await retry.click();
+    await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+
+    await expect.element(retry).toBeEnabled();
+  });
 });

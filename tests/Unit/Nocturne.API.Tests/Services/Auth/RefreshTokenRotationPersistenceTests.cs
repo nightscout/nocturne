@@ -293,12 +293,14 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_replacement_that_ended_by_sign_out_is_not_brought_back(bool afterTheGrace)
+    [InlineData(false, "session-a")]
+    [InlineData(true, "session-a")]
+    [InlineData(true, null)]
+    public async Task A_replacement_that_ended_by_sign_out_is_not_brought_back(bool afterTheGrace, string? sessionId)
     {
         var service = Service(_db.Options);
-        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var other = await service.CreateRefreshTokenAsync(_subjectId, "session-b");
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, sessionId);
         var replacement = await service.RotateRefreshTokenAsync(presented);
         await service.RevokeRefreshTokenAsync(replacement!, "User logout");
         if (afterTheGrace)
@@ -307,7 +309,24 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
         (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
 
         await using var db = _db.CreateContext();
-        (await db.RefreshTokens.ToListAsync()).Should().HaveCount(2).And.OnlyContain(t => t.RevokedAt != null);
+        (await db.RefreshTokens.Where(t => t.OidcSessionId != "session-b").ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(t => t.RevokedAt != null);
+        (await service.ValidateRefreshTokenAsync(other)).Should().NotBeNull("a sign-out is not reuse");
+    }
+
+    [Fact]
+    public async Task An_old_token_whose_replacement_row_is_gone_is_not_redeemed()
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var replacement = await service.RotateRefreshTokenAsync(presented);
+        await PassTheGraceOf(presented);
+        await using (var db = _db.CreateContext())
+        {
+            await db.RefreshTokens.Where(t => t.TokenHash == $"hash:{replacement}").ExecuteDeleteAsync();
+        }
+
+        (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
     }
 
     [Fact]

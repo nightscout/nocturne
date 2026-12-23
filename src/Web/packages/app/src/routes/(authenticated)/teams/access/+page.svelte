@@ -22,7 +22,7 @@
   import { goToTenant } from "#lib/utils/tenant-host.js";
   import { teamAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import AccessApprovalForm from "#lib/components/teams/AccessApprovalForm.svelte";
   import type { ApproveTeamAccessRequest } from "@nocturne/api-client";
@@ -36,14 +36,7 @@
 
   const notValid = () => "This link is not valid. Ask the manager who sent it for a new link.";
 
-  const retryReason = $derived(
-    linkQuery?.error
-      ? redeemRetryMessage(
-          linkQuery.error,
-          "Nocturne could not check the link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(linkRetryMessage(linkQuery?.error));
 
   const unusableReason = $derived.by(() => {
     if (!token) return "This link has no access token. Check the link that you were given.";
@@ -211,7 +204,7 @@
         </Card.Content>
       </div>
     {:else if unusableReason}
-      <Card.Header class="space-y-1 text-center">
+      <Card.Header class="space-y-1 text-center" aria-live="polite">
         <div
           class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
         >

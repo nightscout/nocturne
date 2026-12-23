@@ -506,10 +506,14 @@
         {#if canRemoveSecret}
           <div class="space-y-1">
             <div class="flex items-center gap-2">
-              <Checkbox id="provider-remove-secret" bind:checked={removeSecretChecked} />
+              <Checkbox
+                id="provider-remove-secret"
+                aria-describedby="provider-remove-secret-help"
+                bind:checked={removeSecretChecked}
+              />
               <Label for="provider-remove-secret">Remove the stored client secret</Label>
             </div>
-            <p class="text-xs text-muted-foreground">
+            <p id="provider-remove-secret-help" class="text-xs text-muted-foreground">
               Do this only if the provider does not use a client secret for Nocturne. If it does,
               nobody can sign in with it until you enter the secret again.
             </p>

@@ -31,7 +31,7 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
@@ -62,14 +62,7 @@
   const info = $derived(infoQuery?.current);
   const baseDomain = $derived(info?.invite?.baseDomain ?? "");
 
-  const retryReason = $derived(
-    infoQuery?.error
-      ? redeemRetryMessage(
-          infoQuery.error,
-          "Nocturne could not check the invite link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(inviteRetryMessage(infoQuery?.error));
   const linkError = $derived.by(() => {
     if (!token) return "The link has no invite code. Check the link that you got.";
     if (retryReason) return retryReason;

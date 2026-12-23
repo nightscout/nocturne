@@ -13,7 +13,10 @@
   import { deviceApprove } from "#lib/api/generated/oAuths.generated.remote.js";
   import FormError from "#lib/forms/FormError.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import {
+    deviceAnswerRetryMessage,
+    deviceCodeRetryMessage,
+  } from "#lib/components/auth/redeem-retry.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -47,10 +50,7 @@
       stage = "consent";
     } catch (err) {
       error =
-        redeemRetryMessage(
-          err,
-          "Nocturne could not check the code. Wait a minute and try again."
-        ) ??
+        deviceCodeRetryMessage(err) ??
         describeSubmitError(err, "Invalid or expired device code. Check the code and try again.");
     } finally {
       lookupLoading = false;
@@ -67,10 +67,7 @@
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       error =
-        redeemRetryMessage(
-          err,
-          "Nocturne could not save your answer. Wait a minute and try again."
-        ) ??
+        deviceAnswerRetryMessage(err) ??
         describeSubmitError(
           err,
           approved

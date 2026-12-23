@@ -47,17 +47,17 @@ public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : ISchedul
         var tenantId = run.RequiredTenant.TenantId;
         var now = run.StartedAt.UtcDateTime;
 
-        var expired = await run.Services.GetRequiredService<IOAuthTokenRepository>()
+        var (deviceCodes, authorizationCodes, refreshTokens) = await run.Services.GetRequiredService<IOAuthTokenRepository>()
             .DeleteExpiredAsync(tenantId, now - RetentionBuffer, ct);
         var clients = await run.Services.GetRequiredService<IOAuthClientRepository>()
             .DeleteUnreferencedAsync(tenantId, now - UnusedClientRetention, ScalarAuthProvider.ScalarSoftwareId, ct);
 
-        if (expired.DeviceCodes > 0 || expired.AuthorizationCodes > 0 || expired.RefreshTokens > 0 || clients > 0)
+        if (deviceCodes > 0 || authorizationCodes > 0 || refreshTokens > 0 || clients > 0)
         {
             logger.LogInformation(
                 "OAuth code cleanup for tenant {TenantId}: removed {DeviceCodes} device codes, "
                     + "{AuthCodes} authorization codes, {RefreshTokens} refresh tokens and {Clients} unused clients",
-                tenantId, expired.DeviceCodes, expired.AuthorizationCodes, expired.RefreshTokens, clients);
+                tenantId, deviceCodes, authorizationCodes, refreshTokens, clients);
         }
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);

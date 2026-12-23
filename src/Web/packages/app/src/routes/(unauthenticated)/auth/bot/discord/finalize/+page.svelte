@@ -9,7 +9,7 @@
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import {
     confirmDiscordLink,
@@ -54,14 +54,7 @@
     return relayed === null ? null : undefined;
   });
   const readQuery = $derived(claimQuery ?? relayQuery);
-  const retryReason = $derived(
-    readQuery?.error
-      ? redeemRetryMessage(
-          readQuery.error,
-          "Nocturne could not check the link. Wait a minute and try again."
-        )
-      : null
-  );
+  const retryReason = $derived(linkRetryMessage(readQuery?.error));
 
   let linked = $state<{ label: string; displayName: string } | null>(null);
   let isConfirming = $state(false);
@@ -140,7 +133,7 @@
     </a>
   {:else if retryReason}
     <h1 class="text-2xl font-bold">Could not open the link</h1>
-    <p class="text-destructive max-w-md">{retryReason}</p>
+    <p class="text-destructive max-w-md" role="alert">{retryReason}</p>
     <RetryLinkButton query={readQuery} />
   {:else if pending === null || readQuery?.error}
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>

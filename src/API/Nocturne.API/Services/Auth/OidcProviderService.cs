@@ -199,7 +199,7 @@ public class OidcProviderService : IOidcProviderService
     }
 
     /// <inheritdoc />
-    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider, bool removeClientSecret)
+    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider, bool removeClientSecret = false)
     {
         RefuseWhileConfigManaged();
         if (await IsRelayRowAsync(provider.Id))
