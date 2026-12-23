@@ -1602,7 +1602,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// It runs once the batch is stored, since a row leaves the re-typed treatment's id only when another row of that
     /// treatment holds it. The re-typed treatment and the other record can be on two pages, in either order, so what
     /// this one says of either is noted (<see cref="ImportedRows"/>). A part can be left out without a refusal:
-    /// another record of the batch holds its sync key, or the user deleted it. Until then, and when it does not run,
+    /// another record of the import holds its sync key, or the user deleted it. Until then, and when it does not run,
     /// the row stays under the re-typed treatment's id. Meal carbs keyed apart from their bolus are never under that
     /// id, so they are not handed over.
     /// </remarks>
