@@ -90,8 +90,8 @@ Your loop's forecast of where glucose is heading. The condition is true if
 - **Use it for:** "warn me if my loop thinks I will be under 70 within the next
   30 minutes", before the low arrives.
 - **Good to know:** forecasts come from loop apps that upload them, such as
-  AAPS and Trio (the oref algorithm). With no forecast, or without the curve that
-  the condition uses, the condition does not know if it is true, and the rule
+  AAPS and Trio (the oref algorithm). With no forecast, or with none of the
+  curves that the condition uses, the condition does not know if it is true, and the rule
   waits. A forecast is a guess, and it changes with every loop cycle.
 
 ### Eventual glucose

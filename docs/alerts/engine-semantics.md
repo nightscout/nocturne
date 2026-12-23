@@ -294,7 +294,7 @@ known. The same evaluation computes it: every node evaluates to its truth and, w
 the set of (fact, reason) pairs it is unknown by.
 
 - A leaf is unknown by the fact and reason its row in §3 gives: the fact its evaluator reads
-  (§5.2), and `absent` (the fact, its guard or a field it needs is missing, a forecast curve a
+  (§5.2), and `absent` (the fact, its guard or a field it needs is missing, every forecast curve a
   `predicted` leaf selects included, and a target a limit names that the context does not carry), `stale` (a judged glucose fact whose reading is past its
   freshness bound, or a determination past the same bound, §3), `ahead_of_clock` (an anchor
   beyond the tolerance ahead of `now`, §5.4, named by the fact that holds it), `unrecognised`
@@ -337,7 +337,7 @@ as false or true.
 | `threshold` | `operator`, `value` or `value_from` (a target only) | `LatestValue`, `SensorState`, and with `value_from` `TargetLow` or `TargetHigh` | `Compare(v, op, limit)` | the sensor not ok, `LatestValue` null, or the reading stale ⇒ **unknown**; a named target absent ⇒ **unknown** (`target_range`, `absent`) |
 | `rate_of_change` | `operator`, `value` (mg/dL/min, signed: a fall is negative) | `TrendRate` (mg/dL/min, stored or derived, §4), `SensorState` | `Compare(TrendRate, op, value)` | the sensor not ok, `TrendRate` null, or the reading stale ⇒ **unknown** |
 | `staleness` | `operator`, `minutes` | `LastReadingAt`, `LatestTimestamp`, the rule's `enabled_at`, now | `Compare(now − last, op, minutes)` (§1.3) | no reading history ⇒ measured from `enabled_at`, and **unknown** without it (below); only `LastReadingAt` null ⇒ elapsed = +∞: `>`/`>=` ⇒ true, others ⇒ false |
-| `predicted` | `operator`, `value` or `value_from`, `within_minutes`, at most one of `curve`, `min_of`, `max_of` | `Predictions[]`, `PredictionCurves`, and what `value_from` names | true if **any** point of the selected series (below, forecast curves) with `OffsetMinutes <= within_minutes` satisfies `Compare(point.Mgdl, op, limit)`; points beyond horizon are skipped, not range-checked below. No selector reads `default`, which is `Predictions[]`, exactly as before selectors existed | a selected series that is empty or absent, any listed one for `min_of`/`max_of` ⇒ **unknown** (`predictions`, `absent`); with points present but none within the horizon or satisfying ⇒ false |
+| `predicted` | `operator`, `value` or `value_from`, `within_minutes`, at most one of `curve`, `min_of`, `max_of` | `Predictions[]`, `PredictionCurves`, and what `value_from` names | true if **any** point of the selected series (below, forecast curves) with `OffsetMinutes <= within_minutes` satisfies `Compare(point.Mgdl, op, limit)`; points beyond horizon are skipped, not range-checked below. No selector reads `default`, which is `Predictions[]`, exactly as before selectors existed | a selected series that is empty or absent, every listed one for `min_of`/`max_of` ⇒ **unknown** (`predictions`, `absent`); with points present but none within the horizon or satisfying ⇒ false |
 | `trend` | `bucket` (wire string) | `TrendBucket` (of the rate, else of the arrow, §4), `SensorState` | equality of wire forms (`rising_fast` … `falling_fast`, `unknown`) | the sensor not ok, `TrendBucket` null, a name the engine has no member for (§4), or the reading stale ⇒ **unknown** |
 | `time_of_day` | `from`, `to` (`HH:mm` exact, invariant), `timezone` (IANA, nullable) | now | half-open `[from, to)` in resolved tz; `from > to` wraps midnight (`current >= from \|\| current < to`) | Tz resolution: the per-rule tz when set; else tenant tz (`TenantTimeZoneId`), unknown tenant tz ⇒ **UTC**; both absent ⇒ UTC; never unknown |
 | `iob` | `operator`, `value` (units) | `IobUnits` | `Compare` | null ⇒ **unknown** |
@@ -402,19 +402,22 @@ usually the `iob` curve (§4). A `predicted` leaf reads one selection:
   existed, for any context: named curves never reach it.
 - **`curve`** reads that one series as `predicted` reads `default`.
 - **`min_of`** and **`max_of`** (a list of at least one name, in any order, a repeat allowed) read
-  a combined series. It has a point at an offset only where **every** listed series has a point at
+  a combined series over the listed series that were sent. It has a point at an offset only where
+  **every** one of them has a point at
   exactly that offset, and its value there is the lowest (`min_of`) or highest (`max_of`) of their
-  points at that offset. An offset where one listed curve has ended has no combined point: the
+  points at that offset. An offset where one of them has ended has no combined point: the
   lowest of the listed curves is not known there, and a value from the curves that remain would be
   the extreme of fewer curves than the rule names, so a rule could fire on a combination that does
   not exist. Offsets within the horizon where the series do not meet give no point, so the leaf is
   false, as for points beyond the horizon. oref shortens its curves, so a host that sends them must
   undo that first (§4, forecast series); the engine does not extend a curve.
-- **An absent series.** A selected series that is empty or that the host did not send leaves the
-  leaf **unknown** by `predictions`, reason `absent`, for `curve` and for `min_of`/`max_of` alike:
-  one absent listed series decides which offsets exist, so it can change the answer at every
-  offset. A low forecast rule over a curve the uploader stopped sending holds and waits (§6.4); it
-  does not read as false.
+- **An absent series.** A series that is empty or that the host did not send is one the loop left
+  out: oref sends a COB curve only with carbs on board and a UAM curve only while it sees an
+  unannounced rise, so without them its other curves are its whole forecast. `min_of` and `max_of`
+  leave such a series out and read the listed series that were sent, so a rule over the IOB and COB
+  curves works with no carbs on board. When none of the listed series was sent, or the one series
+  that `curve` or no selector reads was not, the leaf is **unknown** by `predictions`, reason
+  `absent`: the rule holds and waits (§6.4), it does not read as false.
 - The clear margin (below) moves the limit for every point of the selected series, combined or
   not.
 

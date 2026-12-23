@@ -592,7 +592,21 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
     await expect
       .element(
         page.getByText(
-          "If the loop does not send a curve that you select, the rule waits and shows the cause."
+          "If the loop does not send this curve, the rule waits and shows the cause."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it.each(["min_of", "max_of"])("says that %s leaves out an absent curve", async (choice) => {
+    await render(RuleBuilderLeafEditor, {
+      props: { node: forecast({ [choice]: [ForecastCurve.Iob, ForecastCurve.Cob] }) },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          "If the loop does not send one of these curves, the rule uses the others. If it sends none of them, the rule waits and shows the cause."
         )
       )
       .toBeVisible();
