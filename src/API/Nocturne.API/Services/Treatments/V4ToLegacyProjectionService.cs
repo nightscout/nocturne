@@ -353,8 +353,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var byTold = served.ToLookup(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id));
         records.ExceptWith(byTold[false].Select(c => c.Served.RecordId).OfType<Guid>().Where(joined.Contains));
         var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
-        return new ServedCopies(
-            records, [.. byTold[true]], untold);
+        return new ServedCopies(records, [.. byTold[true]], untold);
     }
 
     /// <inheritdoc />
@@ -368,7 +367,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         var inserted = write.Inserted.SelectMany(ids => ids).ToHashSet();
-        var deletes = new List<DeletedFrom>();
+        var deletes = new List<RowBeforeDelete>();
         var left = new List<FetchedRecord>();
         foreach (var table in LegacyTreatmentTables.All)
         {

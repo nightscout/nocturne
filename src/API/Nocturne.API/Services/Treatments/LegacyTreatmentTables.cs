@@ -82,7 +82,7 @@ internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRec
 /// What reads served before a delete took records: <paramref name="Shown"/> under the id it was served as, the
 /// record they show in its place, if any, and whether that is the same record, which a deleted copy filled.
 /// </summary>
-internal readonly record struct DeletedFrom(FetchedRecord Shown, FetchedRecord? Left, bool Unfilled = false);
+internal readonly record struct RowBeforeDelete(FetchedRecord Shown, FetchedRecord? Left, bool Unfilled = false);
 
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
@@ -223,7 +223,7 @@ internal interface ILegacyTreatmentTable
     /// What this table served of the records of <paramref name="deleted"/> before a write deleted them, each duplicate
     /// group once, given those of them that were hidden <paramref name="copies"/>.
     /// </summary>
-    Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
+    Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct);
 
     /// <summary>
@@ -555,11 +555,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     ];
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct) =>
     [
         .. (await DuplicateGroupServing.BeforeDeleteAsync<TEntity>(context, deleted, copies, serves: null, ct))
-            .Select(before => new DeletedFrom(
+            .Select(before => new RowBeforeDelete(
                 Fetch(before.Shown) with
                 {
                     Deleted = false,
@@ -835,14 +835,14 @@ internal sealed class LegacyStateSpanTable(
             context, Rows(context).Where(s => ids.Contains(s.Id)), (shown, token) => shown.ToListAsync(token), ct)).Select(Fetched)];
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct)
     {
         var before = await DuplicateGroupServing.BeforeDeleteAsync<StateSpanEntity>(context, deleted, copies, Served, ct);
         var left = await ReachedAsync(context, [.. before.SelectMany(b => b.Left.Take(1)).Select(s => s.Id)], ct);
         return
         [
-            .. before.Select(b => new DeletedFrom(
+            .. before.Select(b => new RowBeforeDelete(
                 Fetched(b.Shown) with { Deleted = false, ServedAs = b.Identity.Id == b.Shown.Id ? null : b.Identity.Id.ToString() },
                 b.Left.Count > 0 && left.TryGetValue(b.Left[0].Id, out var reached) ? Fetched(reached) : null)),
         ];
@@ -863,13 +863,13 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         Task.FromResult<IReadOnlyList<ShownCopies>>([]);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct)
     {
         var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
             .Where(a => deleted.Contains(a.Id) && a.DeletedAt != null)
             .ToListAsync(ct);
-        return [.. rows.Select(row => new DeletedFrom(Fetched(row) with { Deleted = false }, Left: null))];
+        return [.. rows.Select(row => new RowBeforeDelete(Fetched(row) with { Deleted = false }, Left: null))];
     }
 
     /// <inheritdoc />
