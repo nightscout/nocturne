@@ -1029,7 +1029,7 @@ fn a_flag_change_on_a_margined_body_is_due_at_once() {
         ..glucose("72", base())
     };
     let tick = base() + TimeDelta::nanoseconds(100);
-    let stale = base() + TimeDelta::minutes(11);
+    let stale = base() + TimeDelta::minutes(12);
 
     let margined = resolving(low_with_margin());
     let e = step(&margined, &ctx, base(), &mut open());
@@ -1063,7 +1063,7 @@ fn an_opening_under_not_continues_on_the_next() {
     assert_eq!(kinds[0], TransitionType::ExcursionOpened);
     assert_eq!(
         evaluations[0].next_change_at,
-        Some(at(0) + TimeDelta::minutes(11)),
+        Some(at(0) + TimeDelta::minutes(12)),
         "an opening reads at least as true next, so nothing is due at once"
     );
     assert!(

@@ -105,7 +105,7 @@ public sealed class LostCommitAcknowledgementPostgresTests(V4GoldenFixture fx)
         var first = await devices.CreateAsync(Cgm(1), WriteOrigin.Live);
         var second = await devices.CreateAsync(Cgm(2), WriteOrigin.Live);
         var seeder = new SensorGlucoseRepository(
-            seedFactory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance);
+            seedFactory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         var at = new DateTime(T0.Ticks - T0.Ticks % CanonicalGlucoseStream.BucketSize.Ticks, DateTimeKind.Utc);
         var ahead = await seeder.CreateAsync(Reading(at, "a-cgm", first.Id), WriteOrigin.Live);
         var behind = await seeder.CreateAsync(Reading(at.AddMinutes(1), "b-cgm", second.Id), WriteOrigin.Live);
@@ -114,7 +114,7 @@ public sealed class LostCommitAcknowledgementPostgresTests(V4GoldenFixture fx)
         var changes = new RecordingRecordChanges();
         var repository = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(retrying), new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance, changes: changes);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes: changes);
 
         ahead.Mgdl = 0;
         await repository.UpdateAsync(ahead.Id, ahead, WriteOrigin.Live);

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.API.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,10 +91,17 @@ public class LegacyReadCacheInvalidationTests : IDisposable
     }
 
     [Fact]
+    public void A_patient_record_maps_to_the_patient_record_family_only()
+    {
+        LegacyReadCacheInvalidation.FamiliesByModel[typeof(PatientRecord)].Should().Equal([TenantCacheFamily.PatientRecord]);
+    }
+
+    [Fact]
     public void Nothing_else_maps_to_a_family()
     {
         LegacyReadCacheInvalidation.FamiliesByModel.Keys
-            .Should().BeEquivalentTo(TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels));
+            .Should().BeEquivalentTo(
+                TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels).Append(typeof(PatientRecord)));
     }
 
     /// <summary>
@@ -116,6 +124,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)
@@ -306,7 +315,9 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddSingleton<IAuditContext>(new SystemAuditContext())
+            .AddSingleton(TimeProvider.System)
             .AddSingleton<ILegacyReadCacheInvalidation>(_written)
             .AddSingleton(_written.AsRecordChanges())
             .BuildServiceProvider();

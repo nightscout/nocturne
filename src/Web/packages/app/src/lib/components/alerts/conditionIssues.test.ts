@@ -166,7 +166,9 @@ describe("conditionIssuesMessage", () => {
     ).toBe(
       "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
     );
-    expect(storedConditionIssuesMessage([issue("unsupported_schema", "schema_version")])).toBe(
+    expect(
+      storedConditionIssuesMessage([issue("unsupported_schema", "schema_version")], true)
+    ).toBe(
       "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
     );
   });
@@ -322,18 +324,21 @@ describe("repeat issues", () => {
 
   it("names the repeat settings of a stored rule before what is wrong in them", () => {
     expect(
-      storedConditionIssuesMessage([repeatIssue("not_increasing", "level", "renotify.steps[1]")])
+      storedConditionIssuesMessage(
+        [repeatIssue("not_increasing", "level", "renotify.steps[1]")],
+        true
+      )
     ).toBe(
       "The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it."
     );
-    expect(storedConditionIssuesMessage([repeatIssue("not_an_object")])).toBe(
+    expect(storedConditionIssuesMessage([repeatIssue("not_an_object")], true)).toBe(
       "The repeat settings of this rule cannot run as set, so the alert does not repeat. Edit the repeat settings and save the rule."
     );
   });
 
   it("names the limits in a stored repeat that is out of range", () => {
     expect(
-      storedConditionIssuesMessage([repeatIssue("out_of_range", "interval_minutes")], tight)
+      storedConditionIssuesMessage([repeatIssue("out_of_range", "interval_minutes")], true, tight)
     ).toBe(
       "The repeat settings of this rule cannot run as set, so the alert does not repeat. The minutes between alerts must be a whole number from 3 to 30."
     );
@@ -342,7 +347,7 @@ describe("repeat issues", () => {
 
 describe("conditionIssueSentence", () => {
   it("gives the sentence for a reason and field", () => {
-    expect(conditionIssueSentence("margin_under_sustained", "clear_margin")).toBe(
+    expect(conditionIssueSentence("margin_under_sustained", "clear_margin", true)).toBe(
       conditionIssuesMessage(rejected(400, [issue("margin_under_sustained", "clear_margin")]))
     );
   });
@@ -350,13 +355,13 @@ describe("conditionIssueSentence", () => {
 
 describe("storedConditionIssuesMessage", () => {
   it("says nothing about a stored rule with no issues", () => {
-    expect(storedConditionIssuesMessage(undefined)).toBeNull();
-    expect(storedConditionIssuesMessage([])).toBeNull();
+    expect(storedConditionIssuesMessage(undefined, true)).toBeNull();
+    expect(storedConditionIssuesMessage([], true)).toBeNull();
   });
 
   it("describes every issue, including ones it has no sentence for", () => {
     expect(
-      storedConditionIssuesMessage([issue("field_missing", "value"), issue("constructor")])
+      storedConditionIssuesMessage([issue("field_missing", "value"), issue("constructor")], true)
     ).toBe(
       "A condition is missing a setting it needs. Fill it in and save again. Part of this rule's conditions is malformed, so the rule cannot run as set. Edit its conditions and save it."
     );
@@ -364,26 +369,32 @@ describe("storedConditionIssuesMessage", () => {
 
   it("names the auto-resolve or smart snooze conditions when they were saved in an old format", () => {
     expect(
-      storedConditionIssuesMessage([
-        {
-          scope: "auto_resolve",
-          path: "auto_resolve",
-          reason: "unsupported_schema",
-          field: "schema_version",
-        },
-      ])
+      storedConditionIssuesMessage(
+        [
+          {
+            scope: "auto_resolve",
+            path: "auto_resolve",
+            reason: "unsupported_schema",
+            field: "schema_version",
+          },
+        ],
+        true
+      )
     ).toBe(
       "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
     );
     expect(
-      storedConditionIssuesMessage([
-        {
-          scope: "snooze",
-          path: "snooze[0]",
-          reason: "unsupported_schema",
-          field: "schema_version",
-        },
-      ])
+      storedConditionIssuesMessage(
+        [
+          {
+            scope: "snooze",
+            path: "snooze[0]",
+            reason: "unsupported_schema",
+            field: "schema_version",
+          },
+        ],
+        true
+      )
     ).toBe(
       "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
     );
@@ -391,12 +402,65 @@ describe("storedConditionIssuesMessage", () => {
 
   it("names the part before what is wrong in it", () => {
     expect(
-      storedConditionIssuesMessage([
-        { scope: "auto_resolve", path: "auto_resolve", reason: "field_missing", field: "value" },
-        { scope: "snooze", path: "snooze[0]", reason: "constructor" },
-      ])
+      storedConditionIssuesMessage(
+        [
+          { scope: "auto_resolve", path: "auto_resolve", reason: "field_missing", field: "value" },
+          { scope: "snooze", path: "snooze[0]", reason: "constructor" },
+        ],
+        true
+      )
     ).toBe(
       "The auto-resolve conditions of this rule cannot run as set. A condition is missing a setting it needs. Fill it in and save again. The smart snooze conditions of this rule cannot run as set. Edit the smart snooze conditions and save the rule."
+    );
+  });
+
+  it("tells a reader who cannot change the rule what is wrong, and not what to do", () => {
+    const auto = { scope: "auto_resolve", path: "auto_resolve" };
+    const snooze = { scope: "snooze", path: "snooze[0]" };
+    for (const [issues, sentence] of [
+      [[issue("field_missing", "value")], "A condition is missing a setting it needs."],
+      [[issue("list_empty", "days")], "A day-of-week condition needs at least one day chosen."],
+      [
+        [issue("constructor")],
+        "Part of this rule's conditions is malformed, so the rule cannot run as set.",
+      ],
+      [
+        [issue("unsupported_schema", "schema_version")],
+        "This rule's conditions were saved in an old format.",
+      ],
+      [
+        [{ ...auto, reason: "unsupported_schema", field: "schema_version" }],
+        "The auto-resolve conditions of this rule were saved in an old format.",
+      ],
+      [
+        [{ ...snooze, reason: "constructor" }],
+        "The smart snooze conditions of this rule cannot run as set.",
+      ],
+      [
+        [{ ...auto, reason: "field_missing", field: "value" }],
+        "The auto-resolve conditions of this rule cannot run as set. A condition is missing a setting it needs.",
+      ],
+      [
+        [repeatIssue("not_an_object")],
+        "The repeat settings of this rule cannot run as set, so the alert does not repeat.",
+      ],
+      [
+        [repeatIssue("not_increasing", "level", "renotify.steps[1]")],
+        "The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it.",
+      ],
+    ] as [RustValidationIssue[], string][]) {
+      expect(storedConditionIssuesMessage(issues, false)).toBe(sentence);
+    }
+  });
+
+  it("keeps each instruction beside what it corrects when two issues need the same one", () => {
+    expect(
+      storedConditionIssuesMessage(
+        [issue("unknown_value", "fact"), issue("field_missing", "fact")],
+        true
+      )
+    ).toBe(
+      "A glucose condition compares with a value that Nocturne does not know. Choose one from the list and save again. A glucose condition compares with a value, but no value is chosen. Choose one from the list and save again."
     );
   });
 });

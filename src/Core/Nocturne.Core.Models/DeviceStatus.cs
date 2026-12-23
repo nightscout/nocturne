@@ -304,6 +304,21 @@ public class PumpStatus
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>The key Loop sends beside <see cref="Status"/>, not in it.</summary>
+    public const string SuspendedKey = "suspended";
+
+    private static readonly JsonSerializerOptions FlexibleBooleans = new() { Converters = { new FlexibleBooleanJsonConverter() } };
+
+    /// <summary>
+    /// Whether the uploader says the pump is suspended: <see cref="PumpStatusDetails.Suspended"/>, or the
+    /// <c>pump.suspended</c> Loop sends when that is unset. Null when it does not say.
+    /// </summary>
+    public bool? ReportedSuspended() =>
+        Status?.Suspended
+        ?? (ExtensionData is { } sent && sent.TryGetValue(SuspendedKey, out var suspended)
+            ? suspended.Deserialize<bool?>(FlexibleBooleans)
+            : null);
 }
 
 public class PumpBattery

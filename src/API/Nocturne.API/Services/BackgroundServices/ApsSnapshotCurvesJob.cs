@@ -32,7 +32,7 @@ internal sealed class ApsSnapshotCurvesJob(
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var after = run.Cursor is { At: { } at, Id: { } id } ? (at.UtcDateTime, id) : ((DateTime, Guid)?)null;
 
         ApsSnapshotCurvesRewriter.Pass pass;

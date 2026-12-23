@@ -11,7 +11,7 @@
 
   interface Props {
     buckets: DayBucket[];
-    thresholds?: { low: number; high: number };
+    thresholds?: { low: number; high: number } | null;
     selectedDateMs?: number | null;
     onSelectDay?: (bucket: DayBucket) => void;
   }

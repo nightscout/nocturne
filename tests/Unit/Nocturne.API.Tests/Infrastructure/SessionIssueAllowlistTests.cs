@@ -105,6 +105,8 @@ public partial class SessionIssueAllowlistTests
                 + "ServiceCollectionExtensions.AddNotificationAndEventRepositories"] = "registers the store",
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService._repository"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RefreshTokenService"] = RefreshService,
+            [Api + "Services/Auth/RefreshTokenCleanupJob.cs: RefreshTokenCleanupJob.RunAsync"] =
+                "deletes only: rows that expired longer ago than the job's retention (PruneExpiredAsync)",
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService._sessions"] = DemoReset,
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService.DemoTenantService"] = DemoReset,
             [Api + "Hubs/HubCredentialVerifier.cs: HubCredentialVerifier.HasSessionAsync"] =
@@ -127,6 +129,13 @@ public partial class SessionIssueAllowlistTests
     private const string Rotation =
         "rotation: the successor of a live, unexpired row of the same session, for an active subject, written in "
         + "the transaction that revokes the row it replaces; it continues a session and starts none";
+
+    private static readonly string[] RefreshRowCalls =
+    [
+        nameof(IRefreshTokenService.CreateRefreshTokenAsync),
+        nameof(IRefreshTokenService.RotateRefreshTokenAsync),
+        nameof(IFirstPartyTokenRepository.TryRotateAsync),
+    ];
 
     /// <summary>
     /// The members that write a <c>refresh_tokens</c> row: the service and repository calls that store
@@ -165,13 +174,6 @@ public partial class SessionIssueAllowlistTests
                 _ => false,
             }))
             .Concat(SqlInserts(source)));
-
-    private static readonly string[] RefreshRowCalls =
-    [
-        nameof(IRefreshTokenService.CreateRefreshTokenAsync),
-        nameof(IRefreshTokenService.RotateRefreshTokenAsync),
-        nameof(IFirstPartyTokenRepository.TryRotateAsync),
-    ];
 
     private static readonly string[] SetWrites = ["Add", "AddAsync", "AddRange", "AddRangeAsync", "Attach", "Update"];
 
@@ -303,7 +305,8 @@ public partial class SessionIssueAllowlistTests
     public void OnlyTheAllowlistDoesIt(string fence)
     {
         Fences[fence].Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{Fences[fence].Rule}; allowlist a new member in {fence} deliberately, with its reason");
+            $"{Fences[fence].Rule}; send a person's sign-in through SignInCompletion, and allowlist any other member "
+            + $"in {fence} with its reason: the proof it holds, or why it is not a person's sign-in");
     }
 
     [Theory]

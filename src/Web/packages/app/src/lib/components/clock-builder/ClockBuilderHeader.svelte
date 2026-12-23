@@ -83,7 +83,8 @@
     type="text"
     value={clockName}
     oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-      onNameChange(e.currentTarget.value)}
+      onNameChange(e.currentTarget.value)
+    }
     variant="title"
     class="max-w-[200px] text-center @max-xl:order-last @max-xl:max-w-none @max-xl:basis-full"
     placeholder="Clock name"

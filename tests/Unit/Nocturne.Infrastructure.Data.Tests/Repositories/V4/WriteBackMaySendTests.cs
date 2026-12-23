@@ -31,7 +31,7 @@ public class WriteBackMaySendTests : IDisposable
 
     private SensorGlucoseRepository Readings() => new(
         new TestNocturneDbContextFactory(_db.CreateContext()), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
-        NullLogger<SensorGlucoseRepository>.Instance);
+        NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
 
     private DecomposedActivityKeys Activities() => new(new TestNocturneDbContextFactory(_db.CreateContext()), TimeProvider.System);
 

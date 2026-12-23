@@ -56,13 +56,17 @@ public class RoleController : ControllerBase
         [FromServices] ITenantMembershipRepository members, [FromServices] TimeProvider time, CancellationToken ct)
     {
         var tenantId = _tenantAccessor.TenantId;
-        var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
+        var direct = HttpContext.CallerGrantCeiling();
+        var ceiling = direct ?? GrantCeiling.Nothing;
         var roles = HttpContext.HasScope(Scope.RolesManage)
             ? await _roleService.GetRolesAsync(tenantId, ceiling.Scopes, ct)
             : await _roleService.GetAssignableRolesAsync(tenantId, ceiling.Scopes, ct);
 
-        var holders = await _roleService.GetRoleHoldersAsync(tenantId, ceiling.AccessEndsAt, ct);
-        var callerIsOwner = HttpContext.GetSubjectId() is { } subjectId
+        var holders = await _roleService.GetRoleHoldersAsync(
+            tenantId, ceiling.AccessEndsAt, callerLimited: direct is { HistoryClamped: true }, ct);
+        var callerIsMember = HttpContext.IsCallerMember();
+        var callerIsOwner = callerIsMember
+            && HttpContext.GetSubjectId() is { } subjectId
             && await members.FindMemberAsync(tenantId, subjectId, ct) is { IsOwner: true } member
             && !MembershipLiveness.HasEnded(member.AccessEndsAt, time.GetUtcNow().UtcDateTime);
         return Ok(roles
@@ -70,15 +74,18 @@ public class RoleController : ControllerBase
             {
                 OutlastsCaller = holders.HeldPast.Contains(r.Id),
                 InviteOutlastsCaller = holders.InvitedPast.Contains(r.Id),
+                HeldWithFullHistory = holders.HeldWithFullHistory.Contains(r.Id),
+                InvitedWithFullHistory = holders.InvitedWithFullHistory.Contains(r.Id),
                 HeldByTeam = holders.HeldByTeam.Contains(r.Id),
-                OnlyOwnersMayWiden = holders.HeldByTeam.Contains(r.Id) && !callerIsOwner,
+                OnlyOwnersMayChangePermissions = holders.HeldByTeam.Contains(r.Id) && callerIsMember && !callerIsOwner,
+                OnlyOwnersMayAddPermissions = holders.HeldByTeam.Contains(r.Id) && !callerIsMember,
                 TeamRefusedPermissions = holders.HeldByTeam.Contains(r.Id)
-                    ? Scope.AdministrativePermissions.Order(StringComparer.Ordinal).ToList()
+                    ? Scope.AdministrativePermissions
+                        .Union(callerIsMember ? [] : Scope.AtomsAbove(r.Permissions))
+                        .Order(StringComparer.Ordinal)
+                        .ToList()
                     : [],
                 CanGiveToTeam = TeamAccessRules.MayGiveToTeam(r),
-                CoveredPermissions = holders.HeldByTeam.Contains(r.Id) && !callerIsOwner
-                    ? Scope.PermissionAtoms.Where(a => Scope.Satisfies(r.Permissions, a)).Order(StringComparer.Ordinal).ToList()
-                    : null,
             })
             .ToList());
     }
@@ -109,9 +116,11 @@ public class RoleController : ControllerBase
     }
 
     /// <summary>
-    /// Update a role. A role a team's access gives cannot be given a permission that runs the site
-    /// (409, <c>role_held_by_team</c>), and only an owner may add a permission to it
-    /// (409, <c>role_held_by_team_owner_only</c>).
+    /// Update a role. A permission the caller cannot grant can be neither added nor removed; one the role
+    /// already holds may stay. A role a team's access gives cannot be given a permission that runs the site
+    /// (409, <c>role_held_by_team</c>), and only an owner may add a permission to it or remove one
+    /// (409, <c>role_held_by_team_owner_only</c>), but a caller held to no membership may remove one. A caller limited to the last 24 hours cannot change a role
+    /// that a member or a live invite with full history has (403).
     /// </summary>
     /// <inheritdoc cref="ITenantRoleService.UpdateRoleAsync"/>
     [HttpPut("{id:guid}")]
@@ -133,18 +142,36 @@ public class RoleController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        var holders = await _roleService.GetRoleHoldersAsync(_tenantAccessor.TenantId, ceiling.AccessEndsAt, ct);
+        var holders = await _roleService.GetRoleHoldersAsync(
+            _tenantAccessor.TenantId, ceiling.AccessEndsAt, ceiling.HistoryClamped, ct);
         if (RoleHeldPastCallerRefusal(holders, id) is { } heldPast)
             return heldPast;
 
         var grantedScopes = ceiling.Scopes;
-        var violation = Scope.ValidateGrant(request.Permissions, grantedScopes);
+        if (await _roleService.GetRoleByIdAsync(_tenantAccessor.TenantId, id, grantedScopes, ct) is not { } role)
+            return NotFound();
+
+        var violation = Scope.ValidateGrant(request.Permissions.Except(role.Permissions), grantedScopes);
         if (violation != null)
             return GrantProblem(violation);
 
-        var result = await _roleService.UpdateRoleAsync(
-            _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, grantedScopes,
-            HttpContext.GetSubjectId(), ct);
+        if (Scope.HeldAbove(role.Permissions.Except(request.Permissions), grantedScopes).Count > 0)
+            return Problem(
+                detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: StatusCodes.Status403Forbidden);
+
+        SaveRoleResult? result;
+        try
+        {
+            result = await _roleService.UpdateRoleAsync(
+                _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, role.Permissions,
+                grantedScopes, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(
+                lowered, Scope.RolesManage, () => UpdateRole(id, request, publicAccessCache, ct));
+        }
+
         if (result == null)
             return NotFound();
 
@@ -158,7 +185,9 @@ public class RoleController : ControllerBase
     }
 
     /// <summary>
-    /// Delete a role. Refused while a team's access gives it (400, <c>role_held_by_team</c>).
+    /// Delete a role. Refused while a team's access gives it (400, <c>role_held_by_team</c>), and when it
+    /// holds a permission the caller cannot grant, or a member or a live invite with full history has it and
+    /// the caller is limited to the last 24 hours (403).
     /// </summary>
     /// <inheritdoc cref="ITenantRoleService.DeleteRoleAsync"/>
     [HttpDelete("{id:guid}")]
@@ -170,14 +199,30 @@ public class RoleController : ControllerBase
     public async Task<IActionResult> DeleteRole(
         Guid id, [FromServices] PublicAccessCacheService publicAccessCache, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
 
-        var holders = await _roleService.GetRoleHoldersAsync(_tenantAccessor.TenantId, ceiling.AccessEndsAt, ct);
+        var holders = await _roleService.GetRoleHoldersAsync(
+            _tenantAccessor.TenantId, ceiling.AccessEndsAt, ceiling.HistoryClamped, ct);
         if (RoleHeldPastCallerRefusal(holders, id) is { } heldPast)
             return heldPast;
 
-        var result = await _roleService.DeleteRoleAsync(_tenantAccessor.TenantId, id, ct);
+        if (await _roleService.GetRoleByIdAsync(_tenantAccessor.TenantId, id, ceiling.Scopes, ct) is { AboveCaller: true })
+            return Problem(detail: HttpContextExtensions.RoleHoldsMoreDetail, statusCode: StatusCodes.Status403Forbidden);
+
+        DeleteRoleResult result;
+        try
+        {
+            result = await _roleService.DeleteRoleAsync(_tenantAccessor.TenantId, id, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
+        }
+
         if (!result.Success)
             return this.ProblemWithCode(
                 result.ErrorCode!, result.ErrorDescription, StatusCodes.Status400BadRequest, title: result.ErrorCode);
@@ -189,16 +234,18 @@ public class RoleController : ControllerBase
     }
 
     /// <summary>
-    /// The 403 for a change to a role a member or a live invite whose access outlasts the caller's
-    /// holds (the Public member always does), or null when the caller may go on. A role edit
-    /// changes what every holder can do.
+    /// The 403 for a change to a role a member or a live invite has whose access outlasts the caller's (the
+    /// Public member's always does) or reads more history than the caller can give, or null when the
+    /// caller may go on. A role edit changes what every holder can do.
     /// </summary>
     private ObjectResult? RoleHeldPastCallerRefusal(RoleHolders holders, Guid roleId) =>
-        holders.HeldPast.Contains(roleId)
-            ? Problem(detail: HttpContextExtensions.RoleHeldPastCallerDetail, statusCode: StatusCodes.Status403Forbidden)
-            : holders.InvitedPast.Contains(roleId)
-                ? Problem(detail: HttpContextExtensions.RoleInvitedPastCallerDetail, statusCode: StatusCodes.Status403Forbidden)
-                : null;
+        (holders.HeldPast.Contains(roleId) ? HttpContextExtensions.RoleHeldPastCallerDetail
+            : holders.InvitedPast.Contains(roleId) ? HttpContextExtensions.RoleInvitedPastCallerDetail
+            : holders.HeldWithFullHistory.Contains(roleId) ? HttpContextExtensions.RoleHeldWithFullHistoryDetail
+            : holders.InvitedWithFullHistory.Contains(roleId) ? HttpContextExtensions.RoleInvitedWithFullHistoryDetail
+            : null) is { } detail
+            ? Problem(detail: detail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
 
     private ObjectResult SaveProblem(SaveRoleResult result) =>
         this.ProblemWithCode(

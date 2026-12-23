@@ -538,12 +538,20 @@ public class OidcAuthService : IOidcAuthService
             provider.IsNocturneRelay ? idTokenClaims.Idp : null
         );
 
+        if (await _subjectService.FindOidcIdentityIdAsync(subject.Id, idTokenClaims.Sub, provider.IssuerUrl)
+            is not { } identityId)
+        {
+            _logger.LogWarning("OIDC login denied: the identity of subject {SubjectId} was removed", subject.Id);
+            return OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+        }
+
         SignInAdmission admission = currentTenantId is { } admittedTo
             ? admittedByInvite ? new SignInAdmission.Invite(admittedTo) : new SignInAdmission.Member(admittedTo)
             : new SignInAdmission.Account();
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             subject.Id,
             SignInMethod.Oidc,
+            new SignInFactor.OidcIdentity(identityId),
             admission,
             new SecondFactorProof.Primary(trustedDeviceToken),
             new SessionContext(
@@ -567,6 +575,11 @@ public class OidcAuthService : IOidcAuthService
                 await _subjectService.AdoptSignInEmailAsync(
                     subject.Id, idTokenClaims.Email, idTokenClaims.EmailVerified == true);
                 break;
+            case SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved }:
+                // Not NotAMember, which would offer the membership request.
+                var ended = OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+                ended.RefusalAudited = true;
+                return ended;
             case SignInOutcome.Refused:
                 _logger.LogWarning(
                     "OIDC login refused at completion: subject {SubjectId} via provider {ProviderId} "
@@ -1023,11 +1036,14 @@ public class OidcAuthService : IOidcAuthService
         if (subject == null)
             return OidcSetupCallbackResult.Failed("subject_not_found", "Pre-created setup subject not found");
 
+        if (await _subjectService.FindOidcIdentityIdAsync(subjectId, claims.Sub, provider.IssuerUrl) is not { } identityId)
+            return OidcSetupCallbackResult.Failed("callback_failed", "The linked identity was removed");
+
         _logger.LogInformation(
             "Setup OIDC: linked identity for subject {SubjectId} via provider {Provider}",
             subjectId, provider.Name);
 
-        return OidcSetupCallbackResult.Succeeded(subjectId, provider.Id, claims.SessionId, stateData.ReturnUrl);
+        return OidcSetupCallbackResult.Succeeded(subjectId, provider.Id, identityId, claims.SessionId, stateData.ReturnUrl);
     }
 
     /// <summary>
@@ -1068,6 +1084,7 @@ public class OidcAuthService : IOidcAuthService
             return OidcLinkResult.Failed(RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
         }
 
+        var audit = intent == RecoveryIntent ? new OidcLinkAudit(Method: OidcIdentityAuditMethod.Recovery) : null;
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
             authenticatedSubjectId,
             provider.Id,
@@ -1076,7 +1093,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Email,
             claims.EmailVerified == true,
             claims.AccountName,
-            provider.IsNocturneRelay ? claims.Idp : null);
+            provider.IsNocturneRelay ? claims.Idp : null,
+            audit);
 
         return outcome switch
         {
@@ -1086,7 +1104,7 @@ public class OidcAuthService : IOidcAuthService
             OidcLinkOutcome.AlreadyLinkedToOther
                 => await _subjectService.TakeUnclaimedOidcIdentityAsync(
                         authenticatedSubjectId, claims.Sub, provider.IssuerUrl, claims.Email,
-                        claims.EmailVerified == true) is { } takenId
+                        claims.EmailVerified == true, audit) is { } takenId
                     ? OidcLinkResult.Succeeded(takenId, stateData.ReturnUrl, provider.Id, added: true)
                     : OidcLinkResult.Failed(
                         "identity_already_linked",

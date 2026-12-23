@@ -3,6 +3,8 @@ using System.Text.Json.Serialization.Metadata;
 using FluentAssertions;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -30,6 +32,18 @@ public class UpstreamIdentityJsonTests
 
         json.TryGetProperty("_id", out _).Should().BeFalse();
         json.GetProperty("identifier").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void An_entry_is_written_without_the_id_of_its_record()
+    {
+        var entry = EntryProjection.FromSensorGlucose(
+            new SensorGlucose { Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"), Mgdl = 110 });
+
+        var json = JsonSerializer.SerializeToElement(entry, Built());
+
+        json.GetProperty("sgv").GetDouble().Should().Be(110);
+        json.TryGetProperty("recordId", out _).Should().BeFalse();
     }
 
     /// <summary>
@@ -269,6 +283,24 @@ public class UpstreamIdentityJsonTests
             "@coerced" => MongoObjectId.Coerce(legacyId),
             _ => f,
         }));
+    }
+
+    [Fact]
+    public void A_treatment_with_a_record_and_no_legacy_id_is_not_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", RecordId = Guid.Parse(RecordUuid), EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), RecordPrefix, RecordUuid);
+    }
+
+    [Fact]
+    public void A_treatment_with_no_record_and_no_legacy_id_is_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), treatment.Id);
     }
 
     [Fact]

@@ -13,7 +13,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ApiClient } from "#lib/api/index.js";
 import { isTimeZone } from "#lib/utils/date-range.js";
-import { errorStatus } from "#lib/forms/submit-error.js";
+import { isRefusal } from "#lib/forms/submit-error.js";
 
 /**
  * Read `fetch`, treating a refusal as "not named here" and nothing else.
@@ -29,8 +29,7 @@ export async function readable<T>(fetch: () => Promise<T>): Promise<T | null> {
   try {
     return await fetch();
   } catch (err) {
-    const status = errorStatus(err);
-    if (status === 401 || status === 403) return null;
+    if (isRefusal(err)) return null;
     throw err;
   }
 }

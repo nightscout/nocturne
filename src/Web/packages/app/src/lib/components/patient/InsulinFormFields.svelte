@@ -18,7 +18,8 @@
     insulinCategoryDescriptions,
     insulinRoleLabels,
     insulinRoleDescriptions,
-  } from "./labels";
+  } from "./labels.svelte";
+  import UsageDateFields from "./UsageDateFields.svelte";
 
   interface Props {
     /** The fields of the form the controls submit to: updateInsulin nests them under `request`. */
@@ -81,10 +82,10 @@
 
   // Category items with descriptions
   const insulinCategoryItems = $derived(
-    Object.entries(insulinCategoryLabels).map(([value, label]) => ({
+    Object.entries(insulinCategoryLabels()).map(([value, label]) => ({
       value,
       label,
-      description: labelFor(insulinCategoryDescriptions, value) ?? "",
+      description: labelFor(insulinCategoryDescriptions(), value) ?? "",
     }))
   );
 
@@ -145,7 +146,7 @@
         onValueChange={handleCategoryChange}
       >
         <Select.Trigger id="insulin-category">
-          {category ? (labelFor(insulinCategoryLabels, category) ?? category) : "Select category"}
+          {category ? (labelFor(insulinCategoryLabels(), category) ?? category) : "Select category"}
         </Select.Trigger>
         <Select.Content>
           {#each insulinCategoryItems as cat (cat.value)}
@@ -180,7 +181,9 @@
                   <div>{f.name}</div>
                   <div class="text-xs text-muted-foreground">
                     {#if f.defaultDia && f.defaultPeak}
-                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{f.concentration}
+                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{
+                        f.concentration
+                      }
                     {:else if f.defaultDia}
                       DIA {f.defaultDia}h &middot; U-{f.concentration}
                     {:else}
@@ -205,7 +208,7 @@
         id="insulin-name"
         bind:value={name}
         oninput={handleNameInput}
-        placeholder="e.g. Humalog, Lantus, Fiasp"
+        placeholder="For example, Humalog, Lantus"
         readonly={!!formulationId && !isOwnInsulin}
       />
       {#if offered}
@@ -232,15 +235,15 @@
       <Label for="insulin-role">Role</Label>
       <Select.Root type="single" name={fields.role.as("select").name} bind:value={role}>
         <Select.Trigger id="insulin-role">
-          {labelFor(insulinRoleLabels, role) ?? role}
+          {labelFor(insulinRoleLabels(), role) ?? role}
         </Select.Trigger>
         <Select.Content>
-          {#each Object.entries(insulinRoleLabels) as [value, label] (value)}
+          {#each Object.entries(insulinRoleLabels()) as [value, label] (value)}
             <Select.Item {value} {label}>
               <div>
                 <div>{label}</div>
                 <div class="text-xs text-muted-foreground">
-                  {labelFor(insulinRoleDescriptions, value) ?? ""}
+                  {labelFor(insulinRoleDescriptions(), value) ?? ""}
                 </div>
               </div>
             </Select.Item>
@@ -303,27 +306,13 @@
   </div>
 
   {#if showExtendedFields}
-    <!-- Start/End Dates -->
-    <div class="grid gap-4 @sm:grid-cols-2">
-      <div class="space-y-2">
-        <Label for="insulin-start">Start date</Label>
-        <Input
-          name={fields.startDate.as("date").name}
-          id="insulin-start"
-          type="date"
-          bind:value={startDate}
-        />
-      </div>
-      <div class="space-y-2">
-        <Label for="insulin-end">End date</Label>
-        <Input
-          name={fields.endDate.as("date").name}
-          id="insulin-end"
-          type="date"
-          bind:value={endDate}
-        />
-      </div>
-    </div>
+    <UsageDateFields
+      idPrefix="insulin"
+      startName={fields.startDate.as("date").name}
+      endName={fields.endDate.as("date").name}
+      bind:startDate
+      bind:endDate
+    />
 
     <!-- Checkboxes -->
     <div class="flex items-center gap-4">

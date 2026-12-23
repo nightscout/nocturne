@@ -14,22 +14,47 @@ public sealed class PumpSuspensions
 
     private readonly (Guid Id, long Start, long? End)[] _spans;
 
-    private PumpSuspensions((Guid Id, long Start, long? End)[] spans) => _spans = spans;
+    /// <summary>The spans as the pump reported them, before <see cref="ResumedBy"/>.</summary>
+    private readonly (Guid Id, long Start, long? End)[] _recorded;
+
+    private PumpSuspensions((Guid Id, long Start, long? End)[] spans, (Guid Id, long Start, long? End)[] recorded)
+    {
+        _spans = spans;
+        _recorded = recorded;
+        RecordedChanges = [.. ChangesOf(recorded)];
+    }
 
     /// <summary>
     /// No suspension. A reader that asks what temp basal records the pump reported, not what it
     /// delivered, passes this: a suspension reported only as pump state is not a temp basal record.
     /// </summary>
-    public static PumpSuspensions None { get; } = new([]);
+    public static PumpSuspensions None { get; } = new([], []);
 
     /// <summary>The suspensions among <paramref name="spans"/>; spans of any other category or line are ignored.</summary>
-    public static PumpSuspensions Of(IEnumerable<StateSpan> spans) =>
-        new([
+    public static PumpSuspensions Of(IEnumerable<StateSpan> spans)
+    {
+        (Guid Id, long Start, long? End)[] held =
+        [
             .. spans
                 .Where(IsSuspension)
                 .Select(s => (IdOf(s), s.StartMills, s.EndMills))
                 .OrderBy(s => s.StartMills),
-        ]);
+        ];
+        return new(held, held);
+    }
+
+    /// <summary>
+    /// Each start and each end the pump reported, in no order. An end <see cref="ResumedBy"/> inferred is not one:
+    /// no pump record was made then.
+    /// </summary>
+    public IReadOnlyList<long> RecordedChanges { get; }
+
+    /// <summary>
+    /// The first of <see cref="RecordedChanges"/> after <paramref name="mills"/>, or <see cref="long.MaxValue"/>.
+    /// A suspension that ends at its own start was found to be none, so it changes nothing.
+    /// </summary>
+    public long NextRecordedChange(long mills) =>
+        ChangesOf(_recorded.Where(s => s.End != s.Start)).Where(at => at > mills).DefaultIfEmpty(long.MaxValue).Min();
 
     /// <summary>
     /// For each suspension still open, the time in which a delivery ends it (<see cref="ResumedBy"/>):
@@ -58,9 +83,9 @@ public sealed class PumpSuspensions
                 .Concat(boluses.Select(b => b.Mills))
                 .Order(),
         ];
-        return new([
-            .. _spans.Select(s => (s.Id, s.Start, s.End ?? Math.Min(FirstAfter(deliveries, s.Start), StopOf(s.Start, null)))),
-        ]);
+        return new(
+            [.. _spans.Select(s => (s.Id, s.Start, s.End ?? Math.Min(FirstAfter(deliveries, s.Start), StopOf(s.Start, null))))],
+            _recorded);
     }
 
     /// <summary>
@@ -118,6 +143,9 @@ public sealed class PumpSuspensions
         found = default;
         return false;
     }
+
+    private static IEnumerable<long> ChangesOf(IEnumerable<(Guid Id, long Start, long? End)> spans) =>
+        spans.SelectMany(s => s.End is { } end ? new[] { s.Start, end } : [s.Start]);
 
     private static long StopOf(long start, long? end) => end ?? start + MaxOpenMills;
 

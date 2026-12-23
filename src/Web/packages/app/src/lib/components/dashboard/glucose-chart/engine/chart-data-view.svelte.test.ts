@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import type { DashboardChartData } from "@nocturne/api-client";
+import {
+  BasalDeliveryOrigin,
+  StateSpanCategory,
+  type DashboardChartData,
+} from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
-import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
+import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
   createChartDataView,
   createStaticChartView,
@@ -19,7 +23,11 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(dto: Partial<DashboardChartData>, onSettled?: () => void): ChartDataView {
+function engineFor(
+  dto: Partial<DashboardChartData>,
+  onSettled?: () => void,
+  now?: number
+): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
@@ -33,6 +41,7 @@ function engineFor(dto: Partial<DashboardChartData>, onSettled?: () => void): Ch
         }),
         range: { from: new Date(FROM), to: new Date(TO) },
         onSettled,
+        now,
       });
     })
   );
@@ -169,7 +178,7 @@ describe("createStaticChartView", () => {
     expect(finders.findBasalValue([], date(30))).toBeUndefined();
     expect(finders.findSeriesValue(engine.glucoseData, date(4))?.sgv).toBe(105);
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
-    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
+    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
   });
 
@@ -243,8 +252,49 @@ describe("createStaticChartView", () => {
     expect(engine.hasScheduledBasal).toBe(false);
   });
 
+  it("marks each stretch with no known rate as a gap, up to the next point or the window's end", () => {
+    const engine = engineFor({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(20), origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(30), rate: 2 },
+        { timestamp: at(40), origin: BasalDeliveryOrigin.Unknown },
+      ],
+    });
+
+    expect(engine.basalGaps).toEqual([
+      { start: date(20), end: date(30) },
+      { start: date(40), end: new Date(TO) },
+    ]);
+    expect(engine.finders.findBasalValue(engine.basalData, date(25))?.rate).toBeUndefined();
+  });
+
+  it("draws a gap that fills the window only for a person with a pump", () => {
+    const basalSeries = [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }];
+
+    const without = engineFor({ basalSeries });
+    expect([without.basalData, without.basalGaps, without.maxBasalRate]).toEqual([[], [], 0]);
+
+    const formerly = engineFor({ basalSeries, lastPumpSyncMills: at(-5 * 24 * 60) });
+    expect(formerly.basalGaps).toEqual([]);
+
+    const pump = engineFor({ basalSeries, lastPumpSyncMills: at(-60) });
+    expect(pump.basalGaps).toEqual([{ start: date(0), end: new Date(TO) }]);
+    expect(pump.maxBasalRate).toBe(1);
+  });
+
+  it("gives a gap after a suspension a track to be drawn on", () => {
+    const engine = engineFor({
+      basalSeries: [{ timestamp: at(0), rate: 0 }, { timestamp: at(9) }],
+    });
+
+    expect(engine.basalGaps).toHaveLength(1);
+    expect(engine.maxBasalRate).toBe(1);
+  });
+
   it("marks basal stale from the last pump sync to the end of the window", () => {
-    const lastSync = TO - STALE_THRESHOLD_MS - 10 * MINUTE;
+    const lastSync = TO - PUMP_SYNC_STALE_MS - 10 * MINUTE;
     const engine = engineFor({ lastPumpSyncMills: lastSync });
 
     expect(engine.staleBasalData?.start.getTime()).toBe(lastSync);
@@ -273,7 +323,78 @@ describe("createStaticChartView", () => {
 
     expect(engine.currentPumpMode).toBe("Manual");
     expect(engine.uniquePumpModes).toEqual(["Manual", "Suspended"]);
-    expect(engineFor({}).currentPumpMode).toBe("Automatic");
+  });
+
+  it("has no pump mode when there is no mode data", () => {
+    expect(engineFor({}).currentPumpMode).toBeUndefined();
+    expect(engineFor({ lastPumpSyncMills: at(0) }).pumpModeLastKnownMills).toBeNull();
+  });
+
+  const OPEN_MODE = [{ startMills: at(-600), state: "Automatic" }];
+
+  it.each([
+    ["ten minutes after the last sync", { lastPumpSyncMills: TO - PUMP_SYNC_STALE_MS }, null],
+    [
+      "longer after the last sync",
+      { lastPumpSyncMills: TO - PUMP_SYNC_STALE_MS - MINUTE },
+      TO - PUMP_SYNC_STALE_MS - MINUTE,
+    ],
+    ["with a last sync before the window", { lastPumpSyncMills: at(-300) }, at(-300)],
+    ["with no known sync", {}, at(-600)],
+    [
+      "when the mode is newer than the last sync",
+      {
+        lastPumpSyncMills: at(-600),
+        pumpModeSpans: [{ startMills: TO - MINUTE, state: "Manual" }],
+      },
+      null,
+    ],
+    [
+      "from its end when it has ended, though the pump syncs",
+      {
+        lastPumpSyncMills: TO - MINUTE,
+        pumpModeSpans: [{ startMills: at(60), endMills: at(70), state: "Suspended" }],
+      },
+      at(70),
+    ],
+    [
+      "from its end when it has just ended, with no known sync",
+      { pumpModeSpans: [{ startMills: at(-600), endMills: TO - 5 * MINUTE, state: "Automatic" }] },
+      TO - 5 * MINUTE,
+    ],
+  ])("dates an old pump mode %s", (_, dto, expected) => {
+    const engine = engineFor({ pumpModeSpans: OPEN_MODE, ...dto });
+    expect(engine.pumpModeLastKnownMills).toBe(expected);
+  });
+
+  it("reads the newest of two open pump modes, in whichever order they come", () => {
+    const spans = [
+      { startMills: at(-600), state: "Automatic" },
+      { startMills: TO - 10 * MINUTE, state: "Suspended" },
+    ];
+    expect(engineFor({ pumpModeSpans: spans }).currentPumpMode).toBe("Suspended");
+    expect(engineFor({ pumpModeSpans: spans.toReversed() }).currentPumpMode).toBe("Suspended");
+  });
+
+  it("gives a past window's mode no age", () => {
+    const dto = { pumpModeSpans: OPEN_MODE, lastPumpSyncMills: at(0) };
+    expect(engineFor(dto).pumpModeLastKnownMills).not.toBeNull();
+    expect(engineFor(dto, undefined, TO + 24 * 60 * MINUTE).pumpModeLastKnownMills).toBeNull();
+  });
+
+  it("does not read the loop as off once its suspension ended", () => {
+    const ended = {
+      startMills: at(120),
+      endMills: at(180),
+      state: "Off",
+      category: StateSpanCategory.LoopSuspension,
+    };
+    expect(engineFor({ pumpModeSpans: [ended] }).currentPumpMode).toBeUndefined();
+    expect(
+      engineFor({
+        pumpModeSpans: [ended, { startMills: at(0), endMills: at(60), state: "Manual" }],
+      }).currentPumpMode
+    ).toBe("Manual");
   });
 
   it("keeps tracker markers inside the window, in time order", () => {

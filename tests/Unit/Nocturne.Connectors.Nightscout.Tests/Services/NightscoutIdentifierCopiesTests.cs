@@ -413,6 +413,48 @@ public class NightscoutIdentifierCopiesTests
         harness.RecentPages.Should().Equal(3);
     }
 
+    /// <summary>
+    /// A device status the crawl holds back, because it lies within the overlap above the crawl's start, is stored in
+    /// the same sync when the crawl throws, in one recent page.
+    /// </summary>
+    [Fact]
+    public async Task What_a_device_status_crawl_that_throws_held_back_is_stored_in_the_same_sync()
+    {
+        var harness = new Harness
+        {
+            Documents = [.. Enumerable.Range(1, 3).Select(m => Document(SyncDataType.DeviceStatus, Upload(m), null, From.AddMinutes(m), 0))],
+            SyncFrom = From,
+            ReadsFailBelow = Now.AddDays(-29),
+        };
+        harness.State.Resume["DeviceStatus.Through"] = From + TimeSpan.FromMinutes(5);
+        harness.State.Resume["DeviceStatus"] = Now.AddDays(-30);
+
+        (await harness.PublishedBySyncAsync(SyncDataType.DeviceStatus, succeeds: false))
+            .Should().BeEquivalentTo([Upload(1), Upload(2), Upload(3)]);
+        harness.RecentPages.Should().Equal(3);
+    }
+
+    /// <summary>
+    /// When the store refuses what the crawl held back after the crawl threw, the sync still reports the crawl's own failure.
+    /// </summary>
+    [Fact]
+    public async Task A_publish_of_what_a_crawl_held_back_that_throws_does_not_replace_the_crawls_failure()
+    {
+        var harness = new Harness
+        {
+            Documents = [V3(SyncDataType.Boluses, 1, Now.AddHours(-1))],
+            Resumed = true,
+            SyncFrom = Now.AddHours(-4),
+            ReadsFailBelow = Now.AddDays(-29),
+            RecentThrows = true,
+        };
+        harness.State.Resume["Treatments"] = Now.AddDays(-30);
+
+        await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false);
+
+        harness.Result!.Errors.Should().ContainSingle().Which.Should().Contain("502").And.NotContain("store is down");
+    }
+
     /// <summary>A sync the caller cancels while its crawl runs publishes nothing the crawl held back.</summary>
     [Fact]
     public async Task A_sync_the_caller_cancels_publishes_nothing_the_crawl_held_back()
@@ -530,9 +572,9 @@ public class NightscoutIdentifierCopiesTests
         harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(5);
     }
 
-    /// <summary>A recent page the store refuses ends the recent publish, as a refused page ends the crawl.</summary>
+    /// <summary>A recent page of which the store takes no record ends the recent publish, as a refused page ends the crawl.</summary>
     [Fact]
-    public async Task A_refused_recent_page_ends_the_recent_publish()
+    public async Task A_recent_page_the_store_takes_nothing_of_ends_the_recent_publish()
     {
         var harness = new Harness
         {
@@ -544,7 +586,102 @@ public class NightscoutIdentifierCopiesTests
 
         await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false);
 
-        harness.RecentPages.Should().Equal(2);
+        harness.RecentPages.Should().Equal(2, 1, 1);
+    }
+
+    /// <summary>
+    /// A record the store refuses on every publish takes none of the others in its page with it, and the sync still
+    /// reports the refusal.
+    /// </summary>
+    [Fact]
+    public async Task A_record_the_store_always_refuses_is_the_only_one_of_its_recent_page_left_out()
+    {
+        var harness = new Harness
+        {
+            Documents = [.. Enumerable.Range(1, 5).Select(m => V3(SyncDataType.Boluses, m, Now.AddMinutes(-m)))],
+            MaxCount = 2,
+            Resumed = true,
+            RefusedRecentId = Upload(2),
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false))
+            .Should().BeEquivalentTo([Upload(1), Upload(3), Upload(4), Upload(5)]);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(4);
+    }
+
+    /// <summary>
+    /// A gap inside the recent window reads the gap's own range, since the sync's catch-up already downloaded the window.
+    /// </summary>
+    [Fact]
+    public async Task A_gap_inside_the_recent_window_does_not_read_the_window_again()
+    {
+        var harness = new Harness
+        {
+            Documents = [Document(SyncDataType.Glucose, Key, null, Now.AddMinutes(-2), 120), Document(SyncDataType.Glucose, Moved, null, From.AddHours(-1), 120)],
+            Resumed = true,
+        };
+        harness.State.Resume["Glucose.GapFrom"] = From.AddHours(-2);
+        harness.State.Resume["Glucose.GapTo"] = From.AddMinutes(-30);
+
+        await harness.PublishedBySyncAsync(SyncDataType.Glucose);
+
+        harness.RangeReads.Count(bound => bound == harness.LowestRead).Should().Be(1);
+        harness.State.Resume.Should().NotContainKey("Glucose.GapFrom").And.NotContainKey("Glucose.GapTo");
+    }
+
+    /// <summary>
+    /// A read that starts below the window's start reads from where it starts. A document below the window is published.
+    /// </summary>
+    [Fact]
+    public async Task A_full_reconcile_from_below_its_window_reads_from_where_the_crawl_starts()
+    {
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Glucose, Key, null, Now.AddMinutes(-2), 120),
+                Document(SyncDataType.Glucose, Moved, null, Now.AddHours(-90), 120),
+            ],
+            FullFirst = true,
+            SyncFrom = Now.AddHours(-100),
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Glucose)).Should().BeEquivalentTo([Key, Moved]);
+    }
+
+    /// <summary>
+    /// The records of the refused one's page that the store already holds are not a store that took nothing:
+    /// the chunks after it are still published, and the outcome is a failure.
+    /// </summary>
+    [Fact]
+    public async Task A_refused_record_among_stored_ones_does_not_end_the_publish_of_later_pages()
+    {
+        var harness = new Harness
+        {
+            Documents = [.. Enumerable.Range(1, 4).Select(m => V3(SyncDataType.Boluses, m, Now.AddMinutes(-m)))],
+            MaxCount = 3,
+            Resumed = true,
+            RefusedRecentId = Upload(1),
+            StoredIds = [Upload(2), Upload(3)],
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false)).Should().Equal(Upload(4));
+    }
+
+    /// <summary>A page the store refuses once and then takes record by record is a success.</summary>
+    [Fact]
+    public async Task A_page_stored_record_by_record_after_one_refusal_is_not_a_failure()
+    {
+        var harness = new Harness
+        {
+            Documents = [.. Enumerable.Range(1, 3).Select(m => V3(SyncDataType.Boluses, m, Now.AddMinutes(-m)))],
+            Resumed = true,
+            RefusesBatches = true,
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().BeEquivalentTo([Upload(1), Upload(2), Upload(3)]);
+        harness.RecentPages.Should().Equal(3, 1, 1, 1);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(3);
     }
 
     /// <summary>
@@ -656,6 +793,7 @@ public class NightscoutIdentifierCopiesTests
         {
             SyncDataType.Glucose => $$"""{"_id":"{{id}}",{{named}}"type":"sgv","sgv":{{value}},"date":{{ms}},"mills":{{ms}}}""",
             SyncDataType.Boluses => $$"""{"_id":"{{id}}",{{named}}"eventType":"Correction Bolus","insulin":{{value}},"created_at":"{{Iso(at)}}"}""",
+            SyncDataType.DeviceStatus => $$"""{"_id":"{{id}}",{{named}}"device":"openaps://phone","created_at":"{{Iso(at)}}"}""",
             _ => $$"""{"_id":"{{id}}",{{named}}"type":"exercise","duration":{{value}},"created_at":"{{Iso(at)}}"}""",
         };
     }
@@ -694,6 +832,21 @@ public class NightscoutIdentifierCopiesTests
 
         /// <summary>Whether the store refuses every recent publish.</summary>
         public bool RecentRefused { get; set; }
+
+        /// <summary>When set, the store refuses every recent publish of a batch holding this id, and takes any other.</summary>
+        public string? RefusedRecentId { get; init; }
+
+        /// <summary>The ids the store already holds: a recent publish writes none of them and answers 0 for a batch of them.</summary>
+        public HashSet<string?> StoredIds { get; init; } = [];
+
+        /// <summary>Whether the store refuses a recent publish of more than one record and takes a single one.</summary>
+        public bool RefusesBatches { get; init; }
+
+        /// <summary>Whether every recent publish throws, as a store that fails does.</summary>
+        public bool RecentThrows { get; init; }
+
+        /// <summary>How many range reads of the last sync asked from at or below each lower bound.</summary>
+        public List<DateTimeOffset> RangeReads { get; } = [];
 
         /// <summary>Whether the store refuses every page the crawl publishes.</summary>
         public bool CrawlRefused { get; init; }
@@ -760,6 +913,7 @@ public class NightscoutIdentifierCopiesTests
             Published.Clear();
             RecentPages.Clear();
             LowestRead = null;
+            RangeReads.Clear();
             StoredReadFrom = null;
             Result = await NewService().SyncDataAsync(
                 new SyncRequest { From = SyncFrom, DataTypes = [type] },
@@ -787,6 +941,8 @@ public class NightscoutIdentifierCopiesTests
             {
                 var bound = Bound(key, value);
                 LowestRead = LowestRead is { } lowest && lowest <= bound ? lowest : bound;
+                if (!byKey && count > 0)
+                    RangeReads.Add(bound);
             }
             if (ReadsFailBelow is { } failsBelow && query.Any(p =>
                     (p.Key.EndsWith("[$lte]", StringComparison.Ordinal) || p.Key.EndsWith("[$lt]", StringComparison.Ordinal))
@@ -862,10 +1018,13 @@ public class NightscoutIdentifierCopiesTests
         {
             var page = batch.ToList();
             RecentPages.Add(page.Count);
-            if (RecentRefused)
+            if (RecentThrows)
+                throw new InvalidOperationException("store is down");
+            if (RecentRefused || (RefusesBatches && page.Count > 1) || (RefusedRecentId is { } refused && page.Any(d => d.Id == refused)))
                 return null;
-            Published.AddRange(page.Select(d => d.Id));
-            return page.Count;
+            var written = page.Where(d => !StoredIds.Contains(d.Id)).Select(d => d.Id).ToList();
+            Published.AddRange(written);
+            return written.Count;
         }
 
         private NightscoutConnectorService NewService()
@@ -919,7 +1078,14 @@ public class NightscoutIdentifierCopiesTests
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
-            publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
+            var device = new Mock<IDevicePublisher>();
+            device
+                .Setup(p => p.PublishDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => Record(batch));
+            device
+                .Setup(p => p.PublishRecentDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => RecordRecent(batch));
+            publisher.Setup(p => p.Device).Returns(device.Object);
             publisher.Setup(p => p.Metadata).Returns(metadata.Object);
             publisher.Setup(p => p.State).Returns(_state);
 

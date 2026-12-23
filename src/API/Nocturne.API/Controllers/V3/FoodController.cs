@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -91,7 +92,7 @@ public class FoodController : BaseV3Controller<Food>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -234,9 +235,9 @@ public class FoodController : BaseV3Controller<Food>
             "gte" => CompareValues(fieldValue, filter.Value) >= 0,
             "lt" => CompareValues(fieldValue, filter.Value) < 0,
             "lte" => CompareValues(fieldValue, filter.Value) <= 0,
-            "in" => filter.Value is string s && s.Split(',').Contains(fieldValue.ToString()),
-            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(fieldValue.ToString()),
-            "re" => regex?.IsMatch(fieldValue.ToString() ?? "") == true,
+            "in" => filter.Value is string s && s.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "re" => regex?.IsMatch(KeptField.LenientString(fieldValue) ?? "") == true,
             _ => true,
         };
     }
@@ -282,16 +283,11 @@ public class FoodController : BaseV3Controller<Food>
     private int CompareValues(object a, object b)
     {
         // Try numeric comparison
-        if (
-            double.TryParse(a.ToString(), out var numA)
-            && double.TryParse(b.ToString(), out var numB)
-        )
-        {
+        if (SourceNumber.Of(a) is { } numA && SourceNumber.Of(b) is { } numB)
             return numA.CompareTo(numB);
-        }
 
         // String comparison (case-insensitive)
-        return string.Compare(a.ToString(), b.ToString(), StringComparison.OrdinalIgnoreCase);
+        return string.Compare(KeptField.LenientString(a), KeptField.LenientString(b), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -303,6 +299,7 @@ public class FoodController : BaseV3Controller<Food>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(500)]
@@ -324,7 +321,10 @@ public class FoodController : BaseV3Controller<Food>
         if (food == null)
             return await FoodMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        if (DocumentNotModified(food.SrvModified) is { } notModified)
+            return notModified;
+
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)
             .FirstOrDefault();
 
@@ -341,6 +341,7 @@ public class FoodController : BaseV3Controller<Food>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created records for an array.</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food")]
@@ -433,10 +434,12 @@ public class FoodController : BaseV3Controller<Food>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]

@@ -75,8 +75,7 @@ public partial class TandemConnectorService
             if (string.IsNullOrEmpty(pumperId))
             {
                 _logger.LogError("[{Source}] Tandem Source authentication failed", ConnectorSource);
-                result.Success = false;
-                result.Errors.Add("Authentication failed");
+                RecordFetchFailure(result, "Authentication failed", ConnectorSyncReason.SignInUnavailable);
                 return result;
             }
 
@@ -157,20 +156,6 @@ public partial class TandemConnectorService
 
         return time;
     }
-
-    /// <summary>Keeps the zone the run reads the pump's clock in where the connection list finds it.</summary>
-    private Task RememberTimeZoneAsync(ConnectorTimeZone zone, CancellationToken cancellationToken) =>
-        WriteStateBestEffortAsync(
-            "record the time zone in use",
-            async () =>
-            {
-                if (await VendorStateAsync<ConnectorTimeZone>(ConnectorTimeZone.VendorStateKey, cancellationToken) is { } known
-                    && known.Id == zone.Id && known.Source == zone.Source)
-                    return;
-
-                await SetVendorStateAsync(ConnectorTimeZone.VendorStateKey, zone, cancellationToken);
-            },
-            cancellationToken);
 
     private async Task SyncProfilesAsync(
         TandemBffPump device, HashSet<SyncDataType> activeTypes, SyncResult result,
@@ -586,7 +571,8 @@ public partial class TandemConnectorService
     /// published and makes the window one the read gives up (<see cref="TandemFailedSyncs.GivesUpAt"/>) goes on
     /// past it: its position moves on, and the next sync starts on the day after it
     /// (<see cref="TandemPosition.NotBefore"/>), or at <paramref name="end"/> when the window reached it, since
-    /// what the pump logs after the run is still to be read.
+    /// what the pump logs after the run is still to be read. A run that is not open-ended never moves a position
+    /// held before an unanswered window, which is left to the open-ended read.
     /// </summary>
     private async Task RememberReadAsync(
         TandemBffPump device, TandemPosition? position, FetchedEvents fetched, IEnumerable<TandemPumpEvent> events,
@@ -613,7 +599,9 @@ public partial class TandemConnectorService
         var reached = TandemPosition.Of(events.Where(read.InOrder), clock, running);
         var next = openEnded && read.Gap is { } hold && position is null
             ? TandemPosition.HeldAt(published ? reached : null, hold.From, running)
-            : published && reached is not null && reached.IsAfter(position) ? reached : position;
+            : published && reached is not null && reached.IsAfter(position) && (openEnded || position?.Unanswered is null)
+                ? reached
+                : position;
         next = next is null ? null : next with { Unanswered = failed, NotBefore = notBefore ?? next.NotBefore };
         if (next is null || next.Equals(position))
             return;
@@ -693,6 +681,15 @@ public partial class TandemConnectorService
 
         if (records.Boluses is { } decomposed)
         {
+            var withoutAmount = Inside(decomposed.WithoutAmount, at => at).Count;
+            if (withoutAmount > 0 && activeTypes.Contains(SyncDataType.Boluses))
+            {
+                result.DosesUnreadable += withoutAmount;
+                _logger.LogWarning(
+                    "[{Source}] Left out {Count} boluses with no delivered amount in the pump log",
+                    ConnectorSource, withoutAmount);
+            }
+
             await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
                 (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes,

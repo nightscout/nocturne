@@ -1,18 +1,31 @@
 /**
  * Where a chart panel's tracks, axes and marks go: the pixel bands of its tracks, each side's value
- * scale, and every mark's geometry in plot pixels. The live chart and the static image draw from the
- * same geometry, so the picture is the same in both.
+ * scale, and every mark's geometry in plot pixels. The live chart and the static image draw from
+ * the same geometry, so the picture is the same in both.
  */
 import { area, curveMonotoneX, curveStepAfter, line } from "d3";
 import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
+import { loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
-import { boundFields, rowSentence, type ReportField, type ReportLayer, type ReportPanel, type ReportRow, type ReportTrack, type ReportXKind } from "../types.js";
+import {
+  boundFields,
+  rowSentence,
+  type ReportField,
+  type ReportLayer,
+  type ReportPanel,
+  type ReportRow,
+  type ReportTrack,
+  type ReportXKind,
+} from "../types.js";
 
-/** Minutes from an event or of the day lie on a time axis from this origin, so one time scale serves every axis. */
+/**
+ * Minutes from an event or of the day lie on a time axis from this origin, so one time scale serves
+ * every axis.
+ */
 export const MINUTE_ORIGIN = Date.UTC(2000, 0, 1);
 
 const DAY = 86_400_000;
@@ -46,15 +59,24 @@ export function num(row: ReportRow | undefined, name: string | null | undefined)
 
 /** The x field a layer's rows lie along: its x, or a span's or a step's start. */
 export function xFieldOf(layer: Pick<ReportLayer, "mark" | "bindings">): string {
-  return (layer.mark === "spans" || layer.mark === "steps" ? layer.bindings.start : layer.bindings.x) ?? "";
+  return (
+    (layer.mark === "spans" || layer.mark === "steps" ? layer.bindings.start : layer.bindings.x) ??
+    ""
+  );
 }
 
 /** The axis a track's layers are drawn along: its own, else the panel's. */
-function trackXKind(track: Pick<ReportTrack, "xKind">, panel: Pick<ReportPanel, "xKind">): ReportXKind {
+function trackXKind(
+  track: Pick<ReportTrack, "xKind">,
+  panel: Pick<ReportPanel, "xKind">
+): ReportXKind {
   return track.xKind ?? panel.xKind ?? "time";
 }
 
-/** A run of consecutive tracks along one axis, drawn over its own horizontal scale with its own bottom axis. */
+/**
+ * A run of consecutive tracks along one axis, drawn over its own horizontal scale with its own
+ * bottom axis.
+ */
 export interface AxisGroup {
   kind: ReportXKind;
   /** The index of the group's first track in the panel. */
@@ -63,16 +85,19 @@ export interface AxisGroup {
   panel: ReportPanel;
 }
 
-/** Whether tracks along `a` and `b` share one horizontal axis: one kind, or time and days, which is drawn as time. */
+/**
+ * Whether tracks along `a` and `b` share one horizontal axis: one kind, or time and days, which is
+ * drawn as time.
+ */
 function sharesAxis(a: ReportXKind, b: ReportXKind): boolean {
   const calendar = (k: ReportXKind) => k === "time" || k === "day";
   return a === b || (calendar(a) && calendar(b));
 }
 
 /**
- * The panel's tracks in runs along one axis, top to bottom; one group for a panel whose tracks share an
- * axis. A track along days beside tracks along time joins them on the time axis, as a layer along days
- * does on a track along time.
+ * The panel's tracks in runs along one axis, top to bottom; one group for a panel whose tracks
+ * share an axis. A track along days beside tracks along time joins them on the time axis, as a
+ * layer along days does on a track along time.
  */
 export function axisGroups(panel: ReportPanel): AxisGroup[] {
   const groups: AxisGroup[] = [];
@@ -87,7 +112,10 @@ export function axisGroups(panel: ReportPanel): AxisGroup[] {
   return groups;
 }
 
-/** The point the reader is at: a run of tracks (an axis group), its slot there and that slot's pixel. */
+/**
+ * The point the reader is at: a run of tracks (an axis group), its slot there and that slot's
+ * pixel.
+ */
 export interface PlotFocus {
   group: number;
   raw: number;
@@ -95,15 +123,27 @@ export interface PlotFocus {
 }
 
 /** The pixels from the top of a group's first track to the bottom of its last. */
-export function groupSpan(groups: readonly AxisGroup[], bands: readonly TrackBand[], g: number): { top: number; bottom: number } {
+export function groupSpan(
+  groups: readonly AxisGroup[],
+  bands: readonly TrackBand[],
+  g: number
+): { top: number; bottom: number } {
   const first = groups[g].first;
   const last = g + 1 < groups.length ? groups[g + 1].first - 1 : bands.length - 1;
   return { top: bands[first]?.top ?? 0, bottom: bands[last]?.bottom ?? 0 };
 }
 
-/** The group a point `y` pixels down the plot is over: the first whose tracks, or the axis under them, reach it. */
-export function groupAt(groups: readonly AxisGroup[], bands: readonly TrackBand[], y: number): number {
-  for (let g = 0; g < groups.length - 1; g++) if (y <= groupSpan(groups, bands, g).bottom + AXIS_ROOM) return g;
+/**
+ * The group a point `y` pixels down the plot is over: the first whose tracks, or the axis under
+ * them, reach it.
+ */
+export function groupAt(
+  groups: readonly AxisGroup[],
+  bands: readonly TrackBand[],
+  y: number
+): number {
+  for (let g = 0; g < groups.length - 1; g++)
+    if (y <= groupSpan(groups, bands, g).bottom + AXIS_ROOM) return g;
   return Math.max(0, groups.length - 1);
 }
 
@@ -127,10 +167,25 @@ export function rawAcross(groups: readonly AxisGroup[], raw: number): number[] {
   });
 }
 
-/** The order marks are painted in on a track: fills under strokes, so a later bar or area never hides a line or a point. */
-const PAINT_ORDER: Record<ReportLayer["mark"], number> = { spans: 0, area: 1, band: 1, bars: 2, line: 3, steps: 3, points: 4, markers: 5 };
+/**
+ * The order marks are painted in on a track: fills under strokes, so a later bar or area never
+ * hides a line or a point.
+ */
+const PAINT_ORDER: Record<ReportLayer["mark"], number> = {
+  spans: 0,
+  area: 1,
+  band: 1,
+  bars: 2,
+  line: 3,
+  steps: 3,
+  points: 4,
+  markers: 5,
+};
 
-/** A track's drawn layers in paint order: fills first, then lines, points and markers; the spec's order within each. */
+/**
+ * A track's drawn layers in paint order: fills first, then lines, points and markers; the spec's
+ * order within each.
+ */
 export function paintOrder(track: ReportTrack): ReportLayer[] {
   return drawnLayers(track)
     .map((layer, i) => ({ layer, i }))
@@ -143,12 +198,22 @@ export function drawnLayers(track: ReportTrack): ReportLayer[] {
   return track.layers.filter((l) => l.status === "ok");
 }
 
-/** The chart's horizontal extent: the window over time, the day over a time of day, else the rows' extent. */
+/**
+ * The chart's horizontal extent: the window over time, the day over a time of day, else the rows'
+ * extent.
+ */
 export function xExtent(panel: Pick<ReportPanel, "tracks" | "window" | "xKind">): [number, number] {
   const kind = panel.xKind ?? "time";
   if (kind === "time") {
-    const days = panel.tracks.flatMap((track) => drawnLayers(track).filter((layer) => layer.xKind === "day")
-      .flatMap((layer) => layer.rows.map((row) => num(row, xFieldOf(layer))).filter((value): value is number => value !== null)));
+    const days = panel.tracks.flatMap((track) =>
+      drawnLayers(track)
+        .filter((layer) => layer.xKind === "day")
+        .flatMap((layer) =>
+          layer.rows
+            .map((row) => num(row, xFieldOf(layer)))
+            .filter((value): value is number => value !== null)
+        )
+    );
     return [Math.min(panel.window.from, ...days), panel.window.to];
   }
   if (kind === "time_of_day") return [0, 1440];
@@ -178,31 +243,39 @@ export function xExtent(panel: Pick<ReportPanel, "tracks" | "window" | "xKind">)
 }
 
 /**
- * Time after the panel's own range that a host shows on a time axis: nothing is measured there, so the axis runs on
- * to `until`, `now` is marked with the host's word and the time after it is shaded.
+ * Time after the panel's own range that a host shows on a time axis: nothing is measured there, so
+ * the axis runs on to `until`, `now` is marked with the host's word and the time after it is
+ * shaded.
  */
 export interface ChartHorizon {
   /** The instant the panel's data ends at, in Unix milliseconds. */
   now: number;
-  /** Where the axis ends, in Unix milliseconds; a horizon that ends at or before the panel's range changes nothing. */
+  /**
+   * Where the axis ends, in Unix milliseconds; a horizon that ends at or before the panel's range
+   * changes nothing.
+   */
   until: number;
   /** The word at the mark of `now`. */
   nowLabel: string;
   /**
-   * A time the host names, such as a due date: a dashed rule there, with the host's words over it. A time after the
-   * end of the axis has no rule: its words are at the axis's end.
+   * A time the host names, such as a due date: a dashed rule there, with the host's words over it.
+   * A time after the end of the axis has no rule: its words are at the axis's end.
    */
   mark?: { at: number; label: string };
 }
 
 /**
- * The colour a host draws a layer in, by the layer's id, in place of the API's: a chart colour, or null for the chart's
- * own ink. For a host whose page gives a layer a meaning that the colour must carry, such as a goal drawn as the same
- * mark across a page. A layer not named keeps the API's colours.
+ * The colour a host draws a layer in, by the layer's id, in place of the API's: a chart colour, or
+ * null for the chart's own ink. For a host whose page gives a layer a meaning that the colour must
+ * carry, such as a goal drawn as the same mark across a page. A layer not named keeps the API's
+ * colours.
  */
 export type LayerColors = Record<string, ChartColor | null>;
 
-/** The panel with each layer `colors` names drawn in the colour it gives: every field of the layer takes it. */
+/**
+ * The panel with each layer `colors` names drawn in the colour it gives: every field of the layer
+ * takes it.
+ */
 export function withLayerColors(panel: ReportPanel, colors: LayerColors | undefined): ReportPanel {
   if (!colors) return panel;
   return {
@@ -222,11 +295,12 @@ export function withLayerColors(panel: ReportPanel, colors: LayerColors | undefi
 }
 
 /**
- * The panel with its time axis run on to the horizon's end. A step that ends where the panel's range ends is still
- * in force, so it runs on too.
+ * The panel with its time axis run on to the horizon's end. A step that ends where the panel's
+ * range ends is still in force, so it runs on too.
  */
 export function withHorizon(panel: ReportPanel, horizon: ChartHorizon | undefined): ReportPanel {
-  if (!horizon || (panel.xKind ?? "time") !== "time" || horizon.until <= panel.window.to) return panel;
+  if (!horizon || (panel.xKind ?? "time") !== "time" || horizon.until <= panel.window.to)
+    return panel;
   const end = panel.window.to;
   return {
     ...panel,
@@ -236,7 +310,12 @@ export function withHorizon(panel: ReportPanel, horizon: ChartHorizon | undefine
       layers: track.layers.map((layer) => {
         const field = layer.bindings.end;
         if (layer.mark !== "steps" || !field) return layer;
-        return { ...layer, rows: layer.rows.map((row) => (row[field] === end ? { ...row, [field]: horizon.until } : row)) };
+        return {
+          ...layer,
+          rows: layer.rows.map((row) =>
+            row[field] === end ? { ...row, [field]: horizon.until } : row
+          ),
+        };
       }),
     })),
   };
@@ -253,7 +332,11 @@ function smallestStep(xs: readonly number[]): number {
 /** The fields whose values a layer puts on its axis: its lines, edges and fit. */
 export function valueFields(layer: ReportLayer): ReportField[] {
   if (layer.mark === "markers" || layer.mark === "spans") return [];
-  const names = [...(layer.bindings.y ?? []), ...(layer.bindings.edges ?? []), ...(layer.bindings.fit ? [layer.bindings.fit] : [])];
+  const names = [
+    ...(layer.bindings.y ?? []),
+    ...(layer.bindings.edges ?? []),
+    ...(layer.bindings.fit ? [layer.bindings.fit] : []),
+  ];
   return boundFields(layer, names);
 }
 
@@ -270,18 +353,30 @@ export interface TrackBand {
  */
 export const AXIS_CLEARANCE = 8;
 
-/** The pixels a bottom axis takes between two axis groups: its tick labels and the clearance above them. */
+/**
+ * The pixels a bottom axis takes between two axis groups: its tick labels and the clearance above
+ * them.
+ */
 export const AXIS_ROOM = 24;
 
 /**
- * Each track's band in a plot of `height` pixels, sized by its share, clear of the time axis. A track
- * that starts a new axis group (`breaks[i]`) is set below room for the axis of the group above it.
+ * Each track's band in a plot of `height` pixels, sized by its share, clear of the time axis. A
+ * track that starts a new axis group (`breaks[i]`) is set below room for the axis of the group
+ * above it.
  */
-export function trackBands(tracks: readonly Pick<ReportTrack, "height">[], height: number, gap = TRACK_GAP, breaks: readonly boolean[] = []): TrackBand[] {
+export function trackBands(
+  tracks: readonly Pick<ReportTrack, "height">[],
+  height: number,
+  gap = TRACK_GAP,
+  breaks: readonly boolean[] = []
+): TrackBand[] {
   const weights = tracks.map((t) => Math.max(0.1, t.height));
   const total = weights.reduce((a, b) => a + b, 0);
   const axes = tracks.reduce((n, _, i) => n + (i > 0 && breaks[i] ? 1 : 0), 0);
-  const room = Math.max(0, height - AXIS_CLEARANCE - gap * Math.max(0, tracks.length - 1) - AXIS_ROOM * axes);
+  const room = Math.max(
+    0,
+    height - AXIS_CLEARANCE - gap * Math.max(0, tracks.length - 1) - AXIS_ROOM * axes
+  );
   let top = 0;
   return weights.map((w, i) => {
     if (i > 0 && breaks[i]) top += AXIS_ROOM;
@@ -299,14 +394,21 @@ export interface SideScale {
   toPixel: (value: number) => number;
 }
 
-/** The values one side of a track spans, from zero, in its unit; a glucose side reaches the high limit. */
+/**
+ * The values one side of a track spans, from zero, in its unit; a glucose side reaches the high
+ * limit.
+ */
 interface SideExtent {
   unit: string | null;
   min: number;
   max: number;
 }
 
-function sideExtent(track: ReportTrack, which: "left" | "right", highLimit: number | null): SideExtent | null {
+function sideExtent(
+  track: ReportTrack,
+  which: "left" | "right",
+  highLimit: number | null
+): SideExtent | null {
   const placed = track.layers.find((l) => l.side === which);
   if (!placed) return null;
   let min = 0;
@@ -340,7 +442,7 @@ export function sideScales(
   track: ReportTrack,
   band: TrackBand,
   highLimit: number | null,
-  shared?: SharedSides,
+  shared?: SharedSides
 ): { left: SideScale | null; right: SideScale | null } {
   function side(which: "left" | "right"): SideScale | null {
     const own = sideExtent(track, which, highLimit);
@@ -362,7 +464,9 @@ export function sideScales(
  * keyed by track id: the values that side spans in every panel, where every panel draws it in one
  * unit. A side whose unit differs between panels keeps its own scale in each.
  */
-export function sharedValueExtents(panels: readonly Pick<ReportPanel, "tracks" | "thresholds">[]): Record<string, SharedSides> {
+export function sharedValueExtents(
+  panels: readonly Pick<ReportPanel, "tracks" | "thresholds">[]
+): Record<string, SharedSides> {
   type Seen = SideExtent & { mixed: boolean };
   const tracks = new Map<string, { left?: Seen; right?: Seen }>();
   for (const panel of panels)
@@ -393,15 +497,24 @@ export function sharedValueExtents(panels: readonly Pick<ReportPanel, "tracks" |
   return out;
 }
 
-/** The colour a field of a layer is drawn in: the layer's series hue where the API gave one, else the field's own. */
-export function fieldColor(layer: Pick<ReportLayer, "color">, field: Pick<ReportField, "color"> | undefined): string {
+/**
+ * The colour a field of a layer is drawn in: the layer's series hue where the API gave one, else
+ * the field's own.
+ */
+export function fieldColor(
+  layer: Pick<ReportLayer, "color">,
+  field: Pick<ReportField, "color"> | undefined
+): string {
   if (layer.color && isChartColor(layer.color)) return resolveChartColor(layer.color);
   if (field?.color && isChartColor(field.color)) return resolveChartColor(field.color);
   return "var(--foreground)";
 }
 
 /** The texture a field's fill is hatched with: its own, else its layer's, else none. */
-export function fieldTexture(layer: Pick<ReportLayer, "texture">, field: Pick<ReportField, "texture"> | undefined): TextureKey | null {
+export function fieldTexture(
+  layer: Pick<ReportLayer, "texture">,
+  field: Pick<ReportField, "texture"> | undefined
+): TextureKey | null {
   return textureKey(field?.texture) ?? textureKey(layer.texture);
 }
 
@@ -410,8 +523,14 @@ export function layerTexture(layer: ReportLayer): TextureKey | null {
   return fieldTexture(layer, valueFields(layer)[0]);
 }
 
-/** Whether a line of the field takes the report's glucose colouring: a glucose field the API gave no hue. */
-export function glucoseColoured(layer: Pick<ReportLayer, "color">, field: Pick<ReportField, "glucoseScale">): boolean {
+/**
+ * Whether a line of the field takes the report's glucose colouring: a glucose field the API gave no
+ * hue.
+ */
+export function glucoseColoured(
+  layer: Pick<ReportLayer, "color">,
+  field: Pick<ReportField, "glucoseScale">
+): boolean {
   return !layer.color && field.glucoseScale === true;
 }
 
@@ -423,14 +542,80 @@ export function layerColor(layer: ReportLayer): string {
 type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
+type RunsOf = Pick<ReportField, "name" | "runField">;
+
+const startsRun = (row: ReportRow, { runField }: Pick<RunsOf, "runField">): boolean =>
+  !!runField && row[runField] === "yes";
+
+/** The rows by x, with an empty one, which no line reaches, before each that starts a run. */
+function runRows(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: Pick<RunsOf, "runField">
+): ReportRow[] {
+  return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
+}
+
+/** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
+export function loneRunMarks(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: ReportField,
+  x: XPixel,
+  y: YPixel
+): { key: number; cx: number; cy: number }[] {
+  if (!field.runField) return [];
+  const points = sortedBy(rows, xName).flatMap((row) => {
+    const at = num(row, xName);
+    const value = num(row, field.name);
+    return at === null || value === null
+      ? []
+      : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
+  });
+  return loneRunPoints(points).map(({ time, value }) => ({
+    key: time.getTime(),
+    cx: x(time.getTime()),
+    cy: y(value),
+  }));
+}
+
+/**
+ * The rows of a step field with each run closed where the row after it has no value: a step is
+ * drawn only towards a following point of its own run, so without this the last value before a gap
+ * would end at the row it starts on.
+ */
+function closedRuns(
+  rows: ReportRow[],
+  xName: string,
+  defined: (row: ReportRow) => boolean
+): ReportRow[] {
+  let held: ReportRow | null = null;
+  return rows.flatMap((row) => {
+    if (num(row, xName) === null) return [];
+    const closing = !defined(row) && held ? [{ ...held, [xName]: row[xName] }] : [];
+    held = defined(row) ? row : null;
+    return [...closing, row];
+  });
+}
+
 /** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
-export function linePath(rows: readonly ReportRow[], xName: string, field: ReportField, x: XPixel, y: YPixel): string {
+export function linePath(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: ReportField,
+  x: XPixel,
+  y: YPixel
+): string {
+  const defined = (r: ReportRow) => num(r, xName) !== null && num(r, field.name) !== null;
+  const sorted = runRows(rows, xName, field);
   return (
     line<ReportRow>()
-      .defined((r) => num(r, xName) !== null && num(r, field.name) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y((r) => y(num(r, field.name)!))
-      .curve(field.step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(field.step ? curveStepAfter : curveMonotoneX)(
+      field.step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -439,19 +624,24 @@ export function areaPath(
   rows: readonly ReportRow[],
   xName: string,
   low: string | number,
-  high: string,
+  { name: high, runField }: RunsOf,
   x: XPixel,
   y: YPixel,
-  step = false,
+  step = false
 ): string {
   const lowOf = (r: ReportRow) => (typeof low === "number" ? low : num(r, low));
+  const defined = (r: ReportRow) =>
+    num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null;
+  const sorted = runRows(rows, xName, { runField });
   return (
     area<ReportRow>()
-      .defined((r) => num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y0((r) => y(lowOf(r)!))
       .y1((r) => y(num(r, high)!))
-      .curve(step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(step ? curveStepAfter : curveMonotoneX)(
+      step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -459,17 +649,24 @@ export function areaPath(
 const DAY_MINUTES = 1440;
 
 /**
- * A line, area or band across the hours of a day, closed at midnight: its rows at 00:00 again at 24:00, so the
- * drawing runs to the axis's end and meets its start, as a day's profile does. Any other layer is as it is, as is one
- * that has a row at 24:00 already.
+ * A line, area or band across the hours of a day, closed at midnight: its rows at 00:00 again at
+ * 24:00, so the drawing runs to the axis's end and meets its start, as a day's profile does. Any
+ * other layer is as it is, as is one that has a row at 24:00 already.
  */
 export function closedDay(layer: ReportLayer): ReportLayer {
-  if (layer.xKind !== "time_of_day" || (layer.mark !== "line" && layer.mark !== "area" && layer.mark !== "band")) return layer;
+  if (
+    layer.xKind !== "time_of_day" ||
+    (layer.mark !== "line" && layer.mark !== "area" && layer.mark !== "band")
+  )
+    return layer;
   const xName = layer.bindings.x ?? "";
   if (layer.rows.some((r) => (num(r, xName) ?? 0) >= DAY_MINUTES)) return layer;
   const midnight = layer.rows.filter((r) => num(r, xName) === 0);
   if (midnight.length === 0) return layer;
-  return { ...layer, rows: [...layer.rows, ...midnight.map((r) => ({ ...r, [xName]: DAY_MINUTES }))] };
+  return {
+    ...layer,
+    rows: [...layer.rows, ...midnight.map((r) => ({ ...r, [xName]: DAY_MINUTES }))],
+  };
 }
 
 function sortedBy(rows: readonly ReportRow[], name: string): ReportRow[] {
@@ -499,7 +696,18 @@ export function bandSets(layer: ReportLayer): BandSet[] {
   if (!series) {
     const color = layerColor(layer);
     const hue = tints(color);
-    return [{ key: layer.id, label: null, rows: layer.rows, comparison: false, outer: hue.outer, inner: hue.inner, line: hue.median, texture: bandTexture(layer) }];
+    return [
+      {
+        key: layer.id,
+        label: null,
+        rows: layer.rows,
+        comparison: false,
+        outer: hue.outer,
+        inner: hue.inner,
+        line: hue.median,
+        texture: bandTexture(layer),
+      },
+    ];
   }
   const sets = new Map<string, BandSet>();
   for (const row of layer.rows) {
@@ -509,8 +717,19 @@ export function bandSets(layer: ReportLayer): BandSet[] {
     let set = sets.get(key);
     if (!set) {
       const cohort = num(row, "cohort");
-      const hue = layer.color ? tints(layerColor(layer)) : cohortBands(cohort !== null ? cohort - 1 : sets.size);
-      set = { key, label, rows: [], comparison, outer: hue.outer, inner: hue.inner, line: hue.median, texture: null };
+      const hue = layer.color
+        ? tints(layerColor(layer))
+        : cohortBands(cohort !== null ? cohort - 1 : sets.size);
+      set = {
+        key,
+        label,
+        rows: [],
+        comparison,
+        outer: hue.outer,
+        inner: hue.inner,
+        line: hue.median,
+        texture: null,
+      };
       sets.set(key, set);
     }
     set.rows.push(row);
@@ -519,12 +738,23 @@ export function bandSets(layer: ReportLayer): BandSet[] {
   // One group and no comparison range: nothing to tell apart, so the band keeps the field's colour.
   if (all.length === 1 && !all[0].comparison && !layer.color) {
     const hue = tints(layerColor(layer));
-    return [{ ...all[0], outer: hue.outer, inner: hue.inner, line: hue.median, texture: bandTexture(layer) }];
+    return [
+      {
+        ...all[0],
+        outer: hue.outer,
+        inner: hue.inner,
+        line: hue.median,
+        texture: bandTexture(layer),
+      },
+    ];
   }
   return all;
 }
 
-/** The hatch over a layer's fill as its swatch shows it: a band's, or a bars or area layer's first field's; none for other marks. */
+/**
+ * The hatch over a layer's fill as its swatch shows it: a band's, or a bars or area layer's first
+ * field's; none for other marks.
+ */
 export function fillTexture(layer: ReportLayer): TextureKey | null {
   if (layer.mark === "band") return bandTexture(layer);
   return layer.mark === "bars" || layer.mark === "area" ? layerTexture(layer) : null;
@@ -551,9 +781,14 @@ export function panelTextures(panel: Pick<ReportPanel, "tracks">): TextureKey[] 
 /** A band's texture: the layer's, else its middle field's, else its edges'. */
 function bandTexture(layer: ReportLayer): TextureKey | null {
   const named = [...(layer.bindings.y ?? []), ...(layer.bindings.edges ?? [])];
-  return textureKey(layer.texture) ?? boundFields(layer, named).map((f) => textureKey(f.texture)).find((t) => t !== null) ?? null;
+  return (
+    textureKey(layer.texture) ??
+    boundFields(layer, named)
+      .map((f) => textureKey(f.texture))
+      .find((t) => t !== null) ??
+    null
+  );
 }
-
 
 function tints(color: string): BandColors {
   return {
@@ -575,13 +810,16 @@ export interface BarRect {
 }
 
 /**
- * A bars layer over a continuous axis: each row's fields side by side, or stacked, a slot wide, cut to
- * the plot: a day on a time axis whose window starts or ends inside it is drawn only within the window.
+ * A bars layer over a continuous axis: each row's fields side by side, or stacked, a slot wide, cut
+ * to the plot: a day on a time axis whose window starts or ends inside it is drawn only within the
+ * window.
  */
 export function barRects(layer: ReportLayer, x: XPixel, y: YPixel, plotWidth: number): BarRect[] {
   const xName = layer.bindings.x ?? "";
   const fields = boundFields(layer, layer.bindings.y);
-  const xs = [...new Set(layer.rows.map((r) => num(r, xName)).filter((v): v is number => v !== null))].sort((a, b) => a - b);
+  const xs = [
+    ...new Set(layer.rows.map((r) => num(r, xName)).filter((v): v is number => v !== null)),
+  ].sort((a, b) => a - b);
   const pixels = xs.map(x);
   let slot = plotWidth / Math.max(1, xs.length);
   for (let i = 1; i < pixels.length; i++) slot = Math.min(slot, pixels[i] - pixels[i - 1]);
@@ -634,8 +872,10 @@ export function pointMarks(layer: ReportLayer, x: XPixel, y: YPixel): PointMark[
     layer.rows.flatMap((row, i) => {
       const at = num(row, xName);
       const value = num(row, field.name);
-      return at === null || value === null ? [] : [{ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color: fieldColor(layer, field) }];
-    }),
+      return at === null || value === null
+        ? []
+        : [{ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color: fieldColor(layer, field) }];
+    })
   );
 }
 
@@ -653,12 +893,22 @@ export interface PlacedGlyph {
  * Where a markers layer's glyphs sit: on the track's first line at the reading nearest each one, a
  * carb raised above a bolus at the same time; with no line on the track, along its top.
  */
-export function placeGlyphs(layer: ReportLayer, track: ReportTrack, band: TrackBand, x: XPixel, yOf: (l: ReportLayer) => YPixel | null): PlacedGlyph[] {
-  const host = drawnLayers(track).find((l) => (l.mark === "line" || l.mark === "area") && (l.bindings.y ?? []).length > 0);
+export function placeGlyphs(
+  layer: ReportLayer,
+  track: ReportTrack,
+  band: TrackBand,
+  x: XPixel,
+  yOf: (l: ReportLayer) => YPixel | null
+): PlacedGlyph[] {
+  const host = drawnLayers(track).find(
+    (l) => (l.mark === "line" || l.mark === "area") && (l.bindings.y ?? []).length > 0
+  );
   const hostY = host ? yOf(host) : null;
   const hostX = host?.bindings.x ?? "";
   const hostField = host?.bindings.y?.[0] ?? "";
-  const along = host ? sortedBy(host.rows, hostX).filter((r) => num(r, hostX) !== null && num(r, hostField) !== null) : [];
+  const along = host
+    ? sortedBy(host.rows, hostX).filter((r) => num(r, hostX) !== null && num(r, hostField) !== null)
+    : [];
   return (layer.markers ?? []).map((m, i) => {
     let y = band.top + 22;
     if (hostY && along.length > 0) {
@@ -677,8 +927,9 @@ export function placeGlyphs(layer: ReportLayer, track: ReportTrack, band: TrackB
 }
 
 /**
- * The glyphs whose amounts are written: from the left, each whose kind's last written amount is at least `gap`
- * pixels before it, so close glyphs do not write over each other. The rest show their amounts in the tooltip.
+ * The glyphs whose amounts are written: from the left, each whose kind's last written amount is at
+ * least `gap` pixels before it, so close glyphs do not write over each other. The rest show their
+ * amounts in the tooltip.
  */
 export function labelledGlyphs(glyphs: readonly PlacedGlyph[], gap: number): Set<string> {
   const last = new Map<PlacedGlyph["kind"], number>();
@@ -702,7 +953,7 @@ export function laneNames(panel: Pick<ReportPanel, "tracks">): string[] {
   return panel.tracks.flatMap((track) =>
     drawnLayers(track)
       .filter((l) => l.mark === "spans")
-      .flatMap((l) => [...new Set(l.rows.map((r) => String(r[l.bindings.category ?? ""] ?? "")))]),
+      .flatMap((l) => [...new Set(l.rows.map((r) => String(r[l.bindings.category ?? ""] ?? "")))])
   );
 }
 
@@ -714,7 +965,7 @@ export function hasValues(panel: Pick<ReportPanel, "tracks">): boolean {
       if (layer.mark === "spans") return layer.rows.length > 0;
       const fields = valueFields(layer);
       return layer.rows.some((row) => fields.some((f) => num(row, f.name) !== null));
-    }),
+    })
   );
 }
 
@@ -727,7 +978,10 @@ export interface StepSegment {
   color: string;
 }
 
-/** Where one step of a field meets the next that starts where it ends: the vertical between their values. */
+/**
+ * Where one step of a field meets the next that starts where it ends: the vertical between their
+ * values.
+ */
 export interface StepRiser {
   key: string;
   x: number;
@@ -736,7 +990,10 @@ export interface StepRiser {
   color: string;
 }
 
-/** A reached step's filled mark at its value, and the time it was reached, which it is labelled with. */
+/**
+ * A reached step's filled mark at its value, and the time it was reached, which it is labelled
+ * with.
+ */
 export interface ReachedMark {
   key: string;
   cx: number;
@@ -746,10 +1003,15 @@ export interface ReachedMark {
 }
 
 /**
- * A steps layer's geometry: each row's value of each drawn field from its start to its end, a riser where a step
- * of a field starts where another of it ends, and a filled mark where a step was reached, held to its step's value.
+ * A steps layer's geometry: each row's value of each drawn field from its start to its end, a riser
+ * where a step of a field starts where another of it ends, and a filled mark where a step was
+ * reached, held to its step's value.
  */
-export function stepMarks(layer: ReportLayer, x: XPixel, y: YPixel): { steps: StepSegment[]; risers: StepRiser[]; reached: ReachedMark[] } {
+export function stepMarks(
+  layer: ReportLayer,
+  x: XPixel,
+  y: YPixel
+): { steps: StepSegment[]; risers: StepRiser[]; reached: ReachedMark[] } {
   const { start, end, reached: reachedField } = layer.bindings;
   const steps: StepSegment[] = [];
   const risers: StepRiser[] = [];
@@ -757,8 +1019,10 @@ export function stepMarks(layer: ReportLayer, x: XPixel, y: YPixel): { steps: St
   for (const field of boundFields(layer, layer.bindings.y)) {
     const color = fieldColor(layer, field);
     const placed = sortedBy(
-      layer.rows.filter((r) => num(r, start) !== null && num(r, end) !== null && num(r, field.name) !== null),
-      start ?? "",
+      layer.rows.filter(
+        (r) => num(r, start) !== null && num(r, end) !== null && num(r, field.name) !== null
+      ),
+      start ?? ""
     );
     placed.forEach((row, i) => {
       const from = num(row, start)!;
@@ -767,9 +1031,16 @@ export function stepMarks(layer: ReportLayer, x: XPixel, y: YPixel): { steps: St
       steps.push({ key: `${i}-${field.name}`, x1: x(from), x2: x(to), y: y(value), color });
       const next = placed[i + 1];
       if (next && num(next, start) === to && num(next, field.name) !== value)
-        risers.push({ key: `${i}-${field.name}`, x: x(to), y1: y(value), y2: y(num(next, field.name)!), color });
+        risers.push({
+          key: `${i}-${field.name}`,
+          x: x(to),
+          y1: y(value),
+          y2: y(num(next, field.name)!),
+          color,
+        });
       const at = num(row, reachedField);
-      if (at !== null) reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
+      if (at !== null)
+        reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
     });
   }
   return { steps, risers, reached };
@@ -787,33 +1058,46 @@ export interface SpanRect {
   lane: string;
 }
 
-/** The narrowest a span is drawn, in pixels, so a span of one instant (a site change, an alarm) shows as a tick. */
+/**
+ * The narrowest a span is drawn, in pixels, so a span of one instant (a site change, an alarm)
+ * shows as a tick.
+ */
 const MIN_SPAN_WIDTH = 2;
 
 /** A spans layer's spans, a lane for each value of its category, in the order they first appear. */
-export function spanRects(layer: ReportLayer, band: TrackBand, x: XPixel): { lanes: { name: string; y: number; height: number }[]; spans: SpanRect[] } {
+export function spanRects(
+  layer: ReportLayer,
+  band: TrackBand,
+  x: XPixel
+): { lanes: { name: string; y: number; height: number }[]; spans: SpanRect[] } {
   const { start, end, category } = layer.bindings;
   const colorField = layer.fields.find((f) => f.colorField)?.colorField ?? null;
   const labelField = layer.fields.find((f) => f.colorField)?.name ?? category ?? "";
   const names = [...new Set(layer.rows.map((r) => String(r[category ?? ""] ?? "")))];
   const laneHeight = band.height / Math.max(1, names.length);
-  const lanes = names.map((name, i) => ({ name, y: band.top + i * laneHeight, height: laneHeight }));
+  const lanes = names.map((name, i) => ({
+    name,
+    y: band.top + i * laneHeight,
+    height: laneHeight,
+  }));
   const spans = layer.rows.flatMap((row, i) => {
     const from = num(row, start);
     const to = num(row, end);
     if (from === null || to === null) return [];
     const lane = lanes[names.indexOf(String(row[category ?? ""] ?? ""))];
     const theme = colorField ? row[colorField] : null;
-    return [{
-      key: `${i}`,
-      x: x(from),
-      y: lane.y + 1,
-      width: Math.max(MIN_SPAN_WIDTH, x(to) - x(from)),
-      height: Math.max(1, lane.height - 2),
-      color: isChartColor(theme) ? resolveChartColor(theme) : "var(--muted-foreground)",
-      label: String(row[labelField] ?? ""),
-      lane: lane.name,
-    }];
+    return [
+      {
+        key: `${i}`,
+        x: x(from),
+        y: lane.y + 1,
+        width: Math.max(MIN_SPAN_WIDTH, x(to) - x(from)),
+        height: Math.max(1, lane.height - 2),
+        color: isChartColor(theme) ? resolveChartColor(theme) : "var(--muted-foreground)",
+        label: String(row[labelField] ?? ""),
+        lane: lane.name,
+      },
+    ];
   });
   return { lanes, spans };
 }
@@ -826,13 +1110,17 @@ function nearestBy<T>(items: readonly T[], at: (item: T) => number, target: numb
     if (at(items[mid]) < target) lo = mid + 1;
     else hi = mid;
   }
-  if (lo > 0 && Math.abs(at(items[lo - 1]) - target) <= Math.abs(at(items[lo]) - target)) return items[lo - 1];
+  if (lo > 0 && Math.abs(at(items[lo - 1]) - target) <= Math.abs(at(items[lo]) - target))
+    return items[lo - 1];
   return items[lo];
 }
 
 /** How the tooltip finds a layer's row under the pointer. */
 export interface RowMatch {
-  /** How far a row may be from the pointer's slot and still be that slot's: the widest gap between slots. */
+  /**
+   * How far a row may be from the pointer's slot and still be that slot's: the widest gap between
+   * slots.
+   */
   tolerance: number;
   /** The same for a treatment marker, which is a single moment: a few pixels' width of the axis. */
   markerTolerance: number;
@@ -841,22 +1129,26 @@ export interface RowMatch {
 }
 
 /** The match a panel's tooltip uses: a marker's tolerance is 1% of the axis. */
-export function rowMatch(panel: Pick<ReportPanel, "tracks" | "window" | "xKind" | "grid">, tolerance: number): RowMatch {
+export function rowMatch(
+  panel: Pick<ReportPanel, "tracks" | "window" | "xKind" | "grid">,
+  tolerance: number
+): RowMatch {
   const [min, max] = xExtent(panel);
   const kind = panel.xKind ?? "time";
   return {
     tolerance,
     markerTolerance: (max - min) / 100,
-    gridded: (panel.grid ?? 0) > 0 && (kind === "time" || kind === "offset" || kind === "time_of_day"),
+    gridded:
+      (panel.grid ?? 0) > 0 && (kind === "time" || kind === "offset" || kind === "time_of_day"),
   };
 }
 
 /**
- * A layer's rows under the pointer at `raw`: the spans that cover it, and a span shorter than a marker's tolerance
- * within that tolerance of it; for a line or area of step fields
- * the last row of each series at or before it, which is the value the step draws there; for a layer
- * along days the day that holds it, on a day or a time axis alike; on a gridded panel the rows on that
- * slot; else every series' row at the nearest x, within the match's tolerance.
+ * A layer's rows under the pointer at `raw`: the spans that cover it, and a span shorter than a
+ * marker's tolerance within that tolerance of it; for a line or area of step fields the last row of
+ * each series at or before it, which is the value the step draws there; for a layer along days the
+ * day that holds it, on a day or a time axis alike; on a gridded panel the rows on that slot; else
+ * every series' row at the nearest x, within the match's tolerance.
  */
 export function rowsAt(layer: ReportLayer, raw: number, match: RowMatch): ReportRow[] {
   if (layer.mark === "spans" || layer.mark === "steps") {
@@ -872,21 +1164,33 @@ export function rowsAt(layer: ReportLayer, raw: number, match: RowMatch): Report
   const placed = layer.rows.filter((r) => num(r, xName) !== null);
   if (placed.length === 0) return [];
   const values = valueFields(layer);
-  if ((layer.mark === "line" || layer.mark === "area") && values.length > 0 && values.every((f) => f.step)) {
+  if (
+    (layer.mark === "line" || layer.mark === "area") &&
+    values.length > 0 &&
+    values.every((f) => f.step)
+  ) {
     const series = layer.bindings.series;
     const last = new Map<unknown, ReportRow>();
-    for (const row of sortedBy(placed, xName)) if (num(row, xName)! <= raw) last.set(series ? row[series] : null, row);
+    for (const row of sortedBy(placed, xName))
+      if (num(row, xName)! <= raw) last.set(series ? row[series] : null, row);
     return [...last.values()];
   }
-  if (layer.xKind === "day") return placed.filter((r) => num(r, xName)! <= raw && raw < num(r, xName)! + DAY);
+  if (layer.xKind === "day")
+    return placed.filter((r) => num(r, xName)! <= raw && raw < num(r, xName)! + DAY);
   if (match.gridded) return placed.filter((r) => num(r, xName) === raw);
   const tolerance = layer.mark === "markers" ? match.markerTolerance : match.tolerance;
-  const nearest = num(nearestBy(sortedBy(placed, xName), (r) => num(r, xName)!, raw), xName)!;
+  const nearest = num(
+    nearestBy(sortedBy(placed, xName), (r) => num(r, xName)!, raw),
+    xName
+  )!;
   if (Math.abs(nearest - raw) > tolerance) return [];
   return placed.filter((r) => num(r, xName) === nearest);
 }
 
-/** One row of the tooltip: a layer's value at the pointer, its range where it is a band, and the API's sentences about it. */
+/**
+ * One row of the tooltip: a layer's value at the pointer, its range where it is a band, and the
+ * API's sentences about it.
+ */
 export interface TipEntry {
   key: string;
   label: string;
@@ -901,31 +1205,50 @@ export interface TipEntry {
 /** A value's words: with its unit, or the bare number for a range's ends. */
 export type TipValue = (value: ReportRow[string], field: ReportField, unit: boolean) => string;
 
-/** Two edges' names as one span's, the words they start with said once: "Glucose P25" and "Glucose P75" are "Glucose P25–P75". */
+/**
+ * Two edges' names as one span's, the words they start with said once: "Glucose P25" and "Glucose
+ * P75" are "Glucose P25–P75".
+ */
 export function spanLabel(low: string, high: string): string {
   const lows = low.split(" ");
   const highs = high.split(" ");
   let shared = 0;
-  while (shared < lows.length - 1 && shared < highs.length - 1 && lows[shared] === highs[shared]) shared++;
+  while (shared < lows.length - 1 && shared < highs.length - 1 && lows[shared] === highs[shared])
+    shared++;
   return `${low}–${highs.slice(shared).join(" ")}`;
 }
 
 /**
- * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set with two edges is one entry: the
- * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; one with
- * four edges (a percentile profile) is its middle line's name and value, then its inner span and its outer span, each
- * as one entry of its two ends, named as the legend names them; a band of edges only is its name and its outer ends.
- * Spans name their state; every other mark lists each drawn field. The rows' sentences sit under the
- * layer's last entry, so each says which layer it is about.
+ * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set with two
+ * edges is one entry: the layer's name, its middle line's value and its shaded span's ends, since
+ * its edges are parts of one band; one with four edges (a percentile profile) is its middle line's
+ * name and value, then its inner span and its outer span, each as one entry of its two ends, named
+ * as the legend names them; a band of edges only is its name and its outer ends. Spans name their
+ * state; every other mark lists each drawn field. The rows' sentences sit under the layer's last
+ * entry, so each says which layer it is about.
  */
-export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text: TipValue): TipEntry[] {
+export function tipEntries(
+  layer: ReportLayer,
+  rows: readonly ReportRow[],
+  text: TipValue
+): TipEntry[] {
   const notes = rows.map(rowSentence).filter((s): s is string => s !== null);
-  const withNotes = (entries: TipEntry[]) => (entries.length > 0 ? entries.map((e, i) => (i === entries.length - 1 ? { ...e, notes } : e)) : entries);
+  const withNotes = (entries: TipEntry[]) =>
+    entries.length > 0
+      ? entries.map((e, i) => (i === entries.length - 1 ? { ...e, notes } : e))
+      : entries;
   if (layer.mark === "spans") {
     const name = layer.fields.find((f) => f.colorField)?.name ?? layer.bindings.category ?? "";
     const lane = layer.bindings.category ?? "";
     return withNotes(
-      rows.map((row, i) => ({ key: `${layer.id}-${i}`, label: String(row[lane] ?? layer.title), value: String(row[name] ?? ""), range: null, color: null, notes: [] })),
+      rows.map((row, i) => ({
+        key: `${layer.id}-${i}`,
+        label: String(row[lane] ?? layer.title),
+        value: String(row[name] ?? ""),
+        range: null,
+        color: null,
+        notes: [],
+      }))
     );
   }
   const title = layer.group ? `${layer.title} · ${layer.group}` : layer.title;
@@ -944,7 +1267,14 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
       rows
         .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)
         .flatMap((row, i) => [
-          { key: `${layer.id}-${i}`, label: medianLabel, value: text(row[middle.name], middle, true), range: null, color: fieldColor(layer, middle), notes: [] },
+          {
+            key: `${layer.id}-${i}`,
+            label: medianLabel,
+            value: text(row[middle.name], middle, true),
+            range: null,
+            color: fieldColor(layer, middle),
+            notes: [],
+          },
           ...spans
             .filter(([low, high]) => row[low.name] != null && row[high.name] != null)
             .map(([low, high]) => ({
@@ -955,7 +1285,7 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
               color: null,
               notes: [],
             })),
-        ]),
+        ])
     );
   }
   if (layer.mark === "band" && !severalSeries && middle && edges.length === 2) {
@@ -967,13 +1297,21 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
           key: `${layer.id}-${i}`,
           label: title,
           value: text(row[middle.name], middle, true),
-          range: low && high && row[low.name] != null && row[high.name] != null ? `${text(row[low.name], low, false)}–${text(row[high.name], high, false)}` : null,
+          range:
+            low && high && row[low.name] != null && row[high.name] != null
+              ? `${text(row[low.name], low, false)}–${text(row[high.name], high, false)}`
+              : null,
           color: fieldColor(layer, middle),
           notes: [],
-        })),
+        }))
     );
   }
-  if (layer.mark === "band" && !severalSeries && !middle && (edges.length === 2 || edges.length === 4)) {
+  if (
+    layer.mark === "band" &&
+    !severalSeries &&
+    !middle &&
+    (edges.length === 2 || edges.length === 4)
+  ) {
     const [low, high] = boundFields(layer, edges.length === 4 ? [edges[0], edges[3]] : edges);
     if (!low || !high) return [];
     return withNotes(
@@ -986,23 +1324,32 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
           range: null,
           color: fieldColor(layer, low),
           notes: [],
-        })),
+        }))
     );
   }
-  const fields = layer.mark === "markers" ? layer.fields.filter((f) => (layer.bindings.y ?? []).includes(f.name)) : valueFields(layer);
+  const fields =
+    layer.mark === "markers"
+      ? layer.fields.filter((f) => (layer.bindings.y ?? []).includes(f.name))
+      : valueFields(layer);
   return withNotes(
     rows.flatMap((row, i) =>
       fields
         .filter((f) => row[f.name] !== null && row[f.name] !== undefined)
         .map((field) => ({
           key: `${layer.id}-${i}-${field.name}`,
-          label: [title, severalSeries ? String(row[series!] ?? "") : null, fields.length > 1 ? field.label : null].filter(Boolean).join(" · "),
+          label: [
+            title,
+            severalSeries ? String(row[series!] ?? "") : null,
+            fields.length > 1 ? field.label : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
           value: text(row[field.name], field, true),
           range: null,
           color: fieldColor(layer, field),
           notes: [],
-        })),
-    ),
+        }))
+    )
   );
 }
 
@@ -1020,7 +1367,10 @@ export function slots(panel: Pick<ReportPanel, "tracks">): number[] {
   return [...xs].sort((a, b) => a - b);
 }
 
-/** One part of a band's legend entry: its middle line or one of its shaded spans, in the API's words. */
+/**
+ * One part of a band's legend entry: its middle line or one of its shaded spans, in the API's
+ * words.
+ */
 export interface LegendPart {
   key: string;
   label: string;
@@ -1030,8 +1380,9 @@ export interface LegendPart {
 }
 
 /**
- * What a band of one set draws, part by part: its middle line, then each shaded span inner first, each
- * in the colour it is drawn in. None for a band of several sets, whose sets the entry's title names.
+ * What a band of one set draws, part by part: its middle line, then each shaded span inner first,
+ * each in the colour it is drawn in. None for a band of several sets, whose sets the entry's title
+ * names.
  */
 export function bandParts(layer: ReportLayer): LegendPart[] {
   const sets = bandSets(layer);
@@ -1040,14 +1391,28 @@ export function bandParts(layer: ReportLayer): LegendPart[] {
   const middle = boundFields(layer, layer.bindings.y)[0];
   const spans = layer.spans ?? [];
   const parts: LegendPart[] = [];
-  if (middle) parts.push({ key: "middle", label: middle.label, shape: "line", color: glucoseColoured(layer, middle) ? null : set.line });
+  if (middle)
+    parts.push({
+      key: "middle",
+      label: middle.label,
+      shape: "line",
+      color: glucoseColoured(layer, middle) ? null : set.line,
+    });
   spans.forEach((span, i) =>
-    parts.push({ key: `span-${i}`, label: span.label, shape: "fill", color: i === 0 && (spans.length > 1 || middle) ? set.inner : set.outer }),
+    parts.push({
+      key: `span-${i}`,
+      label: span.label,
+      shape: "fill",
+      color: i === 0 && (spans.length > 1 || middle) ? set.inner : set.outer,
+    })
   );
   return parts;
 }
 
-/** A legend entry: the layer's words and colour; no colour for a line coloured by glucose, which has none. */
+/**
+ * A legend entry: the layer's words and colour; no colour for a line coloured by glucose, which has
+ * none.
+ */
 export interface LegendEntry {
   id: string;
   title: string;
@@ -1072,30 +1437,52 @@ export function legend(panel: Pick<ReportPanel, "tracks">): LegendEntry[] {
         id: layer.id,
         title: layer.title,
         unit: layer.unit ?? null,
-        color: layer.mark === "markers" || layer.mark === "spans" || (lead && glucoseColoured(layer, lead) && layer.mark === "line") ? null : layerColor(layer),
+        color:
+          layer.mark === "markers" ||
+          layer.mark === "spans" ||
+          (lead && glucoseColoured(layer, lead) && layer.mark === "line")
+            ? null
+            : layerColor(layer),
         texture: fillTexture(layer),
         mark: layer.mark,
         context: layer.context ?? null,
         group: layer.group ?? null,
         parts: bandParts(layer),
       };
-    }),
+    })
   );
 }
 
-/** A list as a phrase in the interface language: "a, b, and c", or with `unit`, "a, b, c" where the language adds no word. */
-function listPhrase(items: readonly string[], format: ChartFormat, type: "conjunction" | "unit" = "conjunction"): string {
-  return new Intl.ListFormat(format.language ?? format.locale, { style: "long", type }).format(items);
+/**
+ * A list as a phrase in the interface language: "a, b, and c", or with `unit`, "a, b, c" where the
+ * language adds no word.
+ */
+function listPhrase(
+  items: readonly string[],
+  format: ChartFormat,
+  type: "conjunction" | "unit" = "conjunction"
+): string {
+  return new Intl.ListFormat(format.language ?? format.locale, { style: "long", type }).format(
+    items
+  );
 }
 
-/** The words for a chart as one image: its layers, each with its unit and group, as a list in the interface language. */
-export function legendDescription(entries: readonly Pick<LegendEntry, "title" | "unit" | "group">[], format: ChartFormat): string {
+/**
+ * The words for a chart as one image: its layers, each with its unit and group, as a list in the
+ * interface language.
+ */
+export function legendDescription(
+  entries: readonly Pick<LegendEntry, "title" | "unit" | "group">[],
+  format: ChartFormat
+): string {
   return listPhrase(
     entries.map((entry) => {
       const details = [entry.unit, entry.group].filter((detail): detail is string => !!detail);
-      return details.length > 0 ? `${entry.title} (${listPhrase(details, format, "unit")})` : entry.title;
+      return details.length > 0
+        ? `${entry.title} (${listPhrase(details, format, "unit")})`
+        : entry.title;
     }),
-    format,
+    format
   );
 }
 

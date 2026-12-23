@@ -14,9 +14,8 @@ namespace Nocturne.API.Services.ChartData;
 /// TempBasal records are the v4 source of truth for pump-confirmed basal delivery.
 /// Gaps in TempBasal coverage are filled from <see cref="ScheduledBasal"/>, stepping
 /// at its exact boundaries; when no TempBasal records exist the entire series is
-/// inferred from it. Time no schedule covers gets no point of its own. The series is a step
-/// series, so the last point holds until the next one: a stretch with no schedule after a point
-/// shows that point's rate, and the series has no way to mark the gap.
+/// inferred from it. The series is a step series, so a point holds until the next one: time that
+/// neither covers starts with a point of no rate (<see cref="BasalDeliveryOrigin.Unknown"/>).
 /// </summary>
 internal sealed class BasalSeriesBuilder(
     IBasalSegmentService basalSegmentService,
@@ -43,7 +42,10 @@ internal sealed class BasalSeriesBuilder(
         var cursor = 0;
 
         if (sorted.Count == 0)
-            return FillFromSchedule(segments, ref cursor, startTime, endTime);
+        {
+            FillFromSchedule(series, segments, ref cursor, startTime, endTime);
+            return series;
+        }
 
         long currentTime = startTime;
 
@@ -59,52 +61,42 @@ internal sealed class BasalSeriesBuilder(
             tbEnd = Math.Min(tbEnd, endTime);
 
             if (tbStart > currentTime)
-                series.AddRange(FillFromSchedule(segments, ref cursor, currentTime, tbStart));
+                FillFromSchedule(series, segments, ref cursor, currentTime, tbStart);
 
-            // A relative temp of unknown rate still cancels the temp before it; the schedule shows
-            if (tb.Origin != TempBasalOrigin.Suspended && tb.Rate is null)
+            // A relative temp of unknown rate still cancels the temp before it: the schedule shows, or
+            // no rate where there is none
+            if (tb.DeliveredRate() is not { } delivered)
             {
-                series.AddRange(FillFromSchedule(segments, ref cursor, tbStart, tbEnd));
+                FillFromSchedule(series, segments, ref cursor, tbStart, tbEnd);
                 currentTime = tbEnd;
                 continue;
             }
 
-            var origin = tb.Origin.ToDeliveryOrigin();
-
-            series.Add(
-                new BasalPoint
-                {
-                    Timestamp = tbStart,
-                    Rate = origin == BasalDeliveryOrigin.Suspended ? 0 : tb.Rate!.Value,
-                    ScheduledRate = scheduled.Under(tb, tbStart),
-                    Origin = origin,
-                    FillColor = ChartColorMapper.FillFromBasalOrigin(origin),
-                    StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(origin),
-                }
-            );
+            series.Add(PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin()));
 
             currentTime = tbEnd;
         }
 
         if (currentTime < endTime)
-            series.AddRange(FillFromSchedule(segments, ref cursor, currentTime, endTime));
+            FillFromSchedule(series, segments, ref cursor, currentTime, endTime);
 
         return series;
     }
 
-    private static List<BasalPoint> FillFromSchedule(
+    /// <summary>The schedule's steps over <c>[startTime, endTime)</c>, with a gap point where no segment covers it.</summary>
+    private static void FillFromSchedule(
+        List<BasalPoint> series,
         IReadOnlyList<RateSegment> segments,
         ref int cursor,
         long startTime,
         long endTime
     )
     {
-        var series = new List<BasalPoint>();
-
         if (startTime >= endTime)
-            return series;
+            return;
 
         double? prevRate = null;
+        var coveredTo = startTime;
 
         for (
             var i = SegmentIndexAt(segments, ref cursor, startTime);
@@ -116,26 +108,41 @@ internal sealed class BasalSeriesBuilder(
             if (segment.End <= startTime)
                 continue;
 
+            if (segment.Start > coveredTo)
+            {
+                AddGap(series, coveredTo);
+                prevRate = null;
+            }
+
             var rate = segment.Rate;
             if (prevRate == null || Math.Abs(rate - prevRate.Value) > 0.001)
             {
-                series.Add(
-                    new BasalPoint
-                    {
-                        Timestamp = Math.Max(startTime, segment.Start),
-                        Rate = rate,
-                        ScheduledRate = rate,
-                        Origin = BasalDeliveryOrigin.Inferred,
-                        FillColor = ChartColorMapper.FillFromBasalOrigin(BasalDeliveryOrigin.Inferred),
-                        StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(BasalDeliveryOrigin.Inferred),
-                    }
-                );
+                series.Add(PointOf(Math.Max(startTime, segment.Start), rate, rate, BasalDeliveryOrigin.Inferred));
                 prevRate = rate;
             }
+            coveredTo = segment.End;
         }
 
-        return series;
+        if (coveredTo < endTime)
+            AddGap(series, coveredTo);
     }
+
+    private static void AddGap(List<BasalPoint> series, long start)
+    {
+        if (series is [.., { Origin: BasalDeliveryOrigin.Unknown } last] && last.Timestamp <= start)
+            return;
+        series.Add(PointOf(start, rate: null, scheduledRate: null, BasalDeliveryOrigin.Unknown));
+    }
+
+    private static BasalPoint PointOf(long timestamp, double? rate, double? scheduledRate, BasalDeliveryOrigin origin) => new()
+    {
+        Timestamp = timestamp,
+        Rate = rate,
+        ScheduledRate = scheduledRate,
+        Origin = origin,
+        FillColor = ChartColorMapper.FillFromBasalOrigin(origin),
+        StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(origin),
+    };
 
     /// <summary>
     /// Index of the segment covering <paramref name="mills"/>, or the nearest one when none does.

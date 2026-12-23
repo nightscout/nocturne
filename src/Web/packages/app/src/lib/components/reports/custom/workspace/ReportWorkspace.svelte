@@ -275,7 +275,8 @@
                 onclick={() =>
                   (expanded = expanded.includes(block.key)
                     ? expanded.filter((k) => k !== block.key)
-                    : [...expanded, block.key])}
+                    : [...expanded, block.key])
+                }
               >
                 <ChevronRight
                   class="transition-transform group-aria-expanded:rotate-90 motion-reduce:transition-none"
@@ -313,9 +314,7 @@
       {/each}
     </div>
     {#each addReasons as r (r.reason)}
-      <p class="text-xs text-muted-foreground">
-        {formatList(r.labels, "unit")}: {r.reason}
-      </p>
+      <p class="text-xs text-muted-foreground">{formatList(r.labels, "unit")}: {r.reason}</p>
     {/each}
   </div>
 </div>

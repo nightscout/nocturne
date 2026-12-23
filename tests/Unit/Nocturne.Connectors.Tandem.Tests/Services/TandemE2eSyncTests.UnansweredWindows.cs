@@ -602,17 +602,38 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_bounded_run_that_moves_the_position_keeps_the_count()
+    public async Task A_bounded_run_with_no_window_held_moves_the_position()
     {
         var fixture = ThreeWindowFixture(null, Utc(2026, 3, 1, 0, 0, 0));
-        var count = new TandemFailedSyncs("2026-05-01", 2, SyncedAt);
-        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(
-            new TandemPosition(0, 500, Utc(2026, 2, 20, 12, 0, 0), Unanswered: count))!;
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 500, Utc(2026, 2, 20, 12, 0, 0)))!;
 
         (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 30, 0, 0, 0) }))
             .Success.Should().BeTrue();
 
-        PositionOf(fixture).Unanswered.Should().Be(count);
+        PositionOf(fixture).Should().Be(new TandemPosition(0, 1010, Utc(2026, 3, 10, 12, 0, 0)));
+    }
+
+    [Fact]
+    public async Task A_bounded_run_after_a_held_window_leaves_the_position_and_the_next_open_ended_sync_counts_the_window()
+    {
+        var stored = new TandemPosition(
+            0, 500, Utc(2026, 3, 1, 0, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-01", 2, SyncedAt));
+        var ranged = ThreeWindowFixture(null, Utc(2026, 3, 1, 0, 0, 0));
+        ranged.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await ranged.RunAsync(new SyncRequest { From = Utc(2026, 4, 1, 0, 0, 0), To = Utc(2026, 4, 30, 0, 0, 0) }))
+            .Success.Should().BeTrue();
+
+        ranged.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Contain(Utc(2026, 4, 5, 12, 0, 0));
+        PositionOf(ranged).Should().Be(stored);
+
+        var next = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
+        next.State.Vendor[PositionKey] = ranged.State.Vendor[PositionKey];
+
+        (await next.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(next).Should().StartWith("2026-03-01");
+        PositionOf(next).Unanswered.Should().Be(new TandemFailedSyncs("2026-03-01", 3, SyncedAt));
     }
 
     [Fact]

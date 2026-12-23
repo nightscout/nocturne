@@ -62,9 +62,18 @@ public interface IShareLinkService : ITenantAppearanceReader
     /// Mints a new token, replacing any existing one, and returns the resulting
     /// <see cref="ShareLinkDto.Url"/>. The previous link stops resolving immediately.
     /// </summary>
-    Task<ShareLinkDto> RotateAsync(Guid tenantId, CancellationToken ct = default);
-    Task<ShareLinkDto> DisableAsync(Guid tenantId, CancellationToken ct = default);
-    Task<ShareLinkDto> SetFullHistoryAsync(Guid tenantId, bool fullHistory, CancellationToken ct = default);
+    /// <inheritdoc cref="SetScopesAsync"/>
+    Task<ShareLinkDto?> RotateAsync(
+        Guid tenantId, Func<ShareLinkDto, bool>? allows, CallerStanding? caller, CancellationToken ct = default);
+
+    /// <inheritdoc cref="SetScopesAsync" path="/exception"/>
+    Task<ShareLinkDto> DisableAsync(Guid tenantId, CallerStanding? caller, CancellationToken ct = default);
+
+    /// <summary>Choose whether anonymous viewers see full history or only the last 24 hours.</summary>
+    /// <inheritdoc cref="SetScopesAsync"/>
+    Task<ShareLinkDto?> SetFullHistoryAsync(
+        Guid tenantId, bool fullHistory, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Replace the data categories anonymous viewers can see. <paramref name="scopes"/> must be a
@@ -72,14 +81,22 @@ public interface IShareLinkService : ITenantAppearanceReader
     /// live but shares nothing. Any role grant on the Public subject is dropped so these scopes are
     /// authoritative.
     /// </summary>
-    Task<ShareLinkDto> SetScopesAsync(Guid tenantId, IReadOnlyList<string> scopes, CancellationToken ct = default);
+    /// <param name="allows">
+    /// Whether the caller may change the link as read under the locks; null when nothing about the link bounds the caller.
+    /// </param>
+    /// <param name="caller">The member who makes the change; null for a caller held to no membership.</param>
+    /// <returns>The link as written; null, with nothing written, when <paramref name="allows"/> refuses it.</returns>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the change was judged on.</exception>
+    Task<ShareLinkDto?> SetScopesAsync(
+        Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 }
 
 /// <inheritdoc />
 /// <remarks>
-/// Each write edits the tenant's token columns and the Public membership together, on one
-/// <see cref="DbUnitOfWork"/>, so a rotate or disable cannot leave a link resolving onto grants
-/// it should not have, or the other way round.
+/// Each write goes through <see cref="ChangeAsync"/>, which edits the tenant's token columns and the Public
+/// membership together, on one <see cref="DbUnitOfWork"/>, so a rotate or disable cannot leave a link resolving onto
+/// grants it should not have, or the other way round.
 /// </remarks>
 public sealed class ShareLinkService : IShareLinkService
 {
@@ -142,116 +159,146 @@ public sealed class ShareLinkService : IShareLinkService
         return (tenant, member);
     }
 
-    public async Task<ShareLinkDto> RotateAsync(Guid tenantId, CancellationToken ct = default)
-    {
-        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
-        var tenants = new TenantRepository(unit);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        var (tenant, member) = await ReadAsync(tenants, members, tenantId, ct);
-        if (member is null)
-            throw new InvalidOperationException("Public subject membership not found");
-
-        var oldTokenHash = tenant.ShareTokenHash;
-        var wasEnabled = oldTokenHash != null;
-        var newToken = await GenerateUniqueTokenAsync(tenants, ct);
-        var now = DateTime.UtcNow;
-
-        // On first enable, seed the default public scopes (glucose reads alone) as direct
-        // permissions on the Public subject, and default to a 24-hour window. Re-rotation only
-        // swaps the token — the owner's chosen scopes and window are preserved.
-        var permissions = wasEnabled ? member.DirectPermissions : [.. Scope.DefaultPublicShareScopes];
-        var limitTo24Hours = wasEnabled ? member.LimitTo24Hours : true;
-        var token = new ShareTokenState(CredentialHash.ShareToken(newToken), EncryptToken(newToken), now);
-
-        await unit.CommitAsync(async t =>
+    /// <inheritdoc />
+    public Task<ShareLinkDto?> RotateAsync(
+        Guid tenantId, Func<ShareLinkDto, bool>? allows, CallerStanding? caller, CancellationToken ct = default) =>
+        ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
-            await tenants.SetShareTokenAsync(tenantId, token, t);
-            await members.SetDirectPermissionsAsync(tenantId, member.Id, permissions, now, t);
-            await members.SetLimitTo24HoursAsync(tenantId, member.Id, limitTo24Hours, now, t);
-            await unit.Context.SaveChangesAsync(t);
-        }, ct);
+            var publicMemberId = share.PublicMemberId;
+            var minted = await GenerateUniqueTokenAsync(share.TenantRows, token);
+            var now = DateTime.UtcNow;
+            await share.TenantRows.SetShareTokenAsync(
+                tenantId, new ShareTokenState(CredentialHash.ShareToken(minted), EncryptToken(minted), now), token);
 
-        if (oldTokenHash != null)
-            _shareTokenCache.EvictByHash(oldTokenHash);
-        _publicAccessCache.Evict(tenantId);
-
-        return ToDto(
-            tenant with { ShareTokenHash = token.Hash, ShareTokenEncrypted = token.Encrypted, ShareTokenSetAt = now },
-            member with { DirectPermissions = permissions, LimitTo24Hours = limitTo24Hours },
-            newToken);
-    }
-
-    public async Task<ShareLinkDto> DisableAsync(Guid tenantId, CancellationToken ct = default)
-    {
-        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
-        var tenants = new TenantRepository(unit);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        var (tenant, member) = await ReadAsync(tenants, members, tenantId, ct);
-        var oldTokenHash = tenant.ShareTokenHash;
-        var now = DateTime.UtcNow;
-
-        await unit.CommitAsync(async t =>
-        {
-            await tenants.SetShareTokenAsync(tenantId, ShareTokenState.Off, t);
-            if (member != null)
+            // On first enable, leave the Public subject with the default public scopes alone, and
+            // default to a 24-hour window. Re-rotation only swaps the token: the owner's chosen
+            // scopes and window are preserved.
+            if (share.Tenant.ShareTokenHash is null)
             {
-                // Remove the Public subject's roles and scopes so anonymous read no longer resolves.
-                await members.ReplaceRolesAsync(tenantId, member.Id, member.Roles.Select(r => r.RoleId).ToList(), [], now, t);
-                await members.SetDirectPermissionsAsync(tenantId, member.Id, null, now, t);
+                await ReplaceAccessAsync(share, Scope.DefaultPublicShareScopes, token);
+                await share.Members.SetLimitTo24HoursAsync(tenantId, publicMemberId, true, now, token);
             }
-            await unit.Context.SaveChangesAsync(t);
+
+            return minted;
         }, ct);
 
-        if (oldTokenHash != null)
-            _shareTokenCache.EvictByHash(oldTokenHash);
-        _publicAccessCache.Evict(tenantId);
+    /// <inheritdoc />
+    public async Task<ShareLinkDto> DisableAsync(Guid tenantId, CallerStanding? caller, CancellationToken ct = default) =>
+        (await ChangeAsync(tenantId, allows: null, caller, async (share, token) =>
+        {
+            await share.TenantRows.SetShareTokenAsync(tenantId, ShareTokenState.Off, token);
+            // Remove the Public subject's roles and scopes so anonymous read no longer resolves.
+            if (share.Member is not null)
+                await ReplaceAccessAsync(share, null, token);
+            return null;
+        }, ct))!;
 
-        return ToDto(
-            tenant with { ShareTokenHash = null, ShareTokenEncrypted = null, ShareTokenSetAt = null },
-            member is null ? null : member with { Roles = [], DirectPermissions = null });
-    }
+    /// <inheritdoc />
+    public Task<ShareLinkDto?> SetFullHistoryAsync(
+        Guid tenantId, bool fullHistory, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default) =>
+        ChangeAsync(tenantId, allows, caller, async (share, token) =>
+        {
+            await share.Members.SetLimitTo24HoursAsync(
+                tenantId, share.PublicMemberId, !fullHistory, DateTime.UtcNow, token);
+            return null;
+        }, ct);
 
-    public async Task<ShareLinkDto> SetFullHistoryAsync(Guid tenantId, bool fullHistory, CancellationToken ct = default)
-    {
-        var (tenant, member) = await ReadAsync(_tenants, _members, tenantId, ct);
-        if (member is null)
-            throw new InvalidOperationException("Public subject membership not found");
-
-        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, !fullHistory, DateTime.UtcNow, ct);
-        _publicAccessCache.Evict(tenantId);
-
-        return ToDto(tenant, member with { LimitTo24Hours = !fullHistory });
-    }
-
-    public async Task<ShareLinkDto> SetScopesAsync(Guid tenantId, IReadOnlyList<string> scopes, CancellationToken ct = default)
+    /// <inheritdoc />
+    public async Task<ShareLinkDto?> SetScopesAsync(
+        Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default)
     {
         var invalid = scopes.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
         if (invalid.Count > 0)
             throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(scopes));
 
-        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
-        var tenants = new TenantRepository(unit);
-        var members = new TenantMembershipRepository(unit, _linkRoute);
-        var (tenant, member) = await ReadAsync(tenants, members, tenantId, ct);
-        if (member is null)
-            throw new InvalidOperationException("Public subject membership not found");
-
-        var permissions = scopes.Distinct().ToList();
-        var now = DateTime.UtcNow;
-
-        await unit.CommitAsync(async t =>
+        return await ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
             // Drop any role grant so the chosen scopes are authoritative. This also migrates legacy
             // links (which carried the Viewer role) onto the direct-permission model on first edit.
-            if (member.Roles.Count > 0)
-                await members.ReplaceRolesAsync(tenantId, member.Id, member.Roles.Select(r => r.RoleId).ToList(), [], now, t);
-            await members.SetDirectPermissionsAsync(tenantId, member.Id, permissions, now, t);
-            await unit.Context.SaveChangesAsync(t);
+            await ReplaceAccessAsync(share, scopes.Distinct().ToList(), token);
+            return null;
         }, ct);
+    }
 
-        _publicAccessCache.Evict(tenantId);
+    /// <summary>Leaves the Public membership with <paramref name="permissions"/> alone, and no role.</summary>
+    private static async Task ReplaceAccessAsync(
+        ShareUnderLocks share, IReadOnlyList<string>? permissions, CancellationToken ct)
+    {
+        var (tenantId, memberId, now) = (share.Tenant.Id, share.PublicMemberId, DateTime.UtcNow);
+        if (share.Member!.Roles.Count > 0)
+        {
+            await share.Members.ReplaceRolesAsync(
+                tenantId, memberId, share.Member.Roles.Select(r => r.RoleId).ToList(), [], now, ct);
+        }
 
-        return ToDto(tenant, member with { Roles = [], DirectPermissions = permissions });
+        await share.Members.SetDirectPermissionsAsync(tenantId, memberId, permissions, now, ct);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="change"/> on the share as read under its locks, in the order <c>MembershipLock</c>
+    /// states, once <paramref name="caller"/> still holds what the change was judged on and
+    /// <paramref name="allows"/> accepts the link. Commits it, evicts what it replaced from the caches, and answers
+    /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses. The caches are
+    /// cleared however the commit ends, since one that landed can still be refused on its second run, or be cancelled.
+    /// </summary>
+    /// <param name="change">
+    /// Stages the change and returns the token it minted, or null when it minted none. It runs again when the
+    /// transaction is retried.
+    /// </param>
+    private async Task<ShareLinkDto?> ChangeAsync(
+        Guid tenantId,
+        Func<ShareLinkDto, bool>? allows,
+        CallerStanding? caller,
+        Func<ShareUnderLocks, CancellationToken, Task<string?>> change,
+        CancellationToken ct)
+    {
+        // Kept across attempts: a commit that landed but reported failure is run again, and the second attempt
+        // reads the hash the first one stored, not the one it replaced.
+        var replacedHashes = new HashSet<string>();
+        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
+        var tenants = new TenantRepository(unit);
+        var members = new TenantMembershipRepository(unit, _linkRoute);
+
+        try
+        {
+            return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
+        }
+        finally
+        {
+            foreach (var hash in replacedHashes)
+                _shareTokenCache.EvictByHash(hash);
+            _publicAccessCache.Evict(tenantId);
+        }
+
+        async Task<ShareLinkDto?> AttemptAsync(CancellationToken token)
+        {
+            await TenantMembershipRepository.LockSiteAccessAsync(unit, tenantId, token);
+            if (await members.FindPublicMemberAsync(tenantId, token) is { } publicMember)
+                await unit.LockMembershipAsync(tenantId, publicMember.SubjectId, token);
+            await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
+
+            var (tenant, member) = await ReadAsync(tenants, members, tenantId, token);
+            if (allows?.Invoke(ToDto(tenant, member)) == false)
+                return null;
+
+            var minted = await change(new ShareUnderLocks(tenants, members, tenant, member), token);
+            await unit.Context.SaveChangesAsync(token);
+
+            var (writtenTenant, writtenMember) = await ReadAsync(tenants, members, tenantId, token);
+            if (tenant.ShareTokenHash is { } hash && hash != writtenTenant.ShareTokenHash)
+                replacedHashes.Add(hash);
+            return ToDto(writtenTenant, writtenMember, minted);
+        }
+    }
+
+    /// <summary>The share as a change read it under its locks, and the writers on the change's unit.</summary>
+    private sealed record ShareUnderLocks(
+        TenantRepository TenantRows, TenantMembershipRepository Members, TenantRecord Tenant, TenantMemberRecord? Member)
+    {
+        public Guid PublicMemberId =>
+            Member?.Id ?? throw new InvalidOperationException("Public subject membership not found");
     }
 
     /// <inheritdoc />
@@ -304,7 +351,7 @@ public sealed class ShareLinkService : IShareLinkService
             CanReveal = attemptedDecrypt
                 ? token != null
                 : enabled && tenant.ShareTokenEncrypted != null && _secrets.IsConfigured,
-            FullHistory = member is { LimitTo24Hours: false },
+            FullHistory = member?.WithLimitOfLink(enabled) is { LimitTo24Hours: false },
             Scopes = ComputeScopes(member),
             LastAccessedAt = tenant.ShareLastAccessedAt,
         };
@@ -349,18 +396,7 @@ public sealed class ShareLinkService : IShareLinkService
         return null;
     }
 
-    /// <summary>
-    /// The public-shareable read scopes the Public subject currently resolves to — the union of any
-    /// role-granted permissions and direct permissions, narrowed to <see cref="Scope.PublicShareScopes"/>.
-    /// </summary>
-    private static List<string> ComputeScopes(TenantMemberRecord? member)
-    {
-        if (member == null)
-            return [];
-
-        return member.EffectivePermissions()
-            .Where(scope => Scope.PublicShareScopes.Contains(scope)
-                            && Scope.SharesWithPublic(scope, member.DirectPermissions))
-            .ToList();
-    }
+    /// <summary>The categories the link serves an anonymous viewer (<see cref="Scope.PublicShareOf"/>).</summary>
+    private static List<string> ComputeScopes(TenantMemberRecord? member) =>
+        member is null ? [] : [.. Scope.PublicShareOf([.. member.EffectivePermissions()], member.DirectPermissions)];
 }

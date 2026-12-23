@@ -72,7 +72,7 @@ describe("the reports Filters panel on a Loop Analysis page", () => {
   });
 
   it("applies the range and the Loop Analysis filters as one history entry that Back undoes", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByRole("button", { name: "Open filters" })).toBeVisible();
     const before = nav.history.length;
 
@@ -98,7 +98,7 @@ describe("the reports Filters panel on a Loop Analysis page", () => {
   });
 
   it("applies a Loop Analysis filter alone as one history entry, keeping the range", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByRole("button", { name: "Open filters" })).toBeVisible();
     const before = nav.history.length;
     const range = new URL(nav.history.at(-1)!).searchParams;
@@ -117,7 +117,7 @@ describe("the reports Filters panel on a Loop Analysis page", () => {
   it("resets the range and the Loop Analysis filters as one history entry", async () => {
     nav.history = [`${START}&excludeExercise=true`];
     pageState.url = new URL(nav.history[0]) as typeof pageState.url;
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByRole("button", { name: "Open filters" })).toBeVisible();
     const before = nav.history.length;
 

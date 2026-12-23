@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// A treatment stored as a state span or a profile activation (a profile switch, an effective profile
-/// switch, an override, a temporary target) serves the <c>enteredBy</c>, <c>device</c>, <c>isReadOnly</c>
+/// switch, an override, a temporary target, a loop suspension) serves the <c>enteredBy</c>, <c>device</c>, <c>isReadOnly</c>
 /// and <c>app</c> it was uploaded with on v1 and v3, by the rule a decomposed record serves them by.
 /// </summary>
 [Collection(ApiIntegrationShards.Two)]
@@ -27,7 +27,7 @@ public class SpanTreatmentUploaderFieldsIntegrationTests : ApiIntegrationTestBas
 
     public static TheoryData<string> Types => new()
     {
-        "Profile Switch", "Effective Profile Switch", "Temporary Override", "Temporary Target",
+        "Profile Switch", "Effective Profile Switch", "Temporary Override", "Temporary Target", "OpenAPS Offline",
     };
 
     private static JsonObject Upload(string type)
@@ -44,6 +44,10 @@ public class SpanTreatmentUploaderFieldsIntegrationTests : ApiIntegrationTestBas
             {
                 ["eventType"] = type, ["created_at"] = createdAt, ["reason"] = "Running", ["duration"] = 60,
                 ["targetTop"] = 140, ["targetBottom"] = 120,
+            },
+            "OpenAPS Offline" => new JsonObject
+            {
+                ["eventType"] = type, ["created_at"] = createdAt, ["reason"] = "SUSPEND", ["duration"] = 60,
             },
             _ => new JsonObject
             {
@@ -106,7 +110,7 @@ public class SpanTreatmentUploaderFieldsIntegrationTests : ApiIntegrationTestBas
         }
     }
 
-    public static TheoryData<string> V3Types => new() { "Temporary Override", "Temporary Target" };
+    public static TheoryData<string> V3Types => new() { "Temporary Override", "Temporary Target", "OpenAPS Offline" };
 
     [Theory]
     [MemberData(nameof(V3Types))]

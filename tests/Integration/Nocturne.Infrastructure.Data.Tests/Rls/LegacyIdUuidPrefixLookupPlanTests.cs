@@ -39,7 +39,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 100, {SeedLegacyId}, {SeedDeletion}, now(), now()",
             factory => new SensorGlucoseRepository(
                     factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
-                    NullLogger<SensorGlucoseRepository>.Instance)
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
                 .ResolveUuidLegacyIdsAsync,
             ["ix_sensor_glucose_tenant_legacy_id", "ix_sensor_glucose_tenant_legacy_id_deleted"],
             onlyLegacyIdIndexes: true);

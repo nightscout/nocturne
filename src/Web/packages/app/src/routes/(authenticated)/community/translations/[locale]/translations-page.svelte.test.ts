@@ -31,7 +31,7 @@ describe("the translations page", () => {
     Object.assign(pageState, { params: { locale: "fr" } });
     remote.clearDrafts.mockRejectedValue(scopeRefusal);
 
-    const { container } = render(TranslationsPage, {});
+    const { container } = await render(TranslationsPage, {});
     await page.getByRole("button", { name: "Clear drafts" }).click();
     await page.getByRole("button", { name: "Clear drafts" }).last().click();
 

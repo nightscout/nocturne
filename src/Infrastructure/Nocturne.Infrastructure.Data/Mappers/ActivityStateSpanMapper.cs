@@ -20,6 +20,11 @@ public static class ActivityStateSpanMapper
     private const string MotionClassKey = "class";
 
     /// <summary>
+    /// The <c>enteredBy</c> a Nightscout client is served for an activity span that no uploader named.
+    /// </summary>
+    public const string UnsourcedEnteredBy = "nightscout";
+
+    /// <summary>
     /// Activity type strings that map to Exercise category
     /// </summary>
     private static readonly string[] ExerciseTypes =
@@ -185,10 +190,10 @@ public static class ActivityStateSpanMapper
                     : null)
                 ?? activity.Type ?? category.ToString().ToLowerInvariant(),
             StartTimestamp = activity.Mills.ToUtcDateTime(),
-            EndTimestamp = CalculateEndTimestamp(activity),
-            // DataSource is the connector a resume watermark is scoped by; EnteredBy is the
-            // uploader name, and stays the fallback for activities posted through the v1 API.
-            Source = activity.DataSource ?? activity.EnteredBy ?? "nightscout",
+            EndTimestamp = CalculateEndTimestamp(activity, category),
+            // The source scopes a resume watermark and decides who may claim the span. EnteredBy is
+            // a name anyone may type, so it is kept in the metadata only.
+            Source = activity.DataSource,
             OriginalId = activity.Id,
             Metadata = BuildMetadata(activity)
         };
@@ -212,7 +217,7 @@ public static class ActivityStateSpanMapper
             Id = stateSpan.OriginalId ?? stateSpan.Id,
             Mills = stateSpan.StartMills,
             Type = isMotion ? MotionClassType : stateSpan.State,
-            EnteredBy = stateSpan.Source,
+            EnteredBy = stateSpan.Source ?? UnsourcedEnteredBy,
             DataSource = stateSpan.Source,
             Duration = isMotion ? null : CalculateDuration(stateSpan)
         };
@@ -223,15 +228,15 @@ public static class ActivityStateSpanMapper
             activity.Description = GetMetadataString(stateSpan.Metadata, "description");
             activity.Notes = GetMetadataString(stateSpan.Metadata, "notes");
             activity.Name = GetMetadataString(stateSpan.Metadata, "name");
-            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, UploadedAppFields.EnteredByKey) ?? stateSpan.Source;
+            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, UploadedAppFields.EnteredByKey) ?? activity.EnteredBy;
             activity.Intensity = GetMetadataString(stateSpan.Metadata, "intensity");
             activity.DateString = GetMetadataString(stateSpan.Metadata, "dateString");
             activity.CreatedAt = GetMetadataString(stateSpan.Metadata, "createdAt");
             activity.DistanceUnits = GetMetadataString(stateSpan.Metadata, "distanceUnits");
             activity.EnergyUnits = GetMetadataString(stateSpan.Metadata, "energyUnits");
 
-            activity.Distance = GetMetadataDouble(stateSpan.Metadata, "distance");
-            activity.Energy = GetMetadataDouble(stateSpan.Metadata, "energy");
+            activity.Distance = stateSpan.Metadata.TryReadDouble("distance");
+            activity.Energy = stateSpan.Metadata.TryReadDouble("energy");
             activity.Timestamp = GetMetadataLong(stateSpan.Metadata, "timestamp");
             activity.UtcOffset = GetMetadataInt(stateSpan.Metadata, "utcOffset");
 
@@ -246,31 +251,28 @@ public static class ActivityStateSpanMapper
     }
 
     /// <summary>
-    /// Calculates the end timestamp based on duration
+    /// The start plus the duration. An exercise sent with no duration ends at its start, as an exercise
+    /// treatment does: the record says when it was, not that it goes on. An illness, a trip or a motion state
+    /// sent with none goes on until it is ended. The store decides when one is written over a running exercise
+    /// (<see cref="Nocturne.Infrastructure.Data.Repositories.StateSpanRepository"/>).
     /// </summary>
-    private static DateTime? CalculateEndTimestamp(Activity activity)
+    private static DateTime? CalculateEndTimestamp(Activity activity, StateSpanCategory category)
     {
-        if (activity.Duration.HasValue && activity.Duration.Value > 0)
-        {
-            var start = activity.Mills.ToUtcDateTime();
+        var start = activity.Mills.ToUtcDateTime();
+        if (activity.Duration is > 0)
             return start.AddMinutes(activity.Duration.Value);
-        }
 
-        return null;
+        return category == StateSpanCategory.Exercise ? start : null;
     }
 
     /// <summary>
-    /// Calculates the duration in minutes from start and end timestamps
+    /// The minutes from start to end, or null for a span with no length, which was sent with no duration
+    /// (<see cref="CalculateEndTimestamp"/>).
     /// </summary>
-    private static double? CalculateDuration(StateSpan stateSpan)
-    {
-        if (stateSpan.EndTimestamp.HasValue)
-        {
-            return (stateSpan.EndTimestamp.Value - stateSpan.StartTimestamp).TotalMinutes;
-        }
-
-        return null;
-    }
+    private static double? CalculateDuration(StateSpan stateSpan) =>
+        stateSpan.EndTimestamp is { } end && end > stateSpan.StartTimestamp
+            ? (end - stateSpan.StartTimestamp).TotalMinutes
+            : null;
 
     /// <summary>
     /// Builds the metadata dictionary from activity properties
@@ -331,28 +333,6 @@ public static class ActivityStateSpanMapper
     /// </summary>
     private static string? GetMetadataString(Dictionary<string, object> metadata, string key) =>
         metadata.TryGetValue(key, out var value) ? KeptField.LenientString(value) : null;
-
-    /// <summary>
-    /// Safely extracts a double value from metadata
-    /// </summary>
-    private static double? GetMetadataDouble(Dictionary<string, object> metadata, string key)
-    {
-        if (!metadata.TryGetValue(key, out var value))
-            return null;
-
-        return value switch
-        {
-            double d => d,
-            float f => f,
-            int i => i,
-            long l => l,
-            decimal dec => (double)dec,
-            System.Text.Json.JsonElement je when je.ValueKind == System.Text.Json.JsonValueKind.Number =>
-                je.GetDouble(),
-            string s when double.TryParse(s, out var parsed) => parsed,
-            _ => null
-        };
-    }
 
     /// <summary>
     /// Safely extracts a long value from metadata

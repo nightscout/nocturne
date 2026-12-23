@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Identity;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -34,11 +35,16 @@ internal static class DatabaseStartup
     /// the passes that rewrite rows into the format this build reads. Every part is idempotent.
     /// </summary>
     /// <remarks>
+    /// New work that changes the database for a build is a step here, and in the start, which calls the
+    /// steps itself. A part that can leave work undone returns it: work it only logs does not
+    /// fail <c>migrate</c>, nor stop a <see cref="StartupMigrations.Verify"/> start from serving.
+    /// <para>
     /// Run once per update, by the newest build, before it serves. The data passes must finish before
     /// it reads: <see cref="CredentialAtRestStartupTask"/> and <see cref="ConditionSchemaMigration"/>
     /// give the reason. It refuses a database a newer build migrated, and each migration and policy
     /// change waits for its table locks for a bounded time (<see cref="LockRetry.BesideServing"/>), since
     /// the previous version may still be serving.
+    /// </para>
     /// </remarks>
     /// <returns>What did not finish and is tried again on the next start or <c>migrate</c> run.</returns>
     public static async Task<IReadOnlyList<string>> ApplyAsync(DatabaseSteps steps, ILogger logger, CancellationToken ct)
@@ -79,12 +85,7 @@ internal static class DatabaseStartup
             await steps.Reconcile(ct);
         }
 
-        // Under Verify the previous version may still be serving, and the jobs it runs are not orphans.
-        if (mode == StartupMigrations.Apply)
-        {
-            await steps.MarkInterruptedJobs(ct);
-        }
-
+        await steps.MarkInterruptedJobs(mode, ct);
         await steps.ProtectKeyRing(ct);
         await steps.ValidateConfiguration(ct);
         await steps.SyncConfigProviders(ct);
@@ -158,10 +159,12 @@ internal static class DatabaseStartup
 
                 return unfinished;
             },
-            // Background job records left Pending/Running by a previous process are orphans:
-            // the detached tasks died with it. Mark them Interrupted so polls report the truth.
-            MarkInterruptedJobs: ct => DatabaseInitializationExtensions.MarkInterruptedJobsAsync(
-                migrator, BackgroundJobLiveStates.ByTable, logger, ct),
+            // Under Verify the older version may still be serving, and the resets it runs are not orphans.
+            MarkInterruptedJobs: (mode, ct) => DatabaseInitializationExtensions.MarkInterruptedResetJobsAsync(
+                migrator,
+                mode == StartupMigrations.Apply ? TimeSpan.Zero : ConnectorCursorResetJobService.OlderVersionRunLimit,
+                logger,
+                ct),
             ProtectKeyRing: ct => KeyRingProtection.RunAsync(services, ct),
             // RLS, ownership, default privileges, and the context pool's isolation under the app role.
             ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(ct),
@@ -206,6 +209,8 @@ internal static class DatabaseStartup
 /// which refuses a database a newer build migrated and waits for each lock a bounded time. Returns the
 /// applied migrations newer than this build.</param>
 /// <param name="Verify">Refuses a pending migration. Returns the applied migrations newer than this build.</param>
+/// <param name="MarkInterruptedJobs">Ends the connector resets an older version left live, which nothing
+/// can run again. A job the job ledger runs is resumed instead.</param>
 /// <param name="ProtectKeyRing">Brings the stored Data Protection key ring under its secret
 /// (<see cref="KeyRingProtection"/>). It runs after the migrations, which create its table, and before
 /// anything protects or unprotects a payload: given a key it cannot decrypt, Data Protection makes a new
@@ -214,7 +219,7 @@ internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Verify,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Reconcile,
-    Func<CancellationToken, Task> MarkInterruptedJobs,
+    Func<StartupMigrations, CancellationToken, Task> MarkInterruptedJobs,
     Func<CancellationToken, Task> ProtectKeyRing,
     Func<CancellationToken, Task> ValidateConfiguration,
     Func<CancellationToken, Task> SyncConfigProviders,

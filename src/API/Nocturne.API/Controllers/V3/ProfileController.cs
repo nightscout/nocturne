@@ -5,7 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
-using Nocturne.Core.Constants;
+using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -56,24 +56,6 @@ public class ProfileController : BaseV3Controller<Profile>
     }
 
     /// <summary>
-    /// When a search's answer last changed: the newest write to any table a profile is read from,
-    /// deleted rows included, and at least the newest served stamp. A document's own stamp can go
-    /// down (deleting the newest version of a store it joins leaves the older one's), so the served
-    /// stamps alone would answer a conditional GET with 304 over a changed document. With no write
-    /// recorded, the served stamps.
-    /// </summary>
-    private async Task<DateTimeOffset?> SearchLastModifiedAsync(
-        IReadOnlyCollection<Profile> profiles, CancellationToken ct)
-    {
-        var served = GetLastModified(profiles.Cast<object>());
-        if (await _collections.LastModifiedAsync(ApplicationConstants.ApiRoutes.Native.Profile, ct) is not { } stamp)
-            return served;
-
-        var written = new DateTimeOffset(DateTime.SpecifyKind(stamp, DateTimeKind.Utc));
-        return served is { } newest && newest > written ? newest : written;
-    }
-
-    /// <summary>
     /// Get profiles with V3 API features including pagination, field selection, and advanced filtering
     /// </summary>
     /// <returns>V3 profiles collection response</returns>
@@ -99,11 +81,15 @@ public class ProfileController : BaseV3Controller<Profile>
 
         var profilesList = profiles.ToList();
 
-        var lastModified = await SearchLastModifiedAsync(profilesList, cancellationToken);
+        // The served stamps alone can go down (deleting the newest version of a store a document joins leaves the
+        // older one's), which would answer 304 over a changed document.
+        var change = await _collections.ProfileChangeAsync(cancellationToken);
+        DateTimeOffset? written = change.At is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
+        var lastModified = new[] { GetLastModified(profilesList), written }.Max();
 
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
+        if (!change.Unreadable && lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -113,11 +99,15 @@ public class ProfileController : BaseV3Controller<Profile>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(
+        var response = (ActionResult)CreateV3CollectionResponse(
             profilesList.Select(p => ToV3Document(p, p.Id)).ToList(),
             parameters,
             lastModified
         );
+        // CreateV3CollectionResponse sends one for the ETag that AAPS cannot read a search without.
+        if (change.Unreadable)
+            Response.Headers.Remove("Last-Modified");
+        return response;
     }
 
     /// <summary>
@@ -186,12 +176,13 @@ public class ProfileController : BaseV3Controller<Profile>
         if (profile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(profile, profile.Id) }, parameters.Fields)
             .FirstOrDefault();
 
         _logger.LogDebug("Successfully returned profile with ID {Id}", id);
 
+        // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(result!);
     }
 
@@ -209,6 +200,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile")]
@@ -316,11 +308,13 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]

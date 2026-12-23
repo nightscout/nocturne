@@ -33,6 +33,12 @@ public class PostgreSqlConfiguration
     public bool EnableDetailedErrors { get; set; } = false;
 
     /// <summary>
+    /// Whether a lock taken out of order is logged and taken instead of refused; see
+    /// <see cref="Extensions.LockOrder"/>.
+    /// </summary>
+    public bool LogLocksOutOfOrder { get; set; } = false;
+
+    /// <summary>
     /// Maximum number of retry attempts for transient failures
     /// </summary>
     public int MaxRetryCount { get; set; } = 3;
@@ -149,7 +155,8 @@ public class PostgreSqlConfiguration
     /// <summary>
     /// Resolves the options the API itself runs on: <see cref="Resolve"/> plus the EF diagnostics
     /// the host derives from its environment. Both put query parameters — patient data — into logs
-    /// and exception text, so they follow development and nothing a deployment can set.
+    /// and exception text, so they follow development and nothing a deployment can set. So does the
+    /// refusal of a lock out of order, which would fail a deployment's write.
     /// </summary>
     public static PostgreSqlConfiguration ResolveForEnvironment(
         string connectionString,
@@ -162,6 +169,7 @@ public class PostgreSqlConfiguration
         {
             config.EnableDetailedErrors = isDevelopment;
             config.EnableSensitiveDataLogging = isDevelopment;
+            config.LogLocksOutOfOrder = !isDevelopment;
         });
     }
 }

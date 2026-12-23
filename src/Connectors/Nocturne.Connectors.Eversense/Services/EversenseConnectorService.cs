@@ -9,6 +9,7 @@ using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Mappers;
 using Nocturne.Connectors.Eversense.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Eversense.Services;
@@ -94,15 +95,15 @@ public class EversenseConnectorService
             {
                 // Token acquisition or the API call failed (already tracked). Surface as unhealthy
                 // so the failure is visible rather than looking like a successful empty sync.
-                result.Success = false;
-                result.Errors.Add(
-                    "Could not reach Eversense. Nocturne will try again at the next sync.");
+                RecordFetchFailure(
+                    result, "Could not reach Eversense. Nocturne will try again at the next sync.", RequestFailure);
                 return result;
             }
 
             if (patients.Count == 0)
             {
                 result.Success = false;
+                result.Reason = ConnectorSyncReason.EversenseFollowsNobody;
                 result.Errors.Add(
                     "Connected to Eversense, but this account is not following anyone in Eversense NOW. " +
                     "In the Eversense NOW app, have the sensor wearer invite this account as a follower and " +
@@ -121,6 +122,7 @@ public class EversenseConnectorService
             {
                 // Multiple followed patients and none matched the configured username.
                 result.Success = false;
+                result.Reason = ConnectorSyncReason.EversenseFollowsSeveral;
                 result.Errors.Add(
                     "This Eversense account follows multiple people (" +
                     string.Join(", ", patients.Select(p => p.UserName)) +

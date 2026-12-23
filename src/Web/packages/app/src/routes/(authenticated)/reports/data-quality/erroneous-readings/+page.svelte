@@ -11,6 +11,7 @@
   import Info from "@lucide/svelte/icons/info";
   import { getErroneousReadingsReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
@@ -26,7 +27,11 @@
 
   const params = requireDateParamsContext(14);
 
-  const resource = contextResource(() => getErroneousReadingsReport(params.dateRangeInput), {
+  const readReport = documentAnswers().over(
+    "getErroneousReadingsReport",
+    getErroneousReadingsReport
+  );
+  const resource = contextResource(() => readReport(params.dateRangeInput), {
     errorTitle: "Error loading erroneous readings",
   });
 
@@ -178,7 +183,8 @@
           expanded={allCharts || day.date === expandedKey}
           onExpand={() => (selectedKey = day.date ?? null)}
           onChartReady={(ready) =>
-            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")}
+            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")
+          }
           {readingsIncluded}
           {canMark}
           onMarksChanged={() => resource.refresh()}

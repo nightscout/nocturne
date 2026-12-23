@@ -158,9 +158,7 @@
           value={String(hours)}
           onValueChange={(v) => onUpdateElement({ hours: parseInt(v) })}
         >
-          <Select.Trigger
-            >{#if hours !== undefined}{hours}h{/if}</Select.Trigger
-          >
+          <Select.Trigger>{#if hours !== undefined}{hours}h{/if}</Select.Trigger>
           <Select.Content>
             {#each options?.hours ?? [] as h (h)}
               <Select.Item value={String(h)}>
@@ -181,9 +179,7 @@
           value={String(minutesAhead)}
           onValueChange={(v) => onUpdateElement({ minutesAhead: parseInt(v) })}
         >
-          <Select.Trigger
-            >{#if minutesAhead !== undefined}{minutesAhead}m{/if}</Select.Trigger
-          >
+          <Select.Trigger>{#if minutesAhead !== undefined}{minutesAhead}m{/if}</Select.Trigger>
           <Select.Content>
             {#each options?.minutesAhead ?? [] as m (m)}
               <Select.Item value={String(m)}>{m} min</Select.Item>
@@ -200,7 +196,8 @@
         <Textarea
           value={element.text ?? ""}
           oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
-            onUpdateElement({ text: e.currentTarget.value })}
+            onUpdateElement({ text: e.currentTarget.value })
+          }
           rows={2}
           placeholder="Enter text..."
         />
@@ -336,7 +333,8 @@
                   ...element.chartConfig,
                   asBackground: !!v,
                 },
-              })}
+              })
+            }
           />
           <Label>Use as background</Label>
         </div>
@@ -373,9 +371,7 @@
             value={String(hours)}
             onValueChange={(v) => onUpdateElement({ hours: parseInt(v) })}
           >
-            <Select.Trigger
-              >{#if hours !== undefined}{hours}h{/if}</Select.Trigger
-            >
+            <Select.Trigger>{#if hours !== undefined}{hours}h{/if}</Select.Trigger>
             <Select.Content>
               {#each options?.hours ?? [] as h (h)}
                 <Select.Item value={String(h)}>
@@ -441,7 +437,8 @@
                         ...element.chartConfig,
                         [key]: !!v,
                       },
-                    })}
+                    })
+                  }
                 />
                 <div>
                   <span class="text-sm">

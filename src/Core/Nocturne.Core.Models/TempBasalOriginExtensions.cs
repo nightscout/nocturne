@@ -18,4 +18,11 @@ public static class TempBasalOriginExtensions
         TempBasalOrigin.ExtendedBolus or TempBasalOrigin.Superbolus => BasalDeliveryOrigin.Manual,
         _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null),
     };
+
+    /// <summary>
+    /// The rate the pump delivered in U/h, or null when it is unknown. A suspended temp basal delivered nothing,
+    /// whatever rate it carries.
+    /// </summary>
+    public static double? DeliveredRate(this TempBasal temp) =>
+        temp.Origin == TempBasalOrigin.Suspended ? 0 : temp.Rate;
 }

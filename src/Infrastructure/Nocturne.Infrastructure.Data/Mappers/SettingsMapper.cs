@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -18,7 +17,7 @@ public static class SettingsMapper
         return new SettingsEntity
         {
             Id = RecordIdKey.ParseIdToGuid(settings.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(settings.Id) ? settings.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(settings.Id) ? settings.Id : null,
             Key = settings.Key,
             Value = settings.Value != null ? JsonSerializer.Serialize(settings.Value) : null,
             CreatedAt = settings.CreatedAt,

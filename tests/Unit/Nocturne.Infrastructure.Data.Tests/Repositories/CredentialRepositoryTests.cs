@@ -123,6 +123,19 @@ public class CredentialRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingAPasskeyTakesOnlyThatOne_AndAMissingOneTakesNone()
+    {
+        var removed = await Passkeys().CreateAsync(Passkey(_holder, [1]), CancellationToken.None);
+        var kept = await Passkeys().CreateAsync(Passkey(_holder, [2]), CancellationToken.None);
+
+        (await Passkeys().RemoveAsync(Guid.CreateVersion7(), _holder, CancellationToken.None)).Should().BeFalse();
+        (await Passkeys().CountAsync(_holder, CancellationToken.None)).Should().Be(2);
+
+        (await Passkeys().RemoveAsync(removed, _holder, CancellationToken.None)).Should().BeTrue();
+        (await Passkeys().ListAsync(_holder, CancellationToken.None)).Select(p => p.Id).Should().Equal(kept);
+    }
+
+    [Fact]
     public async Task TheHoldersListGroupsPasskeysBySubjectAndLeavesOutSystemAndInactiveOnes()
     {
         var inactive = Guid.CreateVersion7();
@@ -181,8 +194,8 @@ public class CredentialRepositoryTests : IDisposable
             await db.Database.ExecuteSqlRawAsync("UPDATE totp_credentials SET secret_key = X'00' WHERE id = {0}", id);
         }
 
-        (await Totp().RemoveAsync(id, _stranger, CancellationToken.None)).Should().BeFalse();
-        (await Totp().RemoveAsync(id, _holder, CancellationToken.None)).Should().BeTrue();
+        (await Totp().RemoveAsync(id, _stranger, CancellationToken.None)).Should().BeNull();
+        (await Totp().RemoveAsync(id, _holder, CancellationToken.None)).Should().NotBeNull();
         (await Totp().CountAsync(_holder, CancellationToken.None)).Should().Be(0);
     }
 

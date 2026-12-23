@@ -10,11 +10,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Filters;
 
@@ -70,6 +73,17 @@ public class RefusalFilterTests
     }
 
     [Fact]
+    public void AHistoryClampRefusal_Is409WithItsText()
+    {
+        var refusal = new HistoryClampRefusalException();
+
+        var problem = ProblemOf(Run(refusal), 409);
+
+        problem.Title.Should().Be("Conflict");
+        problem.Detail.Should().Be(refusal.Message);
+    }
+
+    [Fact]
     public void MissingSecretEncryption_IsTheCoded400WithAFixedDetail()
     {
         var problem = ProblemOf(Run(new SecretEncryptionNotConfiguredException()), 400);
@@ -77,6 +91,18 @@ public class RefusalFilterTests
         problem.Title.Should().Be("Bad Request");
         problem.Detail.Should().Be(V4Problems.SecretEncryptionNotConfiguredDetail);
         problem.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AContendedTeamWrite_IsTheCoded409WithAFixedDetail(bool envelope)
+    {
+        var problem = ProblemOf(Run(new TeamWriteContendedException("probe", 5), envelope: envelope), 409);
+
+        problem.Title.Should().Be("Conflict");
+        problem.Detail.Should().Be("The team changed at the same time. Try again.");
+        problem.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(TeamProblemCodes.ChangedMeanwhile);
     }
 
     [Fact]

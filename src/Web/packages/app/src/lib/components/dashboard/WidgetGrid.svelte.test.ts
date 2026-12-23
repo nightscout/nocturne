@@ -9,17 +9,18 @@ const { store } = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     store: {
-      bgDelta: 4,
       lastUpdated: now,
       now,
       connectionPresentation: "pending",
       connectionError: null,
       connectionStats: { messageCount: 0 },
-      timeSinceUpdate: "",
       entries: [],
       carbIntakes: [],
       trackerInstances: [],
       trackerDefinitions: [],
+      readFailed: () => false,
+      lacksRowsSince: () => false,
+      awaitsFirstRead: () => false,
     },
   };
 });
@@ -41,6 +42,9 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 
 import WidgetGrid from "./WidgetGrid.svelte";
 
+/** Imported with the grid, so they show no placeholder while a component loads. */
+const WITH_THE_GRID: TopWidgetId[] = [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd];
+
 const cellHeights = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>("[data-slot=card] section")].map(
     (cell) => cell.getBoundingClientRect().height
@@ -57,9 +61,12 @@ describe("WidgetGrid", () => {
     async (_name, widgets) => {
       for (const width of [1440, 375]) {
         await page.viewport(width, 900);
-        const { container, unmount } = render(WidgetGrid, { widgets });
-        expect(page.getByText("Loading").elements()).toHaveLength(widgets.length);
-        const placeholderHeights = cellHeights(container);
+        // render() mounts before its first await, by which time the components may have loaded.
+        const rendering = render(WidgetGrid, { widgets });
+        const loaded = widgets.filter((id) => !WITH_THE_GRID.includes(id));
+        expect(page.getByText("Loading").elements()).toHaveLength(loaded.length);
+        const placeholderHeights = cellHeights(document.body);
+        const { container, unmount } = await rendering;
 
         // The first test in a cold run also waits on the widgets' first dynamic imports,
         // which outlast waitFor's 1 s default.
@@ -68,7 +75,7 @@ describe("WidgetGrid", () => {
         });
 
         expect(cellHeights(container)).toEqual(placeholderHeights);
-        unmount();
+        await unmount();
       }
     }
   );

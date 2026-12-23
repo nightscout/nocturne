@@ -130,6 +130,30 @@ export function formatGlucoseDelta(
     .join("");
 }
 
+/**
+ * How old a glucose reading may be and still be shown as current, for a client the server has not
+ * answered yet. The server owns the number and serves it as the summary's `staleAfterMills`. Must
+ * equal `GlucoseConstants.StaleAfterMinutes`; `GlucoseMirrorTests` fails if it does not.
+ */
+export const STALE_AFTER_MINUTES = 12;
+
+/** The age past which a reading is stale: the served one, else {@link STALE_AFTER_MINUTES}. */
+export function staleAfterMs(served?: number | null): number {
+  return served != null && served > 0 ? served : STALE_AFTER_MINUTES * 60_000;
+}
+
+/**
+ * Whether a reading is too old to show as current. A reading exactly at the limit is not, and one
+ * with no time is.
+ */
+export function isReadingStale(
+  mills: number | null | undefined,
+  now: number,
+  served?: number | null
+): boolean {
+  return mills == null || now - mills > staleAfterMs(served);
+}
+
 /** Human-readable unit label. */
 export function getUnitLabel(units: GlucoseUnits): string {
   return units === "mmol" ? "mmol/L" : "mg/dL";
@@ -234,17 +258,6 @@ export function directionArrowCount(direction: string | null | undefined): numbe
   const name = canonicalDirection(direction);
   if (!(name in DIRECTION_ROTATIONS)) return 0;
   return DIRECTION_ARROW_COUNTS[name] ?? 1;
-}
-
-/**
- * Convert a 5-minute glucose delta to a Dexcom-style trend chevron angle.
- * 0° = steady (chevron points right), negative = up, positive = down,
- * clamped at ±12 mg/dL/5min so very-fast trends don't go past the ring.
- */
-export function trendAngle(deltaPer5: number): number {
-  const clamped = Math.max(-12, Math.min(12, deltaPer5));
-  if (clamped === 0) return 0;
-  return -clamped * 6;
 }
 
 /**

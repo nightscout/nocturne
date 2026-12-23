@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -39,7 +40,13 @@ public sealed class UpstreamCopy
     public int? UtcOffset => Number("utcOffset") is { } offset ? (int)offset : null;
 
     /// <summary>The document as the connector's pull reads it.</summary>
-    public T Read<T>() => _document.Deserialize<T>(UpstreamIdentityJson.ReadOptions)!;
+    public T Read<T>()
+    {
+        var read = _document.Deserialize<T>(UpstreamIdentityJson.ReadOptions)!;
+        if (read is Treatment treatment)
+            treatment.UnreadDoses = UnreadDoseFields.Of(_document, treatment);
+        return read;
+    }
 
     /// <returns>The documents of a read's <paramref name="body"/>, or null when it is not an array of documents with a string <c>_id</c>.</returns>
     public static IReadOnlyList<UpstreamCopy>? Parse(string body)

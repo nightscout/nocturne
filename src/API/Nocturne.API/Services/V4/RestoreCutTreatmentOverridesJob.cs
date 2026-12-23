@@ -61,6 +61,6 @@ internal sealed class RestoreCutTreatmentOverridesJob(
 
         logger.LogInformation(
             "Restored the end of {Restored} treatment override span(s) a device status ended early, and left {Unproven} that end before their duration but not on a device status, for tenant {TenantId}",
-            restored, unproven, run.Tenant!.TenantId);
+            restored, unproven, run.RequiredTenant.TenantId);
     }
 }

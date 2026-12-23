@@ -75,6 +75,7 @@ public class OidcAuthServiceAppleTests
                 It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
+        _subjects.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(Guid.CreateVersion7());
         _subjects.Setup(s => s.GetSubjectByIdAsync(subject.Id)).ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         _subjects.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync([]);
@@ -154,11 +155,12 @@ public class OidcAuthServiceAppleTests
         var url = await _service.GetFormPostRelayUrlAsync(request.State, "the-code", null, AppleUser("Ada", "Lovelace"));
 
         url.Should().StartWith("/api/auth/oidc/callback?");
-        var query = HttpUtility.ParseQueryString(url![url.IndexOf('?')..]);
+        var query = QueryOf(url);
         query["code"].Should().Be("the-code");
         query["state"].Should().Be(request.State);
         query["provider_user"].Should().NotBeNullOrEmpty();
-        query["provider_user"].Should().NotContain("Ada", "the name travels protected");
+        // The last name: the protected text is random letters, which spell a name as short as the first now and then.
+        query["provider_user"].Should().NotContain("Lovelace", "the name travels protected");
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public class OidcAuthServiceAppleTests
         var url = await _service.GetFormPostRelayUrlAsync(request.State, "the-code", null, null);
 
         url.Should().StartWith("/api/auth/oidc/link/callback?");
-        HttpUtility.ParseQueryString(url![url.IndexOf('?')..])["provider_user"].Should().BeNull();
+        QueryOf(url)["provider_user"].Should().BeNull();
     }
 
     [Fact]
@@ -203,7 +205,7 @@ public class OidcAuthServiceAppleTests
 
         var url = await _service.GetFormPostRelayUrlAsync(request.State, null, "user_cancelled_authorize", null);
 
-        var query = HttpUtility.ParseQueryString(url![url.IndexOf('?')..]);
+        var query = QueryOf(url);
         query["error"].Should().Be("user_cancelled_authorize");
         query["code"].Should().BeNull();
     }
@@ -253,7 +255,7 @@ public class OidcAuthServiceAppleTests
     {
         var request = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         var url = await _service.GetFormPostRelayUrlAsync(request.State, "the-code", null, AppleUser("Ada", "Lovelace"));
-        var providerUser = HttpUtility.ParseQueryString(url![url.IndexOf('?')..])["provider_user"];
+        var providerUser = QueryOf(url)["provider_user"];
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");
 
         await _service.HandleCallbackAsync("the-code", request.State, request.State, providerUser: providerUser);
@@ -274,7 +276,7 @@ public class OidcAuthServiceAppleTests
             .Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
         _totp
-            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()))
             .ReturnsAsync("step-up");
         var request = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");
@@ -295,7 +297,8 @@ public class OidcAuthServiceAppleTests
         var subjectId = Guid.NewGuid();
         _subjects
             .Setup(s => s.AttachOidcIdentityAsync(
-                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>()))
+                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
         var request = await _service.GenerateRecoveryLinkAuthorizationUrlAsync(ProviderId, subjectId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");
@@ -351,7 +354,7 @@ public class OidcAuthServiceAppleTests
     {
         var other = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         var url = await _service.GetFormPostRelayUrlAsync(other.State, "c", null, AppleUser("Mallory", "X"));
-        var foreignUser = HttpUtility.ParseQueryString(url![url.IndexOf('?')..])["provider_user"];
+        var foreignUser = QueryOf(url)["provider_user"];
 
         var request = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!));
@@ -511,5 +514,11 @@ public class OidcAuthServiceAppleTests
                 Content = new StringContent(_body, Encoding.UTF8, "application/json"),
             };
         }
+    }
+
+    private static System.Collections.Specialized.NameValueCollection QueryOf(string? url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return HttpUtility.ParseQueryString(url[url.IndexOf('?')..]);
     }
 }

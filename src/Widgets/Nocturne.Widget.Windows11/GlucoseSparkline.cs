@@ -28,7 +28,7 @@ internal static class GlucoseSparkline
     /// Renders the sparkline. Returns a <c>data:image/png;base64,…</c> URI, or <c>null</c> when
     /// there are too few points to draw a meaningful line.
     /// </summary>
-    public static string? RenderDataUri(V4SummaryResponse summary, int width, int height)
+    public static string? RenderDataUri(V4SummaryResponse summary, int width, int height, bool drawPredictions)
     {
         var points = summary.History.Select(h => (h.Mills, h.Sgv)).ToList();
         if (summary.Current is not null)
@@ -43,7 +43,7 @@ internal static class GlucoseSparkline
         }
 
         var preds = new List<(long Mills, double Sgv)>();
-        var p = summary.Predictions;
+        var p = drawPredictions ? summary.Predictions : null;
         if (p?.Values is { Count: > 0 } && p.IntervalMills > 0)
         {
             for (var i = 0; i < p.Values.Count; i++)

@@ -326,16 +326,14 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
         },
       ],
     },
-    ...visibleSettingsGroups(viewer).map(
-      (group): NavItem => ({
-        id: SETTINGS_NAV_IDS[group.id],
-        title: group.title,
-        icon: SETTINGS_NAV_ICONS[group.id],
-        children: group.links
-          .filter((link) => !THERAPY_SETTINGS_HREFS.includes(link.href))
-          .map(({ title, href, icon, strict }) => ({ title, href, icon, strict })),
-      })
-    )
+    ...visibleSettingsGroups(viewer).map((group): NavItem => ({
+      id: SETTINGS_NAV_IDS[group.id],
+      title: group.title,
+      icon: SETTINGS_NAV_ICONS[group.id],
+      children: group.links
+        .filter((link) => !THERAPY_SETTINGS_HREFS.includes(link.href))
+        .map(({ title, href, icon, strict }) => ({ title, href, icon, strict })),
+    }))
   );
 
   const visible = withinScope(items, viewer).filter(

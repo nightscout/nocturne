@@ -35,7 +35,7 @@ describe("clock page", () => {
   });
 
   it("offers a viewer the faces and no way to create, edit or delete one", async () => {
-    render(ClockPage);
+    await render(ClockPage);
 
     await expect.element(browserPage.getByText("Bedside")).toBeVisible();
     await expect.element(browserPage.getByRole("button", { name: "Open" })).toBeVisible();
@@ -46,7 +46,7 @@ describe("clock page", () => {
 
   it("offers a caller holding sharing.manage create, edit and delete", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(ClockPage);
+    await render(ClockPage);
 
     await expect.element(browserPage.getByRole("button", { name: "New clock" })).toBeVisible();
     await expect.element(browserPage.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -56,13 +56,13 @@ describe("clock page", () => {
   });
 
   it("offers to set up a screen only to a caller holding sharing.manage", async () => {
-    const viewer = render(ClockPage);
+    const viewer = await render(ClockPage);
     await expect.element(browserPage.getByText("Bedside")).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Set up a screen" }).query()).toBeNull();
     viewer.unmount();
 
     page.data.effectivePermissions = ["sharing.manage"];
-    render(ClockPage);
+    await render(ClockPage);
     await expect
       .element(browserPage.getByRole("button", { name: "Set up a screen" }))
       .toBeVisible();
@@ -70,7 +70,7 @@ describe("clock page", () => {
 
   it("opens the setup sheet with the face's link and what its saved settings let the screen do", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(ClockPage);
+    await render(ClockPage);
 
     await browserPage.getByRole("button", { name: "Set up a screen" }).click();
 
@@ -87,13 +87,13 @@ describe("clock page", () => {
 
   it("offers the create button on an empty list only to a caller holding sharing.manage", async () => {
     faces = [];
-    const viewer = render(ClockPage);
+    const viewer = await render(ClockPage);
     await expect.element(browserPage.getByText("No clock faces yet")).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Create Clock Face" }).query()).toBeNull();
     viewer.unmount();
 
     page.data.effectivePermissions = ["sharing.manage"];
-    render(ClockPage);
+    await render(ClockPage);
     await expect
       .element(browserPage.getByRole("button", { name: "Create Clock Face" }))
       .toBeVisible();
@@ -104,7 +104,7 @@ describe("clock page", () => {
       { id: "face-1", name: "Bedside", screen: { state: ClockScreenState.Asleep } },
       { id: "face-2", name: "Kitchen", screen: { state: ClockScreenState.Never } },
     ];
-    render(ClockPage);
+    await render(ClockPage);
 
     await expect.element(browserPage.getByText("Screen asleep")).toBeVisible();
     await expect.element(browserPage.getByText("Not opened yet")).toBeVisible();
@@ -121,7 +121,7 @@ describe("clock page", () => {
     });
 
     it("reads them again every minute while the tab is visible", async () => {
-      render(ClockPage);
+      await render(ClockPage);
       await expect.element(browserPage.getByText("Bedside")).toBeVisible();
 
       await vi.advanceTimersByTimeAsync(59_000);
@@ -133,7 +133,7 @@ describe("clock page", () => {
     });
 
     it("stops reading them while the tab is hidden, and reads them as soon as it is shown", async () => {
-      render(ClockPage);
+      await render(ClockPage);
       await expect.element(browserPage.getByText("Bedside")).toBeVisible();
 
       changeTabVisibility(true);
@@ -145,7 +145,7 @@ describe("clock page", () => {
     });
 
     it("stops reading them once the page is gone", async () => {
-      const screen = render(ClockPage);
+      const screen = await render(ClockPage);
       await expect.element(browserPage.getByText("Bedside")).toBeVisible();
 
       await screen.unmount();

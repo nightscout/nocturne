@@ -73,9 +73,9 @@
       {submitLabel}
     </Button>
     {#if onSkip}
-      <Button type="button" variant="outline" disabled={isSaving} onclick={onSkip}
-        >Skip for now</Button
-      >
+      <Button type="button" variant="outline" disabled={isSaving} onclick={onSkip}>
+        Skip for now
+      </Button>
     {/if}
     {#if onCancel}
       <Button type="button" variant="outline" disabled={isSaving} onclick={onCancel}>Cancel</Button>

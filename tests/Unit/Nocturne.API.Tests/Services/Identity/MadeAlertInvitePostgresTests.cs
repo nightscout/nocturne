@@ -1,10 +1,8 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Services.Auth;
@@ -160,26 +158,13 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
 
     private SubjectDeletion Deletion(GuestSessionCacheService cache, Guid actor)
     {
-        var contexts = Contexts(Guid.Empty);
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext
-        {
-            IsAuthenticated = true,
-            AuthType = AuthType.SessionCookie,
-            SubjectId = actor,
-        };
-        var audit = new AuthAuditService(
-            contexts,
-            new HttpContextAccessor { HttpContext = httpContext },
-            new AuditContext(),
-            NullLogger<AuthAuditService>.Instance);
+        var contexts = Contexts(Guid.Empty, actor);
         return new SubjectDeletion(
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             Revocation(cache),
             new NoProviderGrants(),
-            audit,
             new FakeTimeProvider(Now),
             InertTeamStaff.Announcer(),
             InertTeamStaff.Sites(),
@@ -197,7 +182,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         var others = await AlertInviteAsync(s, s.Other);
         var owners = await AlertInviteAsync(s, s.Owner);
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         var stored = await StoredInvitesAsync(s);
         stored.Should().NotContain([first, second], "an invite a removed member made is no longer redeemable");
@@ -212,12 +197,10 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
 
         await using (var unit = await DbUnitOfWork.OpenForTenantAsync(Contexts(s.Tenant), s.Tenant))
         {
-            var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-            var lastOwner = (await members.FindMemberAsync(s.Tenant, s.Owner, Ct))!;
             await unit.CommitAsync(async ct =>
             {
-                var (outcome, _) = await MembershipRemoval.StageAsync(
-                    unit, members, Revocation(), s.Tenant, lastOwner, MembershipEndHow.Removed, Now.UtcDateTime, ct);
+                var (outcome, _) = await MembershipRemovals.StageAsync(
+                    unit, Revocation(), s.Tenant, s.Owner, Now.UtcDateTime, ct);
 
                 outcome.Should().NotBe(OwnerGuardedChange.Changed);
                 unit.Context.ChangeTracker.Entries<AlertInviteEntity>()
@@ -240,7 +223,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         var others = await AlertInviteAsync(s, s.Other);
         var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
 
-        (await TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime))
+        (await TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime, allows: null))
             .Should().Be(OwnerGuardedChange.Changed);
 
         var expiries = await ExpiriesAsync(s);
@@ -289,7 +272,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             (await new AlertInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.Revoked),
             s.Owner);
 
-        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await StoredAsync(s, invite)).Should().BeNull();
         (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct)).Should().BeNull();
@@ -306,7 +289,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             (await new AlertInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.Revoked),
             s.Owner);
 
-        (await TenantService(racing).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime)).Should().Be(OwnerGuardedChange.Changed);
+        (await TenantService(racing).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime, allows: null)).Should().Be(OwnerGuardedChange.Changed);
 
         (await StoredAsync(s, invite)).Should().BeNull();
         (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!
@@ -323,7 +306,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
                 .Should().Be(AlertInviteRedemption.Redeemed),
             s.Owner);
 
-        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await StoredAsync(s, invite)).Should().BeEquivalentTo(
             new { IsUsed = true, UsedBy = (Guid?)s.Other }, "a redeemed invite has done its work, whenever its redeem committed");
@@ -336,7 +319,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         Task<MemberRemovalResult>? removal = null;
         var creating = new AlertInviteRepository(Creating(s.Tenant, async () =>
         {
-            removal = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, Ct));
+            removal = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null, Ct));
             await Task.WhenAny(removal, Task.Delay(LockWait));
         }));
 
@@ -356,7 +339,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         Task<OwnerGuardedChange>? lowering = null;
         var creating = new AlertInviteRepository(Creating(s.Tenant, async () =>
         {
-            lowering = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime));
+            lowering = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime, allows: null));
             await Task.WhenAny(lowering, Task.Delay(LockWait));
         }));
 

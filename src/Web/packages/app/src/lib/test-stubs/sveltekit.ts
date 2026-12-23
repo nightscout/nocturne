@@ -44,6 +44,9 @@ class ActionFailure {
   ) {}
 }
 
+/** Read by `sveltekit-search-params` to pick its SvelteKit 3 navigation options. */
+export const VERSION = "3.0.0";
+
 export function error(
   status: number,
   message?: string | Omit<App.Error, "status">,

@@ -19,6 +19,12 @@ public class WriteBackFingerprintTests
     private static string Activity(string fields, string time = "\"timestamp\":1764576000000") => WriteBackFingerprint.Of(
         JsonSerializer.Deserialize<Activity>($$"""{{{time}}{{(fields.Length > 0 && time.Length > 0 ? "," : "")}}{{fields}}}""")!);
 
+    [Fact]
+    public void An_unread_dose_is_neither_a_removed_one_nor_another_unread_one() =>
+        new[] { UnreadDoses.None, UnreadDoses.Insulin, UnreadDoses.Carbs, UnreadDoses.Rate }
+            .Select(unread => WriteBackFingerprint.Of(new Treatment { Mills = 1, EventType = "Meal Bolus", UnreadDoses = unread }))
+            .Should().OnlyHaveUniqueItems();
+
     [Theory]
     [InlineData("\"type\":\"mbg\"", "\"type\":\"cal\"")]
     [InlineData("\"sgv\":120", "\"sgv\":121")]
@@ -58,6 +64,7 @@ public class WriteBackFingerprintTests
             WriteBackFingerprint.Of(plain),
             WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, Quality = "a" }),
             WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, SensorStatus = "a" }),
+            WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, OutsideSensorRange = "a" }),
             WriteBackFingerprint.Of(new Entry { Mills = 2, Sgv = 120 }),
         ];
 

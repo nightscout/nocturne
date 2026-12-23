@@ -195,6 +195,7 @@ public class OAuthGrantServiceTests : IDisposable
         var consented = await service.CreateOrUpdateGrantAsync(
             _testClientEntityId, _ownerSubjectId, [Scope.TreatmentsRead]);
 
+        Assert.NotNull(consented);
         consented.ClientIdentity.Should().Be(OAuthClientIdentity.Unverified);
     }
 

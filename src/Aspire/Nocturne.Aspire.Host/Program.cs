@@ -538,7 +538,6 @@ class Program
         // Web app (SvelteKit + integrated WebSocket bridge)
         // ------------------------------------------------------------------
         var webPackagePath = Path.Combine(solutionRoot, "src", "Web", "packages", "app");
-        var webDockerContextPath = Path.Combine(solutionRoot, "src", "Web");
 
         IResourceBuilder<T> ConfigureWebEnvironment<T>(IResourceBuilder<T> resource)
             where T : IResourceWithEnvironment, IResourceWithEndpoints
@@ -634,8 +633,9 @@ class Program
         }
         else
         {
-            var dockerWeb = builder
-                .AddDockerfile(ServiceNames.NocturneWeb, webDockerContextPath)
+            // Stryker disable once String : DockerfileResourceTests pins this path by reading the source, and no unit test builds the AppHost model
+            var webImage = builder.AddDockerfile(ServiceNames.NocturneWeb, solutionRoot, "Dockerfile.web");
+            var dockerWeb = webImage
                 .WithHttpEndpoint(env: "PORT")
                 .WaitFor(api)
                 .PublishAsDockerComposeService((_, _) => { })

@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -598,6 +599,20 @@ public class SummaryServiceTests
     }
 
     [Fact]
+    public async Task SummaryState_ReadsBwpAsANumberOnAServerThatWritesADecimalComma()
+    {
+        using var _ = new CultureScope("de-DE");
+        _mockPropertiesService
+            .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, object>
+            {
+                ["bwp"] = new Dictionary<string, object> { ["bolusEstimate"] = 1.25 },
+            });
+
+        (await StateAsync()).Bwp.Should().Be(1.25);
+    }
+
+    [Fact]
     public async Task SummaryState_WithNoIobCobData_WritesNullIobNullCobAndZeroBwp()
     {
         _mockPropertiesService
@@ -787,6 +802,44 @@ public class SummaryServiceTests
         var result = _service.ProcessTempBasals(profile, temps, start - 1);
 
         result.Should().Contain(t => t.Start == start).Which.Absolute.Should().Be(0.4);
+    }
+
+    [Fact]
+    public void ProcessTempBasals_TempOfUnknownRate_IsNotASuspension()
+    {
+        var profile = new ProfileData
+        {
+            Basal = new List<TimeValue> { new() { Time = "00:00", Value = 0.6 } },
+        };
+        var start = DateTimeOffset.UtcNow.AddMinutes(-40).ToUnixTimeMilliseconds();
+        var temps = new List<Treatment> { new() { EventType = "Temp Basal", Mills = start, Duration = 30 } };
+
+        var result = _service.ProcessTempBasals(profile, temps, start - 1);
+
+        result.Should().NotContain(t => t.Absolute == 0);
+    }
+
+    [Theory]
+    [InlineData("loop", 10)]
+    [InlineData("mirror", 50)]
+    public void ProcessTempBasals_TempOfUnknownRate_EndsTheTempBeforeItOfItsUploader(string unknownUploader, int minutes)
+    {
+        var profile = new ProfileData
+        {
+            Basal = new List<TimeValue> { new() { Time = "00:00", Value = 0.6 } },
+        };
+        var start = DateTimeOffset.UtcNow.AddMinutes(-60).ToUnixTimeMilliseconds();
+        var temps = new List<Treatment>
+        {
+            new() { EventType = "Temp Basal", Mills = start, Duration = 50, Absolute = 2.0, EnteredBy = "loop" },
+            new() { EventType = "Temp Basal", Mills = start + 10 * 60 * 1000, Duration = 30, EnteredBy = unknownUploader },
+        };
+
+        var result = _service.ProcessTempBasals(profile, temps, start - 1);
+
+        var known = result.Single(t => t.Absolute == 2.0);
+        (known.Start, known.Duration).Should().Be((start, minutes * 60));
+        result.Should().Contain(t => t.Absolute == 0.6).And.NotContain(t => t.Absolute == 0);
     }
 
     [Fact]

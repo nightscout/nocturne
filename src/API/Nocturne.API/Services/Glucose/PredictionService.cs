@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -21,8 +22,13 @@ public class PredictionService : IPredictionService
     private const double FallbackLowTarget = 100.0;
     private const double FallbackHighTarget = 120.0;
 
+    /// <summary>The highest minimum insulin action time of oref's curves, in hours. oref raises a shorter time to the minimum of its curve.</summary>
+    private const double OrefMinimumDiaHours = 5.0;
+
     private readonly IEntryService _entries;
     private readonly ITreatmentService _treatments;
+    private readonly IIobCobReader _iobCob;
+    private readonly IIobCalculator _iobCalculator;
     private readonly IBasalRateResolver _basalRate;
     private readonly ISensitivityResolver _sensitivity;
     private readonly ICarbRatioResolver _carbRatio;
@@ -35,6 +41,8 @@ public class PredictionService : IPredictionService
     public PredictionService(
         IEntryService entries,
         ITreatmentService treatments,
+        IIobCobReader iobCob,
+        IIobCalculator iobCalculator,
         IBasalRateResolver basalRate,
         ISensitivityResolver sensitivity,
         ICarbRatioResolver carbRatio,
@@ -46,6 +54,8 @@ public class PredictionService : IPredictionService
     {
         _entries = entries;
         _treatments = treatments;
+        _iobCob = iobCob;
+        _iobCalculator = iobCalculator;
         _basalRate = basalRate;
         _sensitivity = sensitivity;
         _carbRatio = carbRatio;
@@ -120,24 +130,31 @@ public class PredictionService : IPredictionService
             toMills: nowMills,
             cancellationToken);
 
-        var (profile, hasScheduledBasal) = await GetProfileAsync(profileId, nowMills, cancellationToken);
+        var profile = await GetProfileAsync(profileId, nowMills, cancellationToken);
         var hasCarbRatio = profile.CarbRatio is not null;
 
-        // A percent temp basal of unknown rate gives oref no delivery to work from, and with no scheduled
-        // basal no temp basal has a rate to be measured against, so either is left out.
+        var insulin = await _iobCob.ReadInputsAsync(nowMills, cancellationToken);
+        var extended = insulin.Boluses
+            .Select(b => (b.Id, Delivery: BolusDelivery.Of(b)))
+            .Where(b => b.Delivery.ExtendedMs > 0)
+            .ToDictionary(b => b.Id, b => b.Delivery);
+
         var orefTreatments = treatments
-            .Where(t => t.EventType != TreatmentTypes.TempBasal
-                || (hasScheduledBasal && (t.DeliveredRate ?? t.Rate) is not null))
+            .Where(t => t.EventType != TreatmentTypes.TempBasal)
             .Select(t => new OrefModels.OrefTreatment
             {
                 EventType = t.EventType ?? "",
                 Mills = t.Mills,
-                Insulin = t.Insulin,
+                Insulin = t.RecordId is { } id && extended.ContainsKey(id) ? null : t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
                 Rate = t.DeliveredRate ?? t.Rate,
-                Duration = (int?)(t.Duration ?? 0),
+                Duration = t.Duration ?? 0,
             })
             .ToList();
+        // oref reads a bolus as one dose at its time, so an extended one is handed over in the parts it was given in.
+        orefTreatments.AddRange(extended.Values.SelectMany(delivery => delivery.Steps(nowMills)).Select(step =>
+            new OrefModels.OrefTreatment { EventType = TreatmentTypes.CorrectionBolus, Mills = step.Mills, Insulin = step.Units, Duration = 0 }));
+        orefTreatments.AddRange(await DeliveredBasalAsync(profile, insulin, nowMills, cancellationToken));
 
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
@@ -183,6 +200,34 @@ public class PredictionService : IPredictionService
         };
     }
 
+    /// <summary>
+    /// The basal delivered up to <paramref name="nowMills"/>, as the steps basal IOB is worked out from. The window
+    /// decides which of two overlapping sources ranks first, so <paramref name="inputs"/> are the ones
+    /// <see cref="IIobCobReader.ReadInputsAsync"/> reads.
+    /// </summary>
+    /// <remarks>
+    /// oref skips a record that started longer ago than its insulin action time, even one still running, so a long
+    /// piece handed over whole would lose the part that still acts.
+    /// </remarks>
+    private async Task<IEnumerable<OrefModels.OrefTreatment>> DeliveredBasalAsync(
+        OrefModels.OrefProfile profile, IobCobInputs inputs, long nowMills, CancellationToken ct)
+    {
+        var actingFrom = nowMills - (long)Math.Ceiling(Math.Max(profile.Dia, OrefMinimumDiaHours) * 3_600_000);
+        var steps = await _iobCalculator.NetBasalStepsAsync(
+            inputs.TempBasals, inputs.Suspensions, nowMills, actingFrom, ct);
+        return steps
+            .Select(step => new OrefModels.OrefTreatment
+            {
+                EventType = TreatmentTypes.TempBasal,
+                Mills = step.Start,
+                // Not the rate the pump ran at: oref subtracts CurrentBasal, the rate scheduled now, from every
+                // step, so this is the rate that leaves what was delivered above the schedule of its own time.
+                // It is below zero where more was withheld than is scheduled now.
+                Rate = profile.CurrentBasal + step.AboveSchedule,
+                Duration = step.Minutes,
+            });
+    }
+
     /// <inheritdoc />
     public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
@@ -215,7 +260,7 @@ public class PredictionService : IPredictionService
     /// none. A store failure reading the profile throws a plain <see cref="InvalidOperationException"/>,
     /// which is a defect and not a "no forecast" refusal: the controller does not answer it as a 404.
     /// </summary>
-    private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
+    private async Task<OrefModels.OrefProfile> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
     {
         // Resolve insulin pharmacokinetics from active bolus insulin
@@ -223,7 +268,6 @@ public class PredictionService : IPredictionService
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
         var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
-        double? basal = null;
 
         try
         {
@@ -233,7 +277,7 @@ public class PredictionService : IPredictionService
                     missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
                 var read => (read.Dia, read.Sensitivity),
             };
-            basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
+            var basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
 
             var hasTherapySettings = await _therapySettings.HasDataAsync(cancellationToken);
             var minBg = hasTherapySettings
@@ -259,7 +303,7 @@ public class PredictionService : IPredictionService
             if (curve != null) orefProfile.Curve = curve;
             if (peak.HasValue) orefProfile.Peak = peak.Value;
 
-            return (orefProfile, basal is not null);
+            return orefProfile;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

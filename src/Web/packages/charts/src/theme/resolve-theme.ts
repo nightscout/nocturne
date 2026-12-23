@@ -6,8 +6,8 @@ import type { StaticTheme } from "./static-theme.js";
 
 /**
  * The stylesheets a page drawing the charts applies, in cascade order: the design system's tokens,
- * its chrome (background, foreground, borders, chart-1 to chart-5), then the clinical colours, which
- * `themes/nocturne.css` alone defines.
+ * its chrome (background, foreground, borders, chart-1 to chart-5), then the clinical colours,
+ * which `themes/nocturne.css` alone defines.
  */
 const SHEETS = [uiTokensCss, uiThemeCss, chartThemeCss].map(readCustomProperties);
 
@@ -27,12 +27,18 @@ const THEMES: Record<"light" | "dark", StaticTheme> = {
   dark: { mode: "dark", variables: variablesFor("dark"), fontFamily: STATIC_FONT_FAMILY },
 };
 
-/** The theme a static chart paints in: the page's light or dark scheme, read from the stylesheets once. */
+/**
+ * The theme a static chart paints in: the page's light or dark scheme, read from the stylesheets
+ * once.
+ */
 export function resolveChartTheme(mode: "light" | "dark"): StaticTheme {
   return THEMES[mode];
 }
 
-/** Every colour custom property of a scheme, resolved to hex; values that are not colours are left out. */
+/**
+ * Every colour custom property of a scheme, resolved to hex; values that are not colours are left
+ * out.
+ */
 export function themeColors(mode: "light" | "dark"): Record<string, string> {
   const { variables } = THEMES[mode];
   const colors: Record<string, string> = {};
@@ -43,7 +49,10 @@ export function themeColors(mode: "light" | "dark"): Record<string, string> {
   return colors;
 }
 
-/** The custom properties `themes/nocturne.css` declares, light and dark: what the clinical colours are. */
+/**
+ * The custom properties `themes/nocturne.css` declares, light and dark: what the clinical colours
+ * are.
+ */
 export function clinicalColorNames(): { light: string[]; dark: string[] } {
   const { root, dark } = readCustomProperties(chartThemeCss);
   return { light: [...root.keys()], dark: [...dark.keys()] };

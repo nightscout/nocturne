@@ -90,9 +90,8 @@ public class StatisticsComputeLimitTests
     }
 
     /// <summary>
-    /// The declared body limit has to cover the largest range a report can ask for: the web client
-    /// pages every reading in the range into one <c>site-change-impact</c> post, so a year of
-    /// 5-minute readings from one CGM arrives in a single body.
+    /// The declared body limit covers the longest range a report can ask for: a client may post a
+    /// year of 5-minute readings from one CGM, one compute action's whole input, in a single body.
     /// </summary>
     [Fact]
     public void TheDeclaredBodyLimit_CoversAYearOfReadings()
@@ -101,8 +100,8 @@ public class StatisticsComputeLimitTests
 
         (readingsPerYear * (long)SerializedReadingBytes()).Should()
             .BeLessThan(StatisticsController.ComputeBodyLimitBytes,
-            "a year-long report legitimately posts every reading in the range, so a lower bound "
-            + "would fail the report rather than an abusive caller");
+            "a client may post every reading of a year to one compute action, so a lower bound "
+            + "would refuse it rather than an abusive caller");
     }
 
     /// <summary>

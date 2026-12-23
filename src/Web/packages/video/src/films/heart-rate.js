@@ -28,7 +28,7 @@ export default {
       heading: "Go back a week",
       beats: [
         {
-          do: [{ click: 'button[aria-label="Next week"]' }],
+          do: [{ click: 'button[aria-label="Older week"]' }],
           note: "The arrows move the rows a week at a time. The down arrow shows the week before.",
         },
       ],

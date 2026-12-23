@@ -8,6 +8,7 @@ using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -20,7 +21,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 namespace Nocturne.API.Tests.Services.Connectors;
 
 /// <summary>
-/// Covers <see cref="DataSourceService.GetDataSourceStatsAsync"/>'s per-type attribution. Its only
+/// Covers <see cref="DataSourceService.GetDataSourceStatsAsync(string, CancellationToken)"/>'s per-type attribution. Its only
 /// caller (<c>ConnectorHealthService</c>) always passes a connector's data-source id, so every type
 /// must resolve a row through either origin handle so the legacy uploader rows that predate the
 /// <c>DataSource</c> column still count. Device status used to match on <c>Device</c> alone, which a
@@ -61,10 +62,10 @@ public class DataSourceServiceStatsTests : IDisposable
 
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
-    private DataSourceService CreateService(NocturneDbContext context) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
-        new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
+    private DataSourceService CreateService(NocturneDbContext context, ISourceOwnedDataReader? reader = null) => new(
+        reader ?? new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+        new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
@@ -264,5 +265,25 @@ public class DataSourceServiceStatsTests : IDisposable
             Glucose = 100,
         });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task OfSeveralSourcesOnlyThoseWithRowsAreReadAndTheRestAreZero()
+    {
+        SeedApsSnapshot("held-connector", null, DateTime.UtcNow.AddHours(-1));
+        await using var ctx = NewContext();
+        var reader = new Mock<SourceOwnedDataRepository>(
+            ctx.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>(), null!, null!) { CallBase = true };
+        reader
+            .Setup(r => r.SourcesWithStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { "held-connector" });
+
+        var stats = await CreateService(ctx, reader.Object).GetDataSourceStatsAsync(["held-connector", "absent-connector"]);
+
+        stats.Keys.Should().BeEquivalentTo("held-connector", "absent-connector");
+        stats["held-connector"].Should().BeEquivalentTo(await StatsFor("held-connector"));
+        stats["held-connector"].TotalItems.Should().Be(1);
+        stats["absent-connector"].Should().BeEquivalentTo(await StatsFor("absent-connector"));
+        reader.Verify(r => r.StatsBySourceAsync("absent-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

@@ -29,7 +29,7 @@ internal sealed class RuleScopeClassBackfillJob(ILogger<RuleScopeClassBackfillJo
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var classifier = run.Services.GetRequiredService<IRuleScopeClassifier>();
         var rules = run.Services.GetRequiredService<IAlertRuleRepository>();
 

@@ -379,7 +379,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
     {
         var setup = await CreateAsync();
         await SetRepeatAsync(setup, setup.Rule, StoredRepeat);
-        await PersonRepository(setup.Tenant).ToggleEnabledAsync(setup.Rule, default);
+        await PersonRepository(setup.Tenant).SetEnabledAsync(setup.Rule, false, default);
         await MoveThresholdAsync(setup.Tenant, 48);
         setup.Interleaving.Arm(PersonEdits(setup, setup.Rule, enables: true), AlertConditionType.TrackerAge);
 

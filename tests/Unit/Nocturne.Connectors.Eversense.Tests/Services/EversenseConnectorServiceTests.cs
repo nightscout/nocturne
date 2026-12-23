@@ -9,6 +9,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Eversense.Configurations;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Eversense.Models;
 using Nocturne.Connectors.Eversense.Services;
@@ -233,8 +234,10 @@ public class EversenseConnectorServiceTests
         result.ItemsSynced.Should().ContainKey(SyncDataType.Glucose).WhoseValue.Should().Be(1);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_EmptyPatientList_ReportsUnhealthyWithGuidance()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("wearer@example.com")]
+    public async Task SyncDataAsync_EmptyPatientList_ReportsUnhealthyWithGuidance(string? patientUsername)
     {
         // Arrange
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
@@ -246,7 +249,8 @@ public class EversenseConnectorServiceTests
             {
                 [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>())
             },
-            publisher: publisherMock.Object);
+            publisher: publisherMock.Object,
+            patientUsername: patientUsername);
 
         var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
 
@@ -258,6 +262,7 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Contain("not following anyone");
+        result.Reason.Should().Be(ConnectorSyncReason.EversenseFollowsNobody);
 
         publisherMock.Verify(p => p.Glucose.PublishSensorGlucoseAsync(
             It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -265,8 +270,11 @@ public class EversenseConnectorServiceTests
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
         // Arrange — the API call fails at the transport layer, not as a refused credential, so the
         // error must not send the tenant to re-enter a working password.
@@ -278,7 +286,7 @@ public class EversenseConnectorServiceTests
             httpResponses: new Dictionary<string, HttpResponseMessage>
             {
                 [EversenseConstants.Endpoints.GetFollowingPatientList] =
-                    new HttpResponseMessage(HttpStatusCode.NotFound)
+                    new HttpResponseMessage(status)
             },
             publisher: publisherMock.Object);
 
@@ -291,10 +299,13 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().NotContain("password").And.NotContain("email");
+        result.Reason.Should().Be(expected);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_MultiplePatientsWithoutConfiguredUsername_ReportsUnhealthyWithNames()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("someone-else@example.com")]
+    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyWithNames(string? patientUsername)
     {
         // Arrange
         var patients = new List<EversensePatientDatum>
@@ -327,7 +338,7 @@ public class EversenseConnectorServiceTests
                 [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(patients)
             },
             publisher: publisherMock.Object,
-            patientUsername: null); // No patient username configured
+            patientUsername: patientUsername);
 
         var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
 
@@ -339,6 +350,7 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Contain("alice@example.com").And.Contain("bob@example.com");
+        result.Reason.Should().Be(ConnectorSyncReason.EversenseFollowsSeveral);
 
         publisherMock.Verify(p => p.Glucose.PublishSensorGlucoseAsync(
             It.IsAny<IEnumerable<SensorGlucose>>(),

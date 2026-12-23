@@ -23,4 +23,13 @@ public class TempBasalOriginExtensionsTests
         foreach (var origin in Enum.GetValues<TempBasalOrigin>())
             origin.Invoking(o => o.ToDeliveryOrigin()).Should().NotThrow(origin.ToString());
     }
+
+    [Theory]
+    [InlineData(TempBasalOrigin.Suspended, null, 0.0)]
+    [InlineData(TempBasalOrigin.Suspended, 0.8, 0.0)]
+    [InlineData(TempBasalOrigin.Manual, null, null)]
+    [InlineData(TempBasalOrigin.Manual, 0.8, 0.8)]
+    [InlineData(TempBasalOrigin.Algorithm, 0.0, 0.0)]
+    public void ASuspendedTempBasalDeliveredNothingAndAnyOtherItsRate(TempBasalOrigin origin, double? rate, double? expected) =>
+        new TempBasal { Origin = origin, Rate = rate }.DeliveredRate().Should().Be(expected);
 }

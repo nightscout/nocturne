@@ -35,17 +35,10 @@ public class MyLifeEventProcessor
     /// </summary>
     public MyLifeResult MapRecords(
         IEnumerable<MyLifeEvent> events,
-        bool enableMealCarbConsolidation,
-        bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes)
+        bool enableMealCarbConsolidation)
     {
         var eventList = events.ToList();
-        var context = MyLifeContext.Create(
-            eventList,
-            enableMealCarbConsolidation,
-            enableTempBasalConsolidation,
-            tempBasalConsolidationWindowMinutes
-        );
+        var context = MyLifeContext.Create(eventList, enableMealCarbConsolidation);
 
         return MapRecords(eventList, context);
     }
@@ -61,6 +54,9 @@ public class MyLifeEventProcessor
         foreach (var ev in events)
         {
             if (ev.Deleted) continue;
+
+            if (BolusHandler.IsBolus(ev) && BolusHandler.AmountOf(ev) is null)
+                result.BolusesWithoutAmount++;
 
             foreach (var handler in Handlers)
             {
@@ -88,6 +84,10 @@ public class MyLifeResult
 {
     public List<DecompositionBatch> DecompositionBatches { get; } = [];
     public List<Bolus> Boluses { get; } = [];
+
+    /// <summary>The bolus events whose insulin could not be read, which are not among <see cref="Boluses"/>.</summary>
+    public int BolusesWithoutAmount { get; internal set; }
+
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BGCheck> BGChecks { get; } = [];
     public List<BolusCalculation> BolusCalculations { get; } = [];

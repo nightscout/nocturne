@@ -15,9 +15,10 @@ internal static class PatientDeviceAttribution
     /// The <c>patientDeviceId</c> value meaning "this record belongs to no registered device".
     /// Omitting the field cannot express that — omission means "leave attribution to the server" —
     /// and neither the generated SDK clients nor the form bindings preserve absent-versus-null,
-    /// so the clear travels as an in-band value rather than as a JSON null.
+    /// so the clear travels as an in-band value rather than as a JSON null. It is written to the record
+    /// as sent, for the repository to tell from an absent link (<see cref="IPatientDeviceLinked"/>).
     /// </summary>
-    public static readonly Guid Clear = Guid.Empty;
+    public static readonly Guid Clear = PatientDeviceIds.None;
 
     /// <summary>
     /// Applies <paramref name="requested"/> to <paramref name="model"/>: an explicit id is validated
@@ -57,7 +58,7 @@ internal static class PatientDeviceAttribution
         {
             if (requested == Clear)
             {
-                model.PatientDeviceId = null;
+                model.PatientDeviceId = Clear;
                 continue;
             }
 

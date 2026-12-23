@@ -57,7 +57,7 @@ internal sealed partial class LoopAnalysisService
         DailyProfileInputs Inputs, LoopAnalysisMaskSources Sources, TherapyTimeline Timeline, List<CarbIntake> CarbIntakes, Common Common) : ILoaded;
 
     /// <param name="window">The range to load, read back further for carbs and device IOB/COB still acting at its start.</param>
-    /// <param name="zone">The time zone the target schedule's times of day are read in, carried on the inputs.</param>
+    /// <param name="zone">The time zone the window is binned into days in, carried on the inputs.</param>
     /// <param name="filter">Gives now, which a temp basal still running stops at, and the history clamp's visible edge.</param>
     /// <param name="ct">Cancels the operation.</param>
     private async Task<DailyProfileLoaded> LoadDailyProfileAsync(
@@ -100,10 +100,11 @@ internal sealed partial class LoopAnalysisService
             HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
-                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.Mills)
+                common.Boluses.Where(b => b.Insulin > 0)
+                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => s.Mills))
                     .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
             TargetAt = await TargetRangesAsync(
-                common.Profiles, ActiveTemporaryTargets(common.Spans, to), zone, to, ct),
+                common.Profiles, ActiveTemporaryTargets(common.Spans, to), to, ct),
         };
 
         return new DailyProfileLoaded(
@@ -114,16 +115,19 @@ internal sealed partial class LoopAnalysisService
     /// The target range in force at an instant: a running temporary target, read in mg/dL as
     /// <see cref="TemporaryTargetUnits"/> reads it, else the schedule. The schedule is the
     /// activation's own targets when it carries them, else the profile's stored version in force, as
-    /// <see cref="ActiveSchedule"/> reads it for one instant, from versions read once per profile.
+    /// <see cref="ActiveSchedule"/> reads it for one instant, from versions read once per profile, in the
+    /// time zone <see cref="ActiveSchedule.TimezoneAt"/> gives for that instant.
     /// </summary>
     internal async Task<Func<long, (double Low, double High)?>> TargetRangesAsync(
         IReadOnlyList<ProfileSpan> profiles,
         IEnumerable<(StateSpan Span, MillsInterval Interval)> temporaryTargets,
-        TimeZoneInfo zone,
         long to,
         CancellationToken ct)
     {
         var versions = await VersionsByProfileAsync(profiles, targetRangeScheduleRepository, ct);
+        var settings = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
+        var patientTimezone = (await patientRecordRepository.GetAsync(ct))?.Timezone;
+        var zones = new ZoneCache();
 
         var temporary = StepTimeline<(double Low, double High)>.LatestStartedWins(temporaryTargets
             .Select(t => (t.Interval, Range: TemporaryTargetRange(t.Span)))
@@ -146,7 +150,9 @@ internal sealed partial class LoopAnalysisService
             if (entries is null)
                 return null;
             var shifted = ActiveSchedule.ShiftedMills(mills, span.Adjustment);
-            return ScheduleResolution.FindRangeAtTime(entries, ScheduleEntryTime.SecondsOfDay(shifted, zone));
+            var timezone = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, settings[span.ProfileName], mills);
+            return ScheduleResolution.FindRangeAtTime(
+                entries, ScheduleEntryTime.SecondsOfDay(shifted, zones.Of(timezone)));
         };
     }
 

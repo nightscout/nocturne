@@ -229,9 +229,11 @@
                         <li class="flex items-center gap-1.5">
                           <span
                             class="h-0.5 w-4 rounded-full bg-(--line)"
-                            style:--line={selectedGoal.color
-                              ? `var(--${selectedGoal.color})`
-                              : "var(--muted-foreground)"}
+                            style:--line={
+                              selectedGoal.color
+                                ? `var(--${selectedGoal.color})`
+                                : "var(--muted-foreground)"
+                            }
                             aria-hidden="true"
                           ></span>
                           Measured
@@ -245,7 +247,9 @@
                         </li>
                         {#if stepReached}
                           <li class="flex items-center gap-1.5">
-                            <span class="size-2 rounded-full bg-foreground" aria-hidden="true"
+                            <span
+                              class="size-2 rounded-full bg-foreground"
+                              aria-hidden="true"
                             ></span>
                             Step reached
                           </li>

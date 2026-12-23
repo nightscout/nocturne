@@ -62,6 +62,8 @@ nocturne.example.com      A   <server IP address>
 - On Cloudflare, the proxy must be off for both records (grey cloud). Cloudflare's proxy cannot
   carry the certificates Nocturne issues for its subdomains.
 - For a `duckdns.org` name, the installer sets the record when it gets the DuckDNS token.
+  The server keeps the token in `/opt/nocturne/install.env` (root only) and moves the record when
+  its public address changes. Never ask to see that file.
 - Public share links use `*.share.<domain>`. The wildcard record already answers at that depth.
 
 ## 4. Install with the install script
@@ -130,7 +132,7 @@ file.
 **Backups:** keep a copy of `.env` off the server. Without it the database passwords and the
 instance key are lost. The Docker Compose guide has the procedures to archive the database volume,
 to recover from a lost `.env`, and to move to another server. On an install-script server, run
-`sudo systemctl disable nocturne` on the old server before a move, and put `sudo` before each
+`sudo systemctl disable --now nocturne` on the old server before a move, and put `sudo` before each
 `docker` command.
 
 ## Updates across releases

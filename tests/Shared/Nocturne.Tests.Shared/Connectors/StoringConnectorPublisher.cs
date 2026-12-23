@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -37,6 +38,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private readonly Dictionary<string, int> _offered = [];
     private readonly Dictionary<string, List<object>> _redated = [];
     private readonly List<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> _tempBasalPublishes = [];
+    private readonly List<IReadOnlyList<TempBasal>> _tempBasalCompletions = [];
+    private readonly List<DateTime?> _resumes = [];
     private readonly List<Func<string, SourcePosition?>?> _positionReaders = [];
     private readonly object _gate = new();
 
@@ -75,6 +78,27 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         }
     }
 
+    /// <summary>The records of each temp basal completion. The rows of <see cref="Stored"/> are left as they are.</summary>
+    public IReadOnlyList<IReadOnlyList<TempBasal>> TempBasalCompletions
+    {
+        get
+        {
+            lock (_gate) return [.. _tempBasalCompletions];
+        }
+    }
+
+    /// <summary>The <c>resumedAt</c> argument of each temp basal completion.</summary>
+    public IReadOnlyList<DateTime?> Resumes
+    {
+        get
+        {
+            lock (_gate) return [.. _resumes];
+        }
+    }
+
+    /// <summary>Whether a temp basal completion reports that the store failed.</summary>
+    public bool FailCompletions { get; set; }
+
     /// <summary>The <c>reconcile</c> argument of each temp basal publish.</summary>
     public IReadOnlyList<bool> Reconciles => [.. TempBasalPublishes.Select(publish => publish.Reconcile)];
 
@@ -98,18 +122,22 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     private Task<bool> Redate<T>(IEnumerable<T> records) where T : class
     {
+        List<object> given = [.. records];
         lock (_gate)
         {
             if (!_redated.TryGetValue(typeof(T).Name, out var held))
                 _redated[typeof(T).Name] = held = [];
-            held.AddRange(records);
+            held.AddRange(given);
         }
 
-        return Task.FromResult(!FailRedates);
+        return Task.FromResult(!FailRedates && RefusesRedate?.Invoke(given) != true);
     }
 
     /// <summary>Whether a re-date answers that the store did not take the moves.</summary>
     public bool FailRedates { get; set; }
+
+    /// <summary>As <see cref="FailRedates"/>, for a re-date of records this answers true for.</summary>
+    public Func<IReadOnlyList<object>, bool>? RefusesRedate { get; set; }
 
     public IReadOnlyList<object> Unkeyed
     {
@@ -229,6 +257,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> CompleteTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, DateTime? resumedAt = null) { lock (_gate) { _tempBasalCompletions.Add([.. records]); _resumes.Add(resumedAt); } return Task.FromResult(!FailCompletions); }
     public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);
     public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default) => Redate(records);
@@ -243,6 +272,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -268,6 +298,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         Add(entries);
         return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
     }
+    public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
+
+    public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+    public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>?>([]);
     public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(0);
     public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activities);
     public Task<int?> PublishRecentActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(activities);
@@ -284,13 +318,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
 
-    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
     {
         lock (_gate)
             return Task.FromResult<IReadOnlyList<StateSpan>>([.. originalIds
                 .Select(id => _stored.GetValueOrDefault((nameof(StateSpan), id)))
-                .OfType<StateSpan>()
-                .Where(span => span.Category == category)]);
+                .OfType<StateSpan>()]);
     }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);

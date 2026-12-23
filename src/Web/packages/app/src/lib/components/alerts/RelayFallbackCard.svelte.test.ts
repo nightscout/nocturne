@@ -32,7 +32,7 @@ describe("RelayFallbackCard", () => {
   });
 
   it("says the owners get the alert in the app while no fallback channel is set", async () => {
-    render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false });
 
     await expect.element(page.getByTestId("relay-fallback-default")).toBeVisible();
     expect(page.getByRole("button", { name: "Webhook" }).elements()).toHaveLength(0);
@@ -47,7 +47,7 @@ describe("RelayFallbackCard", () => {
       ],
       throughWebAppChannelTypes: [ChannelType.ResendEmail],
     };
-    render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false });
 
     await expect
       .element(page.getByText(/The owners of this site also get it in the app/))
@@ -60,13 +60,13 @@ describe("RelayFallbackCard", () => {
       ...fallback,
       channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
     };
-    render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false });
 
     await expect.element(page.getByText("https://example.test/hook")).toBeVisible();
   });
 
   it("saves a webhook fallback only once its URL is valid", async () => {
-    render(RelayFallbackCard, { canEdit: true });
+    await render(RelayFallbackCard, { canEdit: true });
 
     await page.getByRole("button", { name: "Webhook" }).click();
     await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();

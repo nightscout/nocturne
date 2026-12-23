@@ -28,15 +28,21 @@
     onMarkerClick?: (treatmentId: string) => void;
     onPointClick?: (time: Date) => void;
     /**
-     * "nightscout" draws each entry as cgm-remote-monitor does: a carb/insulin pie on the
-     * reading nearest its time, sized by its amount, with no IOB/COB track.
+     * "nightscout" draws each entry as cgm-remote-monitor does: a carb/insulin pie on the reading
+     * nearest its time, sized by its amount, with no IOB/COB track.
      */
     variant?: "default" | "nightscout";
     /** Print the track's axis and name; off leaves the drawing alone. */
     showAxis?: boolean;
   }
 
-  let { carbRatio, onMarkerClick, onPointClick, variant = "default", showAxis = true }: Props = $props();
+  let {
+    carbRatio,
+    onMarkerClick,
+    onPointClick,
+    variant = "default",
+    showAxis = true,
+  }: Props = $props();
   const ratio = $derived(
     carbRatio ?? (variant === "nightscout" ? DEFAULT_BUBBLE_CARB_RATIO : COB_AXIS_CARB_RATIO)
   );
@@ -61,9 +67,7 @@
   const effectiveOnPointClick = $derived(
     onPointClick ?? ((time: Date) => ctx.inspection?.inspectFromTrack(time))
   );
-  const effectiveOnMarkerClick = $derived(
-    onMarkerClick ?? ((_treatmentId: string) => {})
-  );
+  const effectiveOnMarkerClick = $derived(onMarkerClick ?? ((_treatmentId: string) => {}));
 
   // ---- Label declutter ----
   // Which markers get their text at this zoom. Only the markers inside the
@@ -87,7 +91,12 @@
       const x = chartCtx.xScale(m.time);
       if (!onScreen(x)) continue;
       const insulin = m.insulin ?? 0;
-      out.push({ item: m, x, text: ctx.labels.insulinAmount(insulin.toFixed(1)), priority: insulin });
+      out.push({
+        item: m,
+        x,
+        text: ctx.labels.insulinAmount(insulin.toFixed(1)),
+        priority: insulin,
+      });
     }
     return out;
   });
@@ -140,8 +149,10 @@
       entry.carbs += carbs;
       entry.insulin += insulin;
     };
-    if (showBolus) for (const m of bolusMarkers) add(entryKey(m.treatmentId, m.time), 0, m.insulin ?? 0);
-    if (showCarbs) for (const m of carbMarkers) add(entryKey(m.treatmentId, m.time), m.carbs ?? 0, 0);
+    if (showBolus)
+      for (const m of bolusMarkers) add(entryKey(m.treatmentId, m.time), 0, m.insulin ?? 0);
+    if (showCarbs)
+      for (const m of carbMarkers) add(entryKey(m.treatmentId, m.time), m.carbs ?? 0, 0);
     return amounts;
   });
   const entryCount = $derived(Object.keys(entryAmounts).length);
@@ -173,10 +184,7 @@
   }
 
   // Bisector for finding nearest data point
-  function findSeriesValue(
-    series: SeriesPoint[],
-    time: Date
-  ): SeriesPoint | undefined {
+  function findSeriesValue(series: SeriesPoint[], time: Date): SeriesPoint | undefined {
     if (series.length === 0) return undefined;
     let lo = 0;
     let hi = series.length;
@@ -189,10 +197,7 @@
     const d1 = series[lo];
     if (!d0) return d1;
     if (!d1) return d0;
-    return time.getTime() - d0.time.getTime() >
-      d1.time.getTime() - time.getTime()
-      ? d1
-      : d0;
+    return time.getTime() - d0.time.getTime() > d1.time.getTime() - time.getTime() ? d1 : d0;
   }
 </script>
 
@@ -338,9 +343,9 @@
           return iobScale(cob.value / ratio);
         }}
         points={{ class: "fill-carbs" }}
-        onPointClick={effectiveOnPointClick
-          ? (_e, { data }) => effectiveOnPointClick(data.time)
-          : undefined}
+        onPointClick={
+          effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+        }
       />
     {/if}
 
@@ -354,9 +359,9 @@
           return iobScale(iob.value);
         }}
         points={{ class: "fill-iob-basal" }}
-        onPointClick={effectiveOnPointClick
-          ? (_e, { data }) => effectiveOnPointClick(data.time)
-          : undefined}
+        onPointClick={
+          effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+        }
       />
     {/if}
   </ChartClipPath>

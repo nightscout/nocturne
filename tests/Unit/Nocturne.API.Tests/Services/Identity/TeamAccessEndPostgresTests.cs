@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -80,15 +81,16 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
     private static DateTime WholeMicroseconds(DateTime instant) =>
         new(instant.Ticks - instant.Ticks % TimeSpan.TicksPerMicrosecond, DateTimeKind.Utc);
 
-    private NocturneDbContext Context(Guid tenant, Guid? actor)
+    private NocturneDbContext Context(Guid tenant, Guid? actor, params IInterceptor[] interceptors)
     {
-        var context = TestContexts.Context(database.AppConnectionString)
+        var context = TestContexts.Context(database.AppConnectionString, interceptors: interceptors)
             .ActingAs(actor is { } subject ? new TestAuditActor { SubjectId = subject } : null);
         context.TenantId = tenant;
         return context;
     }
 
-    private SuppliedContextFactory Contexts(Guid tenant, Guid? actor = null) => new(() => Context(tenant, actor));
+    private SuppliedContextFactory Contexts(Guid tenant, Guid? actor = null, params IInterceptor[] interceptors) =>
+        new(() => Context(tenant, actor, interceptors));
 
     private TeamRepository Teams(Guid? actor = null) => new(Contexts(Guid.Empty, actor));
 
@@ -96,9 +98,10 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
 
     private static GuestSessionCacheService NewSessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
-    private TeamAccessService Service(Guid tenant, Guid actor, GuestSessionCacheService? sessions = null)
+    private TeamAccessService Service(
+        Guid tenant, Guid actor, GuestSessionCacheService? sessions = null, params IInterceptor[] interceptors)
     {
-        var contexts = Contexts(tenant, actor);
+        var contexts = Contexts(tenant, actor, interceptors);
         return new TeamAccessService(
             new TeamRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
@@ -136,7 +139,6 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             AccountLinkRoutes.Off,
             new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
-            Mock.Of<IAuthAuditService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             Announcer(contexts),
             InertTeamStaff.Sites(),
@@ -341,7 +343,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         switch (path)
         {
             case Path.Stop:
-                (await Service(site.Tenant, site.Owner, sessions).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+                (await Service(site.Tenant, site.Owner, sessions).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
                 break;
             case Path.DeleteTeam:
                 (await Service(Guid.Empty, team.Manager, sessions).DeleteTeamAsync(team.Id, team.Manager, Ct)).Should().Be(TeamDeletion.Deleted);
@@ -585,7 +587,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         var made = await MadeByAsync(site, staff);
 
         await RaceAsync(site, staff,
-            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct),
+            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct),
             () => Service(Guid.Empty, team.Manager).RemoveStaffAsync(team.Id, team.Manager, staff, Ct));
 
         (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();
@@ -617,7 +619,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         var (site, team, access, staff) = await StaffWithReasonAsync($"race-stop-delete-{evenLastOwner}");
 
         await RaceAsync(site, staff,
-            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct),
+            () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct),
             () => Deletion(staff).DeleteAsync(staff, evenLastOwner, Ct));
 
         (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(staff, Ct)).Should().BeNull();

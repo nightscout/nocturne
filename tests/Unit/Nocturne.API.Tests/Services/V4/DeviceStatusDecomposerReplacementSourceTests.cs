@@ -116,6 +116,41 @@ public class DeviceStatusDecomposerReplacementSourceTests : IDisposable
         _context.PumpSnapshots.AsNoTracking().Single().DataSource.Should().Be("uploader-source");
     }
 
+    [Fact]
+    public async Task AReplacementThatAddsALoopSnapshot_SkipsAStoredSnapshotWithNoSource()
+    {
+        var decomposer = Decomposer();
+        var status = CareLinkStatus("WARM_UP");
+        status.Pump = new PumpStatus { Reservoir = 120 };
+        await decomposer.DecomposeBatchAsync([status], "carelink-connector", WriteOrigin.Live);
+        await _context.PumpSnapshots.ExecuteUpdateAsync(s => s.SetProperty(p => p.DataSource, ""));
+        var edited = CareLinkStatus("WARM_UP");
+        edited.Pump = new PumpStatus { Reservoir = 120 };
+        edited.Loop = new LoopStatus();
+
+        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
+
+        _context.ApsSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
+    }
+
+    [Fact]
+    public async Task AReplacementThatAddsALoopSnapshot_LeavesItWithNoSourceWhenTheStoredStatusHasNone()
+    {
+        var decomposer = Decomposer();
+        var status = CareLinkStatus("WARM_UP");
+        status.Pump = new PumpStatus { Reservoir = 120 };
+        await decomposer.DecomposeBatchAsync([status], "carelink-connector", WriteOrigin.Live);
+        await _context.PumpSnapshots.ExecuteUpdateAsync(s => s.SetProperty(p => p.DataSource, (string?)null));
+        await _context.UploaderSnapshots.ExecuteUpdateAsync(s => s.SetProperty(u => u.DataSource, (string?)null));
+        var edited = CareLinkStatus("WARM_UP");
+        edited.Pump = new PumpStatus { Reservoir = 120 };
+        edited.Loop = new LoopStatus();
+
+        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
+
+        _context.ApsSnapshots.AsNoTracking().Single().DataSource.Should().BeNull();
+    }
+
     private DeviceStatusDecomposer Decomposer()
     {
         var factory = new TestNocturneDbContextFactory(_context);

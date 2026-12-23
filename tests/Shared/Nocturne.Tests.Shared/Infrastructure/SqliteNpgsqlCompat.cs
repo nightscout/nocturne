@@ -159,7 +159,7 @@ public static class SqliteNpgsqlCompat
             };
         }
 
-        private SqlExpression Equal<T>(SqlExpression json, string key, T value) =>
+        private SqlExpression Equal<T>(SqlExpression json, string key, T value) where T : notnull =>
             sql.Equal(At("json_extract", json, key, typeof(T)), sql.Constant(value));
 
         private SqlExpression At(string function, SqlExpression json, string key, Type type) =>

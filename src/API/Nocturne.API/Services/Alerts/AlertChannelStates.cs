@@ -3,6 +3,9 @@ using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -37,13 +40,13 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public sealed class AlertChannelStates
 {
-    private readonly IReadOnlySet<Guid>? _receivers;
+    private readonly IReadOnlyDictionary<Guid, TenantMemberRecord>? _receivers;
     private readonly IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> _links;
     private readonly DateTime _now;
     private readonly RelayChannels _relay;
 
     private AlertChannelStates(
-        IReadOnlySet<Guid>? receivers,
+        IReadOnlyDictionary<Guid, TenantMemberRecord>? receivers,
         IReadOnlyDictionary<(string, string), Guid> links,
         DateTime now,
         RelayChannels relay)
@@ -90,12 +93,11 @@ public sealed class AlertChannelStates
         var modes = list.Select(c => ChannelDestinations.ModeOf(c.ChannelType)).ToHashSet();
         var linked = modes.Contains(ChannelDestinationMode.LinkedIdentity);
         if (!linked && !modes.Contains(ChannelDestinationMode.Member))
-            return new AlertChannelStates(new HashSet<Guid>(), new Dictionary<(string, string), Guid>(), now, relayChannels);
+            return new AlertChannelStates(new Dictionary<Guid, TenantMemberRecord>(), new Dictionary<(string, string), Guid>(), now, relayChannels);
 
         var receivers = (await members.ListLivePeopleAsync(tenantId, now, ct))
             .Where(InAppRecipients.MayReceive)
-            .Select(m => m.SubjectId)
-            .ToHashSet();
+            .ToDictionary(m => m.SubjectId);
 
         IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
             new Dictionary<(string, string), Guid>();
@@ -109,9 +111,36 @@ public sealed class AlertChannelStates
     }
 
     /// <summary>
+    /// <see cref="LoadAsync"/>, or <see cref="Unread"/> when the store fails, for a caller whose other
+    /// alerts and channels must not wait on the members: a fire, and a device's snapshot of its alerts.
+    /// </summary>
+    public static async Task<AlertChannelStates> LoadOrUnreadAsync(
+        IEnumerable<AlertRuleChannelSnapshot> channels,
+        Guid tenantId,
+        DateTime now,
+        ITenantMembershipRepository members,
+        INocturneDbContextFactory contexts,
+        IRelayChannelGate relay,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await LoadAsync(channels, tenantId, now, members, contexts, relay, ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex,
+                "The members of tenant {TenantId} could not be read; alert channels that go to a member are not confirmed",
+                tenantId);
+            return Unread(now, await RelayChannels.LoadAsync(relay, ct));
+        }
+    }
+
+    /// <summary>
     /// The states when the members and chat links could not be read. A channel judged from its
     /// own row is judged as ever; a channel that goes to a member is not confirmed, so it is not
-    /// sent. Only delivery reads this, so that a failed read does not hold back the rest of a fire.
+    /// sent. Read through <see cref="LoadOrUnreadAsync"/>.
     /// </summary>
     public static AlertChannelStates Unread(DateTime now, RelayChannels relay) =>
         new(null, new Dictionary<(string, string), Guid>(), now, relay);
@@ -138,6 +167,21 @@ public sealed class AlertChannelStates
             : verdict;
     }
 
+    /// <summary>
+    /// What the member the channel goes to may change; <see cref="ChatAlertRecipient.Unknown"/> for a
+    /// channel that goes to no member known by their link, such as a group or a typed number.
+    /// </summary>
+    public ChatAlertRecipient RecipientOf(AlertRuleChannelSnapshot channel) =>
+        OfDestination(channel) is { IsActive: true, MemberSubjectId: { } subject }
+        && _receivers?.GetValueOrDefault(subject) is { } member
+            ? new ChatAlertRecipient
+            {
+                CanSetTherapy = member.Holds(Scope.TherapyReadWrite),
+                CanChangeRule = member.Holds(Scope.AlertsReadWrite),
+                HasFullAccess = member.Holds(Scope.FullAccess),
+            }
+            : ChatAlertRecipient.Unknown;
+
     private AlertChannelVerdict OfDestination(AlertRuleChannelSnapshot channel)
     {
         switch (ChannelDestinations.ModeOf(channel.ChannelType))
@@ -151,7 +195,7 @@ public sealed class AlertChannelStates
             case ChannelDestinationMode.Member:
                 if (!Guid.TryParse(channel.Destination, out var named))
                     return new(AlertChannelState.NoRecipient, null, "In-app channel names no recipient");
-                return _receivers!.Contains(named)
+                return _receivers!.ContainsKey(named)
                     ? new(AlertChannelState.Active, named, null)
                     : new(AlertChannelState.NoRecipient, named,
                         "In-app recipient is not a member of this site who holds any access");
@@ -164,7 +208,7 @@ public sealed class AlertChannelStates
                         ? TypedIn(channel)
                         : new(AlertChannelState.NoRecipient, channel.RecipientSubjectId,
                             $"No recipient: no member of this site has linked this {account} account");
-                return _receivers!.Contains(linked)
+                return _receivers!.ContainsKey(linked)
                     ? new(AlertChannelState.Active, linked, null)
                     : new(AlertChannelState.NoRecipient, linked,
                         $"No recipient: the member linked to this {account} account is not a member of this site who holds any access");

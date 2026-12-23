@@ -36,7 +36,8 @@
         to: new Date(Math.min(atMs + HOURS_AFTER * HOUR_MS, Date.now())),
       }}
       chartEngine={({ range, onSettled }) =>
-        createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })}
+        createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
+      }
       skeleton
       heightClass="h-[220px]"
       padding={{ left: 40, right: 12, top: 8, bottom: 30 }}

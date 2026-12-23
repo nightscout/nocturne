@@ -8,7 +8,9 @@ namespace Nocturne.Core.Models.Connectors;
 /// </summary>
 /// <remarks>
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
-/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>).
+/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
+/// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
+/// <c>Eversense</c> and <c>Twiist</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -86,8 +88,26 @@ public enum ConnectorSyncReason
     /// </summary>
     SignInUnavailable,
 
-    /// <summary>A fetch from the vendor failed.</summary>
+    /// <summary>A fetch from the source failed and nothing names the cause.</summary>
     FetchFailed,
+
+    /// <summary>
+    /// The source refused a request for data with 401 or 403. Says nothing about the stored credentials:
+    /// the session can have ended early, or the account cannot see the data.
+    /// </summary>
+    AccessRefused,
+
+    /// <summary>The source refused a request because it had too many of them.</summary>
+    RateLimited,
+
+    /// <summary>No answer came from the source: its name did not resolve, the connection failed, or it took too long.</summary>
+    SourceUnreachable,
+
+    /// <summary>The source answered that it has a fault of its own.</summary>
+    SourceUnavailable,
+
+    /// <summary>The source answered with something the connector cannot read.</summary>
+    AnswerUnreadable,
 
     /// <summary>Storing the fetched records failed.</summary>
     PublishFailed,
@@ -109,6 +129,38 @@ public enum ConnectorSyncReason
 
     /// <summary>The requested date range is not valid.</summary>
     InvalidRange,
+
+    /// <summary>
+    /// A re-import corrected the stored records it read, but it stopped before it reached all of them.
+    /// </summary>
+    ReimportCutShort,
+
+    /// <summary>A sync stored the records it read, but it stopped before it had read its whole range.</summary>
+    SyncCutShort,
+
+    /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
+    GlookoInsulinHeld,
+
+    /// <summary>The list of time zones the connector keeps for the account does not read, so nothing is stored.</summary>
+    GlookoTimeZonesUnreadable,
+
+    /// <summary>Glooko refused the account profile, and nothing else names the time zone of the account.</summary>
+    GlookoTimeZoneUnknown,
+
+    /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
+    GlookoGlucoseUnitUnknown,
+
+    /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
+    EversenseFollowsNobody,
+
+    /// <summary>The account follows several people, and the configured patient username names none of them.</summary>
+    EversenseFollowsSeveral,
+
+    /// <summary>The account signed in, but nobody shares data with it.</summary>
+    TwiistFollowsNobody,
+
+    /// <summary>The account follows several people, and the web app offers no way to name one.</summary>
+    TwiistFollowsSeveral,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,

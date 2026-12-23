@@ -51,9 +51,9 @@
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm"><Download class="h-3.5 w-3.5" /> Export</Button>
       <Button variant="outline" size="sm"><Upload class="h-3.5 w-3.5" /> Import CSV</Button>
-      <Button size="sm" onclick={() => (state.composerOpen = true)}
-        ><Plus class="h-3.5 w-3.5" /> Add food</Button
-      >
+      <Button size="sm" onclick={() => (state.composerOpen = true)}>
+        <Plus class="h-3.5 w-3.5" /> Add food
+      </Button>
     </div>
   </div>
 
@@ -75,8 +75,10 @@
               variant="ghost"
               size="icon-xs"
               aria-label="Clear search"
-              onclick={() => (state.query = "")}><X class="h-3 w-3" /></Button
+              onclick={() => (state.query = "")}
             >
+              <X class="h-3 w-3" />
+            </Button>
           </InputGroup.Addon>
         {/if}
       </InputGroup.Root>
@@ -110,9 +112,9 @@
 
     <!-- Filter chips -->
     <div class="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5">
-      <span class="mr-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60"
-        >Category</span
-      >
+      <span class="mr-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60">
+        Category
+      </span>
       <ToggleGroup.Root
         type="single"
         variant="outline"
@@ -130,9 +132,9 @@
 
       <Separator orientation="vertical" class="mx-1 h-4" />
 
-      <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60"
-        >GI</span
-      >
+      <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60">
+        GI
+      </span>
       <ToggleGroup.Root
         type="single"
         variant="outline"
@@ -173,9 +175,9 @@
         body="Add the foods you eat regularly with their carb counts. When they are in this list, you can log a meal from anywhere in Nocturne in a few steps."
       >
         {#snippet action()}
-          <Button size="sm" onclick={() => (state.composerOpen = true)}
-            ><Plus class="h-3.5 w-3.5" /> Add your first food</Button
-          >
+          <Button size="sm" onclick={() => (state.composerOpen = true)}>
+            <Plus class="h-3.5 w-3.5" /> Add your first food
+          </Button>
           <Button variant="outline" size="sm"><Upload class="h-3.5 w-3.5" /> Import CSV</Button>
         {/snippet}
         {#snippet footnote()}
@@ -185,9 +187,9 @@
     {:else if state.filteredFoods.length === 0}
       <EmptyState art="magnifying-glass" title={`No matches for "${state.query}"`}>
         {#snippet action()}
-          <Button variant="outline" size="sm" onclick={() => state.clearFilters()}
-            >Clear filters</Button
-          >
+          <Button variant="outline" size="sm" onclick={() => state.clearFilters()}>
+            Clear filters
+          </Button>
         {/snippet}
       </EmptyState>
     {:else}

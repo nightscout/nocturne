@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.V4;
@@ -47,8 +48,8 @@ public class RefoldCutShortPumpModeSpansJobTests
             .ReturnsAsync((DateTime from, PumpFoldSpans _, CancellationToken _) => from);
         _statuses.Setup(d => d.PumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) => Replayed("statuses", ids));
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, bool _, CancellationToken _) => Replayed("statuses", ids));
         _treatments.Setup(d => d.ReplayPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) => Replayed("treatments", ids));
         Inputs();
@@ -115,7 +116,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         _calls.Should().Equal(
             "statuses s1", $"carry {Key("s1")},opened-s1",
-            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfTreatment("t1")},opened-t1",
+            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")},opened-t1",
             "statuses s2,s2b", $"carry {Key("s2")},{Key("s2b")},opened-s2",
             "statuses s3", $"carry {Key("s3")},opened-s3",
             $"ends {From:HH:mm}");
@@ -141,6 +142,46 @@ public class RefoldCutShortPumpModeSpansJobTests
             "statuses s1", "treatments t1", "statuses s3", "statuses s4,s4b", $"ends {From:HH:mm}");
         _statuses.Verify(d => d.GetPumpModeTransitionsAsync(
             From, RefoldCutShortPumpModeSpansJob.ResetDone.UtcDateTime, Arrived(6), It.IsAny<CancellationToken>()));
+    }
+
+    /// <summary>
+    /// A delivering snapshot that repeats the state before it can end a suspension a snapshot opened, so its upload is
+    /// folded while one is open. The spans are read once after a fold, and only for such an upload.
+    /// </summary>
+    [Fact]
+    public async Task An_upload_with_a_delivering_status_is_folded_while_a_suspension_of_a_status_is_open()
+    {
+        var s1 = Status("s1", arrived: 1);
+        Inputs(
+            s1, Status("quiet", arrived: 2), Status("ends-it", arrived: 3, delivering: true),
+            Status("after", arrived: 4, delivering: true), Status("later", arrived: 5, delivering: true));
+        _transitions = [s1.Record.Id];
+        var reads = 0;
+        _store.Setup(OpenSpansRead).ReturnsAsync(() => reads++ == 0 ? [Suspension(PumpSuspensionSpanKeys.StatusPrefix)] : []);
+
+        (await RunAsync(Reset)).Should().Be(JobOutcome.Done);
+
+        _calls.Where(c => !c.StartsWith("carry", StringComparison.Ordinal)).Should().Equal(
+            "statuses s1", "statuses ends-it", $"ends {From:HH:mm}");
+        reads.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_upload_with_a_delivering_status_is_not_folded_for_a_suspension_no_status_opened_or_one_that_ended()
+    {
+        var s1 = Status("s1", arrived: 1);
+        Inputs(s1, Status("s2", arrived: 2, delivering: true));
+        _transitions = [s1.Record.Id];
+        var ended = Suspension(PumpSuspensionSpanKeys.StatusPrefix);
+        ended.EndTimestamp = Start.AddMinutes(5);
+        var mode = Suspension(PumpModeSpanKeys.Prefix);
+        mode.State = nameof(PumpModeState.Automatic);
+        _store.Setup(OpenSpansRead).ReturnsAsync([Suspension(PumpSuspensionSpanKeys.DeviceEventPrefix), ended, mode]);
+
+        (await RunAsync(Reset)).Should().Be(JobOutcome.Done);
+
+        _calls.Where(c => !c.StartsWith("carry", StringComparison.Ordinal)).Should().Equal(
+            "statuses s1", $"ends {From:HH:mm}");
     }
 
     /// <summary>A page whose last uploads hold no change still resumes after them.</summary>
@@ -201,7 +242,7 @@ public class RefoldCutShortPumpModeSpansJobTests
         var s1 = Status("s1", arrived: 1);
         var t1 = Treatment("t1", arrived: 2);
         Inputs(s1, t1);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, DateTime>());
         _treatments.Setup(d => d.ReplayPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, DateTime>());
@@ -210,7 +251,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         _calls.Should().Equal(
             $"carry {PumpSuspensionSpanKeys.OfStatus(s1.Record.Id)}",
-            $"carry {PumpSuspensionSpanKeys.OfTreatment("t1")}",
+            $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")}",
             $"ends {From:HH:mm}");
     }
 
@@ -252,8 +293,20 @@ public class RefoldCutShortPumpModeSpansJobTests
 
     private static DateTime Arrived(int minutes) => Start.AddMinutes(minutes);
 
-    private (StoredArrival Record, bool Status) Status(string name, int arrived, int dated = 0) =>
-        (Record(name, arrived, dated), true);
+    private static readonly Expression<Func<IStateSpanRepository, Task<IReadOnlyList<StateSpan>>>> OpenSpansRead = s =>
+        s.GetStateSpansAroundAsync(
+            StateSpanCategory.PumpMode, From, From, It.IsAny<IReadOnlyCollection<string?>>(), 0, It.IsAny<CancellationToken>());
+
+    private static StateSpan Suspension(string keyPrefix) => new()
+    {
+        Category = StateSpanCategory.PumpMode,
+        State = nameof(PumpModeState.Suspended),
+        StartTimestamp = Start,
+        OriginalId = keyPrefix + "opener",
+    };
+
+    private (StoredArrival Record, bool Status) Status(string name, int arrived, int dated = 0, bool delivering = false) =>
+        (Record(name, arrived, dated) with { Delivering = delivering }, true);
 
     private (StoredArrival Record, bool Status) Treatment(string name, int arrived) => (Record(name, arrived, 0), false);
 

@@ -329,9 +329,9 @@ public class OrefTreatment
     [JsonPropertyName("rate")]
     public double? Rate { get; set; }
 
-    /// <summary>Duration (minutes)</summary>
+    /// <summary>Duration (minutes), with the seconds as a fraction</summary>
     [JsonPropertyName("duration")]
-    public int? Duration { get; set; }
+    public double? Duration { get; set; }
 
     /// <summary>Percentage for temp basal</summary>
     [JsonPropertyName("percent")]

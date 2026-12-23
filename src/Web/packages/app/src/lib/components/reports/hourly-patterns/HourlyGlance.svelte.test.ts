@@ -29,7 +29,7 @@ const report = (overrides: Partial<HourlyPatterns>): HourlyPatterns => ({
 describe("HourlyGlance", () => {
   it("says no hour stood out above the rest when only worst hours are named", async () => {
     // One bad hour among 23 alike: the API names it worst and names no best hour.
-    render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
+    await render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
 
     const bestColumn = page.getByTestId("best-hours");
     await expect
@@ -42,7 +42,7 @@ describe("HourlyGlance", () => {
   });
 
   it("says no hour stood out below the rest when only best hours are named", async () => {
-    render(HourlyGlance, { props: { report: report({ bestHours: [hour(4, 100)] }) } });
+    await render(HourlyGlance, { props: { report: report({ bestHours: [hour(4, 100)] }) } });
 
     const worstColumn = page.getByTestId("worst-hours");
     await expect
@@ -55,7 +55,7 @@ describe("HourlyGlance", () => {
   });
 
   it("says the hours were too close to call when neither end is named", async () => {
-    render(HourlyGlance, {
+    await render(HourlyGlance, {
       props: { report: report({ comparison: HourlyComparison.CloseTogether }) },
     });
 
@@ -70,10 +70,10 @@ describe("HourlyGlance", () => {
 
 describe("HourlyGlance band summaries", () => {
   it("names each hour's range shares in text, beside the hidden bar", async () => {
-    render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
+    await render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
 
     await expect
       .element(page.getByTestId("chart-summary").first())
-      .toHaveTextContent(/^Share of readings by range, in mg\/dL: (\S+ \d+%(, |\.$))+/);
+      .toMatchTextContent(/^Share of readings by range, in mg\/dL: (\S+ \d+%(, |\.$))+/);
   });
 });

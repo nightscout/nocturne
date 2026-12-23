@@ -35,7 +35,7 @@ const delivery = (profileBasalRate: number): HourlyInsulinDeliveryResponse => ({
 
 describe("InsulinDeliveryChart", () => {
   it("shows the backend's period totals for total delivery to two decimals", async () => {
-    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: true } });
+    await render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: true } });
 
     await expect.element(page.getByText("4.51")).toBeVisible();
     await expect.element(page.getByText("3.33")).toBeVisible();
@@ -44,14 +44,14 @@ describe("InsulinDeliveryChart", () => {
   });
 
   it("shows the basal periods in the basal-only variant", async () => {
-    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
+    await render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
 
     await expect.element(page.getByText("6.02")).toBeVisible();
     await expect.element(page.getByText("Daily total 12.04 U")).toBeVisible();
   });
 
   it("keys the scheduled basal rate line when the backend serves a profile rate", async () => {
-    const { container } = render(InsulinDeliveryChart, {
+    const { container } = await render(InsulinDeliveryChart, {
       props: { delivery: delivery(0.6), showStacked: true },
     });
 
@@ -67,7 +67,7 @@ describe("InsulinDeliveryChart", () => {
   });
 
   it("omits the scheduled basal rate key when no profile rate is served", async () => {
-    const { container } = render(InsulinDeliveryChart, {
+    const { container } = await render(InsulinDeliveryChart, {
       props: { delivery: delivery(0), showStacked: true },
     });
 
@@ -78,18 +78,18 @@ describe("InsulinDeliveryChart", () => {
 
 describe("InsulinDeliveryChart summary", () => {
   it("describes the stacked chart for a screen reader, naming the series it draws", async () => {
-    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: true } });
+    await render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: true } });
 
     const summary = page.getByTestId("chart-summary");
     await expect.element(summary).toHaveClass("sr-only");
     await expect
       .element(summary)
-      .toHaveTextContent(/each hour of the day.*Scheduled basal.*Manual bolus/);
+      .toMatchTextContent(/each hour of the day.*Scheduled basal.*Manual bolus/);
   });
 
   it("describes the basal-only variant as basal", async () => {
-    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
+    await render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
 
-    await expect.element(page.getByTestId("chart-summary")).toHaveTextContent(/basal insulin/);
+    await expect.element(page.getByTestId("chart-summary")).toMatchTextContent(/basal insulin/);
   });
 });

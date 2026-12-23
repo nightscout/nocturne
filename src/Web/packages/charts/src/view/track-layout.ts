@@ -32,7 +32,10 @@ export interface TrackLayout {
   readonly basal: TrackGeometry | null;
   readonly glucose: TrackGeometry;
   readonly iobCob: TrackGeometry | null;
-  /** False when the lane holds only markers: the server sent an empty IOB range and an empty COB range, so no series is scaled. */
+  /**
+   * False when the lane holds only markers: the server sent an empty IOB range and an empty COB
+   * range, so no series is scaled.
+   */
   readonly iobCobRanged: boolean;
   /** The server sent a non-empty IOB range, so the IOB series is drawn. */
   readonly iobRanged: boolean;
@@ -66,8 +69,8 @@ export interface SwimLaneData {
 export const AXIS_HEADROOM = 0.1;
 
 /**
- * The upper end of a lane's axis: the maximum the server sent, plus headroom over the range.
- * Null when the range is empty (`max <= min`), which is a lane with nothing to scale.
+ * The upper end of a lane's axis: the maximum the server sent, plus headroom over the range. Null
+ * when the range is empty (`max <= min`), which is a lane with nothing to scale.
  */
 export function paddedAxisMax(min: number, max: number): number | null {
   if (!(max > min)) return null;
@@ -128,24 +131,22 @@ export function computeTrackLayout(
   const iobTrackTop = glucoseTrackBottom;
   const iobTrackBottom = iobTrackTop + iobTrackHeight;
 
-  const pixelToGlucoseDomain = (pixelY: number) =>
-    glucoseYMax * (1 - pixelY / chartHeight);
+  const pixelToGlucoseDomain = (pixelY: number) => glucoseYMax * (1 - pixelY / chartHeight);
 
-  const basal: TrackGeometry | null = basalLimit !== null
-    ? {
-        top: basalTrackTop,
-        bottom: basalTrackBottom,
-        height: basalTrackHeight,
-        scale: (rate: number) => {
-          const pixelY = basalTrackTop + (rate / basalLimit) * basalTrackHeight;
-          return pixelToGlucoseDomain(pixelY);
-        },
-        axisScale: scaleLinear()
-          .domain([0, basalLimit])
-          .range([basalTrackTop, basalTrackBottom]),
-        zero: pixelToGlucoseDomain(basalTrackTop),
-      }
-    : null;
+  const basal: TrackGeometry | null =
+    basalLimit !== null
+      ? {
+          top: basalTrackTop,
+          bottom: basalTrackBottom,
+          height: basalTrackHeight,
+          scale: (rate: number) => {
+            const pixelY = basalTrackTop + (rate / basalLimit) * basalTrackHeight;
+            return pixelToGlucoseDomain(pixelY);
+          },
+          axisScale: scaleLinear().domain([0, basalLimit]).range([basalTrackTop, basalTrackBottom]),
+          zero: pixelToGlucoseDomain(basalTrackTop),
+        }
+      : null;
 
   const glucose: TrackGeometry = {
     top: glucoseTrackTop,
@@ -153,13 +154,8 @@ export function computeTrackLayout(
     height: glucoseTrackHeight,
     scale: scaleLinear()
       .domain([0, glucoseYMax])
-      .range([
-        pixelToGlucoseDomain(glucoseTrackBottom),
-        pixelToGlucoseDomain(glucoseTrackTop),
-      ]),
-    axisScale: scaleLinear()
-      .domain([0, glucoseYMax])
-      .range([glucoseTrackBottom, glucoseTrackTop]),
+      .range([pixelToGlucoseDomain(glucoseTrackBottom), pixelToGlucoseDomain(glucoseTrackTop)]),
+    axisScale: scaleLinear().domain([0, glucoseYMax]).range([glucoseTrackBottom, glucoseTrackTop]),
     zero: pixelToGlucoseDomain(glucoseTrackBottom),
   };
 
@@ -173,20 +169,20 @@ export function computeTrackLayout(
         zero: pixelToGlucoseDomain(iobTrackBottom),
       }
     : iobLimits
-    ? (() => {
-        const { min, max } = iobLimits;
-        const scale = (value: number) =>
-          pixelToGlucoseDomain(iobTrackBottom - ((value - min) / (max - min)) * iobTrackHeight);
-        return {
-          top: iobTrackTop,
-          bottom: iobTrackBottom,
-          height: iobTrackHeight,
-          scale,
-          axisScale: scaleLinear().domain([min, max]).range([iobTrackBottom, iobTrackTop]),
-          zero: scale(0),
-        };
-      })()
-    : null;
+      ? (() => {
+          const { min, max } = iobLimits;
+          const scale = (value: number) =>
+            pixelToGlucoseDomain(iobTrackBottom - ((value - min) / (max - min)) * iobTrackHeight);
+          return {
+            top: iobTrackTop,
+            bottom: iobTrackBottom,
+            height: iobTrackHeight,
+            scale,
+            axisScale: scaleLinear().domain([min, max]).range([iobTrackBottom, iobTrackTop]),
+            zero: scale(0),
+          };
+        })()
+      : null;
 
   return {
     basal,
@@ -235,8 +231,8 @@ export const NIGHTSCOUT_GLUCOSE_DOMAIN: readonly [number, number] = [30, 510];
 
 /**
  * cgm-remote-monitor's focus chart: glucose on a log scale over the whole plot, and basal drawn
- * down from the top edge over its first quarter (domain `[0, max * 1.1]`), with no IOB/COB track
- * or swim lanes. `glucose.axisScale` is a log scale here, so callers that read it as linear (the
+ * down from the top edge over its first quarter (domain `[0, max * 1.1]`), with no IOB/COB track or
+ * swim lanes. `glucose.axisScale` is a log scale here, so callers that read it as linear (the
  * default glucose axis and gradient stops) must not be drawn in this layout.
  */
 export function computeNightscoutTrackLayout(
@@ -244,8 +240,7 @@ export function computeNightscoutTrackLayout(
   glucoseYMax: number,
   maxBasalRate: number | undefined
 ): TrackLayout {
-  const pixelToGlucoseDomain = (pixelY: number) =>
-    glucoseYMax * (1 - pixelY / chartHeight);
+  const pixelToGlucoseDomain = (pixelY: number) => glucoseYMax * (1 - pixelY / chartHeight);
 
   const [lo, hi] = NIGHTSCOUT_GLUCOSE_DOMAIN;
   const logAxis = scaleLog().domain([lo, hi]).range([chartHeight, 0]).clamp(true);

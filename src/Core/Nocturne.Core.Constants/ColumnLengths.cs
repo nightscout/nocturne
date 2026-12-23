@@ -289,6 +289,7 @@ public static class ColumnLengths
     public static class AlertExcursion
     {
         public const int AcknowledgedBy = 256;
+        public const int AcknowledgedApp = 256;
     }
 
     /// <summary>The string columns of an alert delivery.</summary>

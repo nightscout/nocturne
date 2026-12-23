@@ -28,10 +28,11 @@ public class GlookoV3User
     [JsonPropertyName("glookoCode")] public string? GlookoCode { get; set; }
 
     /// <summary>
-    ///     Meter units preference: "mgdl" or "mmoll"
+    ///     Meter units preference: "mgdl" or "mmoll". Null when Glooko does not give it, never a default: a mmol/L
+    ///     reading taken as mg/dL would be stored as a severe low.
     /// </summary>
     [JsonPropertyName("meterUnits")]
-    public string MeterUnits { get; set; } = "mgdl";
+    public string? MeterUnits { get; set; }
 
     /// <summary>
     ///     User's timezone (note: Glooko stores times as "fake UTC" already adjusted)
@@ -57,10 +58,11 @@ public class GlookoV3User
 public class GlookoV3Preference
 {
     /// <summary>
-    ///     Meter units preference: "mgdl" or "mmoll"
+    ///     Meter units preference: "mgdl" or "mmoll". Null when Glooko does not give it, never a default: a mmol/L
+    ///     reading taken as mg/dL would be stored as a severe low.
     /// </summary>
     [JsonPropertyName("meterUnits")]
-    public string MeterUnits { get; set; } = "mgdl";
+    public string? MeterUnits { get; set; }
 
     /// <summary>
     ///     Normal glucose min (internal scaled units)

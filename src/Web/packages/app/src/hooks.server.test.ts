@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
+import type { ResolveOptions } from "@sveltejs/kit/hooks";
 // @ts-expect-error SvelteKit publishes no types for this entry point.
 import * as kitInternal from "@sveltejs/kit/internal/server";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
 import { clearSessionCache } from "#lib/server/session-cache.js";
 import type { ServerHttpClientOptions } from "#lib/server/api-client-factory.js";
 
@@ -63,6 +65,8 @@ vi.mock("$app/env/private", () => ({
 
 const getSession = vi.fn();
 const getStatus = vi.fn();
+const getUploaderSetup = vi.fn();
+const getServicesOverview = vi.fn();
 const clientOptions: (ServerHttpClientOptions | undefined)[] = [];
 
 // Every API client the hooks build (session, status probe, per-request) answers from these. Raw
@@ -74,7 +78,11 @@ vi.mock("#lib/server/api-client-factory.js", async (importOriginal) => ({
     clientOptions.push(options);
     return {
       oidc: { getSession: () => getSession() },
-      status: { getStatus: () => getStatus() },
+      status: { getStatus: () => getStatus(options) },
+      services: {
+        getUploaderSetup: () => getUploaderSetup(options),
+        getServicesOverview: () => getServicesOverview(options),
+      },
     };
   },
 }));
@@ -142,7 +150,10 @@ function requestEvent(
  * Runs the hook chain with a resolve standing in for the layouts: it reads the tenant status the
  * way they do, so a request's status calls can be counted end to end.
  */
-async function run(event: RequestEvent, page: () => Response = () => new Response("page")) {
+async function run(
+  event: RequestEvent,
+  page: (options?: ResolveOptions) => Response | Promise<Response> = () => new Response("page")
+) {
   let layoutStatus: App.TenantStatus | null | undefined;
   const state = {
     tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
@@ -150,9 +161,9 @@ async function run(event: RequestEvent, page: () => Response = () => new Respons
   const response = await withRequestStore({ event, state }, () =>
     handle({
       event,
-      resolve: async (resolved) => {
+      resolve: async (resolved, options) => {
         layoutStatus = await getRequestStatus(resolved.locals);
-        return page();
+        return page(options);
       },
     })
   );
@@ -172,6 +183,8 @@ beforeEach(() => {
   clearSessionCache();
   getSession.mockReset();
   getStatus.mockReset();
+  getUploaderSetup.mockReset();
+  getServicesOverview.mockReset();
   getSession.mockResolvedValue({ isAuthenticated: true, subjectId: "s1", name: "Sam" });
   clientOptions.length = 0;
   cookieWrites.length = 0;
@@ -187,7 +200,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("hooks — the sign-in address a remote function reads from locals", () => {
+describe("hooks: the sign-in address a remote function reads from locals", () => {
   const loginFor = (page: string) => `/auth/login?returnUrl=${encodeURIComponent(page)}`;
 
   /**
@@ -249,6 +262,150 @@ describe("hooks — the sign-in address a remote function reads from locals", ()
       location: loginFor("/people/wall?group=family"),
     });
   });
+});
+
+/** What the generated client throws for a status the operation declares no response type for. */
+function apiException(status: number) {
+  return Object.assign(new Error("An unexpected server error occurred."), {
+    status,
+    response: "",
+  });
+}
+
+describe("hooks: a session that would end while a page is still being sent", () => {
+  const cookies = { ...signedIn, [AUTH_COOKIE_NAMES.refreshToken]: "refresh" };
+  const endingIn = (seconds: number, name = "Sam") => ({
+    isAuthenticated: true,
+    subjectId: "s1",
+    name,
+    expiresAt: new Date(Date.now() + seconds * 1000),
+  });
+  const headers = {
+    "Content-Type": "application/json",
+    "x-forwarded-host": "acme.nocturne.test",
+  };
+  /** The options of each session check: only those clients are built before the page's own. */
+  const sessionChecks = () => clientOptions.slice(0, getSession.mock.calls.length);
+
+  beforeEach(() => getStatus.mockResolvedValue(ready));
+
+  it("is renewed with the refresh token alone, on the response, before the page starts", async () => {
+    const host = freshHost();
+    await run(requestEvent(host));
+    clientOptions.length = 0;
+    const event = requestEvent(host, "/", cookies);
+    const renewedJar = new Map<string, string>();
+    const sent = event.cookies.get;
+    event.cookies.get = (name: string) => renewedJar.get(name) ?? sent(name);
+    event.cookies.set = (name: string, value: string) => void renewedJar.set(name, value);
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(async () => {
+      event.cookies.set(AUTH_COOKIE_NAMES.accessToken, "renewed-access", { path: "/" });
+      event.cookies.set(AUTH_COOKIE_NAMES.refreshToken, "renewed-refresh", { path: "/" });
+      return endingIn(900, "Renewed");
+    });
+    let checksAtPage = 0;
+
+    await run(event, () => {
+      checksAtPage = getSession.mock.calls.length;
+      return new Response("page");
+    });
+
+    expect(checksAtPage).toBe(2);
+    expect(sessionChecks().map((options) => options?.accessToken)).toEqual(["access", undefined]);
+    expect(sessionChecks()[1]).toMatchObject({ refreshToken: "refresh" });
+    expect(sessionChecks()[1]?.responseCookies).toBe(event.cookies);
+    expect(event.locals.user?.name).toBe("Renewed");
+    expect(clientOptions.at(-1)).toMatchObject({
+      accessToken: "renewed-access",
+      refreshToken: "renewed-refresh",
+    });
+  });
+
+  it.each([
+    ["its token lives long enough", endingIn(30), {}],
+    ["it is a platform access grant", { ...endingIn(10), isPlatformAccessGrant: true }, {}],
+    ["nobody is signed in", { ...endingIn(10), isAuthenticated: false }, {}],
+    [
+      "the request is a remote call, whose reads end first",
+      endingIn(10),
+      { isRemoteRequest: true },
+    ],
+    [
+      "the request is for a page's data, which does not stream",
+      endingIn(10),
+      { isDataRequest: true },
+    ],
+    [
+      "the request writes",
+      endingIn(10),
+      { request: new Request("https://acme.nocturne.test/", { method: "PUT", headers }) },
+    ],
+  ])("is left alone when %s", async (_why, session, overrides) => {
+    getSession.mockResolvedValue(session);
+
+    await run(Object.assign(requestEvent(freshHost(), "/", cookies), overrides));
+
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left alone without a refresh token", async () => {
+    getSession.mockResolvedValue(endingIn(10));
+
+    await run(requestEvent(freshHost(), "/", signedIn));
+
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["refused", () => Promise.resolve({ isAuthenticated: false })],
+    ["lost", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("still signs the page in when the renewal is %s", async (_how, renewal) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(renewal);
+    const event = requestEvent(freshHost(), "/", cookies);
+
+    await run(event);
+
+    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(event.locals.isAuthenticated).toBe(true);
+    expect(event.locals.user?.name).toBe("Sam");
+    expect(event.locals.sessionUnreadable).toBeUndefined();
+  });
+});
+
+describe("hooks: a session read the API answers with an error", () => {
+  beforeEach(() => {
+    getStatus.mockResolvedValue(ready);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it.each([410, 422])(
+    "treats a %i as a refusal, leaving the caller signed out rather than the session unreadable",
+    async (status) => {
+      getSession.mockRejectedValue(apiException(status));
+      const event = requestEvent(freshHost(), "/", signedIn);
+
+      const { response } = await run(event);
+
+      expect(await response.text()).toBe("page");
+      expect(event.locals.isAuthenticated).toBe(false);
+      expect(event.locals.user).toBeNull();
+      expect(event.locals.sessionUnreadable).toBeUndefined();
+    }
+  );
+
+  it.each([500, 503])(
+    "treats a %i as an outage, marking the session unreadable",
+    async (status) => {
+      getSession.mockRejectedValue(apiException(status));
+      const event = requestEvent(freshHost(), "/", signedIn);
+
+      await run(event);
+
+      expect(event.locals.isAuthenticated).toBe(false);
+      expect(event.locals.sessionUnreadable).toBe(true);
+    }
+  );
 });
 
 describe("hooks: a guest link that has ended", () => {
@@ -401,7 +558,7 @@ function thrownBy(answer: () => never): unknown {
   throw new Error("the answer returned without throwing");
 }
 
-describe("hooks — the status probe", () => {
+describe("hooks: the status probe", () => {
   it("starts the status probe and the session check together", async () => {
     const session = deferred<unknown>();
     const status = deferred<unknown>();
@@ -533,6 +690,17 @@ describe("hooks — the status probe", () => {
     expect(getStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("names no forwarded host when the request names none", async () => {
+    getStatus.mockResolvedValue({ status: "setup_required", tenantSlug: null });
+    const event = Object.assign(requestEvent(freshHost(), "/", signedIn), {
+      request: new Request("https://internal/"),
+    });
+
+    await run(event);
+
+    expect(getStatus).toHaveBeenCalledWith({ extraHeaders: { "X-Forwarded-Proto": "https" } });
+  });
+
   it("does not probe the pages a failed probe redirects to", async () => {
     getStatus.mockRejectedValue({ status: 503, response: "{}" });
 
@@ -542,7 +710,139 @@ describe("hooks — the status probe", () => {
   });
 });
 
-describe("hooks — the origin the API is told", () => {
+describe("hooks: the host the setup wizard's calls name", () => {
+  const SETUP_TENANT = "acme";
+  const inSetup = { ...signedIn, [SETUP_TENANT_COOKIE]: SETUP_TENANT };
+
+  const forwardedHost = (options: ServerHttpClientOptions | undefined) =>
+    options?.extraHeaders?.["X-Forwarded-Host"];
+
+  /** The status the API answers on each host, as the tenant it resolves there. */
+  function apiResolves(tenantOn: (host: string | undefined) => string | null) {
+    getStatus.mockImplementation(async (options?: ServerHttpClientOptions) => ({
+      status: "ok",
+      tenantSlug: tenantOn(forwardedHost(options)),
+    }));
+  }
+
+  /** A wizard step's remote call for the uploader setup and the services overview. */
+  async function wizardCall(host: string, cookies: Record<string, string> = inSetup) {
+    const event = Object.assign(
+      requestEvent(
+        host,
+        "/_app/remote/abc123/getUploaderSetup",
+        cookies,
+        "/(unauthenticated)/setup"
+      ),
+      { isRemoteRequest: true }
+    );
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (resolved) => {
+          await resolved.locals.apiClient.services.getUploaderSetup("xdrip");
+          await resolved.locals.apiClient.services.getServicesOverview();
+          return new Response("{}");
+        },
+      })
+    );
+    return {
+      uploaderSetup: forwardedHost(getUploaderSetup.mock.calls.at(-1)?.[0]),
+      servicesOverview: forwardedHost(getServicesOverview.mock.calls.at(-1)?.[0]),
+    };
+  }
+
+  it("names the apex of a single-site install, which already resolves the new tenant", async () => {
+    const apex = freshHost();
+    apiResolves((host) => (host === apex ? SETUP_TENANT : null));
+
+    const called = await wizardCall(apex);
+
+    expect(called).toEqual({ uploaderSetup: apex, servicesOverview: apex });
+  });
+
+  it("names the new tenant's host on a multi-site install, whose apex resolves no tenant", async () => {
+    const apex = freshHost();
+    apiResolves((host) => (host === `${SETUP_TENANT}.${apex}` ? SETUP_TENANT : null));
+
+    const called = await wizardCall(apex);
+
+    const tenantHost = `${SETUP_TENANT}.${apex}`;
+    expect(called).toEqual({ uploaderSetup: tenantHost, servicesOverview: tenantHost });
+  });
+
+  it("names the new tenant's host when the apex resolves another tenant", async () => {
+    const apex = freshHost();
+    apiResolves(() => "other");
+
+    expect((await wizardCall(apex)).uploaderSetup).toBe(`${SETUP_TENANT}.${apex}`);
+  });
+
+  it("names the new tenant's host while the apex status cannot be read", async () => {
+    // The apex answers 503 setup_required until the new tenant's owner is registered.
+    const apex = freshHost();
+    getStatus.mockRejectedValue({ status: 503, response: '{"error":"setup_required"}' });
+
+    expect((await wizardCall(apex)).uploaderSetup).toBe(`${SETUP_TENANT}.${apex}`);
+  });
+
+  it("asks the apex for its status, as no one", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+
+    await wizardCall(apex);
+
+    const asked = getStatus.mock.calls.map(([options]) => options as ServerHttpClientOptions);
+    expect(asked).toEqual([
+      { extraHeaders: { "X-Forwarded-Host": apex, "X-Forwarded-Proto": "https" } },
+    ]);
+  });
+
+  it("answers the next wizard call from the apex's ready status within the TTL", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+    await wizardCall(apex);
+    getStatus.mockClear();
+
+    const called = await wizardCall(apex);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(apex);
+  });
+
+  it("asks no status without the setup cookie", async () => {
+    const apex = freshHost();
+
+    const called = await wizardCall(apex, signedIn);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(apex);
+  });
+
+  it("asks no status on a share host, and names it unchanged", async () => {
+    const share = "k7m2q9x4r3wt.share.nocturne.test";
+
+    const called = await wizardCall(share);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(share);
+  });
+
+  it("makes one status call for a page on a single-site apex, shared with the probe", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+
+    const { layoutStatus } = await run(requestEvent(apex, "/", inSetup));
+
+    expect(getStatus).toHaveBeenCalledTimes(1);
+    expect(layoutStatus).toMatchObject({ tenantSlug: SETUP_TENANT });
+  });
+});
+
+describe("hooks: the origin the API is told", () => {
   it("is the browser's own, beside the host and scheme it browsed to", async () => {
     getStatus.mockResolvedValue(ready);
     const host = freshHost();
@@ -568,7 +868,7 @@ describe("hooks — the origin the API is told", () => {
   });
 });
 
-describe("hooks — the wrapped host", () => {
+describe("hooks: the wrapped host", () => {
   const WRAPPED = "wrapped.nocturne.test";
   const PAGE_ROUTE = "/(wrapped-public)/wrapped-link/[token=wrappedToken]";
   const TOKEN = "0123456789abcdef";
@@ -760,6 +1060,30 @@ describe("hooks — the wrapped host", () => {
     expect(app).not.toContain("data-wrapped-host");
   });
 
+  it("sends a page's modulepreloads after its content", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(freshHost(), "/", signedIn);
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    let html = "";
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (_event, opts) => {
+          html =
+            (await opts?.transformPageChunk?.({
+              html: '<html lang="en"><head><link href="./a.js" rel="modulepreload"></head><body><main>104</main><script>{__sveltekit_1 = {}}</script></body></html>',
+              done: true,
+            })) ?? "";
+          return new Response("page");
+        },
+      })
+    );
+
+    expect(html).toContain('<main>104</main><link href="./a.js" rel="modulepreload"><script>');
+  });
+
   it("takes the token out of the URL on SvelteKit's root trace span", async () => {
     getStatus.mockResolvedValue(ready);
     const setAttribute = vi.fn();
@@ -834,7 +1158,7 @@ describe("hooks — the wrapped host", () => {
   });
 });
 
-describe("hooks — response headers", () => {
+describe("hooks: response headers", () => {
   it("puts the security headers on a page and on a redirect", async () => {
     getStatus.mockResolvedValue(ready);
     const page = await run(requestEvent(freshHost(), "/", signedIn));
@@ -851,38 +1175,35 @@ describe("hooks — response headers", () => {
     }
   });
 
-  it("keeps the style and font preloads in the Link header and drops the modulepreloads", async () => {
+  it("names the stylesheets and fonts of a page in its Link header", async () => {
     getStatus.mockResolvedValue(ready);
-    const css = '</_app/immutable/assets/0.A.css>; rel="preload"; as="style"; nopush';
-    const font =
-      '</_app/immutable/assets/f.A.woff2>; rel="preload"; as="font"; crossorigin; nopush';
-    const html = '<head><link rel="modulepreload" href="/_app/immutable/chunks/a.js"></head>';
-    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () => {
-      const page = new Response(html, { headers: { "content-type": "text/html" } });
-      page.headers.set(
-        "link",
-        [css, '</_app/immutable/chunks/a.js>; rel="modulepreload"; nopush', font].join(", ")
-      );
-      return page;
-    });
+    const html =
+      '<head><link rel="modulepreload" href="./_app/immutable/chunks/a.js">' +
+      '<link href="./_app/immutable/assets/0.A.css" rel="stylesheet"></head>';
+    const { response } = await run(
+      requestEvent(freshHost(), "/", signedIn),
+      async (options) =>
+        new Response(await options?.transformPageChunk?.({ html, done: true }), {
+          headers: { "content-type": "text/html" },
+        })
+    );
 
-    expect(response.headers.get("link")).toBe([css, font].join(", "));
-    expect(await response.text()).toBe(html);
+    expect(response.headers.get("link")).toBe(
+      '</_app/immutable/assets/0.A.css>; rel="preload"; as="style"'
+    );
   });
 
-  it("removes the Link header when only modulepreloads were in it", async () => {
+  it("sends no Link header with a response that is not a page", async () => {
     getStatus.mockResolvedValue(ready);
-    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () => {
-      const page = new Response("page");
-      page.headers.set("link", '</_app/immutable/chunks/a.js>; rel="modulepreload"; nopush');
-      return page;
-    });
+    const { response } = await run(requestEvent(freshHost(), "/", signedIn), () =>
+      Response.json({})
+    );
 
     expect(response.headers.has("link")).toBe(false);
   });
 });
 
-describe("hooks — demo sign-in within the request", () => {
+describe("hooks: demo sign-in within the request", () => {
   const demoStatus = { status: "ok", tenantSlug: "demo", anonymousReadAccess: false, isDemo: true };
   const expires = "Wed, 28 Oct 2026 12:00:00 GMT";
   const apiSetCookies = [
@@ -1063,7 +1384,7 @@ describe("hooks — demo sign-in within the request", () => {
   });
 });
 
-describe("hooks — handleError", () => {
+describe("hooks: handleError", () => {
   const event = {
     request: new Request("https://sleepy.nocturne.test/reports/agp"),
   } as unknown as RequestEvent;

@@ -41,9 +41,9 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenants = run.Services.GetRequiredService<ITenantRepository>();
-        if (await tenants.GetAsync(run.Tenant!.TenantId, ct) is not { IsDemo: true, DemoConfig: { } demo } tenant)
+        if (await tenants.GetAsync(run.RequiredTenant.TenantId, ct) is not { IsDemo: true, DemoConfig: { } demo } tenant)
         {
-            logger.LogWarning("Tenant {TenantId} is no longer a demo tenant; not seeding it", run.Tenant.TenantId);
+            logger.LogWarning("Tenant {TenantId} is no longer a demo tenant; not seeding it", run.RequiredTenant.TenantId);
             return JobOutcome.Done;
         }
 
@@ -68,8 +68,9 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
         }
 
         var owner = await run.Services.GetRequiredService<ITenantMembershipRepository>().FindPublicMemberAsync(tenant.Id, ct);
+        // Stryker disable once Boolean : read only by the Postgres integration DemoClinicIntegrationTests, which Stryker.NET does not run
         await run.Services.GetRequiredService<SampleDataSeeder>().SeedAsync(
-            run.Tenant, demo.BackfillDays, owner?.SubjectId, DataSources.DemoService, includeGlucose: true, archetype, ct);
+            run.RequiredTenant, demo.BackfillDays, owner?.SubjectId, DataSources.DemoService, includeGlucose: true, archetype, ct);
         return JobOutcome.Done;
     }
 

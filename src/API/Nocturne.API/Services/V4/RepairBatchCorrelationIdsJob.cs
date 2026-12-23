@@ -34,7 +34,7 @@ internal sealed class RepairBatchCorrelationIdsJob(ILogger<RepairBatchCorrelatio
         logger.LogInformation(
             "Gave {Records} source records of {Batches} shared correlation ids their own for tenant {TenantId}; "
             + "moved {Moved} extras rows and {Reports} sensor state reports, left {Orphans} extras rows with no owner and {Ambiguous} with several",
-            result.SourceRecords, result.Batches, run.Tenant!.TenantId,
+            result.SourceRecords, result.Batches, run.RequiredTenant.TenantId,
             result.ExtrasMoved, result.SensorStateReportsMoved, result.ExtrasWithoutOwner, result.ExtrasWithSeveralOwners);
         return JobOutcome.Done;
     }

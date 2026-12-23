@@ -21,10 +21,10 @@ describe("report chart summaries", () => {
       p75: 0.7,
       p90: 0.8,
     }));
-    render(BasalRatePercentileChart, { props: { data } });
+    await render(BasalRatePercentileChart, { props: { data } });
 
     await expect.element(summary()).toHaveClass("sr-only");
-    await expect.element(summary()).toHaveTextContent(/basal rate for each hour of the day/);
+    await expect.element(summary()).toMatchTextContent(/basal rate for each hour of the day/);
   });
 
   it("describes the hourly glucose distribution with the ranges it draws", async () => {
@@ -40,35 +40,35 @@ describe("report chart summaries", () => {
         veryHigh: 5,
       },
     }));
-    render(HourlyGlucoseDistributionChart, { props: { averagedStats, thresholds } });
+    await render(HourlyGlucoseDistributionChart, { props: { averagedStats, thresholds } });
 
     await expect.element(summary()).toHaveClass("sr-only");
     await expect
       .element(summary())
-      .toHaveTextContent(
+      .toMatchTextContent(
         /share of readings in each glucose range.* Ranges, in mg\/dL: <54, 54-70, 70-140, 140-180, 180-250, >250\.$/
       );
   });
 
   it("names no ranges for an hourly distribution the API sent no edges for", async () => {
-    render(HourlyGlucoseDistributionChart, {
+    await render(HourlyGlucoseDistributionChart, {
       props: { averagedStats: [{ hour: 0, count: 10, timeInRange: { low: 10, tightTarget: 90 } }] },
     });
 
-    await expect.element(summary()).toHaveTextContent(/as percentages\.$/);
+    await expect.element(summary()).toMatchTextContent(/as percentages\.$/);
     expect(summary().element().textContent).not.toContain("Ranges");
   });
 
   it("describes the scheduled basal rate chart", async () => {
-    render(ScheduledBasalRateChart, {
+    await render(ScheduledBasalRateChart, {
       props: { entries: [{ time: "00:00", timeAsSeconds: 0, value: 0.8 }] },
     });
 
-    await expect.element(summary()).toHaveTextContent(/scheduled basal rate across the day/);
+    await expect.element(summary()).toMatchTextContent(/scheduled basal rate across the day/);
   });
 
   it("gives the time-in-range bar its served percentages as text", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: {
           veryLow: 2,
@@ -84,13 +84,13 @@ describe("report chart summaries", () => {
 
     await expect
       .element(summary())
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Time in each glucose range: Very low 2%, Low 3%, In range 70%, High 15%, Very high 10%."
       );
   });
 
   it("leaves the summary out when the caller already names the bar", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: {
           veryLow: 2,
@@ -109,7 +109,7 @@ describe("report chart summaries", () => {
   });
 
   it("names each band's share of an hour's readings by its edges", async () => {
-    render(HourBandStrip, {
+    await render(HourBandStrip, {
       props: {
         bands: {
           veryLow: 0,
@@ -125,7 +125,7 @@ describe("report chart summaries", () => {
 
     await expect
       .element(summary())
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Share of readings by range, in mg/dL: 54-70 10%, 70-140 50%, 140-180 20%, 180-250 20%."
       );
   });
@@ -139,7 +139,7 @@ describe("report chart summaries", () => {
     ],
     ["no thresholds to name its bands", { low: 10, tightTarget: 90 }, undefined],
   ])("says nothing of an hour with %s", async (_, bands, edges) => {
-    const { container } = render(HourBandStrip, { props: { bands, thresholds: edges } });
+    const { container } = await render(HourBandStrip, { props: { bands, thresholds: edges } });
 
     expect(container.querySelector("[aria-hidden='true']")).not.toBeNull();
     expect(summary().elements()).toHaveLength(0);
