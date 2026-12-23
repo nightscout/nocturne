@@ -167,6 +167,26 @@ public class NightscoutConnectorPaginationTests
     }
 
     [Fact]
+    public async Task SyncGlucose_OneEntryWithoutATimeOnAFullPage_PagesOnFromTheOldestTime()
+    {
+        var handler = new SequentialMockHandler();
+        var page = CreateEntries(MaxCount, BaseTime);
+        page[3].Mills = 0;
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(page));
+        handler.Enqueue(JsonResponse(CreateEntries(5, BaseTime.AddDays(-1))));
+
+        var config = GlucoseConfig();
+        var service = CreateService(handler, config, withPublisher: true);
+
+        var result = await service.SyncDataAsync(OpenEndedGlucoseSync(), config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        handler.RequestUrls.Should().HaveCount(3);
+        handler.RequestUrls[2].Should().Contain($"count={MaxCount}").And.Contain($"[$lte]={page[^1].Mills}");
+    }
+
+    [Fact]
     public async Task SyncGlucose_ExactlyMaxCount_MakesSecondRequest()
     {
         // Arrange: exactly MaxCount entries triggers a second request to check for more
@@ -365,7 +385,7 @@ public class NightscoutConnectorPaginationTests
     {
         // The whole batch is one publish, so its rejection belongs to every sub-type the batch was
         // carrying — a tenant told only that "treatments" failed cannot tell which of their toggles
-        // is affected, and the counts still report what the sync handed over.
+        // is affected. None of it was saved, so each counts 0.
         var handler = new SequentialMockHandler();
         handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
         handler.Enqueue(JsonResponse(CreateTreatments(5, BaseTime)));
@@ -418,8 +438,8 @@ public class NightscoutConnectorPaginationTests
         result.ItemsSynced.Should().BeEquivalentTo(
             new Dictionary<Nocturne.Connectors.Core.Models.SyncDataType, int>
             {
-                [Nocturne.Connectors.Core.Models.SyncDataType.Boluses] = 5,
-                [Nocturne.Connectors.Core.Models.SyncDataType.CarbIntake] = 5,
+                [Nocturne.Connectors.Core.Models.SyncDataType.Boluses] = 0,
+                [Nocturne.Connectors.Core.Models.SyncDataType.CarbIntake] = 0,
             });
     }
 

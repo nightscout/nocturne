@@ -24,9 +24,9 @@ namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 public class MyFitnessPalConnectorServiceTests
 {
     /// <summary>
-    /// A rejected food publish reports the shared per-type failure string and still counts the
-    /// batch the sync handed over, so the tenant's sync card shows which type failed rather than a
-    /// connector-specific phrasing the rest of the platform does not use.
+    /// A rejected food publish reports the shared per-type failure string and a count of 0 for its type, so
+    /// the tenant's sync card shows which type failed rather than a connector-specific phrasing the rest
+    /// of the platform does not use.
     /// </summary>
     [Fact]
     public async Task SyncDataAsync_WhenFoodPublishIsRejected_ReportsTheSharedFailure()
@@ -38,7 +38,7 @@ public class MyFitnessPalConnectorServiceTests
 
         result.Success.Should().BeFalse("a food batch that never reached the tenant is not a successful sync");
         result.Errors.Should().Contain("Food publish failed");
-        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        result.ItemsSynced[SyncDataType.Food].Should().Be(0);
     }
 
     [Fact]

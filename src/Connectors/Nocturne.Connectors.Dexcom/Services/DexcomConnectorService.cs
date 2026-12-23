@@ -38,13 +38,13 @@ public class DexcomConnectorService
     public override string ServiceName => "Dexcom Share";
 
     /// <summary>
-    ///     Fetches SensorGlucose records from the Dexcom Share API.
+    ///     Fetches SensorGlucose records from the Dexcom Share API; null when the fetch failed.
     /// </summary>
-    private async Task<IEnumerable<SensorGlucose>> FetchSensorGlucoseAsync(
+    private async Task<List<SensorGlucose>?> FetchSensorGlucoseAsync(
         DexcomConnectorConfiguration config, TokenSession session, DateTime since, CancellationToken cancellationToken)
     {
         var batchData = await FetchBatchDataAsync(config, session, since, cancellationToken);
-        if (batchData == null) return [];
+        if (batchData == null) return null;
 
         var records = _sensorGlucoseMapper.MapBatchData(batchData).ToList();
         _logger.LogInformation(
@@ -84,8 +84,14 @@ public class DexcomConnectorService
             var sensorGlucose = await FetchSensorGlucoseAsync(
                 config, session, ConcreteWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
+            if (sensorGlucose == null)
+            {
+                RecordFetchFailure(result, SyncDataType.Glucose, activeTypes);
+                return result;
+            }
+
             await PublishRecordTypeAsync(result, activeTypes,
-                sensorGlucose.ToList(), config, cancellationToken);
+                sensorGlucose, config, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
