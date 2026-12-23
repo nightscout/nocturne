@@ -39,13 +39,19 @@ These statuses are for a connection that sends records.
 Other statuses:
 
 - **Waiting for first use**: an API token or app that no one has used yet.
-- **Error**: a connector that Nocturne fetches from reported an error.
 - **Imported**: records that came from a file. Nocturne does not fetch more.
 - **Off**: a connector that is turned off.
 - **Revoked**: you removed the access of the app or token.
 
 For a connection that only reads data, **Active** means that it read data in the last 24 hours.
-For a connector, the status is the state of its last sync.
+
+Nocturne fetches the records of a connector. For a connector, the statuses have these meanings:
+
+- **Active**: the last sync worked, and the connector has a record from the last 24 hours.
+- **Quiet**: the last sync worked, but the connector has no record from the last 24 hours. A new
+  connector also shows this status before its first sync.
+- **Stopped**: the last sync worked, but a glucose sensor sent no new readings for some hours.
+- **Error**: the last sync did not work.
 
 ## Delete the data of a stream
 

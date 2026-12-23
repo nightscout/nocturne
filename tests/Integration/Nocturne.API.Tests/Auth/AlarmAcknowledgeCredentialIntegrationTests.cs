@@ -126,6 +126,8 @@ public class AlarmAcknowledgeCredentialIntegrationTests : ApiIntegrationTestBase
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await key.PatchAsync($"/api/v4/alert-rules/{rule}/toggle", null))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await key.PutAsJsonAsync($"/api/v4/alert-rules/{rule}/enabled", new { enabled = false }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await key.DeleteAsync($"/api/v4/alert-rules/{rule}"))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await key.PostAsJsonAsync($"/api/v4/alerts/excursions/{Guid.CreateVersion7()}/acknowledge", new { }))

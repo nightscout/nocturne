@@ -109,5 +109,7 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     spanCategory: (category) =>
       isStringEnumMember(StateSpanCategory, category) ? stateSpanCategoryLabel(category) : category,
     spanState: chartSpanStateLabel,
+    // @wc-include
+    spanStateAge: (state, age) => `${state}, ${age}`,
   };
 }

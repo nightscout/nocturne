@@ -524,7 +524,7 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
-    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery, and their times.</summary>
     public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
         AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
 
@@ -535,6 +535,9 @@ internal static class CurrentTherapyStateReadScopeGuard
         if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
+            data.PumpModeStartMills = null;
+            data.PumpValuesMills = null;
+            data.PumpLastReportedMills = null;
             data.Reservoir = null;
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;
@@ -598,6 +601,7 @@ internal static class StatisticsReadScopeGuard
             LastDay = Narrow(data.LastDay, treatments, devices),
             Last3Days = Narrow(data.Last3Days, treatments, devices),
             LastWeek = Narrow(data.LastWeek, treatments, devices),
+            Last14Days = Narrow(data.Last14Days, treatments, devices),
             LastMonth = Narrow(data.LastMonth, treatments, devices),
             Last90Days = Narrow(data.Last90Days, treatments, devices),
             LastUpdated = data.LastUpdated,

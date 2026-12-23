@@ -235,7 +235,7 @@ public partial class StatisticsControllerTests
     }
 
     private static IEnumerable<GlucoseAnalytics> PeriodAnalytics(MultiPeriodStatistics data) =>
-        new[] { data.LastDay, data.Last3Days, data.LastWeek, data.LastMonth, data.Last90Days }
+        new[] { data.LastDay, data.Last3Days, data.LastWeek, data.Last14Days, data.LastMonth, data.Last90Days }
             .Select(period => period.Analytics!);
 
     [Theory]
