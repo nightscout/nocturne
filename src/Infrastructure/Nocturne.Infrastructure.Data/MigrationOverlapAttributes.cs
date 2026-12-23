@@ -5,8 +5,9 @@ namespace Nocturne.Infrastructure.Data;
 /// upgrades from, not only the one just before, keeps reading and writing correctly on the migrated
 /// schema, and the rows it writes afterwards need nothing the migration would have done to them.
 /// Adding a nullable column, a column with a constant default, a table with its row level security,
-/// or an index built concurrently is safe. Removing, renaming, retyping, tightening or rewriting what an older version reads or writes,
-/// or changing a policy of an existing table, is not (<see cref="NotOverlapSafeAttribute"/>).
+/// or an index built concurrently is safe. Removing, renaming, retyping, tightening or rewriting
+/// what an older version reads or writes, or changing a policy of an existing table, is not
+/// (<see cref="NotOverlapSafeAttribute"/>).
 /// </summary>
 /// <remarks>
 /// A migration whose <c>Up</c> alters, tightens or writes to existing rows, runs SQL that is not
