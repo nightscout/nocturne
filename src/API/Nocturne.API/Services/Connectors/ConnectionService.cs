@@ -328,14 +328,7 @@ public class ConnectionService(
             Icon = metadata?.Icon,
             ConnectorId = status.Id,
             LastSyncAt = status.LastSuccessfulSync is { } sync ? new DateTimeOffset(sync, TimeSpan.Zero) : null,
-            Status = status.State switch
-            {
-                "Error" => ConnectionStatus.Error,
-                "Running" => ConnectionStatus.Active,
-                "Stalled" => ConnectionStatus.Stopped,
-                "Configured" => ConnectionStatus.Quiet,
-                _ => ConnectionStatus.Disabled,
-            },
+            Status = status.Status,
         };
         if (connection.Status == ConnectionStatus.Error)
             connection.ErrorReason = status.StateReason;

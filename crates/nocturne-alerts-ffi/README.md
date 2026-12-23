@@ -149,6 +149,7 @@ preserves sub-second precision when present.
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
     "glucose_freshness_minutes": 12,        // a whole number from 1 to 1440; absent or null is 12 (semantics §3); any other value is an envelope error
     "supersedes": [],                       // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
+    "severity": "warning",                  // optional; info|warning|critical, which `supersedes` compares; replay reads it, evaluate reads `supersession` below
     "renotify": {                           // optional; absent or null = no repeat (semantics §6.5.7); any problem is an envelope error
       "interval_minutes": 15,               // a whole number from 1 to 1440
       "steps": [{ "after": 2, "level": 1 }] // optional; at most 9, `after` from 1 and `level` from 1 to 9, both strictly increasing
@@ -182,17 +183,24 @@ preserves sub-second precision when present.
     "supersedes": {                         // every rule's stored `supersedes`, keyed by the rule that declares it
       "00000000-0000-0000-0000-000000000009": ["00000000-0000-0000-0000-000000000001"]
     },
-    "open": ["00000000-0000-0000-0000-000000000009"] // the rules with an excursion open
+    "severities": {                         // each rule's severity: info|warning|critical; a rule without one is compared with none
+      "00000000-0000-0000-0000-000000000009": "critical",
+      "00000000-0000-0000-0000-000000000001": "warning"
+    },
+    "open": ["00000000-0000-0000-0000-000000000009"], // the rules with an excursion open
+    "muted": []                             // the rules of `open` whose alert Do Not Disturb kept from being sent
   }
 }
 ```
 
 `supersession` is data, never a decision: the engine reads the rule as silent
 when another rule in `open` reaches it through `supersedes`, directly or
-through rules that are not open. An excursion that opens while the rule is
-silent opens all the same, with `"silent": true` on the result and
-`silenced_since` on the tracker, and the host settles its opening without
-sending it. Send the relation and the open set as stored. A host that evaluates
+through rules that are not open, unless that open rule is less severe or in
+`muted`. An excursion that opens while the rule is silent opens all the same,
+with `"silent": true` on the result, `silenced_since` on the tracker and the
+open rule that silenced it as `superseded_by` on the response, and the host
+settles its opening without sending it. Send the relation, the severities and
+the open set as stored. A host that evaluates
 a batch evaluates a rule after the rules that supersede it and adds an opening
 in the batch to `open`, so the openings it silences on the same reading open
 silent.
@@ -978,7 +986,7 @@ else changes those fields.
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "rule_id": "…",                                      // required by an action that reads a supersession
   "action": { "type": "supersession",
-              "supersession": { "supersedes": { /* … */ }, "open": [ /* … */ ] } } }
+              "supersession": { "supersedes": { /* … */ }, "severities": { /* … */ }, "open": [ /* … */ ], "muted": [ /* … */ ] } } }
 
 // snooze: refused at the policy's maxCount
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
@@ -1009,6 +1017,7 @@ Response:
   "ok": true,
   "transition": { "type": "renotify", "lapse": "trend-not-recovering", "count": 2, "level": 1 },
   "malformed_policy": true,   // only when some policy field took its default
+  "superseded_by": "…",       // the open rule that silences the excursion, while an action that read a supersession leaves it silent
   "tracker": { /* full post-state; persist its lifecycle fields */ }
 }
 ```
@@ -1152,8 +1161,9 @@ Request:
   on that tick, or on a step before the next tick, is recorded for as
   `suppressed_by_dnd` instead of `fired` (the host resolves Do Not Disturb).
   The excursion opens either way.
-- **Supersession.** The rules' own `supersedes` is the relation, and the
-  replay's open excursions are the open set (§6.5.6). An excursion that opens
+- **Supersession.** The rules' own `supersedes` and `severity` are the
+  relation, and the replay's open excursions are the open set (§6.5.6), muted
+  when their opening was recorded as `suppressed_by_dnd`. An excursion that opens
   while its rule is silent is recorded as `superseded`, before Do Not Disturb.
 - A rule whose body cannot be evaluated (§1.4), or whose `condition_params`
   is neither an object nor null, is skipped on every tick, not an error.

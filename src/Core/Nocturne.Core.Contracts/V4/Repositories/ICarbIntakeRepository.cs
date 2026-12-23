@@ -53,6 +53,9 @@ public interface ICarbIntakeRepository
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
+    Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/>, optionally scoped to a data source.
     /// </summary>
@@ -87,11 +90,11 @@ public interface ICarbIntakeRepository
 
     /// <summary>
     /// Writes each sent intake onto the stored row its id names, a meal half of
-    /// <see cref="GetGroupCarbsAsync"/> the caller's history clamp hides. The row keeps its legacy id, sync
-    /// key, source and group, and takes the sent legacy id only when it has none. Each is answered as sent,
-    /// under the row's id.
+    /// <see cref="GetGroupCarbsAsync"/>. The row keeps its legacy id, sync key, source and group, and takes the
+    /// sent legacy id only when it has none. One the caller's history clamp hides is answered as sent, under the
+    /// row's id.
     /// </summary>
-    Task<BulkWrite<CarbIntake>> UpdateHiddenMealHalvesAsync(
+    Task<BulkWrite<CarbIntake>> UpdateMealHalvesAsync(
         IReadOnlyList<(Guid Id, CarbIntake Sent)> halves,
         WriteOrigin origin,
         CancellationToken ct = default
@@ -161,5 +164,8 @@ public interface ICarbIntakeRepository
     Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
 }
 
-/// <summary>A stored carb intake, and whether the caller's history clamp hides it.</summary>
-public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden);
+/// <summary>
+/// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a
+/// connector, a background job and a signed-in person.
+/// </summary>
+public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null);

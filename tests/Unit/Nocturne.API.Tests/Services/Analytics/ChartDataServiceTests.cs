@@ -1303,6 +1303,14 @@ public class ChartDataServiceTests
         }
 
         [Fact]
+        public void APumpClockAheadOfItsUploadDatesFromTheUpload()
+        {
+            var status = Pump(Now - 120 * Minute, Iso(Now + 60 * Minute));
+
+            ChartDataService.LastPumpSyncMills([], status).Should().Be(Now - 120 * Minute);
+        }
+
+        [Fact]
         public void AStatusWithoutAPumpClockDatesFromItsUpload()
         {
             ChartDataService.LastPumpSyncMills([], Pump(Now - Minute, null)).Should().Be(Now - Minute);
@@ -1518,9 +1526,7 @@ public class ChartDataServiceTests
             var series = await Service(repository.Object, TimeProvider.System).GetBasalSeriesAsync(Start, End);
 
             requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
-            series.Should().ContainSingle();
-            series[0].Timestamp.Should().Be(Start);
-            series[0].Rate.Should().BeApproximately(0.4, 0.001);
+            series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, 0.4), (Start + 10 * Minute, null));
         }
 
         [Fact]
@@ -1647,7 +1653,7 @@ public class ChartDataServiceTests
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(0);
-            response.Points.Should().BeEmpty();
+            response.Points.Should().OnlyContain(p => p.Rate == null);
         }
 
         [Fact]
@@ -1773,6 +1779,31 @@ public class ChartDataServiceTests
 
             ChartDataService.MapTempBasalSpans([tempBasal]).Should().HaveCount(bands);
         }
+
+        [Theory]
+        [InlineData(null, -50.0, 0.4, 50.0)]
+        [InlineData(null, -50.0, null, 50.0)]
+        [InlineData(20.0, null, 1.2, 120.0)]
+        public void A_temp_set_as_a_percentage_carries_it_as_the_pump_shows_it_beside_its_rate(
+            double? percent, double? reportedPercent, double? rate, double shown)
+        {
+            var metadata = ChartDataService.MapTempBasalSpans([new TempBasal
+            {
+                StartTimestamp = new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc),
+                Rate = rate,
+                Percent = percent,
+                ReportedPercent = reportedPercent,
+                Origin = TempBasalOrigin.Manual,
+            }]).Single().Metadata!;
+
+            metadata["percent"].Should().Be(shown);
+            metadata.GetValueOrDefault("rate").Should().Be(rate);
+        }
+
+        [Fact]
+        public void A_temp_set_as_a_rate_carries_no_percentage() =>
+            ChartDataService.MapTempBasalSpans([new TempBasal { Rate = 1.2, Origin = TempBasalOrigin.Manual }])
+                .Single().Metadata.Should().BeNull();
 
         [Fact]
         public void A_split_records_later_piece_has_the_same_id_in_every_window_that_holds_it()

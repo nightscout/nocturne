@@ -43,6 +43,8 @@ public class WireContractCompletenessTests
             // reads only the spans it is sent.
             nameof(SensorContext.PumpModesRead),
             nameof(SensorContext.OverridesRead),
+            // Computed from the unread marks, which cross; the host decides by it whether to evaluate again.
+            nameof(SensorContext.HasUnreadFacts),
         ]),
         new(typeof(PredictedGlucosePoint), "WirePrediction", typeof(ScenarioPrediction), []),
         // AlertId travels as the wire record's extra field (it is the dictionary key on

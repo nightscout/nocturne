@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -13,13 +15,14 @@ namespace Nocturne.API.Tests.Services.V4;
 public class GlucoseProcessingConfigProviderTests
 {
     private readonly Mock<ISettingsRepository> _settingsRepository;
+    private readonly Mock<ILogger<GlucoseProcessingConfigProvider>> _logger = new();
     private readonly GlucoseProcessingConfigProvider _sut;
     private readonly SettableTenantAccessor _tenantAccessor = SettableTenantAccessor.Resolved(Guid.NewGuid());
 
     public GlucoseProcessingConfigProviderTests()
     {
         _settingsRepository = new Mock<ISettingsRepository>();
-        _sut = new GlucoseProcessingConfigProvider(_settingsRepository.Object, _tenantAccessor);
+        _sut = new GlucoseProcessingConfigProvider(_settingsRepository.Object, _tenantAccessor, _logger.Object);
     }
 
     // --- SetPreferredProcessingAsync ---
@@ -253,4 +256,90 @@ public class GlucoseProcessingConfigProviderTests
 
         (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Smoothed);
     }
+
+    // --- Stored forms, as the repository returns them ---
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("""[{"match":"xDrip","field":"app","processing":"Smoothed"}]""")]
+    [InlineData(""" "[{\"match\":\"xDrip\",\"field\":\"app\",\"processing\":\"Smoothed\"}]" """)]
+    public async Task GetSourceDefaults_ReadsAListAndAStringThatHoldsOne(string stored)
+    {
+        StoreSourceDefaults(stored);
+
+        var rule = (await _sut.GetSourceDefaultsAsync()).Should().ContainSingle().Subject;
+
+        rule.Match.Should().Be("xDrip");
+        rule.Field.Should().Be("app");
+        rule.Processing.Should().Be(GlucoseProcessing.Smoothed);
+        VerifyWarnings(Times.Never());
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("\"[]\"")]
+    [InlineData("[]")]
+    [InlineData("\"\"")]
+    [InlineData("null")]
+    public async Task GetSourceDefaults_WithNoStoredRules_IsEmptyWithoutAWarning(string stored)
+    {
+        StoreSourceDefaults(stored);
+
+        (await _sut.GetSourceDefaultsAsync()).Should().BeEmpty();
+
+        VerifyWarnings(Times.Never());
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("\"not a list\"")]
+    [InlineData("{}")]
+    [InlineData("5")]
+    [InlineData("""[{"match":"xDrip"}]""")]
+    [InlineData("""[{"match":"xDrip","field":"app","processing":"Other"}]""")]
+    [InlineData("\"\\ud800\"")]
+    public async Task GetSourceDefaults_WithAnUnreadableValue_IsEmptyWithOneWarning(string stored)
+    {
+        StoreSourceDefaults(stored);
+
+        (await _sut.GetSourceDefaultsAsync()).Should().BeEmpty();
+        (await _sut.GetSourceDefaultsAsync()).Should().BeEmpty();
+
+        VerifyWarnings(Times.Once());
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("\"Smoothed\"", GlucoseProcessing.Smoothed, 0)]
+    [InlineData("null", null, 0)]
+    [InlineData("\"Other\"", null, 1)]
+    [InlineData("{}", null, 1)]
+    [InlineData("\"\\ud800\"", null, 1)]
+    public async Task GetPreferredProcessing_ReadsTheStoredFormAndCountsAnyOtherAsUnsetWithOneWarning(
+        string stored, GlucoseProcessing? expected, int warnings)
+    {
+        Store("preferredGlucoseProcessing", stored);
+
+        (await _sut.GetPreferredProcessingAsync()).Should().Be(expected);
+        (await _sut.GetPreferredProcessingAsync()).Should().Be(expected);
+
+        VerifyWarnings(Times.Exactly(warnings));
+    }
+
+    private void StoreSourceDefaults(string stored) => Store("glucoseProcessingSourceDefaults", stored);
+
+    private void Store(string key, string stored) =>
+        _settingsRepository
+            .Setup(x => x.GetSettingsByKeyAsync(key, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Settings { Key = key, Value = JsonSerializer.Deserialize<object>(stored) });
+
+    private void VerifyWarnings(Times times) =>
+        _logger.Verify(
+            x => x.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times);
 }

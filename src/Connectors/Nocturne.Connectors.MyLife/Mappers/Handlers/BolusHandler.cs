@@ -16,26 +16,18 @@ internal sealed class BolusHandler : IMyLifeHandler
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<MyLifeConnectorConfiguration>();
 
-    public bool CanHandle(MyLifeEvent ev)
-    {
-        return ev.EventTypeId
+    public bool CanHandle(MyLifeEvent ev) => IsBolus(ev);
+
+    internal static bool IsBolus(MyLifeEvent ev) =>
+        ev.EventTypeId
             is MyLifeEventType.BolusNormal
                 or MyLifeEventType.BolusSquare
                 or MyLifeEventType.BolusDual;
-    }
 
     public IEnumerable<IV4Record> Handle(MyLifeEvent ev, MyLifeContext context)
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
-        if (
-            !MyLifeMapperHelpers.TryGetInfoDouble(
-                info,
-                MyLifeJsonKeys.AmountOfBolus,
-                out var insulin
-            )
-        )
-            return [];
-
+        var insulin = AmountOf(ev);
         var isCalculated = MyLifeMapperHelpers.IsCalculatedBolus(info);
         var carbs = MyLifeMapperHelpers.ResolveBolusCarbs(info);
 
@@ -51,7 +43,6 @@ internal sealed class BolusHandler : IMyLifeHandler
         }
 
         var hasCarbs = carbs is > 0;
-        var hasInsulin = insulin > 0;
 
         // Generate a correlation ID to link related records, with a DecompositionBatch for FK
         Guid? correlationId = null;
@@ -59,7 +50,7 @@ internal sealed class BolusHandler : IMyLifeHandler
         {
             var batch = new DecompositionBatch
             {
-                Id = Guid.CreateVersion7(),
+                Id = LegacyIds.GroupOf(MyLifeMapperHelpers.BuildEventKey(ev)),
                 Source = LegacyIds.Prefix,
                 SourceRecordId = MyLifeMapperHelpers.BuildEventKey(ev),
             };
@@ -87,9 +78,9 @@ internal sealed class BolusHandler : IMyLifeHandler
         var results = new List<IV4Record>();
 
         // Create Bolus record if there's insulin
-        if (hasInsulin)
+        if (insulin is { } units and > 0)
         {
-            var bolus = MyLifeFactory.CreateBolus(ev, insulin, bolusType, duration, correlationId);
+            var bolus = MyLifeFactory.CreateBolus(ev, units, bolusType, duration, correlationId);
             results.Add(bolus);
         }
 
@@ -110,6 +101,14 @@ internal sealed class BolusHandler : IMyLifeHandler
 
         return results;
     }
+
+    /// <summary>The insulin in U, or null when the event gives none that can be read. Its carbs are stored all the same.</summary>
+    internal static double? AmountOf(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoDouble(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.AmountOfBolus, out var amount)
+        && amount >= 0
+            ? amount
+            : null;
 
     private static BolusCalculation? CreateBolusCalculation(
         MyLifeEvent ev,

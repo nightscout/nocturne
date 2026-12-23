@@ -34,6 +34,7 @@ internal class EntryService : IEntryService
     private readonly IDocumentProcessingService _processing;
     private readonly TimeProvider _time;
     private readonly ILogger<EntryService> _logger;
+    private readonly IUpstreamDeletion<Entry>? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="EntryService"/>.
@@ -44,13 +45,15 @@ internal class EntryService : IEntryService
     /// <param name="processing">Sanitizes the text fields a patch names.</param>
     /// <param name="time">The server time a reading's date is checked against (<see cref="FutureDatedReadings"/>).</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public EntryService(
         IEntryStore store,
         IEntryDecomposer decomposer,
         IEntryCache cache,
         IDocumentProcessingService processing,
         TimeProvider time,
-        ILogger<EntryService> logger)
+        ILogger<EntryService> logger,
+        IUpstreamDeletion<Entry>? upstreamDeletion = null)
     {
         _store = store;
         _decomposer = decomposer;
@@ -58,6 +61,7 @@ internal class EntryService : IEntryService
         _processing = processing;
         _time = time;
         _logger = logger;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -439,7 +443,11 @@ internal class EntryService : IEntryService
         if (await _store.GetStoredByIdAsync(id, cancellationToken) is not { } stored)
             return false;
 
-        return await _decomposer.DeleteStoredAsync(stored, WriteOrigin.Live, cancellationToken) > 0;
+        return await _upstreamDeletion.AroundAsync(
+            stored.LegacyId ?? stored.Id.ToString(),
+            () => _decomposer.DeleteStoredAsync(stored, WriteOrigin.Live, cancellationToken),
+            deleted => deleted > 0,
+            cancellationToken) > 0;
     }
 
     /// <inheritdoc />

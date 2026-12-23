@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -32,7 +33,7 @@ namespace Nocturne.API.Tests.Integration;
 /// change made at Nightscout afterwards is applied.
 /// </summary>
 [Trait("Category", "Integration")]
-public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>(
+public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>(
     ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output), IClassFixture<TNightscout>
     where TNightscout : WriteBackFingerprintNightscout
@@ -512,7 +513,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity"])
+            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps"])
                 foreach (var row in (string[])["pulled live", "pulled before", "edited and sent", "another uploader's"])
                     data.Add(kind, row);
             return data;
@@ -549,6 +550,272 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         _upstream.Writes.Should().HaveCount(writes);
     }
 
+    public static TheoryData<string, string, bool> LeftoverFields
+    {
+        get
+        {
+            var data = new TheoryData<string, string, bool>();
+            foreach (var kind in (string[])["treatment", "target"])
+            {
+                foreach (var row in (string[])["pulled", "pulled before they were kept", "uploaded"])
+                    data.Add(kind, row, row == "uploaded" || kind == "treatment");
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// The edit's PUT replaces the whole document, so a field only the uploader set lasts because Nocturne keeps it,
+    /// or, on a row stored before it did, because the edit takes it from the document it replaces.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LeftoverFields))]
+    public async Task AFieldOnlyTheUploaderSet_SurvivesAnEditInNocturne(string name, string row, bool byPatch)
+    {
+        var kind = Kinds[name];
+        var document = And(kind.Document(_at, 40), d =>
+        {
+            d["fpuID"] = "group-1";
+            d["nested"] = new JsonObject { ["a"] = new JsonArray(1, 2.5, "b") };
+        });
+        if (row == "uploaded")
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document));
+        else
+            await WriteUpstreamAsync(kind, document);
+        await SyncAsync();
+        AssertHeld(await UpstreamAsync(kind), 40);
+        if (row == "pulled before they were kept")
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            foreach (var bolus in await db.Boluses.ToListAsync())
+                bolus.AdditionalPropertiesJson = null;
+            foreach (var span in await db.StateSpans.ToListAsync())
+                span.MetadataJson = Without(JsonNode.Parse(span.MetadataJson!)!.AsObject(), UploadedRest.Key).ToJsonString();
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            AssertHeld(await StoredAsync(kind), 40);
+        }
+
+        if (byPatch)
+        {
+            var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { [kind.Value[0]] = 45 });
+        }
+        else
+        {
+            await EditAsync(kind, 45);
+        }
+
+        AssertHeld(await UpstreamAsync(kind), 45);
+        var writes = _upstream.Writes.Count;
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(45);
+        _upstream.Writes.Should().HaveCount(writes);
+
+        void AssertHeld(List<JsonObject> documents, double value)
+        {
+            var held = documents.Should().ContainSingle().Subject;
+            kind.Read(held).Should().Be(value);
+            ((string?)held["fpuID"]).Should().Be("group-1");
+            held["nested"]!.ToJsonString().Should().Be("""{"a":[1,2.5,"b"]}""");
+        }
+    }
+
+    private async Task<string> UploadAsync(Kind kind, double value, string? id = null)
+    {
+        var document = kind.Document(_at, value);
+        if (id is not null)
+            document["_id"] = id;
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(document));
+        (await OneUpstreamAsync(kind)).Should().Be(value);
+        return (string)(await StoredAsync(kind)).Should().ContainSingle().Subject["_id"]!;
+    }
+
+    private async Task DeleteAsync(string path)
+    {
+        using var response = await AuthenticatedClient.DeleteAsync(path);
+        response.IsSuccessStatusCode.Should().BeTrue("DELETE {0} answered {1}", path, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task ADeleteOfARecordNocturneSent_RemovesItsCopy_AndNoOther(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at.AddMinutes(30), 70));
+        var neighbour = (await UpstreamAsync(kind)).Single();
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(kind.Document(_at, 40)));
+        (await UpstreamAsync(kind)).Should().HaveCount(2);
+        var id = (string)(await StoredAsync(kind)).Should().ContainSingle().Subject["_id"]!;
+
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle().Which.ToJsonString().Should().Be(neighbour.ToJsonString());
+    }
+
+    public static TheoryData<string, string> NativeDeletes => new()
+    {
+        { "sgv", "glucose/sensor" }, { "mbg", "glucose/meter" }, { "cal", "glucose/calibrations" }, { "heart rate", "heartrate" },
+        { "steps", "stepcount" }, { "sleep", "sleep/sessions" }, { "activity", "state-spans" }, { "activity", "activity" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public async Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route)
+    {
+        var kind = Kinds[name];
+        await UploadAsync(kind, 40);
+        Guid row;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();
+
+        await DeleteAsync($"/api/v4/{route}/{row}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>A heart rate or step count uploaded with no id goes upstream under its row's, by which a pull knows it.</summary>
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task APullOfARecordUploadedWithNoId_StoresNoSecondOne(string name)
+    {
+        var kind = Kinds[name];
+        await UploadAsync(kind, 40);
+        var writes = _upstream.Writes.Count;
+
+        await SyncAsync();
+
+        (await OneStoredAsync(kind)).Should().Be(40);
+        (await OneUpstreamAsync(kind)).Should().Be(40);
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    /// <summary>A sweep of the records their source no longer holds, which no person asked for.</summary>
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere(string name)
+    {
+        const string source = "sweeping-connector";
+        var kind = Kinds[name];
+        var id = await UploadAsync(kind, 40, MongoObjectId.NewObjectId());
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.SensorGlucose.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.MeterGlucose.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.Calibrations.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.Boluses.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.StateSpans.ExecuteUpdateAsync(u => u.SetProperty(r => r.Source, source));
+            await db.HeartRates.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.StepCounts.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            IQueryable<string?>[] legacyIds =
+            [
+                db.SensorGlucose.Select(r => r.LegacyId), db.MeterGlucose.Select(r => r.LegacyId), db.Calibrations.Select(r => r.LegacyId),
+                db.Boluses.Select(r => r.LegacyId), db.StateSpans.Select(r => r.LegacyId),
+            ];
+            foreach (var stored in legacyIds)
+                id = await stored.SingleOrDefaultAsync() ?? id;
+        }
+
+        await using (var scope = OpenScope())
+        {
+            var publisher = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
+            var ids = new HashSet<string> { id };
+            var swept = kind.Collection switch
+            {
+                "entries" => await publisher.Glucose.DeleteEntriesAsync(source, ids),
+                "treatments" => await publisher.Treatments.DeleteTreatmentsAsync(source, ids),
+                _ when name == "sleep" => await scope.ServiceProvider.GetRequiredService<ISleepSessionRepository>()
+                    .DeleteSessionAsync(Guid.Parse(id)) ? 1 : 0,
+                _ => await publisher.Metadata.DeleteActivityAsync(source, ids),
+            };
+            swept.Should().Be(1);
+        }
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await OneUpstreamAsync(kind)).Should().Be(40);
+        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+    }
+
+    /// <summary>A sleep session keeps no source, so only one that was never sent reads as the upstream's own.</summary>
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task ADeleteOfAPulledRecord_LeavesNightscoutsOriginal(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        await SyncAsync();
+        if (name != "sleep")
+            await EditAsync(kind, 45);
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("heart rate")]
+    [InlineData("target")]
+    public async Task ADeleteOfARecordWhoseSendNightscoutRefused_SendsNothing(string name)
+    {
+        var kind = Kinds[name];
+        _upstream.Refuses = _ => true;
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(kind.Document(_at, 40)));
+        _upstream.Refuses = null;
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task ARecordWhoseUpstreamDeleteFailed_IsNotPulledBack(string name)
+    {
+        var kind = Kinds[name];
+        var id = await UploadAsync(kind, 40);
+        _upstream.Refuses = write => write.Method == "DELETE";
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+        (await OneUpstreamAsync(kind)).Should().Be(40);
+
+        await SyncAsync();
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>A migration stores the documents of an export and sends none of them.</summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("activity")]
+    [InlineData("heart rate")]
+    public async Task ADeleteOfAnImportedRecordNocturneEdited_LeavesTheOriginal(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        _upstream.Refuses = _ => true;
+        await SendAsync(
+            AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray((await UpstreamAsync(kind)).Single().DeepClone()));
+        _upstream.Refuses = null;
+        await EditAsync(kind, 45);
+        (await OneUpstreamAsync(kind)).Should().Be(45);
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+
+        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
     private async Task SetWrittenLiveAsync(bool live)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -567,6 +834,8 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
     [InlineData("sgv")]
     [InlineData("treatment")]
     [InlineData("activity")]
+    [InlineData("heart rate")]
+    [InlineData("steps")]
     public async Task AChangeAtNightscoutBackToWhatNocturneSent_IsAppliedOnceItCanBeNoStalePull(string name)
     {
         var kind = Kinds[name];

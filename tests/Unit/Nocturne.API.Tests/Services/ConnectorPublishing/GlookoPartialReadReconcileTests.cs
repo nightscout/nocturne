@@ -382,7 +382,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         (await StartsAsync()).Should().Equal(Midnight.AddHours(10), Midnight.AddHours(11), Midnight.AddHours(12));
 
         _clock.Advance(GlookoConstants.UnreadInsulinHold);
-        (await SyncAsync(Api.Ssv2, ranged: true)).Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        (await SyncAsync(Api.Ssv2, ranged: true)).Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         (await StartsAsync()).Should().Equal(Midnight.AddHours(-1), Midnight, Midnight.AddHours(12));
     }
 

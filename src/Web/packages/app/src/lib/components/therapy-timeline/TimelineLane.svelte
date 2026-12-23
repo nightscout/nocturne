@@ -47,6 +47,8 @@
 
   interface Props {
     label: string;
+    /** Names the lane to a pointer event inside it (`data-lane`). */
+    lane?: string;
     unit?: string;
     xDomain: [number, number];
     yDomain: [number, number];
@@ -59,6 +61,7 @@
 
   let {
     label,
+    lane,
     unit = "",
     xDomain,
     yDomain,
@@ -70,7 +73,10 @@
   }: Props = $props();
 </script>
 
-<div class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border">
+<div
+  class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border"
+  data-lane={lane}
+>
   <div class="flex flex-col justify-center pr-2 py-1">
     <span class="text-xs font-medium leading-tight">{label}</span>
     {#if unit}

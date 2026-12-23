@@ -64,9 +64,9 @@ public class StatusService : IStatusService
     public static string SystemStatusCacheKey(string tenantId) => $"status:system:{tenantId}";
 
     /// <summary>
-    /// Whether the caller may see thresholds derived from the tenant's alert rules. A share cannot
-    /// read <c>alert_rules</c> and an anonymous caller is held to the same view, so both resolve
-    /// the configured defaults. Also the cache's one caller-dependent dimension.
+    /// Whether the caller may see thresholds derived from the tenant's alert rules. A share,
+    /// whatever its scopes, and an anonymous caller resolve the configured defaults. Also the
+    /// cache's one caller-dependent dimension.
     /// </summary>
     private bool ReadsAlertRules =>
         !_categoryReadContext.IsShare && _httpContextAccessor.HttpContext?.IsAuthenticated() == true;
@@ -135,7 +135,7 @@ public class StatusService : IStatusService
             };
         }
 
-        // Not an ITenantCache key: the response varies by authentication, not by readable rows (CLAUDE.md, PHI cache invariant).
+        // Not an ITenantCache key, for the reason its remarks give.
         var demoSuffix = _demoModeService.IsEnabled ? ":demo" : "";
         var rulesSuffix = ReadsAlertRules ? "" : ":defaults";
         var cacheKey = SystemStatusCacheKey(TenantCacheId) + demoSuffix + rulesSuffix;

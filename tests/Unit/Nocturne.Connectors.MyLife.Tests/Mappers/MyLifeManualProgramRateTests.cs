@@ -34,7 +34,7 @@ public class MyLifeManualProgramRateTests
         Event(MyLifeEventType.BasalRate, $$"""{"BasalRate": {{rate}}, "IsTempBasalRate": {{(temporary ? "true" : "false")}}}""", at);
 
     private static TempBasalOrigin OriginAt(double minutes, params MyLifeEvent[] events) =>
-        MyLifeStateSpanMapper.MapTempBasals(events, false, 0)
+        MyLifeStateSpanMapper.MapTempBasals(events)
             .Should().ContainSingle(t => t.StartTimestamp == Start.AddMinutes(minutes)).Which.Origin;
 
     [Theory]
@@ -117,7 +117,7 @@ public class MyLifeManualProgramRateTests
     {
         // The program names its rate, so the two rates of its start are not joined to it.
         var records = MyLifeStateSpanMapper.MapTempBasals(
-            [Absolute("0.5", 0, 60), Rate("0.7", 0, temporary: true), Rate("0.5", 0)], false, 0);
+            [Absolute("0.5", 0, 60), Rate("0.7", 0, temporary: true), Rate("0.5", 0)]);
 
         records.Select(t => (t.Rate, t.Origin)).Should().BeEquivalentTo(new (double?, TempBasalOrigin)[]
         {

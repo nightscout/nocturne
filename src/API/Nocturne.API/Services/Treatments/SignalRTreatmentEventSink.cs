@@ -38,18 +38,17 @@ internal class SignalRTreatmentEventSink : IDataEventSink<Treatment>
     /// id it does not hold.
     /// </remarks>
     public async Task OnServedChangedAsync(
-        IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct)
+        IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+        CancellationToken ct)
     {
+        foreach (var treatment in removed)
+            await _broadcast.BroadcastStorageDeleteAsync(
+                Collection, new StorageDeleteEvent(Collection, treatment.Id, treatment));
+
         foreach (var treatment in created)
             await _broadcast.BroadcastStorageCreateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
 
         foreach (var treatment in updated)
             await _broadcast.BroadcastStorageUpdateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
-    }
-
-    public async Task OnDeletedAsync(Treatment? treatment, CancellationToken ct)
-    {
-        await _broadcast.BroadcastStorageDeleteAsync(
-            Collection, new StorageDeleteEvent(Collection, treatment?.Id, treatment));
     }
 }

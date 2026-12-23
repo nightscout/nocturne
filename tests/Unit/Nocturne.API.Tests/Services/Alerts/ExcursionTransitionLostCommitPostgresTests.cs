@@ -91,7 +91,7 @@ public class ExcursionTransitionLostCommitPostgresTests(ExcursionTransitionLostC
 
     private AlertTrackerRepository Other(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
-    private Task<(ExcursionTransition Transition, ExcursionTransition? AutoResolve)> ApplyAsync(
+    private Task<ExcursionWrite> ApplyAsync(
         Guid tenant, FirstTransactionFault fault, Guid rule, AlertTrackerState? prior, TrackerDecision decision) =>
         ExcursionTransitionWriter.ApplyAsync(
             new AlertTrackerRepository(new SuppliedContextFactory(() => Context(tenant, fault))),
@@ -114,7 +114,7 @@ public class ExcursionTransitionLostCommitPostgresTests(ExcursionTransitionLostC
         var (tenant, rule) = await SeedRuleAsync();
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
 
-        var (opened, _) = await ApplyAsync(tenant, fault, rule, prior: null, Open());
+        var opened = (await ApplyAsync(tenant, fault, rule, prior: null, Open())).Transition;
 
         fault.Fired.Should().BeTrue();
         opened.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
@@ -138,7 +138,7 @@ public class ExcursionTransitionLostCommitPostgresTests(ExcursionTransitionLostC
             await other.UpsertTrackerStateAsync(state);
         });
 
-        var (opened, _) = await ApplyAsync(tenant, fault, rule, prior: null, Open());
+        var opened = (await ApplyAsync(tenant, fault, rule, prior: null, Open())).Transition;
 
         fault.Fired.Should().BeTrue();
         opened.Type.Should().Be(ExcursionTransitionType.ExcursionOpened, "the open committed, so it must be dispatched");
@@ -163,10 +163,10 @@ public class ExcursionTransitionLostCommitPostgresTests(ExcursionTransitionLostC
             });
         });
 
-        var (closed, _) = await ApplyAsync(tenant, fault, rule, prior, new TrackerDecision(
+        var closed = (await ApplyAsync(tenant, fault, rule, prior, new TrackerDecision(
             ExcursionTransitionType.ExcursionClosed,
             ExcursionCloseReason.Manual,
-            new TrackerPostState(TrackerPostState.Idle, HasExcursion: false, Now, HysteresisStartedAt: null)));
+            new TrackerPostState(TrackerPostState.Idle, HasExcursion: false, Now, HysteresisStartedAt: null)))).Transition;
 
         fault.Fired.Should().BeTrue();
         closed.Should().Be(new ExcursionTransition(
@@ -193,10 +193,10 @@ public class ExcursionTransitionLostCommitPostgresTests(ExcursionTransitionLostC
             });
         });
 
-        var (transition, _) = await ApplyAsync(tenant, fault, rule, prior, new TrackerDecision(
+        var transition = (await ApplyAsync(tenant, fault, rule, prior, new TrackerDecision(
             ExcursionTransitionType.HysteresisStarted,
             null,
-            new TrackerPostState(TrackerPostState.Hysteresis, HasExcursion: true, Now, HysteresisStartedAt: Now)));
+            new TrackerPostState(TrackerPostState.Hysteresis, HasExcursion: true, Now, HysteresisStartedAt: Now)))).Transition;
 
         fault.Fired.Should().BeTrue();
         transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.HysteresisStarted, excursion));

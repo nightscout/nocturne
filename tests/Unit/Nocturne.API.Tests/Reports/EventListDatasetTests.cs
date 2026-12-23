@@ -32,6 +32,20 @@ public class EventListDatasetTests
         layer.Unit.Should().Be("mg/dL");
     }
 
+    [Fact]
+    public void A_line_is_fitted_through_the_events_that_have_both_values()
+    {
+        var outcome = EventOutcomesDataset.Outcomes[0];
+        Dictionary<string, object?> Row(object? x, object? y) => new() { ["grams"] = x, [outcome.Name] = y };
+
+        var line = EventOutcomesDataset.Fit(
+            [Row(1, 3.0), Row(2.0, 5.0), Row(3, 7.0), Row(4, 9.0), Row(null, 50.0), Row(50, null), Row(null, null)],
+            "grams", outcome, out var pairs, out _);
+
+        pairs.Should().Be(4);
+        line!.At(10).Should().BeApproximately(21, 1e-9);
+    }
+
     [Theory]
     [InlineData("minutesSinceMeal", "drop", "dropFit", "value")]
     [InlineData("timeOfDay", "nadir", null, "time_of_day")]

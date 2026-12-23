@@ -37,6 +37,12 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified,
     IReadOnlyList<Guid> StreamPromoted)
 {
+    /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
+    public IReadOnlyList<Guid> Copies { get; init; } = [];
+
+    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="ReopenedSpans.AnnounceAsync"/>.</summary>
+    public IReadOnlyCollection<Guid> Reopened { get; init; } = [];
+
     /// <summary>
     /// True when the match set was too large to materialize: <see cref="Entities"/> is empty and the
     /// caller must fall back to a coarse collection-level invalidation instead of per-record events.
@@ -198,6 +204,10 @@ public static class AuditedBulkDeleteExtensions
     /// covered or why.
     /// </param>
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
+    /// <param name="reopened">
+    /// Receives the ids of the state spans the deleted ones had ended, which the delete opens or ends anew, for
+    /// <see cref="ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
+    /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The number of records soft-deleted that the caller's history clamp shows it. The summary row
@@ -209,6 +219,7 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         string scope,
         DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        ISet<Guid>? reopened = null,
         CancellationToken ct = default) where T : class, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(
@@ -216,7 +227,7 @@ public static class AuditedBulkDeleteExtensions
             {
                 var deletedAt = await HistoryHorizon.StampAsync(context, token);
                 var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
-                var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, token);
+                var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
                 return deleted.Count;
             },
@@ -239,7 +250,11 @@ public static class AuditedBulkDeleteExtensions
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified,
-            result.StreamPromoted);
+            result.StreamPromoted)
+        {
+            Copies = result.Copies,
+            Reopened = result.Reopened,
+        };
     }
 
     /// <summary>
@@ -289,13 +304,18 @@ public static class AuditedBulkDeleteExtensions
                 await context.SaveChangesAsync(token);
             }
 
-            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, token);
+            var reopened = new HashSet<Guid>();
+            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
 
             if (collapsed || auditContext.IsSystemMutation())
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
             return new AuditedSoftDeleteResult<T>(
-                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
+                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted)
+            {
+                Copies = [.. records.Where(r => r is IDuplicateFlagged { IsDuplicate: true }).Select(IdOf)],
+                Reopened = reopened,
+            };
         },
         standsWithoutCheck: _ => false,
         ct: ct);
@@ -327,6 +347,7 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         DateTime deletedAt,
         DuplicateDelete duplicates,
+        ISet<Guid>? reopened,
         CancellationToken ct) where T : class, ISoftDeletable
     {
         var isUserDelete = !auditContext.IsSystemMutation();
@@ -375,7 +396,10 @@ public static class AuditedBulkDeleteExtensions
 
         List<Guid> written = [.. ids, .. hidden];
         if (typeof(T) == typeof(StateSpanEntity))
-            await context.ReopenSupersededAsync(written, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+        {
+            var released = await context.ReopenSupersededAsync(written, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+            reopened?.UnionWith(released.Keys);
+        }
 
         var repoint = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(

@@ -165,6 +165,8 @@ To deliver alerts outside the window, configure an alert template:
 8. Select **Save**.
 9. Restart the Nocturne web service.
 
+To turn the template off, clear the **Alert Template Name**, save, and restart the web service.
+
 If you do not enter a language, Nocturne uses `en`. The language must be the same as the
 language of the approved template.
 

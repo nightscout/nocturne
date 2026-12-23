@@ -290,4 +290,22 @@ public class StateSpanMetadataExtensionsTests
         none.IsSamePresetAs(Treatment("N Night")).Should().BeFalse();
         Treatment(null, 0.8).IsSamePresetAs(none).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("Running", "other", "shown", "Running")]
+    [InlineData(null, "Hike", "Long hike", "Hike")]
+    [InlineData(" ", null, "Soccer", "Soccer")]
+    [InlineData(null, null, null, null)]
+    public void GivenName_IsTheFirstNameTheUploaderGave(string? name, string? reason, string? display, string? expected)
+    {
+        var metadata = new Dictionary<string, object>();
+        foreach (var (key, value) in new[] { ("name", name), ("reason", reason), ("reasonDisplay", display) })
+        {
+            if (value is not null)
+                metadata[key] = value;
+        }
+
+        new StateSpan { State = "Custom", Metadata = metadata }.GivenName.Should().Be(expected);
+        new StateSpan().GivenName.Should().BeNull();
+    }
 }

@@ -450,6 +450,7 @@
     averageGlucoseMgdl: number | null;
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
+    basalScheduleMissingHours: number;
     totalDailyDose: number | null;
     totalCarbs: number | null;
     timeInRangePercent: number | null;
@@ -478,6 +479,7 @@
         averageGlucoseMgdl: avg,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
+        basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
         totalDailyDose: day.totalDailyDose ?? null,
         totalCarbs: day.totalCarbs ?? null,
         timeInRangePercent: day.timeInRangePercent ?? null,

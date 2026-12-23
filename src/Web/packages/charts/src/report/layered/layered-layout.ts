@@ -8,6 +8,7 @@ import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
+import { loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
@@ -541,6 +542,62 @@ export function layerColor(layer: ReportLayer): string {
 type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
+type RunsOf = Pick<ReportField, "name" | "runField">;
+
+const startsRun = (row: ReportRow, { runField }: Pick<RunsOf, "runField">): boolean =>
+  !!runField && row[runField] === "yes";
+
+/** The rows by x, with an empty one, which no line reaches, before each that starts a run. */
+function runRows(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: Pick<RunsOf, "runField">
+): ReportRow[] {
+  return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
+}
+
+/** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
+export function loneRunMarks(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: ReportField,
+  x: XPixel,
+  y: YPixel
+): { key: number; cx: number; cy: number }[] {
+  if (!field.runField) return [];
+  const points = sortedBy(rows, xName).flatMap((row) => {
+    const at = num(row, xName);
+    const value = num(row, field.name);
+    return at === null || value === null
+      ? []
+      : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
+  });
+  return loneRunPoints(points).map(({ time, value }) => ({
+    key: time.getTime(),
+    cx: x(time.getTime()),
+    cy: y(value),
+  }));
+}
+
+/**
+ * The rows of a step field with each run closed where the row after it has no value: a step is
+ * drawn only towards a following point of its own run, so without this the last value before a gap
+ * would end at the row it starts on.
+ */
+function closedRuns(
+  rows: ReportRow[],
+  xName: string,
+  defined: (row: ReportRow) => boolean
+): ReportRow[] {
+  let held: ReportRow | null = null;
+  return rows.flatMap((row) => {
+    if (num(row, xName) === null) return [];
+    const closing = !defined(row) && held ? [{ ...held, [xName]: row[xName] }] : [];
+    held = defined(row) ? row : null;
+    return [...closing, row];
+  });
+}
+
 /** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
 export function linePath(
   rows: readonly ReportRow[],
@@ -549,12 +606,16 @@ export function linePath(
   x: XPixel,
   y: YPixel
 ): string {
+  const defined = (r: ReportRow) => num(r, xName) !== null && num(r, field.name) !== null;
+  const sorted = runRows(rows, xName, field);
   return (
     line<ReportRow>()
-      .defined((r) => num(r, xName) !== null && num(r, field.name) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y((r) => y(num(r, field.name)!))
-      .curve(field.step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(field.step ? curveStepAfter : curveMonotoneX)(
+      field.step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -563,19 +624,24 @@ export function areaPath(
   rows: readonly ReportRow[],
   xName: string,
   low: string | number,
-  high: string,
+  { name: high, runField }: RunsOf,
   x: XPixel,
   y: YPixel,
   step = false
 ): string {
   const lowOf = (r: ReportRow) => (typeof low === "number" ? low : num(r, low));
+  const defined = (r: ReportRow) =>
+    num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null;
+  const sorted = runRows(rows, xName, { runField });
   return (
     area<ReportRow>()
-      .defined((r) => num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y0((r) => y(lowOf(r)!))
       .y1((r) => y(num(r, high)!))
-      .curve(step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(step ? curveStepAfter : curveMonotoneX)(
+      step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 

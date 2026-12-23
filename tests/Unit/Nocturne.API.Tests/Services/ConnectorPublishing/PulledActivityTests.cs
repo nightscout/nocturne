@@ -106,6 +106,7 @@ public class PulledActivityTests : IDisposable
             keys,
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             audit,
             _skips,
             Mock.Of<IDocumentProcessingService>(),

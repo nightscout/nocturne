@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Tests.Services.Auth;
@@ -182,7 +183,7 @@ public class RefreshTokenServiceTests
                 rec.TokenHash == "hash-new" &&
                 rec.SubjectId == _subjectId),
             default));
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
 
         // The successor is published for the grace window so concurrent requests still
         // carrying the old cookie can converge on the same token.
@@ -249,7 +250,7 @@ public class RefreshTokenServiceTests
             .Should().ThrowAsync<TokenRotationRaceException>();
 
         // No second successor is created (no fork) and no session-wide revocation happens.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
         _repository.Verify(
             r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
             Times.Never);
@@ -416,7 +417,7 @@ public class RefreshTokenServiceTests
         result.Should().Be("winners-token");
 
         // No fork, no revocation: the existing successor is replayed, not re-rotated.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
         _repository.Verify(
             r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
             Times.Never);
@@ -456,7 +457,7 @@ public class RefreshTokenServiceTests
 
         // Assert — converges on the winner's token instead of throwing.
         result.Should().Be("winners-token");
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
     }
 
     [Theory]

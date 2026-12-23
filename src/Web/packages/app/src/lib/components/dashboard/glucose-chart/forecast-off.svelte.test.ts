@@ -10,7 +10,7 @@ const predictionStatus = vi.hoisted(() => ({
   value: { available: false, source: null, missingSetting: null } as Status,
 }));
 
-const SET_HERE = { name: "Default", isExternallyManaged: false };
+const SET_HERE = { name: "Default", source: "Entered" };
 const profile = vi.hoisted(() => ({ inUse: undefined as object | undefined }));
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
@@ -68,11 +68,11 @@ describe("GlucoseChartCard with no forecast", () => {
       .element(
         note.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
-      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile\?name=Default$/));
   });
 
   it("says that the app that manages the profile did not send the setting, with a link to view it", async () => {
-    profile.inUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    profile.inUse = { name: "Default", source: "Synced", sourceName: "MyLife" };
     predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
     await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
@@ -82,9 +82,11 @@ describe("GlucoseChartCard with no forecast", () => {
     await expect
       .element(note)
       .toMatchTextContent(
-        "Forecast off: no insulin sensitivity set. MyLife manages this profile and did not send an insulin sensitivity. View the therapy profile."
+        "Forecast off: no insulin sensitivity set. MyLife manages this profile and did not send an insulin sensitivity. Set the value in MyLife, or copy the profile to set it in Nocturne."
       );
-    await expect.element(note.getByRole("link")).toMatchTextContent(/^View the therapy profile\.$/);
+    await expect
+      .element(note.getByRole("link"))
+      .toMatchTextContent(/^Set the value in MyLife, or copy the profile to set it in Nocturne\.$/);
   });
 
   it("only links to the profile while it is not known who manages it", async () => {

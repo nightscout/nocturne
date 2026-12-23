@@ -1,10 +1,12 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { cn } from "#lib/utils/index.js";
   import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import DayStackedBar from "#lib/components/calendar/DayStackedBar.svelte";
+  import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import DayGlucoseProfile from "#lib/components/calendar/DayGlucoseProfile.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
@@ -121,10 +123,9 @@
       totalCarbs: day.totalCarbs ?? 0,
       totalBolus: day.totalBolus ?? 0,
       totalBasal: day.totalBasal ?? 0,
+      basalScheduleMissingHours: day.basalScheduleMissingHours,
       averageGlucose: day.averageGlucose ?? 0,
-      entries: (day.entries ?? []).flatMap((e) =>
-        e.mills != null && e.mgdl != null ? [{ mills: e.mills, mgdl: e.mgdl }] : []
-      ),
+      entries: sparklineEntries(day.entries),
     };
   });
   const lowCoverageText = (percent: number) =>
@@ -317,6 +318,7 @@
               {unitLabel}
             </span>
           </div>
+          <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
           <div class="text-xs text-muted-foreground italic pt-1">
             Select to view full day report
           </div>

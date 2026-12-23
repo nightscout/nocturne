@@ -61,7 +61,9 @@ public enum AlertReplayTransition
     AutoResolved,
 }
 
-public sealed record AlertReplayRunEvent(DateTime At, Guid RuleId, AlertReplayTransition Kind);
+/// <param name="MetBy">On an opening, what the rule's conditions met; empty on every other transition.</param>
+public sealed record AlertReplayRunEvent(
+    DateTime At, Guid RuleId, AlertReplayTransition Kind, IReadOnlyList<AlertMetPoint> MetBy);
 
 /// <summary>A rule's state after one evaluation.</summary>
 /// <param name="Skipped">The body cannot be evaluated; <see cref="Met"/> and <see cref="Firing"/> are false.</param>

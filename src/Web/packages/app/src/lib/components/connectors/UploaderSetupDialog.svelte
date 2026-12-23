@@ -10,8 +10,8 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Apple from "@lucide/svelte/icons/apple";
   import TabletSmartphone from "@lucide/svelte/icons/tablet-smartphone";
-  import XdripQuickConnect from "#lib/components/XdripQuickConnect.svelte";
-  import PreludeQuickConnect from "#lib/components/PreludeQuickConnect.svelte";
+  import QuickConnect from "#lib/components/quick-connect/QuickConnect.svelte";
+  import { PRELUDE, XDRIP } from "#lib/components/quick-connect/quick-connect-apps.svelte.js";
   import RockitQuickConnect from "#lib/components/RockitQuickConnect.svelte";
   import AapsClientSetupCode from "#lib/components/AapsClientSetupCode.svelte";
   import type { UploaderApp } from "@nocturne/api-client";
@@ -88,6 +88,8 @@
         return TabletSmartphone;
     }
   }
+
+  const quickConnectApp = $derived([XDRIP, PRELUDE].find((app) => app.id === selectedUploader?.id));
 </script>
 
 <Dialog.Root bind:open>
@@ -108,13 +110,11 @@
       </Dialog.Header>
 
       <div class="space-y-6 py-4">
-        {#if selectedUploader?.id === "xdrip" && typeof window !== "undefined"}
+        {#if quickConnectApp && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
-            <XdripQuickConnect instanceUrl={window.location.origin} />
-          </div>
-        {:else if selectedUploader?.id === "prelude" && typeof window !== "undefined"}
-          <div class="border-b pb-4 mb-4">
-            <PreludeQuickConnect instanceUrl={window.location.origin} />
+            {#key quickConnectApp.id}
+              <QuickConnect app={quickConnectApp} instanceUrl={window.location.origin} />
+            {/key}
           </div>
         {:else if selectedUploader?.id === "aaps" && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">

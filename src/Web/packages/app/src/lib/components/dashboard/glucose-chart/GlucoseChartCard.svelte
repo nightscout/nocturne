@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries } from "./engine/nearby-entries";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
@@ -29,11 +30,11 @@
     createLegendState,
     forecastFor,
     plotPadding,
-    type TransformedChartData,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
   import ZoomIndicator from "./ZoomIndicator.svelte";
+  import type { ChartRead } from "#lib/utils/chart-read.js";
   import type { ChartDataEngineOptions } from "./engine/chart-data-engine.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
@@ -51,10 +52,9 @@
 
   interface Props {
     dateRange?: { from: Date | string; to: Date | string };
-    initialChartData?: TransformedChartData | null;
+    initialChartData?: ChartRead | null;
     /** Whether `initialChartData` is still on its way behind the page. */
     initialDataPending?: boolean;
-    initialWindowStart?: number;
     /** Reads the chart's window, for a page that may hold its answer already. */
     readChartData?: ChartDataEngineOptions["readChartData"];
     externalPredictionData?: PredictionData | null;
@@ -85,7 +85,6 @@
     dateRange,
     initialChartData,
     initialDataPending = false,
-    initialWindowStart,
     readChartData,
     externalPredictionData,
     showPredictions = true,
@@ -175,9 +174,6 @@
     get initialDataPending() {
       return initialDataPending;
     },
-    get initialWindowStart() {
-      return initialWindowStart;
-    },
     get readChartData() {
       return readChartData;
     },
@@ -204,7 +200,8 @@
       basalData: () => engine.basalData,
     },
     () => glucoseUnits,
-    canLogEvents
+    canLogEvents,
+    () => !!page.data.isShareHost
   );
 
   // ===== LEGEND STATE =====
@@ -378,7 +375,7 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels()}
+      labels={glucoseChartLabels(!!page.data.isShareHost)}
       format={chartFormat()}
       printing={print.active}
       padding={chartPadding}
@@ -462,8 +459,10 @@
       bind:open={glucoseInspectionDialog.open}
       timestamp={inspection.timestamp}
       glucoseValue={inspection.glucosePoint.sgv}
+      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
       glucoseColor={inspection.glucosePoint.color}
       invalid={inspection.glucosePoint.invalid}
+      direction={inspection.glucosePoint.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
@@ -479,7 +478,7 @@
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
-      hasDeliveryContext={inspection.context.basalRate != null}
+      hasDeliveryContext={inspection.context.basalOrigin != null}
       hasTreatmentContext={
         inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
       }
@@ -535,10 +534,11 @@
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
+      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasDeliveryContext={inspection.context.basalRate != null}
+      hasDeliveryContext={inspection.context.basalOrigin != null}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}

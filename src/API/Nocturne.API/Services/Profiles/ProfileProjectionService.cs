@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -96,7 +97,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, documents, ct) : null;
         var assembled = (await AssembleDocumentsAsync(documents, remoteControl, ct))
             .ToDictionary(p => p.Id!, StringComparer.Ordinal);
         return documentIds
@@ -114,7 +115,7 @@ public class ProfileProjectionService : IProfileProjectionService
             || (resolved.Rows ?? await _therapyRepo.GetDocumentRowsAsync(resolved.DocumentId, ct)) is not { Count: > 0 } rows)
             return null;
 
-        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, [rows], ct) : null;
         return (await AssembleDocumentsAsync([rows], remoteControl, ct))[0];
     }
 
@@ -248,7 +249,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (documents.Count == 0)
             return [];
 
-        var remoteControl = await RemoteControlAsync(skip == 0 && descending ? documents[0] : null, ct);
+        var remoteControl = await RemoteControlAsync(skip == 0 && descending ? documents[0] : null, documents, ct);
         return await AssembleDocumentsAsync(documents, remoteControl, ct);
     }
 
@@ -262,7 +263,8 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <summary>
     /// What the newest document serves of the remote-control registrations, and that document's id; null when
-    /// none was ever written. A caller that holds the newest document's rows passes them as
+    /// none was ever written and none of <paramref name="documents"/> is a hand-entered profile, which as the
+    /// newest serves an uploaded one's fields (<see cref="UploaderOf"/>). A caller that holds the newest document's rows passes them as
     /// <paramref name="newestDocument"/>, which spares the query that ranks the documents.
     /// </summary>
     /// <remarks>
@@ -275,9 +277,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// moves with a registration, and a v3 client refetches through a search or read by id.
     /// </remarks>
     private async Task<RemoteControlServed?> RemoteControlAsync(
-        IReadOnlyList<TherapySettings>? newestDocument, CancellationToken ct)
+        IReadOnlyList<TherapySettings>? newestDocument, IReadOnlyList<IReadOnlyList<TherapySettings>> documents,
+        CancellationToken ct)
     {
-        if (await _registrations.GetLastChangedAsync(ct) is not { } changedAt)
+        var changedAt = await _registrations.GetLastChangedAsync(ct);
+        if (changedAt is null && !documents.Any(d => d.Any(IsHandEntered)))
             return null;
 
         var newest = newestDocument is { Count: > 0 }
@@ -285,12 +289,12 @@ public class ProfileProjectionService : IProfileProjectionService
             : await _therapyRepo.GetNewestDocumentIdAsync(ct);
         return newest is null
             ? null
-            : new RemoteControlServed(newest, await _registrations.GetNewestAsync(ct), changedAt);
+            : new RemoteControlServed(newest, changedAt is null ? null : await _registrations.GetNewestAsync(ct), changedAt);
     }
 
-    /// <summary>The newest document's id, the registration it serves (none once every one is deleted), and when they last changed.</summary>
+    /// <summary>The newest document's id, the registration it serves (none once every one is deleted), and when they last changed, null when none was ever written.</summary>
     private sealed record RemoteControlServed(
-        string DocumentId, RemoteControlRegistration? Registration, DateTime ChangedAt);
+        string DocumentId, RemoteControlRegistration? Registration, DateTime? ChangedAt);
 
 
     /// <inheritdoc />
@@ -776,6 +780,7 @@ public class ProfileProjectionService : IProfileProjectionService
                 srvModified = Math.Max(srvModified, modified);
         }
 
+        var uploader = remoteControl is null ? head : UploaderOf(head, joined);
         var id = TherapySettings.DocumentIdOf(head);
         var defaultProfile = ServedDefaultProfile(id, rows, store, timeline);
 
@@ -791,27 +796,44 @@ public class ProfileProjectionService : IProfileProjectionService
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
-            LoopSettings = head.LoopSettings,
-            IsAPNSProduction = head.IsAPNSProduction,
+            LoopSettings = uploader.LoopSettings,
+            IsAPNSProduction = uploader.IsAPNSProduction,
             App = head.App,
             UtcOffset = head.UtcOffset,
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
-        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        ProfileUploaderFields.Restore(profile, uploader.AdditionalProperties);
+        if (!ReferenceEquals(uploader, head))
+            (profile.Date, profile.NsClientId) = (null, null);
 
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(head.AdditionalProperties) is not { } uploadedAt
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
                 || registration.ModifiedAt.ToMills() >= uploadedAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
-        profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
+        if (remoteControl.ChangedAt is { } changedAt)
+            profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, changedAt.ToMills());
         return profile;
     }
+
+    /// <summary>
+    /// The row a document's uploader fields (the Loop settings and what a caregiver app sends remote commands
+    /// with) are served from: its own, or, for a profile entered by hand, the newest row that an app uploaded
+    /// among the <paramref name="joined"/> stores. A caregiver app reads them off the newest document only, so a
+    /// hand-entered profile saved after an upload would otherwise end its remote control until the next upload.
+    /// </summary>
+    /// <remarks>Only for the newest document as it is served; a stored read holds what the document was stored with.</remarks>
+    private static TherapySettings UploaderOf(TherapySettings head, IReadOnlyList<TherapySettings> joined) =>
+        IsHandEntered(head)
+            ? joined.Where(j => j.LegacyId is not null).MaxBy(j => j.Timestamp) ?? head
+            : head;
+
+    private static bool IsHandEntered(TherapySettings settings) => settings.DataSource == DataSources.ManualEntry;
 
     /// <summary>
     /// The <c>defaultProfile</c> a document is served with: the one it was stored with when that names
