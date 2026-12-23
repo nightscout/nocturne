@@ -40,14 +40,10 @@
 
   const uid = $props.id();
 
-  /** What the API gives a face that names no limit (`ClockSettings.StaleMinutes`). */
-  const DEFAULT_STALE_MINUTES = 13;
-  const staleMinutes = $derived(settings.staleMinutes ?? DEFAULT_STALE_MINUTES);
-  const staleLabel = $derived(
-    staleMinutes === 0
+  const staleLabel = (minutes: number) =>
+    minutes === 0
       ? "Old readings are not marked"
-      : `Mark a reading as old after ${minutesText(staleMinutes)}`
-  );
+      : `Mark a reading as old after ${minutesText(minutes)}`;
 
   const hasBackgroundImage = $derived(backgroundImageUrl(settings) !== undefined);
   const imageRefused = $derived(!!settings.backgroundImage && !hasBackgroundImage);
@@ -235,24 +231,27 @@
         {/if}
       </div>
       <Separator />
-      <div class="space-y-2">
-        <p class="text-sm font-medium" aria-hidden="true">{staleLabel}</p>
-        <Slider
-          type="single"
-          thumbLabels={["Minutes before a reading is marked as old"]}
-          thumbValueText={(minutes) => (minutes === 0 ? "Off" : minutesText(minutes))}
-          value={staleMinutes}
-          onValueChange={(v: number) => updateSetting("staleMinutes", v)}
-          min={0}
-          max={60}
-          step={1}
-        />
-        {#if staleMinutes === 0}
-          <p class="text-xs text-muted-foreground">
-            The check is off. An old reading stays on the clock as if it were new.
-          </p>
-        {/if}
-      </div>
+      {#if settings.staleMinutes !== undefined}
+        {@const staleMinutes = settings.staleMinutes}
+        <div class="space-y-2">
+          <p class="text-sm font-medium" aria-hidden="true">{staleLabel(staleMinutes)}</p>
+          <Slider
+            type="single"
+            thumbLabels={["Minutes before a reading is marked as old"]}
+            thumbValueText={(minutes) => (minutes === 0 ? "Off" : minutesText(minutes))}
+            value={staleMinutes}
+            onValueChange={(v: number) => updateSetting("staleMinutes", v)}
+            min={0}
+            max={60}
+            step={1}
+          />
+          {#if staleMinutes === 0}
+            <p class="text-xs text-muted-foreground">
+              The check is off. An old reading stays on the clock as if it were new.
+            </p>
+          {/if}
+        </div>
+      {/if}
       <div class="flex items-center justify-between">
         <Label for="{uid}-time">Always show time</Label>
         <Checkbox
