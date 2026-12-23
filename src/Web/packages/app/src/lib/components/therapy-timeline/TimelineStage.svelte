@@ -34,12 +34,13 @@
     loneRunPoints,
     withRunBreaks,
     type GlucoseThresholds,
+    type RunPoint,
   } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import GapNote from "./GapNote.svelte";
   import { closeRoundedEnds, stepRuns } from "./step-runs.js";
-  import { DOT_RADIUS, drawnPointAt, tracePoints } from "./trace-runs.js";
+  import { DOT_RADIUS, drawnPointAt, nearestDot, tracePoints } from "./trace-runs.js";
   import {
     DAY_MS,
     attributeUnit,
@@ -241,17 +242,59 @@
     new Map((deviceEvents ?? []).map((e) => [e.id, renewalIcons[e.renewal]]))
   );
 
+  /** How far from a dot a finger still takes it, in pixels: half a comfortable touch target. */
+  const FINGER_REACH = 22;
+
   let plot = $state<HTMLDivElement | null>(null);
-  let hoverAt = $state<number | null>(null);
+  let pointedAt = $state<number | null>(null);
+  // A tapped time outlives a move of the window, so it can lie outside the one now drawn.
+  const readingAt = $derived(
+    pointedAt !== null && pointedAt >= from && pointedAt <= to ? pointedAt : null
+  );
   /** How far from a dot's middle the pointer is still on it. */
   let dotReachMs = $state(0);
 
+  /** The time under the pointer, or null off the plot, and how many milliseconds a pixel spans. */
+  function timeUnder(event: PointerEvent, box: DOMRect) {
+    const msPerPixel = (to - from) / box.width;
+    const at = from + (event.clientX - box.left) * msPerPixel;
+    return { at: at >= from && at <= to ? at : null, msPerPixel };
+  }
+
+  const hovers = (event: PointerEvent) =>
+    event.pointerType !== "touch" && event.pointerType !== "pen";
+
   function onPointerMove(event: PointerEvent) {
-    if (!plot) return;
-    const box = plot.getBoundingClientRect();
-    const fraction = (event.clientX - box.left) / box.width;
-    dotReachMs = (DOT_RADIUS / box.width) * (to - from);
-    hoverAt = fraction >= 0 && fraction <= 1 ? from + fraction * (to - from) : null;
+    if (!plot || !hovers(event)) return;
+    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
+    dotReachMs = DOT_RADIUS * msPerPixel;
+    pointedAt = at;
+  }
+
+  /** A tap, which stays until the next one. A swipe that scrolls the page ends in no pointerup. */
+  function onPointerUp(event: PointerEvent) {
+    if (!plot || hovers(event)) return;
+    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
+    dotReachMs = DOT_RADIUS * msPerPixel;
+    const dot = at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * msPerPixel);
+    pointedAt = dot?.time.getTime() ?? at;
+  }
+
+  function onPointerLeave(event: PointerEvent) {
+    if (hovers(event)) pointedAt = null;
+  }
+
+  /** The points of the lane under the pointer that can be drawn as dots. */
+  function dotsUnder({ target }: PointerEvent): RunPoint[] {
+    const lane = target instanceof Element && target.closest<HTMLElement>("[data-lane]");
+    switch (lane && lane.dataset.lane) {
+      case "sensitivity":
+        return sensitivityLoop;
+      case "glucose":
+        return trace;
+      default:
+        return [];
+    }
   }
 
   function stepAt(steps: ProfileLaneStep[] | undefined, at: number): ProfileLaneStep | undefined {
@@ -338,7 +381,7 @@
     });
   }
 
-  const readout = $derived(hoverAt === null ? null : readoutAt(hoverAt));
+  const readout = $derived(readingAt === null ? null : readoutAt(readingAt));
 </script>
 
 <div
@@ -346,7 +389,8 @@
   role="group"
   aria-label="Therapy timeline lanes"
   onpointermove={onPointerMove}
-  onpointerleave={() => (hoverAt = null)}
+  onpointerup={onPointerUp}
+  onpointerleave={onPointerLeave}
 >
   <!-- Every slot is three single lines in a column whose width follows the stage, never the
        values, so neither the lanes nor the slots move while the pointer reads across them. -->
@@ -357,7 +401,7 @@
           {#if readout}Time{/if}
         </dt>
         <dd class="h-4 truncate leading-4 font-medium">
-          {hoverAt === null ? "" : formatMediumDateTime(new Date(hoverAt))}
+          {readingAt === null ? "" : formatMediumDateTime(new Date(readingAt))}
         </dd>
       </div>
       {#each readoutKeys as key, i (key)}
@@ -376,9 +420,9 @@
         </div>
       {/each}
     </dl>
-    {#if hoverAt === null}
+    {#if readingAt === null}
       <p class="absolute inset-x-0 top-0 leading-4 text-muted-foreground">
-        Point at the lanes to read the values at a time.
+        Point at or tap the lanes to read the values at a time.
       </p>
     {/if}
   </div>
@@ -414,6 +458,7 @@
         />
         <TimelineLane
           label="Sensitivity"
+          lane="sensitivity"
           unit={attributeUnit(ProfileAttribute.Sensitivity)}
           xDomain={stageWindow}
           yDomain={sensitivityDomain}
@@ -478,6 +523,7 @@
       {#if trace.length > 0 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
+          lane="glucose"
           unit={bgLabel()}
           xDomain={stageWindow}
           yDomain={[0, glucoseMax]}
@@ -596,10 +642,10 @@
           </Button>
         </div>
       {/each}
-      {#if hoverAt !== null}
+      {#if readingAt !== null}
         <div
           class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60"
-          style:--hover-left="{fractionOf(hoverAt, from, to) * 100}%"
+          style:--hover-left="{fractionOf(readingAt, from, to) * 100}%"
         ></div>
       {/if}
     </div>
