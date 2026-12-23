@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { isRecord } from "#lib/utils/type-guards.js";
-  import { useSubmission, type Submission } from "#lib/forms/index.js";
+  import { tick } from "svelte";
+  import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+  import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
     Bolus,
     CarbIntake,
@@ -123,7 +124,7 @@
   // Let the browser back button (and mobile back gesture) dismiss the dialog.
   useDialogHistory(
     () => open,
-    () => onClose()
+    () => setOpen(false)
   );
 
   let sections = $state<Sections>({
@@ -148,13 +149,6 @@
   let deviceEventFormRef = $state<HTMLFormElement | null>(null);
   let basalInjectionFormRef = $state<HTMLFormElement | null>(null);
 
-  // Track form completion per section
-  let bolusFormDone = $state(false);
-  let carbsFormDone = $state(false);
-  let bgCheckFormDone = $state(false);
-  let noteFormDone = $state(false);
-  let deviceEventFormDone = $state(false);
-  let basalInjectionFormDone = $state(false);
   let saveError = $state<string | null>(null);
   let isSaving = $state(false);
 
@@ -170,7 +164,6 @@
   let activeSectionCount = $derived(Object.values(sections).filter((s) => s != null).length);
 
   const deviceEventLocked = $derived(sections.deviceEvent?.eventType === DeviceEventType.Unknown);
-  const nothingToSave = $derived(deviceEventLocked && activeSectionCount === 1);
 
   let activeSectionKeys = $derived(
     Object.keys(sections)
@@ -185,57 +178,92 @@
       .filter(canWriteEntryKind)
   );
 
+  type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId">;
+
+  /** The sections saved since the dialog opened, so that a second save updates them. */
+  let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
+
+  /** The stored record a section edits, or undefined when saving the section creates one. */
+  function storedRecord(kind: EntryCategoryId): StoredRecord | undefined {
+    if (savedRecords[kind]) return savedRecords[kind];
+    if (entry?.kind === kind) return entry.data;
+    return correlatedRecords.find((r) => r.kind === kind)?.data;
+  }
+
   // Determine which form to use per section (create vs update)
-  const existingBolusRecord = $derived(findExistingRecord("bolus"));
-  const activeBolusForm = $derived(
-    existingBolusRecord?.data.id ? updateBolusForm : createBolusForm
-  );
+  const existingBolus = $derived(storedRecord("bolus"));
+  const activeBolusForm = $derived(existingBolus?.id ? updateBolusForm : createBolusForm);
   // An update form takes the record's fields under `request`; a create form takes them flat.
   const bolusPayload = $derived(
-    existingBolusRecord?.data.id ? updateBolusForm.fields.request : createBolusForm.fields
+    existingBolus?.id ? updateBolusForm.fields.request : createBolusForm.fields
   );
 
-  const existingCarbsRecord = $derived(findExistingRecord("carbs"));
-  const activeCarbsForm = $derived(
-    existingCarbsRecord?.data.id ? updateCarbIntakeForm : createCarbIntakeForm
-  );
+  const existingCarbs = $derived(storedRecord("carbs"));
+  const activeCarbsForm = $derived(existingCarbs?.id ? updateCarbIntakeForm : createCarbIntakeForm);
   const carbsPayload = $derived(
-    existingCarbsRecord?.data.id ? updateCarbIntakeForm.fields.request : createCarbIntakeForm.fields
+    existingCarbs?.id ? updateCarbIntakeForm.fields.request : createCarbIntakeForm.fields
   );
 
-  const existingBGCheckRecord = $derived(findExistingRecord("bgCheck"));
-  const activeBGCheckForm = $derived(
-    existingBGCheckRecord?.data.id ? updateBGCheckForm : createBGCheckForm
-  );
+  const existingBGCheck = $derived(storedRecord("bgCheck"));
+  const activeBGCheckForm = $derived(existingBGCheck?.id ? updateBGCheckForm : createBGCheckForm);
   const bgCheckPayload = $derived(
-    existingBGCheckRecord?.data.id ? updateBGCheckForm.fields.request : createBGCheckForm.fields
+    existingBGCheck?.id ? updateBGCheckForm.fields.request : createBGCheckForm.fields
   );
 
-  const existingNoteRecord = $derived(findExistingRecord("note"));
-  const activeNoteForm = $derived(existingNoteRecord?.data.id ? updateNoteForm : createNoteForm);
+  const existingNote = $derived(storedRecord("note"));
+  const activeNoteForm = $derived(existingNote?.id ? updateNoteForm : createNoteForm);
   const notePayload = $derived(
-    existingNoteRecord?.data.id ? updateNoteForm.fields.request : createNoteForm.fields
+    existingNote?.id ? updateNoteForm.fields.request : createNoteForm.fields
   );
 
-  const existingDeviceEventRecord = $derived(findExistingRecord("deviceEvent"));
+  const existingDeviceEvent = $derived(storedRecord("deviceEvent"));
   const activeDeviceEventForm = $derived(
-    existingDeviceEventRecord?.data.id ? updateDeviceEventForm : createDeviceEventForm
+    existingDeviceEvent?.id ? updateDeviceEventForm : createDeviceEventForm
   );
   const deviceEventPayload = $derived(
-    existingDeviceEventRecord?.data.id
-      ? updateDeviceEventForm.fields.request
-      : createDeviceEventForm.fields
+    existingDeviceEvent?.id ? updateDeviceEventForm.fields.request : createDeviceEventForm.fields
   );
 
-  const existingBasalInjectionRecord = $derived(findExistingRecord("basalInjection"));
+  const existingBasalInjection = $derived(storedRecord("basalInjection"));
   const activeBasalInjectionForm = $derived(
-    existingBasalInjectionRecord?.data.id ? updateBasalInjectionForm : createBasalInjectionForm
+    existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
   const basalInjectionPayload = $derived(
-    existingBasalInjectionRecord?.data.id
+    existingBasalInjection?.id
       ? updateBasalInjectionForm.fields.request
       : createBasalInjectionForm.fields
   );
+
+  const isEntered = (value: unknown) => value != null && value !== "";
+
+  // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
+  // dose or carbs nobody entered. One that holds something else needs an amount first.
+  const bolusBlank = $derived(
+    sections.bolus != null && !existingBolus?.id && !isEntered(sections.bolus.insulin)
+  );
+  const carbsBlank = $derived(
+    sections.carbs != null && !existingCarbs?.id && !isEntered(sections.carbs.carbs)
+  );
+  const bolusIncomplete = $derived.by(() => {
+    if (!bolusBlank || !sections.bolus) return false;
+    const { bolusType, duration, programmed, delivered, insulinType, unabsorbed } = sections.bolus;
+    return (
+      (bolusType ?? BolusType.Normal) !== BolusType.Normal ||
+      [duration, programmed, delivered, insulinType, unabsorbed].some(isEntered)
+    );
+  });
+  const carbsIncomplete = $derived(carbsBlank && carbsPendingFoods.length > 0);
+  const amountMissing = $derived(bolusIncomplete || carbsIncomplete);
+
+  const sectionsToSave = $derived(
+    activeSectionKeys.filter((key) => {
+      if (key === "bolus") return !bolusBlank;
+      if (key === "carbs") return !carbsBlank;
+      if (key === "deviceEvent") return !deviceEventLocked;
+      return true;
+    })
+  );
+  const nothingToSave = $derived(sectionsToSave.length === 0);
 
   // Aggregate pending state across all forms
   const formsPending = $derived(
@@ -266,6 +294,8 @@
   $effect(() => {
     if (!open) return;
 
+    savedRecords = {};
+    saveError = null;
     if (entry) {
       // Reset all sections
       const fresh: Sections = {
@@ -280,9 +310,9 @@
       // Populate primary entry
       populateSection(fresh, entry);
 
-      // Populate correlated records
+      // The first record of each kind, which is the one `storedRecord` saves to
       for (const record of correlatedRecords) {
-        populateSection(fresh, record);
+        if (fresh[record.kind] == null) populateSection(fresh, record);
       }
 
       sections = fresh;
@@ -330,8 +360,11 @@
     sections[key] = {};
   }
 
+  /** A section saved since the dialog opened stays: removing it would not take its record back. */
+  const canRemoveSection = (key: EntryCategoryId) => activeSectionCount > 1 && !savedRecords[key];
+
   function removeSection(key: EntryCategoryId) {
-    if (activeSectionCount <= 1) return;
+    if (!canRemoveSection(key)) return;
     sections[key] = null;
   }
 
@@ -349,43 +382,87 @@
     return new Date(value).getTime();
   }
 
-  /** Find the existing record that matches a section, if editing */
-  function findExistingRecord(kind: EntryCategoryId): EntryRecord | undefined {
-    if (entry?.kind === kind) return entry;
-    return correlatedRecords.find((r) => r.kind === kind);
+  /** The kinds whose requests take a correlation id. */
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+
+  /**
+   * The correlation id the sections of this dialog share: that of the entry it opened on, else the
+   * one the server gave the first section it saved.
+   */
+  const groupId = $derived(
+    [
+      entry?.data,
+      ...correlatedRecords.map((r) => r.data),
+      ...GROUPED_KINDS.map((kind) => savedRecords[kind]),
+    ]
+      .map((record) => record?.correlationId)
+      .find(isEntered)
+  );
+
+  /** The id a section must send: none when its record already has one, which the server keeps. */
+  function correlationIdToSend(kind: (typeof GROUPED_KINDS)[number]): string | undefined {
+    return storedRecord(kind)?.correlationId ? undefined : groupId;
   }
 
-  function handleSave() {
+  const formRefs = $derived<Record<EntryCategoryId, HTMLFormElement | null>>({
+    bolus: bolusFormRef,
+    carbs: carbsFormRef,
+    bgCheck: bgCheckFormRef,
+    note: noteFormRef,
+    deviceEvent: deviceEventFormRef,
+    basalInjection: basalInjectionFormRef,
+  });
+
+  /** Settles the section being submitted with the record it stored, if it stored one. */
+  let finishSection: (stored: StoredRecord | undefined) => void = () => {};
+
+  async function handleSave() {
     isSaving = true;
     saveError = null;
+    try {
+      // One after the other, so that each section can send the id the one before it was given. New
+      // records go first: the server gives an id when it creates a record, not when it updates one.
+      const isCreate = (key: EntryCategoryId) => !storedRecord(key)?.id;
+      const keys = [
+        ...sectionsToSave.filter(isCreate),
+        ...sectionsToSave.filter((key) => !isCreate(key)),
+      ];
+      for (const key of keys) {
+        await tick();
+        const form = formRefs[key];
+        if (!form) {
+          saveError ??= "Nocturne did not save all sections.";
+          continue;
+        }
+        const stored = await new Promise<StoredRecord | undefined>((resolve) => {
+          finishSection = resolve;
+          form.requestSubmit();
+        });
+        if (stored) savedRecords[key] = stored;
+      }
+    } finally {
+      isSaving = false;
+    }
+    reportSaved();
+  }
 
-    // Mark inactive sections as done immediately
-    bolusFormDone = sections.bolus == null;
-    carbsFormDone = sections.carbs == null;
-    bgCheckFormDone = sections.bgCheck == null;
-    noteFormDone = sections.note == null;
-    deviceEventFormDone = sections.deviceEvent == null || deviceEventLocked;
-    basalInjectionFormDone = sections.basalInjection == null;
+  function reportSaved() {
+    if (saveError) {
+      toast.error(saveError);
+      return;
+    }
+    toast.success(isEditing ? "Entry updated" : "Entry created");
+    setOpen(false);
+  }
 
-    // Submit all active forms
-    if (sections.bolus != null && bolusFormRef) {
-      bolusFormRef.requestSubmit();
-    }
-    if (sections.carbs != null && carbsFormRef) {
-      carbsFormRef.requestSubmit();
-    }
-    if (sections.bgCheck != null && bgCheckFormRef) {
-      bgCheckFormRef.requestSubmit();
-    }
-    if (sections.note != null && noteFormRef) {
-      noteFormRef.requestSubmit();
-    }
-    if (sections.deviceEvent != null && !deviceEventLocked && deviceEventFormRef) {
-      deviceEventFormRef.requestSubmit();
-    }
-    if (sections.basalInjection != null && basalInjectionFormRef) {
-      basalInjectionFormRef.requestSubmit();
-    }
+  /**
+   * Opens or closes the dialog. It stays open during a save: its parent drops the entry when it
+   * closes, and a section still to be saved would then create a record instead of updating one.
+   */
+  function setOpen(next: boolean) {
+    if (isSaving) return;
+    open = next;
+    if (!next) onClose();
   }
 
   const bolusSubmission = useSubmission();
@@ -400,57 +477,25 @@
     submit: () => Promise<boolean>,
     result: () => unknown,
     failure: string,
-    finish: () => void,
-    onSaved?: (saved: unknown) => void | Promise<void>
+    onSaved?: (id: string) => void | Promise<void>
   ) {
+    let stored: StoredRecord | undefined;
     try {
       let saved: unknown;
       await section.run(submit, async () => {
         saved = result();
         if (!saved) return false;
         realtimeStore?.noteTreatmentWrite();
-        await onSaved?.(saved);
+        const id = isRecord(saved) ? nonEmptyString(saved.id) : undefined;
+        if (!isRecord(saved) || !id) return;
+        stored = { id, correlationId: nonEmptyString(saved.correlationId) };
+        await onSaved?.(id);
       });
       if (section.error || !saved) saveError ??= section.error ?? failure;
     } finally {
-      finish();
+      finishSection(stored);
     }
   }
-
-  function checkAllDone() {
-    if (
-      bolusFormDone &&
-      carbsFormDone &&
-      bgCheckFormDone &&
-      noteFormDone &&
-      deviceEventFormDone &&
-      basalInjectionFormDone
-    ) {
-      if (!saveError) {
-        toast.success(isEditing ? "Entry updated" : "Entry created");
-        open = false;
-        onClose();
-      } else {
-        toast.error(saveError);
-      }
-      isSaving = false;
-    }
-  }
-
-  // Watch for form completion
-  $effect(() => {
-    if (
-      isSaving &&
-      bolusFormDone &&
-      carbsFormDone &&
-      bgCheckFormDone &&
-      noteFormDone &&
-      deviceEventFormDone &&
-      basalInjectionFormDone
-    ) {
-      checkAllDone();
-    }
-  });
 
   async function handleDelete() {
     const target = entry;
@@ -520,29 +565,23 @@
 
 <!-- Hidden bolus form -->
 {#if sections.bolus != null}
-  {@const correlationId = activeSectionCount > 1 ? crypto.randomUUID() : undefined}
+  {@const correlationId = correlationIdToSend("bolus")}
   <form
     bind:this={bolusFormRef}
     class="hidden"
     {...activeBolusForm.enhance(({ submit }) =>
-      saveSection(
-        bolusSubmission,
-        submit,
-        () => activeBolusForm.result,
-        "Failed to save bolus",
-        () => (bolusFormDone = true)
-      )
+      saveSection(bolusSubmission, submit, () => activeBolusForm.result, "Failed to save bolus")
     )}
   >
-    {#if existingBolusRecord?.data.id}
-      <input {...updateBolusForm.fields.id.as("hidden", existingBolusRecord.data.id)} />
+    {#if existingBolus?.id}
+      <input {...updateBolusForm.fields.id.as("hidden", existingBolus.id)} />
     {/if}
     <input {...bolusPayload.timestamp.as("hidden", timestamp)} />
     {#if correlationId}
       <input {...bolusPayload.correlationId.as("hidden", correlationId)} />
     {/if}
     <input {...bolusPayload.insulin.as("hidden", sections.bolus?.insulin ?? 0)} />
-    {#if !existingBolusRecord?.data.id}
+    {#if !existingBolus?.id}
       <input
         {...createBolusForm.fields.bolusType.as(
           "hidden",
@@ -570,7 +609,7 @@
 
 <!-- Hidden carbs form -->
 {#if sections.carbs != null}
-  {@const correlationId = activeSectionCount > 1 ? crypto.randomUUID() : undefined}
+  {@const correlationId = correlationIdToSend("carbs")}
   <form
     bind:this={carbsFormRef}
     class="hidden"
@@ -580,23 +619,17 @@
         submit,
         () => activeCarbsForm.result,
         "Failed to save carb intake",
-        () => (carbsFormDone = true),
-        async (saved) => {
-          // If creating with pending foods, add them
-          if (!existingCarbsRecord?.data.id && carbsPendingFoods.length > 0) {
-            const newId = isRecord(saved) ? saved.id : undefined;
-            if (typeof newId === "string" && newId) {
-              for (const pf of carbsPendingFoods) {
-                await addCarbIntakeFood({ id: newId, request: pf.request });
-              }
-            }
+        async (id) => {
+          while (carbsPendingFoods.length > 0) {
+            await addCarbIntakeFood({ id, request: carbsPendingFoods[0].request });
+            carbsPendingFoods = carbsPendingFoods.slice(1);
           }
         }
       )
     )}
   >
-    {#if existingCarbsRecord?.data.id}
-      <input {...updateCarbIntakeForm.fields.id.as("hidden", existingCarbsRecord.data.id)} />
+    {#if existingCarbs?.id}
+      <input {...updateCarbIntakeForm.fields.id.as("hidden", existingCarbs.id)} />
     {/if}
     <input {...carbsPayload.timestamp.as("hidden", timestamp)} />
     {#if correlationId}
@@ -622,13 +655,12 @@
         bgCheckSubmission,
         submit,
         () => activeBGCheckForm.result,
-        "Failed to save BG check",
-        () => (bgCheckFormDone = true)
+        "Failed to save BG check"
       )
     )}
   >
-    {#if existingBGCheckRecord?.data.id}
-      <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheckRecord.data.id)} />
+    {#if existingBGCheck?.id}
+      <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
     {/if}
     <input {...bgCheckPayload.timestamp.as("hidden", timestamp)} />
     <input {...bgCheckPayload.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
@@ -648,17 +680,11 @@
     bind:this={noteFormRef}
     class="hidden"
     {...activeNoteForm.enhance(({ submit }) =>
-      saveSection(
-        noteSubmission,
-        submit,
-        () => activeNoteForm.result,
-        "Failed to save note",
-        () => (noteFormDone = true)
-      )
+      saveSection(noteSubmission, submit, () => activeNoteForm.result, "Failed to save note")
     )}
   >
-    {#if existingNoteRecord?.data.id}
-      <input {...updateNoteForm.fields.id.as("hidden", existingNoteRecord.data.id)} />
+    {#if existingNote?.id}
+      <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
     {/if}
     <input {...notePayload.timestamp.as("hidden", timestamp)} />
     <input {...notePayload.text.as("hidden", sections.note?.text ?? "")} />
@@ -676,13 +702,12 @@
         deviceEventSubmission,
         submit,
         () => activeDeviceEventForm.result,
-        "Failed to save device event",
-        () => (deviceEventFormDone = true)
+        "Failed to save device event"
       )
     )}
   >
-    {#if existingDeviceEventRecord?.data.id}
-      <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEventRecord.data.id)} />
+    {#if existingDeviceEvent?.id}
+      <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEvent.id)} />
     {/if}
     <input {...deviceEventPayload.timestamp.as("hidden", timestamp)} />
     <input
@@ -699,7 +724,7 @@
 
 <!-- Hidden basal injection form -->
 {#if sections.basalInjection != null}
-  {@const correlationId = activeSectionCount > 1 ? crypto.randomUUID() : undefined}
+  {@const correlationId = correlationIdToSend("basalInjection")}
   <form
     bind:this={basalInjectionFormRef}
     class="hidden"
@@ -708,15 +733,12 @@
         basalInjectionSubmission,
         submit,
         () => activeBasalInjectionForm.result,
-        "Failed to save basal injection",
-        () => (basalInjectionFormDone = true)
+        "Failed to save basal injection"
       )
     )}
   >
-    {#if existingBasalInjectionRecord?.data.id}
-      <input
-        {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjectionRecord.data.id)}
-      />
+    {#if existingBasalInjection?.id}
+      <input {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjection.id)} />
     {/if}
     <input {...basalInjectionPayload.timestamp.as("hidden", timestamp)} />
     {#if correlationId}
@@ -738,13 +760,13 @@
 {/if}
 
 {#if isMobile.current}
-  <Sheet.Root bind:open onOpenChange={(o) => !o && onClose()}>
+  <Sheet.Root bind:open={() => open, setOpen}>
     <Sheet.Content side="bottom" class="max-h-[90vh] overflow-y-auto p-6">
       {@render dialogBody()}
     </Sheet.Content>
   </Sheet.Root>
 {:else}
-  <Dialog.Root bind:open onOpenChange={(o) => !o && onClose()}>
+  <Dialog.Root bind:open={() => open, setOpen}>
     <Dialog.Content class="max-w-lg max-h-[85vh] overflow-y-auto">
       {@render dialogBody()}
     </Dialog.Content>
@@ -796,34 +818,48 @@
       {#if key === "bolus" && sections.bolus != null}
         <BolusSection
           bind:bolus={sections.bolus}
-          onRemove={activeSectionCount > 1 ? () => removeSection("bolus") : undefined}
+          onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
         />
+        {#if bolusIncomplete}
+          <FormError
+            issues="Enter the insulin for this bolus. You cannot save it without an amount."
+          />
+        {/if}
       {:else if key === "carbs" && sections.carbs != null}
         <CarbIntakeSection
           bind:carbIntake={sections.carbs}
-          carbIntakeId={findExistingRecord("carbs")?.data.id}
+          carbIntakeId={carbsPendingFoods.length > 0 ? undefined : existingCarbs?.id}
           bind:pendingFoods={carbsPendingFoods}
-          onRemove={activeSectionCount > 1 ? () => removeSection("carbs") : undefined}
+          onRemove={canRemoveSection("carbs") ? () => removeSection("carbs") : undefined}
         />
+        {#if carbsIncomplete}
+          <FormError
+            issues="Enter the carbs for these foods. You cannot save them without an amount."
+          />
+        {/if}
       {:else if key === "bgCheck" && sections.bgCheck != null}
         <BGCheckSection
           bind:bgCheck={sections.bgCheck}
-          onRemove={activeSectionCount > 1 ? () => removeSection("bgCheck") : undefined}
+          onRemove={canRemoveSection("bgCheck") ? () => removeSection("bgCheck") : undefined}
         />
       {:else if key === "note" && sections.note != null}
         <NoteSection
           bind:note={sections.note}
-          onRemove={activeSectionCount > 1 ? () => removeSection("note") : undefined}
+          onRemove={canRemoveSection("note") ? () => removeSection("note") : undefined}
         />
       {:else if key === "deviceEvent" && sections.deviceEvent != null}
         <DeviceEventSection
           bind:deviceEvent={sections.deviceEvent}
-          onRemove={activeSectionCount > 1 ? () => removeSection("deviceEvent") : undefined}
+          onRemove={canRemoveSection("deviceEvent")
+            ? () => removeSection("deviceEvent")
+            : undefined}
         />
       {:else if key === "basalInjection" && sections.basalInjection != null}
         <BasalInjectionSection
           bind:injection={sections.basalInjection}
-          onRemove={activeSectionCount > 1 ? () => removeSection("basalInjection") : undefined}
+          onRemove={canRemoveSection("basalInjection")
+            ? () => removeSection("basalInjection")
+            : undefined}
         />
       {/if}
     {/each}
@@ -849,6 +885,14 @@
           {/each}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
+    {/if}
+
+    {#if saveError && Object.keys(savedRecords).length > 0}
+      <p role="status" class="text-sm text-muted-foreground">
+        Nocturne saved some of these sections. Save again to save the rest.
+      </p>
+    {:else if nothingToSave && !deviceEventLocked && !amountMissing}
+      <p class="text-sm text-muted-foreground">Enter an amount to save.</p>
     {/if}
 
     <!-- Footer -->
@@ -881,7 +925,7 @@
       <Button
         type="button"
         onclick={handleSave}
-        disabled={isSaving || deletion.busy || formsPending || nothingToSave}
+        disabled={isSaving || deletion.busy || formsPending || nothingToSave || amountMissing}
       >
         {#if isSaving || formsPending}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />

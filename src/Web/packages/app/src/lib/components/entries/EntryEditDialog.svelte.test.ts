@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
@@ -10,11 +11,12 @@ vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: toastError }
 // What each form's handler received once its schema accepted the post, keyed by record kind and
 // `create` or `update`.
 const handlers = vi.hoisted(() => {
+  type Saved = { id: string; correlationId?: string };
   const names = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
   return Object.fromEntries(
     names.flatMap((name) => [
-      [`${name}.create`, vi.fn(async (_request: unknown) => ({ id: "saved" }))],
-      [`${name}.update`, vi.fn(async (_request: unknown) => ({ id: "saved" }))],
+      [`${name}.create`, vi.fn(async (_request: unknown): Promise<Saved> => ({ id: "saved" }))],
+      [`${name}.update`, vi.fn(async (_request: unknown): Promise<Saved> => ({ id: "saved" }))],
     ])
   );
 });
@@ -113,17 +115,35 @@ import EntryEditDialog from "./EntryEditDialog.svelte";
 
 const at = Date.UTC(2026, 9, 27, 7, 30);
 const id = (n: number) => `0192f0e4-0000-7000-8000-00000000000${n}`;
+const GROUP = id(8);
+const OTHER_GROUP = id(9);
+
+const saveButton = () => page.getByRole("button", { name: "Save", exact: true });
+
+async function enterMeal() {
+  await page.getByLabelText("Insulin (U)").fill("2");
+  await page.getByLabelText("Carbs (g)").fill("30");
+}
+
+async function addSection(name: string) {
+  await page.getByRole("button", { name: "Add section" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+
+const received = (handler: string, call = 0) => handlers[handler].mock.calls[call][0];
 
 describe("EntryEditDialog saves", () => {
   beforeEach(() => {
     for (const handler of Object.values(handlers)) handler.mockClear();
     toastError.mockClear();
+    pageState.data = { effectivePermissions: ["*"] };
   });
 
   it("creates a meal bolus as the create schemas take it", async () => {
     render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await enterMeal();
+    await saveButton().click();
 
     await vi.waitFor(() => {
       expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
@@ -135,7 +155,8 @@ describe("EntryEditDialog saves", () => {
   it("starts a new entry at the time it is given", async () => {
     render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
 
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await enterMeal();
+    await saveButton().click();
 
     await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
     expect(handlers["bolus.create"].mock.calls[0][0]).toMatchObject({
@@ -151,7 +172,8 @@ describe("EntryEditDialog saves", () => {
     const onClose = vi.fn();
     render(EntryEditDialog, { open: true, entry: null, onClose });
 
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await enterMeal();
+    await saveButton().click();
 
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Insulin is too high"));
     await expect.element(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
@@ -222,8 +244,7 @@ describe("EntryEditDialog saves", () => {
       for (const kind of kinds) expect(handlers[`${kind}.update`], kind).toHaveBeenCalledOnce();
     });
 
-    const received = (kind: string) => handlers[`${kind}.update`].mock.calls[0][0];
-    expect(received("bolus")).toMatchObject({
+    expect(received("bolus.update")).toMatchObject({
       request: {
         duration: 30,
         programmed: 2.5,
@@ -232,9 +253,11 @@ describe("EntryEditDialog saves", () => {
         unabsorbed: 0.5,
       },
     });
-    expect(received("carbs")).toMatchObject({ request: { carbTime: 15, absorptionTime: 180 } });
-    expect(received("deviceEvent")).toMatchObject({ request: { notes: "New site" } });
-    expect(received("basalInjection")).toMatchObject({
+    expect(received("carbs.update")).toMatchObject({
+      request: { carbTime: 15, absorptionTime: 180 },
+    });
+    expect(received("deviceEvent.update")).toMatchObject({ request: { notes: "New site" } });
+    expect(received("basalInjection.update")).toMatchObject({
       request: { notes: "Evening", patientInsulinId: id(7) },
     });
   });
@@ -265,5 +288,233 @@ describe("EntryEditDialog saves", () => {
     render(EntryEditDialog, { open: true, entry, onClose: () => {} });
 
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  describe("as one meal", () => {
+    it("gives new carbs the id the server gave the new bolus", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).not.toHaveProperty("correlationId");
+      expect(received("carbs.create")).toMatchObject({ carbs: 30, correlationId: GROUP });
+    });
+
+    it.each([
+      {
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
+        section: "Carbs",
+        field: "Carbs (g)",
+        stored: "bolus.update",
+        added: "carbs.create",
+      },
+      {
+        entry: { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
+        section: "Insulin",
+        field: "Insulin (U)",
+        stored: "carbs.update",
+        added: "bolus.create",
+      },
+    ] as const)(
+      "gives $added the id of the stored entry, which keeps its own",
+      async ({ entry, section, field, stored, added }) => {
+        const onClose = vi.fn();
+        render(EntryEditDialog, { open: true, entry, onClose });
+
+        await addSection(section);
+        await page.getByLabelText(field).fill("5");
+        await page.getByRole("button", { name: "Save changes" }).click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received(added)).toMatchObject({ correlationId: GROUP });
+        expect(received(stored)).not.toHaveProperty("request.correlationId");
+      }
+    );
+
+    it("gives a stored entry without an id the one the server gave the new section", async () => {
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
+      const onClose = vi.fn();
+      render(EntryEditDialog, {
+        open: true,
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } },
+        onClose,
+      });
+
+      await addSection("Carbs");
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("carbs.create")).not.toHaveProperty("correlationId");
+      expect(received("bolus.update")).toMatchObject({
+        id: id(1),
+        request: { correlationId: GROUP },
+      });
+    });
+
+    it("sends no id for a stored pair, so the server keeps the pair", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, {
+        open: true,
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
+        correlatedRecords: [
+          { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
+        ],
+        onClose,
+      });
+
+      await page.getByLabelText("Insulin (U)").fill("3");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
+      expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
+      expect(received("carbs.update")).not.toHaveProperty("request.correlationId");
+    });
+
+    it("saves each amount to its own record when the group holds two of a kind", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, {
+        open: true,
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
+        correlatedRecords: [
+          { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
+          { kind: "carbs", data: { id: id(3), mills: at, carbs: 12, correlationId: GROUP } },
+        ],
+        onClose,
+      });
+
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["carbs.update"]).toHaveBeenCalledOnce();
+      expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 30 } });
+    });
+  });
+
+  describe("when a section fails", () => {
+    it("updates the saved bolus on the second save and joins the carbs to it", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({
+        status: 400,
+        body: { message: "Carbs are too high" },
+      });
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Carbs are too high"));
+      const partlySaved = page.getByText("Nocturne saved some of these sections.");
+      await expect.element(partlySaved).toBeVisible();
+      expect(onClose).not.toHaveBeenCalled();
+
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
+      expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 2 } });
+      expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
+      expect(received("carbs.create", 1)).toMatchObject({ carbs: 30, correlationId: GROUP });
+    });
+
+    it("joins a bolus saved on the second save to the carbs the first one saved", async () => {
+      handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: OTHER_GROUP });
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["carbs.create"]).toHaveBeenCalledOnce();
+      expect(received("bolus.create", 1)).toMatchObject({ correlationId: OTHER_GROUP });
+    });
+  });
+
+  it("stays open while it saves, and then updates the stored carbs", async () => {
+    let answer = (_saved: { id: string }) => {};
+    handlers["bolus.update"].mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    const onClose = vi.fn();
+    render(EntryEditDialog, {
+      open: true,
+      entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
+      correlatedRecords: [
+        { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
+      ],
+      onClose,
+    });
+
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await vi.waitFor(() => expect(handlers["bolus.update"]).toHaveBeenCalledOnce());
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+
+    answer({ id: id(1) });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(handlers["carbs.update"]).toHaveBeenCalledOnce();
+    expect(handlers["carbs.create"]).not.toHaveBeenCalled();
+  });
+
+  describe("a new section with no amount", () => {
+    it("is not saved beside one that has an amount", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
+      expect(handlers["carbs.create"]).not.toHaveBeenCalled();
+    });
+
+    it("is saved when a 0 is typed", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByLabelText("Carbs (g)").fill("0");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("carbs.create")).toMatchObject({ carbs: 0 });
+    });
+
+    it("leaves nothing to save when no section has one", async () => {
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await expect.element(saveButton()).toBeDisabled();
+      await expect.element(page.getByText("Enter an amount to save.")).toBeVisible();
+    });
+
+    it("holds the save and says why when something else was typed in it", async () => {
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      const reason = page.getByText(
+        "Enter the insulin for this bolus. You cannot save it without an amount."
+      );
+
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await expect.element(saveButton()).toBeEnabled();
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await page.getByLabelText("Programmed (U)").fill("2.5");
+
+      await expect.element(reason).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await expect.element(reason).not.toBeInTheDocument();
+      await expect.element(saveButton()).toBeEnabled();
+    });
   });
 });
