@@ -19,6 +19,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentRowsAsync(rowIds, ct);
 
+    public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetSentDeletedRowsAsync(rowIds, ct);
+
     public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
 

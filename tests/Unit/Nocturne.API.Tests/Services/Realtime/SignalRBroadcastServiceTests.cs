@@ -380,9 +380,11 @@ public class SignalRBroadcastServiceTests
         );
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(AlarmClearReach.Every, "clear_alarm")]
+    [InlineData(AlarmClearReach.WebOverlay, "overlay_clear_alarm")]
     [Parity]
-    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers()
+    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers(AlarmClearReach reach, string eventName)
     {
         // Arrange
         var clearAlarm = new NotificationBase
@@ -394,19 +396,32 @@ public class SignalRBroadcastServiceTests
         };
 
         // Act
-        await _service.BroadcastClearAlarmAsync(clearAlarm);
+        await _service.BroadcastClearAlarmAsync(clearAlarm, reach);
 
         // Assert
         _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:alarm-subscribers"), Times.Once);
         _mockAlarmGroupProxy.Verify(
             x =>
                 x.SendCoreAsync(
-                    "clear_alarm",
+                    eventName,
                     It.Is<object[]>(args => args[0] == clearAlarm),
                     default
                 ),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task A_treatment_announcement_goes_only_to_the_subscribers_that_may_read_treatments()
+    {
+        var announcement = new NotificationBase { Title = "Announcement", IsAnnouncement = true };
+
+        await _service.BroadcastTreatmentAnnouncementAsync(announcement);
+
+        _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:treatment-announcements"), Times.Once);
+        _mockAlarmClients.Verify(x => x.Group(It.IsAny<string>()), Times.Once);
+        _mockAlarmGroupProxy.Verify(
+            x => x.SendCoreAsync("treatment_announcement", It.Is<object[]>(args => args[0] == announcement), default), Times.Once);
     }
 
     [Fact]

@@ -12,13 +12,13 @@
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
     getUnitLabel,
     relativeAge,
     time,
-    bgText,
     typedPercent,
   } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
@@ -96,7 +96,9 @@
       />
       <span class="sr-only">{directionInfo.label}</span>
     {/if}
-    <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {#if !glucose.outsideSensorRange}
+      <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {/if}
   </span>
 {/snippet}
 
@@ -178,7 +180,11 @@
         />
       {/if}
       <GlucoseValueIndicator
-        displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}
+        displayValue={
+          glucose.value === null
+            ? "\u2014"
+            : shownGlucose(glucose.value, glucose.outsideSensorRange, units)
+        }
         variant={tileVariant}
         {isLoading}
         {isStale}

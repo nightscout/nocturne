@@ -428,6 +428,11 @@ function alarmRoom(tenantSlug: string): string {
   return `alarm:${tenantSlug}`;
 }
 
+/** Room a `/alarm` socket that may read treatments also joins, for the announcements written as treatments. */
+function treatmentAnnouncementRoom(tenantSlug: string): string {
+  return `alarm:${tenantSlug}:treatments`;
+}
+
 /**
  * Map each v3-client collection name to the API v3 endpoint path it reads from.
  * The API's controller names don't always match the client collection names
@@ -978,6 +983,7 @@ class SocketIOServer {
     if (held === null) {
       readmission.credential = undefined;
       socket.leave(alarmRoom(tenantSlug));
+      socket.leave(treatmentAnnouncementRoom(tenantSlug));
       socket.data.mayAck = false;
     } else if (held !== undefined && held !== UNANSWERED) {
       this.holdAlarms(socket, tenantSlug, held, readmission.awaiting);
@@ -992,8 +998,7 @@ class SocketIOServer {
     awaiting?: ClientCredential[],
   ): void {
     socket.join(alarmRoom(tenantSlug));
-    socket.data.mayAck = admission.mayAck;
-    socket.data.ackSubscriber = ackSubscriberOf(admission);
+    this.applyAlarmGrant(socket, tenantSlug, admission);
     const { readmission } = socket.data;
     if (readmission?.kind === 'alarm') Object.assign(readmission, { credential, awaiting });
     else socket.data.readmission = { kind: 'alarm', credential, awaiting };
@@ -1395,6 +1400,11 @@ class SocketIOServer {
     this.broadcastToBothNamespaces('clear_alarm', clear, tenantSlug);
   }
 
+  /** Clears the web app's alarm overlay while an engine alarm sounds, which `/alarm` clients hold too. */
+  broadcastOverlayClearAlarm(clear: unknown, tenantSlug?: string): void {
+    this.emitTarget(tenantSlug)?.emit('clear_alarm', clear);
+  }
+
   broadcastNotification(notification: unknown, tenantSlug?: string): void {
     this.broadcastToBothNamespaces('notification', notification, tenantSlug);
   }
@@ -1420,6 +1430,17 @@ class SocketIOServer {
 
     logger.debug(`Broadcasting ${event} to /alarm for tenant ${tenantSlug}`);
     this.alarmNsp.to(alarmRoom(tenantSlug)).emit(event, payload);
+  }
+
+  /** Emit an announcement someone wrote as a treatment to the tenant's `/alarm` subscribers that may
+   *  read treatments. */
+  broadcastTreatmentAnnouncement(announcement: unknown, tenantSlug?: string): void {
+    if (!this.alarmNsp) return;
+    if (!tenantSlug) {
+      logger.warn('Refusing to broadcast without a tenant slug');
+      return;
+    }
+    this.alarmNsp.to(treatmentAnnouncementRoom(tenantSlug)).emit('announcement', announcement);
   }
 
   private broadcastToBothNamespaces(event: string, payload: unknown, tenantSlug?: string): void {
@@ -1902,6 +1923,15 @@ class SocketIOServer {
     logger.info(`/alarm client ${socket.id} subscribed for tenant ${tenantSlug}`);
     succeed();
     return heardAlarms ? undefined : tenantSlug;
+  }
+
+  /** Gives an `/alarm` socket what its latest admission grants beyond the alarms themselves. */
+  private applyAlarmGrant(socket: BridgeSocket, tenantSlug: string, grant: RealtimeGrant): void {
+    socket.data.mayAck = grant.mayAck;
+    socket.data.ackSubscriber = ackSubscriberOf(grant);
+    const room = treatmentAnnouncementRoom(tenantSlug);
+    if (storageCategories(grant).includes('treatments')) socket.join(room);
+    else socket.leave(room);
   }
 
   /** The API raises an alarm once, so a socket that subscribes after it was

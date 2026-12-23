@@ -342,7 +342,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     refuseOld(refused);
     await recheck;
 
-    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.leave.mock.calls.filter(([room]) => room !== 'alarm:rhys:treatments')).toEqual([]);
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
@@ -449,7 +449,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockImplementation(byToken({ old: refused, new: ok }));
     await server.readmit(socket as never);
 
-    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.leave).not.toHaveBeenCalledWith('alarm:rhys');
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
@@ -512,7 +512,7 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     server.currentAlarm = vi.fn().mockResolvedValue({ event: 'alarm', alarm: { level: 1 } });
     fetchMock.mockImplementation(byToken({ old: refused, new: failing }));
     await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
-    expect(socket.leave).toHaveBeenLastCalledWith('alarm:rhys');
+    expect(socket.leave.mock.calls.slice(-2)).toEqual([['alarm:rhys'], ['alarm:rhys:treatments']]);
     expect(socket.data.mayAck).toBe(false);
     expect(socket.disconnect).not.toHaveBeenCalled();
 
@@ -556,6 +556,22 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockResolvedValue(answer);
     await server.readmit(socket as never);
     expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('takes an /alarm socket off the announcements once its credential reads no treatments', async () => {
+    const holding = (categories: string[]) => admission({ tenantRelay: true, historyClamped: false, categories });
+    const fetchMock = vi.fn().mockResolvedValue(holding(['treatments']));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'aaps' });
+    expect(socket.join).toHaveBeenLastCalledWith('alarm:rhys:treatments');
+
+    fetchMock.mockResolvedValue(holding([]));
+    await server.readmit(socket as never);
+
+    expect(socket.leave).toHaveBeenLastCalledWith('alarm:rhys:treatments');
+    expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
   it('follows the right to silence alarms across re-checks of an /alarm socket', async () => {

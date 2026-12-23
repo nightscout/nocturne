@@ -17,6 +17,7 @@ internal static class AlertPayloads
         IReadOnlyList<AlertMetPoint>? metBy = null) => new()
     {
         AlertType = rule.ConditionType,
+        ScopeClass = rule.ScopeClass,
         MetBy = metBy is { Count: > 0 } ? metBy : null,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,

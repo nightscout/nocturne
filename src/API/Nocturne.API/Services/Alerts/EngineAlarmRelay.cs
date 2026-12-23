@@ -34,6 +34,9 @@ public static class EngineAlarmEvents
 /// <summary>An engine alarm as AlarmHub sends it: one of the <see cref="EngineAlarmEvents"/> and its Nightscout notify.</summary>
 public sealed record EngineAlarm(string EventName, NotificationBase Notify);
 
+/// <summary>A sounding excursion and the Nightscout level its alarm has: 2 for a critical rule, 1 for a warning.</summary>
+public sealed record SoundingAlarm(Guid ExcursionId, int Level);
+
 /// <summary>
 /// The alert engine on the Nightscout <c>/alarm</c> namespace: raises a dispatched excursion as an
 /// alarm, sends the all-clear, and names the alarm a new subscriber should hear.
@@ -54,6 +57,9 @@ public interface IEngineAlarmRelay
     /// is a real excursion of a warning or critical rule and nothing is still alarming.
     /// </summary>
     Task ClearIfQuietAsync(IReadOnlyCollection<Guid> changedExcursionIds, CancellationToken ct);
+
+    /// <summary>Every excursion still alarming, the most severe first.</summary>
+    Task<IReadOnlyList<SoundingAlarm>> SoundingAsync(CancellationToken ct);
 
     /// <summary>The alarm of the most severe, most recent excursion still alarming, or null.</summary>
     Task<EngineAlarm?> HighestAlarmingAsync(CancellationToken ct);
@@ -130,6 +136,18 @@ internal sealed class EngineAlarmRelay(
         }
     }
 
+    public async Task<IReadOnlyList<SoundingAlarm>> SoundingAsync(CancellationToken ct)
+    {
+        await using var db = await contextFactory.CreateAsync(ct);
+        var sounding = await Alarming(db, timeProvider.GetUtcNow().UtcDateTime)
+            .Select(i => new { i.AlertExcursionId, i.AlertExcursion!.AlertRule!.Severity })
+            .Distinct()
+            .ToListAsync(ct);
+        return [.. sounding
+            .Select(s => new SoundingAlarm(s.AlertExcursionId, LevelOf(s.Severity)))
+            .OrderByDescending(s => s.Level)];
+    }
+
     public async Task<EngineAlarm?> HighestAlarmingAsync(CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
@@ -145,6 +163,7 @@ internal sealed class EngineAlarmRelay(
                     i.AlertExcursionId,
                     i.AlertExcursion!.AlertRule!.Name,
                     i.AlertExcursion.AlertRule.ConditionType,
+                    i.AlertExcursion.AlertRule.ScopeClass,
                     i.AlertExcursion.AlertRule.Severity))
                 .FirstOrDefaultAsync(ct);
         }
@@ -156,6 +175,7 @@ internal sealed class EngineAlarmRelay(
         var payload = new AlertPayload
         {
             AlertType = AlertRuleMapper.Readable(top.ConditionType),
+            ScopeClass = AlertRuleMapper.Readable(top.ScopeClass),
             RuleName = top.RuleName,
             GlucoseValue = fresh?.Mgdl.ToDecimal(),
             Trend = null,
@@ -227,7 +247,7 @@ internal sealed class EngineAlarmRelay(
     private static bool IsCritical(AlertRuleSeverity stored) =>
         AlertRuleMapper.Readable(stored) == AlertRuleSeverity.Critical;
 
-    private static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
+    internal static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
 
     private static string DisplayTypeOf(
         RuleScopeClass scope, AlertConditionType condition, AlertRuleSeverity severity)
@@ -242,7 +262,8 @@ internal sealed class EngineAlarmRelay(
     }
 
     private sealed record AlarmingExcursion(
-        Guid InstanceId, Guid ExcursionId, string RuleName, AlertConditionType ConditionType, AlertRuleSeverity Severity);
+        Guid InstanceId, Guid ExcursionId, string RuleName, AlertConditionType ConditionType, RuleScopeClass ScopeClass,
+        AlertRuleSeverity Severity);
 
     private static readonly AlertRuleSeverity[] AlarmSeverities = [AlertRuleSeverity.Critical, AlertRuleSeverity.Warning];
 
@@ -363,7 +384,13 @@ internal sealed class EngineAlarmRelay(
                 Message = message,
                 Group = payload.ExcursionId.ToString(),
                 Plugin = condition,
-                EventName = condition,
+                // NIGHTSCOUT-COMPAT: Nightscout names a glucose alarm by its direction.
+                EventName = payload.ScopeClass switch
+                {
+                    RuleScopeClass.Low => "low",
+                    RuleScopeClass.High => "high",
+                    _ => condition,
+                },
                 Timestamp = now.ToUnixTimeMilliseconds(),
             });
     }

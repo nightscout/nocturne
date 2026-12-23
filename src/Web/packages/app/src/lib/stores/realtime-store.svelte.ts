@@ -77,7 +77,13 @@ import {
 } from "#lib/api/browser-clients.js";
 import { isEntryDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type GlucoseStatus, type V4SummaryResponse } from "@nocturne/api-client";
+import {
+  SyncPhase,
+  type GlucoseStatus,
+  type SensorRangeSide,
+  type V4SummaryResponse,
+} from "@nocturne/api-client";
+import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -1022,10 +1028,8 @@ export class RealtimeStore {
 
   /** Handle alarm clearing */
   private handleClearAlarm(): void {
-    // Clear alarm overlay, sound, and snooze state
-    alarmState.clear();
-
-    toast.success("Glucose alarm cleared");
+    // An all-clear also arrives when the alarm that still sounds is one the overlay never holds.
+    if (alarmState.clear()) toast.success("Glucose alarm cleared");
   }
 
   private trackersStarted = 0;
@@ -1696,6 +1700,8 @@ export function tenantChartThresholds(): { readonly current: ChartThresholds | n
 export interface ClockGlucoseSource {
   /** Null when there is no reading; a face must not present a stand-in as one. */
   readonly currentBG: number | null;
+  /** The side of the sensor's range glucose was past, so `currentBG` is a stand-in. */
+  readonly outsideSensorRange?: SensorRangeSide;
   /** Null when nothing measures a change, so no rise or fall can be claimed. */
   readonly bgDelta: number | null;
   /** Empty when the reading carried no direction. */
@@ -1725,6 +1731,9 @@ export function clockGlucoseSourceOf(
   return {
     get currentBG() {
       return mgdlOf(store.currentEntry);
+    },
+    get outsideSensorRange() {
+      return rangeSideOf(store.currentEntry?.outsideSensorRange);
     },
     get bgDelta() {
       return reads?.changeOf(store.currentEntry) ?? null;

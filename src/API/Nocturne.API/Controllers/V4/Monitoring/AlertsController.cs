@@ -2,6 +2,7 @@ using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -144,6 +145,8 @@ public class AlertsController : ControllerBase
             StartedAt = e.StartedAt,
             AcknowledgedAt = e.AcknowledgedAt,
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
+            AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
+            AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
             MutedByCaller = mutedByCaller.Contains(e.Id),
             AcknowledgesForEveryone = acknowledgesForEveryone,
             Receipts = AlertReceiptResponse.From(receipts[e.Id]),
@@ -228,6 +231,8 @@ public class AlertsController : ControllerBase
                 EndedAt = e.EndedAt!.Value,
                 e.AcknowledgedAt,
                 e.AcknowledgedBy,
+                e.AcknowledgedApp,
+                e.AcknowledgementGivenAt,
                 IsTest = e.Instances.Any(i => i.IsTest) && !e.Instances.Any(i => !i.IsTest),
                 ResolutionReason = e.Instances
                     .Where(i => i.ResolutionReason != null)
@@ -259,6 +264,8 @@ public class AlertsController : ControllerBase
                 EndedAt = e.EndedAt,
                 AcknowledgedAt = e.AcknowledgedAt,
                 AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
+                AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
+                AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
                 IsTest = e.IsTest,
                 ResolutionReason = e.ResolutionReason,
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
@@ -373,7 +380,8 @@ public class AlertsController : ControllerBase
         await _acknowledgementService.AcknowledgeAllAsync(
             tenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
-            ct);
+            ct,
+            request.Origin());
 
         // As for one excursion: acknowledging every alarm is also seeing each of them.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
@@ -431,7 +439,8 @@ public class AlertsController : ControllerBase
             User.ResolveAcknowledger(request.AcknowledgedBy),
             HttpContext.GetAlertAcknowledgementAuthority(),
             broadcast: true,
-            ct);
+            ct,
+            request.Origin());
 
         // Acknowledging is also seeing it, so the receipts list everyone who did either.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
@@ -584,6 +593,18 @@ public class ActiveExcursionResponse
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedBy { get; set; }
 
+    /// <summary>The app that sent the acknowledgement. Null when it did not name itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement. <see cref="AcknowledgedAt"/> is when the server received
+    /// it, which is later when it was given offline. Null when the client did not say, or said a time in
+    /// the future or before the alert opened.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; set; }
+
     /// <summary>
     /// True when the caller muted this excursion for themselves. It is still unacknowledged for
     /// everyone else.
@@ -691,6 +712,14 @@ public class HistoryExcursionResponse
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedBy { get; set; }
 
+    /// <inheritdoc cref="ActiveExcursionResponse.AcknowledgedApp"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <inheritdoc cref="ActiveExcursionResponse.AcknowledgementGivenAt"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; set; }
+
     /// <summary>True when every instance of this excursion was a test fire.</summary>
     public bool IsTest { get; set; }
 
@@ -769,7 +798,25 @@ public class AlertTimelineEntryResponse
 
 public class AcknowledgeRequest
 {
+    /// <summary>
+    /// Who acknowledged. Used only when the credential names no person: the server otherwise records the
+    /// signed-in member.
+    /// </summary>
     public string? AcknowledgedBy { get; set; }
+
+    /// <summary>
+    /// The name of the app that sends the acknowledgement. It is kept beside the person, so that another
+    /// app can tell an answer it must follow from one it must not.
+    /// </summary>
+    public string? App { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. A
+    /// time in the future, or before the alert opened, is not kept. The acknowledgement still applies.
+    /// </summary>
+    public DateTimeOffset? GivenAt { get; set; }
+
+    internal AcknowledgementOrigin Origin() => new(App, GivenAt?.UtcDateTime);
 }
 
 public class AcknowledgeExcursionResponse
