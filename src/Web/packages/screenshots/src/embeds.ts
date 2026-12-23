@@ -70,7 +70,8 @@ function findProblems(page: string, where: string, targets: EmbedTargets): strin
   let previous: string;
   do {
     previous = source;
-    source = source.replace(FENCED_CODE, "").replace(HTML_COMMENT, "").replace(INLINE_CODE, "");
+    // A space, so that the text on the two sides of a removed part cannot join into a new tag.
+    source = source.replace(FENCED_CODE, " ").replace(HTML_COMMENT, " ").replace(INLINE_CODE, " ");
   } while (source !== previous);
 
   for (let at = source.indexOf(OPENING_TAG); at !== -1; at = source.indexOf(OPENING_TAG, at + 1)) {

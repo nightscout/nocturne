@@ -31,11 +31,12 @@ function stripTags(html) {
   return html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, "");
 }
 
+/** A removed part leaves a space, so that the text on its two sides cannot join into a new tag. */
 function visibleText(html) {
   const withoutScripts = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<!--[\s\S]*?-->/g, "");
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
   return stripTags(withoutScripts).replace(/\s+/g, " ").trim();
 }
 
