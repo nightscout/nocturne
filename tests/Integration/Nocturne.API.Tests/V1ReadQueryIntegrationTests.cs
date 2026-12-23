@@ -170,6 +170,17 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     }
 
     [Fact]
+    public async Task FindById_ServesARecordNamedByTwoOfItsIdsOnce()
+    {
+        const string id = "0123456789abcdef01234567";
+        await PostAsync("treatments", "{\"eventType\":\"Note\",\"notes\":\"n\"}", id, 0);
+        var served = (await GetAsync($"/api/v1/treatments?find[_id]={id}"))[0].GetProperty("_id").GetString();
+        served.Should().NotBe(id);
+
+        (await GetAsync($"/api/v1/treatments?find[_id][$in][]={id}&find[_id][$in][]={served}")).GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
     public async Task FindById_StillAppliesTheOtherConditions()
     {
         const string id = "0123456789abcdef01234567";

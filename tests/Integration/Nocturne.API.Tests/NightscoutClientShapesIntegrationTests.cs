@@ -162,6 +162,7 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
         (await GetAsync("/api/v1/devicestatus?find[device]=xdripjs://other")).GetArrayLength().Should().Be(0);
         (await GetAsync("/api/v1/count/devicestatus/where?find[device]=xdripjs://rig"))[0]
             .GetProperty("count").GetInt32().Should().Be(1);
+        (await GetAsync("/api/v1/count/devicestatus/where?find[device]=xdripjs://other")).GetArrayLength().Should().Be(0);
     }
 
     [Fact]
