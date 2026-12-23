@@ -706,18 +706,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] V4LegacyIdRecordEntities = Implementing<IV4Entity>();
 
     /// <summary>
-    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: every
-    /// <see cref="V4RecordTables.All"/> table with an <see cref="IObservationTimestamped.Timestamp"/>
-    /// but <see cref="TempBasalEntity"/> and <see cref="ProfileActivationEntity"/>, whose span-start
-    /// indexes are named for the start. <see cref="StateSpanEntity"/> and <see cref="BodyWeightEntity"/>
-    /// carry no such timestamp and stay out by it.
-    /// </summary>
-    internal static readonly Type[] TimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
-        .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
-        .Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)])];
-
-    /// <summary>
     /// The record tables that get the <c>(tenant_id, data_source, timestamp)</c> index: every source-owned
     /// table with an <see cref="IObservationTimestamped.Timestamp"/>. A connector watermarks some of them
     /// on their newest timestamp and none of the others, which share the index for a source's count.
@@ -759,6 +747,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
         [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
     };
+
+    /// <summary>
+    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: the
+    /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
+    /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
+    /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
+    /// every other tenant's newer rows first.
+    /// </summary>
+    internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
 
     /// <summary>
     /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,

@@ -33,8 +33,8 @@ internal static class ModelConventions
         // watermarks it. The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync and
         // ObservedHealthSeriesRepository.GetLatestTimestampAsync -- asks for the newest timestamp of
         // one tenant and one data source at or before a bound, which the descending timestamp column
-        // answers by starting its backward scan at the bound. With neither column leading, the planner walks
-        // ix_<table>_timestamp backwards across every other tenant's rows, so a tenant whose newest
+        // answers by starting its backward scan at the bound. Off an index with neither
+        // column leading, the planner walks backwards across every other tenant's rows, so a tenant whose newest
         // row for that source is old reads most of the table to return one value. The deleted_at
         // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
         // heap fetch at a time, which is why it is not a size saving.

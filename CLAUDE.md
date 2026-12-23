@@ -524,8 +524,9 @@ and by history window:
               OR "<recency_column>" >= now() - interval '24 hours' ) )
 
 `once(test)` stands for `(SELECT CASE WHEN test THEN true END) IS NOT NULL`, which PostgreSQL evaluates
-once per query. A bare `current_setting` in a policy runs again for every row, which made a year's read
-three times slower (`ShareRlsPolicy.OncePerQuery`).
+once per query (`ShareRlsPolicy.OncePerQuery`). A bare `current_setting` in a policy runs again for every
+row, which made a year's read of sensor glucose four to six times slower. `tenant_isolation` is still
+written bare: it costs a row nothing where the scan uses a tenant-led index, and a call per row elsewhere.
 
 (The recency conjunct appears only on tables with a recency column in
 `ShareDataCategories.RecencyColumns`; catalog tables with no per-row time, e.g.
