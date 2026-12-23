@@ -231,6 +231,17 @@ public class StateSpanService : IStateSpanService
         => _repository.EraseWithdrawnAsync(recordId, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+        => _repository.GetDeletedPumpSuspensionsAsync(keys, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default)
+        => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
