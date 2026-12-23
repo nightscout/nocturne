@@ -1886,8 +1886,9 @@ share category, so every one reads as not set there.
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice
 (§1.4) for that version of the row: once the notice has stood for `HOLD_BOUND`, the sweep
-force-closes the excursion (§6.2) with close reason `hold-bound`. A row fixed before then keeps its
-excursion; a row that changes to another unreadable value starts a new notice and a new count.
+force-closes the excursion (§6.2) with close reason `hold-bound`, only while the row, read under the
+rule's transition lock, still cannot be read. A row fixed before then keeps its excursion;
+a row that changes to another unreadable value starts a new notice and a new count.
 
 ### 6.5 After an excursion opens: acknowledgement and snooze
 
