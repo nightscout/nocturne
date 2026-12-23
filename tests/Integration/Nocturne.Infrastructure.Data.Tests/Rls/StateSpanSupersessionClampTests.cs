@@ -874,8 +874,8 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// The writer now reads the span and writes it. It is answered no source it did not send, and what is announced,
-    /// which no clamped credential receives, names it.
+    /// The writer now reads the span and writes it. It is answered no source, and what is announced, which no clamped
+    /// credential receives, names it. A fold hands back the source it read past the clamp.
     /// </summary>
     [Theory]
     [InlineData(Writer.Edit)]
@@ -888,7 +888,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var row = await ReadAsync(hidden);
         var sent = Sent("tt-hidden", row.StartTimestamp, DateTime.UtcNow.AddHours(-1));
         sent.Id = "tt-hidden";
-        sent.Source = null;
+        sent.Source = writer == Writer.Fold ? "hidden-source" : null;
         var announced = new List<StateSpan>();
 
         StateSpan? answered;
