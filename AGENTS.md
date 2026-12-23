@@ -191,12 +191,12 @@ projects holding guards, and skips the build when nothing under `src` or `tests`
 last one. A guard fails on CI about twelve minutes into a run; here the run takes about a minute
 and a half with nothing to build. CI's `guards` job runs the same .NET guards straight after `build`.
 
-CI runs nothing on a draft pull request. The full suites and e2e start when it is made ready
-(`gh pr ready`), and again on every push after that, so keep it a draft while you still change it.
-On a shared machine leave the full suites to CI: make the pull request ready when the hostile review
-starts, so that both run at the same time. Never run an unfiltered `dotnet test` on a whole solution
-there. A cloud session has a machine of its own, and runs `full-dotnet` and `full-web` there while
-the pull request is a draft. `scripts/test-gate.sh --help` lists every mode.
+CI runs no tests, films or CodeQL scan on a draft pull request. The full suites and e2e start when
+it is made ready (`gh pr ready`), and again on every push after that, so keep it a draft while you
+still change it. On a shared machine leave the full suites to CI: make the pull request ready when
+the hostile review starts, so that both run at the same time. Never run an unfiltered `dotnet test`
+on a whole solution there. A cloud session has a machine of its own, and runs `full-dotnet` and
+`full-web` there while the pull request is a draft. `scripts/test-gate.sh --help` lists every mode.
 
 ### End-to-end tests
 

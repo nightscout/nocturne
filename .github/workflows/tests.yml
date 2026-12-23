@@ -22,16 +22,16 @@ env:
   # request's report leaves the app out rather than show it without the browser suite.
   APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
 
-# A draft gets no tests: every job is skipped until the pull request is ready, and one that goes back
-# to draft and is made ready again gets a new run. video.yml and codeql.yml do the same. Each needs
-# the same three parts: the types above, the group below and the condition on `changes`.
+# A draft gets no tests: a push to one skips every job, and `ready_for_review` starts a run.
+# video.yml and codeql.yml do the same. Each needs the same three parts: the types above, the group
+# below and the condition on `changes`.
 #
 # A pull request's new push cancels its previous run, and so does its return to draft. A push to a
 # draft has a group of its own: after `git push && gh pr ready` its run can start last, and it would
-# cancel the run of the ready pull request and put nothing in its place. Pushes to main share a group: a run that has
-# started always finishes, and a newer push replaces the one that waits, so in a burst of merges
-# some main commits get no run and no coverage baseline (see "Main's baseline"). A manual run has a
-# group of its own, so no push replaces it.
+# cancel the run of the ready pull request and put nothing in its place. Pushes to main share a
+# group: a run that has started always finishes, and a newer push replaces the one that waits, so in
+# a burst of merges some main commits get no run and no coverage baseline (see "Main's baseline"). A
+# manual run has a group of its own, so no push replaces it.
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -1587,12 +1587,14 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
 
-  # The one check of this workflow to require on the branch: green when every job it needs passed or
-  # was skipped for want of relevant changes. The film builds are in video.yml.
-  # The one check of this workflow to require. GitHub counts a skipped required job as passed, unless
-  # it is skipped before its matrix expands: then the check has the unexpanded name, and the required
-  # one stays pending. That is what the matrix of one is for, on a draft. A return to draft runs it to
-  # fail, or a green check of the same commit would stay and count again before the next run has ended.
+  # The one check of this workflow to require: green when every job it needs passed or was skipped for
+  # want of relevant changes. The film builds are in video.yml.
+  #
+  # GitHub counts a skipped required job as passed,
+  # unless it is skipped before its matrix expands: then the check has the unexpanded name, and the
+  # required one stays pending. That is what the matrix of one is for, on a draft. A return to draft
+  # runs it to fail, or a green check of the same commit would stay and count again before the next
+  # run has ended.
   tests-passed:
     name: ${{ matrix.check }}
     strategy:
@@ -1632,7 +1634,7 @@ jobs:
       - name: Not a draft
         if: github.event.pull_request.draft
         run: |
-          echo "::error::This pull request went back to draft. The tests run again when it is ready."
+          echo "::error::This pull request went back to draft. Do not run this job again, which would cancel a newer run: make the pull request ready, and all tests run."
           exit 1
       - name: Every needed job passed or was skipped
         env:
