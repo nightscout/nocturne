@@ -60,7 +60,7 @@ public class DexcomConnectorService
         ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, DexcomConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     /// <summary>
     ///     Performs sync, publishing SensorGlucose records directly to the V4 data store.
@@ -82,7 +82,7 @@ public class DexcomConnectorService
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, ConcreteWindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, ConcreteGaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             if (sensorGlucose == null)
             {

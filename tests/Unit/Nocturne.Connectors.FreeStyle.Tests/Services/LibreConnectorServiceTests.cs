@@ -392,6 +392,43 @@ public class LibreConnectorServiceTests
     }
 
     /// <summary>
+    /// A sync a person starts later than the newest stored reading also publishes the readings of the graph
+    /// between the two, which no scheduled sync would publish once the newer ones are stored.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASyncFromALaterTime_PublishesFromTheNewestStoredReading(bool withEnd)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections,
+            graphJson: "{\"data\":{\"connection\":{\"glucoseMeasurement\":"
+                       + "{\"factoryTimestamp\":\"3/1/2026 11:55:00 AM\",\"valueInMgPerDl\":110,\"trendArrow\":3},"
+                       + "\"sensor\":null},"
+                       + "\"graphData\":[{\"factoryTimestamp\":\"3/1/2026 05:40:00 AM\",\"valueInMgPerDl\":95,\"trendArrow\":3},"
+                       + "{\"factoryTimestamp\":\"3/1/2026 08:00:00 AM\",\"valueInMgPerDl\":100,\"trendArrow\":3}]}}",
+            clock: clock);
+        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DateTime(2026, 3, 1, 6, 0, 0, DateTimeKind.Utc));
+        List<SensorGlucose> published = [];
+        fixture.Glucose
+            .Setup(g => g.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
+                (records, _, _, _) => published.AddRange(records))
+            .ReturnsAsync(true);
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = now.AddHours(-1), To = withEnd ? now : null, DataTypes = [SyncDataType.Glucose] },
+            fixture.Config, CancellationToken.None);
+
+        published.Select(sg => sg.Mgdl).Should().BeEquivalentTo([100d, 110d]);
+    }
+
+    /// <summary>
     /// LibreLinkUp always answers with its whole graph, so a second scheduled run publishes only the
     /// readings after the first run's newest one, less the catch-up overlap.
     /// </summary>

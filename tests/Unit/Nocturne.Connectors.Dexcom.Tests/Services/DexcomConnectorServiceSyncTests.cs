@@ -94,7 +94,7 @@ public class DexcomConnectorServiceSyncTests
         {
             DataTypes = [SyncDataType.Glucose],
             From = Instant.UtcDateTime.AddMinutes(-32),
-        });
+        }, StoredUpTo(Instant.UtcDateTime.AddMinutes(-10)));
 
         query.Should().Contain("minutes=35").And.Contain("maxCount=7");
     }
@@ -106,34 +106,53 @@ public class DexcomConnectorServiceSyncTests
     [Fact]
     public async Task SyncDataAsync_AnOpenRequest_AsksShareFromTheResumePoint()
     {
-        var glucose = new Mock<IGlucosePublisher>();
-        var publisher = new Mock<IConnectorPublisher>();
-        publisher.Setup(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Instant.UtcDateTime.AddMinutes(-30));
-
-        var query = await QueryAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] }, publisher.Object);
+        var query = await QueryAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, StoredUpTo(Instant.UtcDateTime.AddMinutes(-30)));
 
         query.Should().Contain("minutes=35").And.Contain("maxCount=7");
+    }
+
+    /// <summary>
+    /// A sync a person starts later than the newest stored reading also asks for what lies between, which no
+    /// scheduled sync would ask for once the newer readings are stored. An earlier start is taken as given.
+    /// </summary>
+    [Theory]
+    [InlineData(-32, true, 185)]
+    [InlineData(-32, false, 185)]
+    [InlineData(-240, true, 240)]
+    public async Task SyncDataAsync_ASyncFromAGivenTime_LeavesNoGapAboveTheNewestStoredReading(
+        int fromMinutes, bool withEnd, int asked)
+    {
+        var query = HttpUtility.ParseQueryString(await QueryAsync(new SyncRequest
+        {
+            DataTypes = [SyncDataType.Glucose],
+            From = Instant.UtcDateTime.AddMinutes(fromMinutes),
+            To = withEnd ? Instant.UtcDateTime : null,
+        }, StoredUpTo(Instant.UtcDateTime.AddMinutes(-180))));
+
+        int.Parse(query["minutes"]!).Should().Be(asked);
     }
 
     /// <summary>Share serves the last day of readings, so a first scheduled sync never asks for more.</summary>
     [Fact]
     public async Task SyncDataAsync_AnOpenRequestWithNothingStored_AsksShareForNoMoreThanOneDay()
     {
-        var glucose = new Mock<IGlucosePublisher>();
-        var publisher = new Mock<IConnectorPublisher>();
-        publisher.Setup(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime?)null);
-
         var query = HttpUtility.ParseQueryString(
-            await QueryAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] }, publisher.Object));
+            await QueryAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] }, StoredUpTo(null)));
 
         int.Parse(query["minutes"]!).Should().Be(24 * 60);
         int.Parse(query["maxCount"]!).Should().Be(24 * 60 / 5);
+    }
+
+    private static IConnectorPublisher StoredUpTo(DateTime? newest)
+    {
+        var glucose = new Mock<IGlucosePublisher>();
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newest);
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Glucose).Returns(glucose.Object);
+        return publisher.Object;
     }
 
     private static async Task<string> QueryAsync(SyncRequest syncRequest, IConnectorPublisher? publisher = null)

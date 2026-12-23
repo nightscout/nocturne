@@ -5,13 +5,14 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
 public static class TidepoolConstants
 {
     /// <summary>
-    ///     How far back a scheduled run reads the treatments once per <see cref="LookBackInterval"/>. A pump
-    ///     uploaded later than this, behind a newer dose from another device, needs a sync of that range.
+    ///     How far back a scheduled run reads the treatments and the finger-stick readings once per
+    ///     <see cref="LookBackInterval"/>. A pump uploaded later than this, behind a newer record from another
+    ///     device, needs a sync of that range.
     /// </summary>
     public static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
 
     /// <summary>
-    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a dose behind a
+    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a record behind a
     ///     newer one can wait after its upload.
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);

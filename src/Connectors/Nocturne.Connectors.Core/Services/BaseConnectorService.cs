@@ -565,8 +565,30 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     run has no start.
     /// </exception>
     protected static DateTime ConcreteWindowStart(SyncRequest request, ResumeFamily family) =>
-        WindowStart(request, family)
-        ?? throw new InvalidOperationException("The run has no start, though this source cannot read from an open one.");
+        Concrete(WindowStart(request, family));
+
+    /// <summary><see cref="GaplessWindowStart"/>, as <see cref="ConcreteWindowStart"/> is of <see cref="WindowStart"/>.</summary>
+    protected static DateTime ConcreteGaplessWindowStart(SyncRequest request, ResumeFamily family) =>
+        Concrete(GaplessWindowStart(request, family));
+
+    private static DateTime Concrete(DateTime? start) =>
+        start ?? throw new InvalidOperationException("The run has no start, though this source cannot read from an open one.");
+
+    /// <summary>
+    ///     <see cref="WindowStart"/> for a family whose scheduled runs know nothing but its newest stored
+    ///     record: a run that a caller started later than the family's resume point starts at that point
+    ///     instead. What the run stores moves the point, and no scheduled run would then ask for the records
+    ///     in between.
+    /// </summary>
+    /// <remarks>
+    ///     A null start stays open. The connector declares the family in <see cref="ResumesFrom"/> for every
+    ///     run. A crawl over a long history takes <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/>, which
+    ///     answers a range as asked.
+    /// </remarks>
+    protected static DateTime? GaplessWindowStart(SyncRequest request, ResumeKey key) =>
+        !request.Resume.Scheduled && request.From is { } from
+            ? ResumeFrom(from, request.Resume.Point(key))
+            : WindowStart(request, key);
 
     /// <summary>
     ///     The lower bound a whole request, or one family of it, crawls from. A range is answered as
