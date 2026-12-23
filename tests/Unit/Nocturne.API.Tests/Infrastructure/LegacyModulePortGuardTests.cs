@@ -95,6 +95,9 @@ public class LegacyModulePortGuardTests
 
     private const string BuildsDecomposer = "builds the decomposer over fake repositories to test its writes";
 
+    private const string ComparesPageReads =
+        "compares the page the API reads on one connection with the same read on a connection per query, for each reader";
+
     private const string CallsStaticMapper = "calls a pure static mapper of the decomposer";
 
     private static readonly Exemption[] Exemptions =
@@ -111,6 +114,10 @@ public class LegacyModulePortGuardTests
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRange", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRepositories", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Treatments/ServedNotesPlanTests.cs", "LegacyTreatmentTables", "runs the reads of the Notes served with another record, to read their plans"),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentPageOnOneConnectionIntegrationTests.cs", "IV4ToLegacyProjectionService", ComparesPageReads),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentPageOnOneConnectionIntegrationTests.cs", "V4ToLegacyProjectionService", ComparesPageReads),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentPageOnOneConnectionIntegrationTests.cs", "OneConnectionProjectionService", ComparesPageReads),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentPageOnOneConnectionIntegrationTests.cs", "LegacyTreatmentRange", ComparesPageReads),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Realtime/StorageDeleteBroadcastContractTests.cs", "SignalRTreatmentEventSink", "builds the treatment event sink to test what a delete broadcasts"),
         InTest("tests/Integration/Nocturne.API.Tests/DuplicateGroupServingIntegrationTests.cs", "TreatmentService", "builds the service over a recording event sink, to test what a copy of a stored treatment announces"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidTreatmentIntegrationTests.cs", "TreatmentService", "builds the service over a recording event sink, to test what an upload that deletes a treatment announces"),
