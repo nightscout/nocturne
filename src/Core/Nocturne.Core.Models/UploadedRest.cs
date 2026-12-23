@@ -64,7 +64,8 @@ public static class UploadedRest
             : (replaced.AdditionalProperties ?? []).Where(field =>
                 IsKeepable(field.Key)
                 && (!RestatesDose(field.Key) || StandingOf(edit).Dose == StandingOf(replaced).Dose)
-                && !Contradicts(edit, field.Key, field.Value));
+                && !Contradicts(edit, field.Key, field.Value))
+                .Concat(edit.BolusCalc is null && replaced.BolusCalc is { } calculated ? [new(UploadedBolusCalc.Field, calculated)] : []);
 
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
     private static bool Contradicts(Treatment treatment, string name, object? value) =>
@@ -148,7 +149,7 @@ public static class UploadedRest
 
     /// <summary>
     /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
-    /// what <see cref="Keep"/> may keep, and <c>programmed</c> and <c>unabsorbed</c>.
+    /// what <see cref="Keep"/> may keep, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
     /// </summary>
     internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
     [
@@ -156,6 +157,7 @@ public static class UploadedRest
         new(InsulinType, treatment.InsulinType),
         new(IsBasalInsulin, treatment.IsBasalInsulin),
         new(BolusCalculatorResult, treatment.BolusCalculatorResult),
+        new(UploadedBolusCalc.Field, treatment.BolusCalc),
         new("programmed", treatment.Programmed),
         new("unabsorbed", treatment.Unabsorbed),
     ];

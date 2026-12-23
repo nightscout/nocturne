@@ -25,6 +25,7 @@ public class V4TreatmentWritesTests
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
     private readonly List<Treatment> _updates = [];
+    private readonly List<BolusCalculation> _calculations = [];
     private readonly HashSet<Guid> _connectors = [];
     private readonly HashSet<Guid> _unsent = [];
 
@@ -35,6 +36,8 @@ public class V4TreatmentWritesTests
         _boluses.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([_bolus]);
         _boluses.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([_bolus]);
         _carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([carbs]);
+        var calculations = new Mock<IBolusCalculationRepository>();
+        calculations.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(_calculations);
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) => new TreatmentReadBack(
                 [
@@ -59,7 +62,7 @@ public class V4TreatmentWritesTests
             _store.Object,
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-                Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusCalculationRepository>(), Mock.Of<IProfileActivationRepository>(),
+                Mock.Of<ITempBasalRepository>(), calculations.Object, Mock.Of<IProfileActivationRepository>(),
                 Mock.Of<ISitePlacementRepository>()),
             _sent.Object,
             Mock.Of<ITenantAccessor>(t => t.TenantId == Guid.CreateVersion7()),
@@ -145,6 +148,86 @@ public class V4TreatmentWritesTests
 
         _updates.Should().ContainSingle().Which.CarriedRows
             .Should().BeEquivalentTo(own ? new[] { _bolus.Id } : new[] { _bolus.Id, carbs.Id });
+    }
+
+    private BolusCalculation Calculated(string source, string? legacyId = "calculation")
+    {
+        var calculation = new BolusCalculation
+        {
+            Id = Guid.CreateVersion7(), Timestamp = At, CarbRatio = 9, LegacyId = legacyId, CorrelationId = _bolus.CorrelationId, DataSource = source,
+        };
+        _calculations.Add(calculation);
+        return calculation;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACalculation_GoesWithAnAddedBolus_UnlessItIsTheConnectorsOwn(bool own)
+    {
+        var carbs = Carbs("pump-connector");
+        var calculation = Calculated(own ? "pump-connector" : "phone");
+        _connectors.UnionWith(own ? [carbs.Id, calculation.Id] : [carbs.Id]);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Select(t => (t.Insulin, t.Carbs, t.CR)).Should().Equal((4d, (double?)null, own ? null : 9d));
+    }
+
+    /// <summary>Its own document may be another app's, which a later send would take the place of.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACalculation_IsKeptAsSent_OnlyUnderTheKeyOfItsDose(bool ofItsDose)
+    {
+        var carbs = Carbs("phone");
+        var calculation = Calculated("phone", ofItsDose ? _bolus.Id.ToString() : "calculation");
+        _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Should().ContainSingle().Which.CarriedRows!.Contains(calculation.Id).Should().Be(ofItsDose);
+    }
+
+    [Fact]
+    public async Task AddedCarbs_TakeThePlaceOfTheDocumentOfACalculationThatWasSentApart()
+    {
+        _bolus.DataSource = "pump-connector";
+        var carbs = Carbs("phone");
+        _connectors.Add(_bolus.Id);
+        Calculated("pump-connector");
+        var changes = Collecting();
+        changes.Regrouped(carbs, null);
+        _carbs.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([carbs]);
+
+        await SendAsync(carbs, changes);
+
+        _updates.Select(t => (t.Insulin, t.Carbs, t.CR)).Should().Equal(((double?)null, 25d, (double?)null));
+        _upstream.Verify(
+            u => u.AbsorbAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains("calculation")), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    /// <summary>The calculation gives its bolus the type of a wizard, which is not the type an edit gave both halves.</summary>
+    [Fact]
+    public async Task CarbsSentApartFromAWizardsBolus_HaveTheEventTypeOfCarbs()
+    {
+        var uploaded = new Treatment { EventType = TreatmentTypes.MealBolus };
+        var carbs = Carbs(DataSources.NightscoutConnector);
+        _bolus.AdditionalProperties = TreatmentUploadedEventType.AddTo(null, uploaded, TreatmentTypes.CorrectionBolus);
+        carbs.AdditionalProperties = TreatmentUploadedEventType.AddTo(null, uploaded, TreatmentTypes.CarbCorrection);
+        Calculated("phone").AdditionalProperties =
+            TreatmentUploadedEventType.AddTo(null, new Treatment { EventType = TreatmentTypes.BolusWizard }, string.Empty);
+        var changes = Edited(4);
+        changes.Regrouped(carbs, null);
+        _carbs.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([carbs]);
+
+        await SendAsync(carbs, changes);
+
+        _updates.Select(t => (t.Insulin, t.Carbs, t.EventType)).Should().BeEquivalentTo(new (double?, double?, string?)[]
+        {
+            (4, null, TreatmentTypes.BolusWizard), (null, 25, TreatmentTypes.CarbCorrection),
+        });
     }
 
     [Fact]

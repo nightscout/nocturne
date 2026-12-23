@@ -48,12 +48,13 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
 
     /// <summary>
     /// Gives <paramref name="payload"/> the fields <paramref name="uploaded"/> holds, those of the document it takes
-    /// the place of that the model does not read, so one only its uploader set is not lost. What the edit sends wins.
+    /// the place of that its record does not keep, so one only its uploader set is not lost. A value the edit sends
+    /// wins; the payload writes a field the record has none of as null, which does not.
     /// </summary>
     protected static void KeepUploaderFields(JsonObject payload, IEnumerable<KeyValuePair<string, object>>? uploaded)
     {
         foreach (var (name, value) in uploaded ?? [])
-            payload.TryAdd(name, JsonSerializer.SerializeToNode(value));
+            payload[name] ??= JsonSerializer.SerializeToNode(value);
     }
 
     /// <summary>Writes an edited record onto the copy upstream holds of it.</summary>

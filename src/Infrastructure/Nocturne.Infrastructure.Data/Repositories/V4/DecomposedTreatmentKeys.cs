@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
@@ -442,14 +443,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds];
-        await AddAsync(db.Boluses);
-        await AddAsync(db.CarbIntakes);
+        await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
         return own;
 
-        async Task AddAsync<T>(IQueryable<T> rows) where T : class, IWriteBackSent, IPersonEditedEntity, IWriterStamped
+        async Task AddAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent
         {
             var untouched = await rows.AsNoTracking()
-                .Where(e => ids.Contains(e.Id) && e.WriterGrantId == null && e.EditedFields == null
+                .Where(e => ids.Contains(e.Id)
                     && (e.WriteBackSentFingerprint == null || e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted)))
                 .Select(e => new { e.Id, e.DataSource })
                 .ToListAsync(ct);

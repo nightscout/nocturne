@@ -76,7 +76,7 @@ public sealed class ResumePoints
     internal ResumePoints Resolved(IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points) =>
         new(Scheduled, points, HasRunStart, RunStart);
 
-    private DateTime? Point(ResumeKey key) =>
+    internal DateTime? Point(ResumeKey key) =>
         _points.TryGetValue(key, out var point)
             ? point.GetAwaiter().GetResult()
             : throw new InvalidOperationException(

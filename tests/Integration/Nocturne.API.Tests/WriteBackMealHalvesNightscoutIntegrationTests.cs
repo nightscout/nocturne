@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -144,6 +145,56 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     /// The connector's half changes and goes after the other was sent alone, under one id with it (v1, v3) or beside it
     /// (v4), and what was added is not lost from Nightscout by it.
     /// </summary>
+    [Theory]
+    [InlineData("v1", true)]
+    [InlineData("v4", true)]
+    [InlineData("v1", false)]
+    [InlineData("v4", false)]
+    public async Task WhatIsAddedToAPumpConnectorsMeal_GoesUpWithoutThePumpsCalculation(string api, bool pumpGaveTheBolus)
+    {
+        var group = await StoreFromPumpAsync(pumpGaveTheBolus);
+        await WithTenantScopeAsync(services => services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+            new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 40, CarbRatio = 9, CorrelationId = group, LegacyId = "calculation-1", DataSource = Pump },
+            WriteOrigin.Backfill));
+        var (route, field) = pumpGaveTheBolus ? (Carbs, "carbs") : (Boluses, "insulin");
+
+        if (api == "v4")
+            await CreateV4Async(route, pumpGaveTheBolus ? CarbsOf(20, group) : BolusOf(20, group));
+        else
+            await EditServedAsync(api, field, 20);
+
+        var sent = await TreatmentUpstreamAsync();
+        DoseOf(sent).Should().Be(pumpGaveTheBolus ? (0, 20) : (20, 0));
+        Number(sent, "CR").Should().BeNull();
+        Number(await OneServedAsync(), "CR").Should().Be(9);
+
+        await DeleteAsync($"/api/v4/{route}/{(await OneV4Async(route))["id"]}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CarbsAddedToAPumpsBolus_ReplaceTheDocumentItsCalculationHadApart()
+    {
+        var group = Guid.CreateVersion7();
+        await WithTenantScopeAsync(async services =>
+        {
+            await services.GetRequiredService<IBolusRepository>().CreateAsync(
+                new Bolus { Timestamp = _at.UtcDateTime, Insulin = 6, CorrelationId = group, LegacyId = "bolus-1", DataSource = Pump }, WriteOrigin.Backfill);
+            return await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+                new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 40, CorrelationId = group, LegacyId = "calculation-1", DataSource = Pump },
+                WriteOrigin.Backfill);
+        });
+        var bolus = (string)(await OneV4Async(Boluses))["id"]!;
+        await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+        await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
+        Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(20);
+        await V4Async(HttpMethod.Post, $"{Boluses}/{bolus}/restore", new JsonObject());
+
+        await CreateV4Async(Carbs, CarbsOf(25, group));
+
+        (await TreatmentsUpstreamAsync()).Sum(d => DoseOf(d).Carbs).Should().Be(25);
+    }
+
     [Theory]
     [InlineData("v1", "v1", true)]
     [InlineData("v1", "v4", true)]
