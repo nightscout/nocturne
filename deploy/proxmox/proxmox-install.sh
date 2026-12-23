@@ -289,8 +289,9 @@ duckdns_name() {
   printf '%s' "${name##*.}"
 }
 
-# Returns 0 on OK, 1 on KO, 2 when DuckDNS did not answer, which an error page of a proxy counts as. The token goes in on stdin,
-# as an argument would show in ps; duckdns_records checked its shape, so it needs no quoting.
+# Returns 0 on OK, 1 on KO, 2 when DuckDNS did not answer, as when a proxy sends an error page.
+# The token goes in on stdin, as an argument would show in ps; every caller checks its shape
+# first, so it needs no quoting.
 duckdns_update() {
   local out
   out=$(curl -sS --max-time 30 -G "https://www.duckdns.org/update" -K - \
