@@ -23,6 +23,7 @@ import {
   MISSING_AFTER_MS,
   MISSING_POLL_INTERVAL_MS,
 } from "./clock-face-not-found.js";
+import { clockScreenId } from "./clock-screen-id.js";
 import { untrack } from "svelte";
 import {
   transformChartData,
@@ -294,7 +295,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   private async poll(): Promise<void> {
     try {
       const visible = document.visibilityState === "visible";
-      const data = await clockFacesClient().getGlucose(this.clockId, visible);
+      const data = await clockFacesClient(clockScreenId()).getGlucose(this.clockId, visible);
       this.readings = data ?? [];
       this.found();
     } catch (err) {

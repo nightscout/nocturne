@@ -41,7 +41,7 @@ describe("clock page", () => {
     await expect.element(browserPage.getByRole("button", { name: "Open" })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "New clock" }).query()).toBeNull();
     expect(browserPage.getByRole("button", { name: "Edit" }).query()).toBeNull();
-    expect(browserPage.getByRole("button", { name: "Delete clock face" }).query()).toBeNull();
+    expect(browserPage.getByRole("button", { name: "Delete Bedside" }).query()).toBeNull();
   });
 
   it("offers a caller holding sharing.manage create, edit and delete", async () => {
@@ -51,8 +51,27 @@ describe("clock page", () => {
     await expect.element(browserPage.getByRole("button", { name: "New clock" })).toBeVisible();
     await expect.element(browserPage.getByRole("button", { name: "Edit" })).toBeVisible();
     await expect
-      .element(browserPage.getByRole("button", { name: "Delete clock face" }))
+      .element(browserPage.getByRole("button", { name: "Delete Bedside" }))
       .toBeInTheDocument();
+  });
+
+  it("opens a clock from its name with the keyboard, and names each delete button by its clock", async () => {
+    page.data.effectivePermissions = ["sharing.manage"];
+    faces = [
+      { id: "face-1", name: "Bedside" },
+      { id: "face-2", name: "Kitchen" },
+    ];
+    await render(ClockPage);
+
+    await expect
+      .element(browserPage.getByRole("link", { name: "Bedside" }))
+      .toHaveAttribute("href", expect.stringMatching(/\/clock\/face-1$/));
+    await browserPage.getByRole("button", { name: "Delete Kitchen" }).click();
+    await expect
+      .element(browserPage.getByRole("alertdialog"))
+      .toHaveTextContent(
+        /Delete "Kitchen"\? In about one minute, each screen that shows this clock stops showing it\./
+      );
   });
 
   it("offers to set up a screen only to a caller holding sharing.manage", async () => {
@@ -79,16 +98,14 @@ describe("clock page", () => {
     await expect
       .element(sheet.getByRole("textbox", { name: "Clock link" }))
       .toHaveValue(`${page.url.origin}/clock/face-1`);
-    await expect
-      .element(sheet.getByText(/The screen shows the clock face "Bedside"/))
-      .toBeVisible();
+    await expect.element(sheet.getByText(/The screen shows the clock "Bedside"/)).toBeVisible();
     await expect.element(sheet.getByText(/hold a button to acknowledge the alert/)).toBeVisible();
   });
 
   it("offers the create button on an empty list only to a caller holding sharing.manage", async () => {
     faces = [];
     const viewer = await render(ClockPage);
-    await expect.element(browserPage.getByText("No clock faces yet")).toBeVisible();
+    await expect.element(browserPage.getByText("No clocks yet")).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Create Clock Face" }).query()).toBeNull();
     viewer.unmount();
 

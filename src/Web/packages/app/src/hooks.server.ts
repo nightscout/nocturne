@@ -8,6 +8,7 @@ import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
 import { getApiBaseUrl, createServerApiClient } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
@@ -525,7 +526,7 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "framework") return { message: error.message, errorId };
 
   // Extract meaningful error message
-  let message = "An unexpected error occurred";
+  let message = unexpectedError();
   let details: string | undefined;
 
   if (error instanceof Error) {

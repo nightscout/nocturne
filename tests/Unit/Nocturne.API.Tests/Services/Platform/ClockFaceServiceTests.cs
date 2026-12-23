@@ -111,7 +111,7 @@ public class ClockFaceServiceTests
             npgsql: o => o.EnableRetryOnFailure(0, TimeSpan.Zero, null)));
 
         await ServiceOver(unreachable, logger.Object)
-            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, visible: true))
+            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, screen: null, visible: true))
             .Should().NotThrowAsync();
 
         VerifyLoggedOnce<RetryLimitExceededException>(logger);
@@ -123,7 +123,7 @@ public class ClockFaceServiceTests
         var logger = new Mock<ILogger<ClockFaceService>>();
 
         await ServiceOver(new FailingContexts(new NpgsqlException("refused")), logger.Object)
-            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, visible: false))
+            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, screen: null, visible: false))
             .Should().NotThrowAsync();
 
         VerifyLoggedOnce<NpgsqlException>(logger);
@@ -135,7 +135,7 @@ public class ClockFaceServiceTests
         var logger = new Mock<ILogger<ClockFaceService>>();
 
         await ServiceOver(new FailingContexts(new OperationCanceledException()), logger.Object)
-            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, visible: true))
+            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, screen: null, visible: true))
             .Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -147,7 +147,7 @@ public class ClockFaceServiceTests
         var seen = new DateTime(2026, 11, 22, 12, 0, 0, DateTimeKind.Utc);
 
         await ServiceOver(contexts, NullLogger<ClockFaceService>.Instance, time)
-            .RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid(), LastSeenAt = seen, LastVisibleAt = seen }, visible: true);
+            .RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid(), LastSeenAt = seen }, screen: null, visible: true);
 
         contexts.Opened.Should().Be(0);
     }

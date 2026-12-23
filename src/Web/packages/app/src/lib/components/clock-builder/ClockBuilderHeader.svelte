@@ -88,6 +88,7 @@
     variant="title"
     class="max-w-[200px] text-center @max-xl:order-last @max-xl:max-w-none @max-xl:basis-full"
     placeholder="Clock name"
+    aria-label="Clock name"
   />
   <div class="flex gap-2">
     <Button
@@ -96,6 +97,7 @@
       onclick={onUndo}
       disabled={!canUndo}
       title="Undo ({modifier.label}+Z)"
+      aria-label="Undo"
     >
       <Undo2 class="size-4" />
     </Button>
@@ -105,6 +107,7 @@
       onclick={onRedo}
       disabled={!canRedo}
       title="Redo ({modifier.label}+Shift+Z)"
+      aria-label="Redo"
     >
       <Redo2 class="size-4" />
     </Button>

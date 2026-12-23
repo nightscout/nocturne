@@ -356,4 +356,24 @@ public class ClockFaceConfigTests
 
         config.ValidateForSave().Should().StartWith("predictionMinutes");
     }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("https://images.example/face.png?size=2", true)]
+    [InlineData("http://images.example/face.png", false)]
+    [InlineData("https://name:word@images.example/face.png", false)]
+    [InlineData("/face.png", false)]
+    [InlineData("data:image/png;base64,AAAA", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void ForSave_ABackgroundImageIsAtAnHttpsAddress(string? address, bool saves)
+    {
+        var config = new ClockFaceConfig { Settings = new ClockSettings { BackgroundImage = address } };
+
+        config.Validate().Should().BeNull("a stored face still reads");
+        if (saves)
+            config.ValidateForSave().Should().BeNull();
+        else
+            config.ValidateForSave().Should().StartWith("settings.backgroundImage:");
+    }
 }

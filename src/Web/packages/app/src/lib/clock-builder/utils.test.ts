@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { ClockElement } from "#lib/api/index.js";
 import { GlucoseStatus } from "@nocturne/api-client";
-import { buildStyleString, clockBackgroundStyle, getElementColor } from "./utils";
+import {
+  backgroundImageUrl,
+  buildStyleString,
+  clockBackgroundStyle,
+  getElementColor,
+} from "./utils";
 
 const dynamic = (): ClockElement => ({
   type: "sg",
@@ -108,10 +113,45 @@ describe("clockBackgroundStyle", () => {
   it("prefers a background image over either", () => {
     expect(
       clockBackgroundStyle(
-        { bgColor: true, backgroundImage: "/face.png" },
+        { bgColor: true, backgroundImage: "https://images.example/face.png" },
         GlucoseStatus.Low,
         "#0a0a0a"
       )
-    ).toContain("background-image: url(/face.png)");
+    ).toContain('background-image: url("https://images.example/face.png")');
+  });
+});
+
+describe("backgroundImageUrl", () => {
+  it.each([
+    "http://images.example/face.png",
+    "https://name:word@images.example/face.png",
+    "/face.png",
+    "data:image/png;base64,AAAA",
+    "javascript:alert(1)",
+    "x); background: red",
+    "",
+    undefined,
+  ])("does not load %s", (backgroundImage) => {
+    expect(backgroundImageUrl({ backgroundImage })).toBeUndefined();
+    expect(clockBackgroundStyle({ backgroundImage }, undefined, "black")).toBe(
+      "background-color: black;"
+    );
+  });
+
+  it.each([
+    ["https://images.example/a b.png", "https://images.example/a%20b.png"],
+    ["https://images.example/a).png?x=1;y", "https://images.example/a).png?x=1;y"],
+    ['https://images.example/?q="); color: red', "https://images.example/?q=%22);%20color:%20red"],
+  ])("quotes %s so that it stays one address", (backgroundImage, address) => {
+    expect(clockBackgroundStyle({ backgroundImage }, undefined, "black")).toBe(
+      `background-image: url("${address}"); background-size: cover; background-position: center;`
+    );
+  });
+
+  it("keeps a backslash in the query from ending the string", () => {
+    const backgroundImage = "https://images.example/?q=a\\";
+    expect(clockBackgroundStyle({ backgroundImage }, undefined, "black")).toContain(
+      'url("https://images.example/?q=a\\\\");'
+    );
   });
 });

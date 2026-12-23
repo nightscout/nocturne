@@ -74,12 +74,21 @@
 </script>
 
 <Popover.Root {open} {onOpenChange}>
-  <Popover.Trigger class="w-full">
-    <div
-      class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/20 text-white/30 transition-colors hover:border-white/40 hover:text-white/50"
-    >
-      <Plus class="size-4" />
-    </div>
+  <Popover.Trigger>
+    {#snippet child({ props }: { props: Record<string, unknown> })}
+      <!-- eslint-disable-next-line no-restricted-syntax -- add bar drawn on the clock canvas -->
+      <button
+        {...props}
+        type="button"
+        aria-label={
+          position === "top" ? "Add an element to the first row" : "Add an element to the last row"
+        }
+        data-add-element={position}
+        class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/20 text-white/30 transition-colors hover:border-white/40 hover:text-white/50"
+      >
+        <Plus class="size-4" />
+      </button>
+    {/snippet}
   </Popover.Trigger>
   <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
     <div class="space-y-3">

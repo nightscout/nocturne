@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const getGlucose = vi.fn();
+const screens: string[] = [];
 const getClockAlerts = vi.fn();
 const acknowledgeClockAlert = vi.fn();
 const snoozeClockAlert = vi.fn();
 const getClockFaceData = vi.fn();
 const getClockFaceChart = vi.fn();
 vi.mock("#lib/api/browser-clients.js", () => ({
-  clockFacesClient: () => ({ getGlucose }),
+  clockFacesClient: (screen: string) => {
+    screens.push(screen);
+    return { getGlucose };
+  },
   clockFaceAlertsClient: () => ({ getClockAlerts, acknowledgeClockAlert, snoozeClockAlert }),
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
 const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
+const { clockScreenId } = await import("./clock-screen-id");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
 const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } =
   await import("./clock-face-not-found.js");
@@ -26,6 +31,12 @@ async function storeOf(readings: unknown[]) {
   store.stop();
   return store;
 }
+
+it("polls as this tab's screen", async () => {
+  await storeOf([]);
+
+  expect(screens.at(-1)).toBe(clockScreenId());
+});
 
 /** A page whose visibility the test sets, as the Page Visibility API reports it. */
 class FakeDocument extends EventTarget {

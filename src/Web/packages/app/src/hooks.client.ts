@@ -1,9 +1,14 @@
 import { version } from "$app/env";
 import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import { createRemoteSignInFetch } from "#lib/api/auth-interceptor.js";
+import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { clearIfSignedOut } from "#lib/stores/member-storage.js";
 import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
 import { isWrappedHostDocument } from "#lib/wrapped-host-document.js";
+
+/** What the error report names a throw that carries no message, in every locale. */
+// @wc-ignore
+const UNNAMED_ERROR = "An unexpected error occurred";
 
 const RELOADED_CHUNKS_KEY = "nocturne:preload-error-reloaded";
 
@@ -76,18 +81,19 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
         ? error.message
         : typeof error === "string"
           ? error
-          : "An unexpected error occurred";
+          : undefined;
 
   const reportedStack = error instanceof Error ? error.stack : undefined;
 
   console.error(`Error ID: ${errorId}`, error);
 
   // The wrapped host sends the app no report: its URL is the link's token.
-  if (isWrappedHostDocument()) return { message: reported, errorId };
+  if (isWrappedHostDocument()) return { message: reported ?? unexpectedError(), errorId };
 
   // The route id names the page without the credential a clock face, guest or token URL holds.
   const route = event.route.id ?? undefined;
-  const message = withoutPageAddress(reported, route ?? "[page]");
+  const message =
+    reported === undefined ? undefined : withoutPageAddress(reported, route ?? "[page]");
   const stack =
     reportedStack === undefined ? undefined : withoutPageAddress(reportedStack, route ?? "[page]");
 
@@ -96,7 +102,7 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      message,
+      message: message ?? UNNAMED_ERROR,
       stack,
       route,
       errorId,
@@ -105,5 +111,5 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
     // Swallow — reporting failure should never mask the original error
   });
 
-  return { message, errorId };
+  return { message: message ?? unexpectedError(), errorId };
 };

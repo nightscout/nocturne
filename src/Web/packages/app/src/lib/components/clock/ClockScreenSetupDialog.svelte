@@ -146,9 +146,9 @@
           <h3 class="font-medium">What the screen shows</h3>
           <p class="text-muted-foreground">
             {#if faceName}
-              The screen shows the clock face "{faceName}" with live data.
+              The screen shows the clock "{faceName}" with live data.
             {:else}
-              The screen shows this clock face with live data.
+              The screen shows this clock with live data.
             {/if}
             {#if showsAlerts}
               It also shows the alerts that fire.
@@ -187,20 +187,20 @@
         <section class="space-y-1">
           <h3 class="font-medium">How to stop it</h3>
           <p class="text-muted-foreground">
-            To stop all screens, delete this clock face. The link then stops working. In about one
+            To stop all screens, delete this clock. The link then stops working. In about one
             minute, each open screen shows that the clock cannot be found.
           </p>
           {#if showsAlerts}
             <p class="text-muted-foreground">
-              To stop the alerts on the screen, clear "Show firing alerts" in the display settings
-              of the clock face.
+              To stop the alerts on the screen, clear "Show active alerts" in the display settings
+              of the clock.
             </p>
           {/if}
         </section>
       </div>
     {:else if settingsFailed}
       <p class="text-sm text-muted-foreground" data-testid="clock-screen-setup-settings-failed">
-        Could not read the settings of this clock face. Close this window and try again.
+        Could not read the settings of this clock. Close this window and try again.
       </p>
     {:else}
       <div class="flex justify-center py-2">
