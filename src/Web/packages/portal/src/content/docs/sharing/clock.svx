@@ -154,7 +154,7 @@ the screens that have the clock open:
 
 | Status | What it means |
 | --- | --- |
-| On now | A screen shows the clock page now. If more than one does, the status gives the number of screens. |
+| On now | A screen shows the clock page now. If more than one does, the status gives the number of screens, 6 at most. |
 | Screen asleep | The clock page is open, but it is hidden on each screen that has it open. For example, a different tab is in front, or the browser app is in the background. |
 | Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
 | Not opened yet | No screen has opened the clock. |

@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.V4;
 
@@ -68,6 +69,7 @@ public sealed class FoodLogCarbHolds(
     /// </summary>
     public async Task<CarbIntake?> HoldAsync(CarbIntake served, CarbIntake held, WriteOrigin origin, CancellationToken ct)
     {
+        held = PersonEdits.Onto(served, held, auditContext);
         held.Id = Guid.CreateVersion7();
         held.DataSource = served.DataSource;
         held.SyncIdentifier = served.SyncIdentifier![..^FoodLogCarbs.LiveSuffix.Length] + FoodLogCarbs.HeldSuffix;

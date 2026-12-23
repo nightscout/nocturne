@@ -32,6 +32,28 @@ async function storeOf(readings: unknown[]) {
   return store;
 }
 
+it("polls at an interval of its own, so pages that load together drift apart", async () => {
+  vi.useFakeTimers();
+  try {
+    getGlucose.mockResolvedValue([]);
+    const pollsIn = async (random: number, ms: number) => {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      const store = new PublicClockStore("clock-id");
+      await store.start();
+      getGlucose.mockClear();
+      await vi.advanceTimersByTimeAsync(ms);
+      store.stop();
+      return getGlucose.mock.calls.length;
+    };
+
+    expect(await pollsIn(0, 25_000)).toBe(1);
+    expect(await pollsIn(0.9, 25_000)).toBe(0);
+    expect(await pollsIn(0.9, 35_000)).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("polls as this tab's screen", async () => {
   await storeOf([]);
 
@@ -54,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("window", globalThis);
   page = new FakeDocument();
   vi.stubGlobal("document", page);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   getGlucose.mockReset();
   getClockAlerts.mockReset();
   acknowledgeClockAlert.mockReset();

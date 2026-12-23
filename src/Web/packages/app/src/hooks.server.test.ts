@@ -44,6 +44,9 @@ vi.mock("#lib/server/root-class-html.js", () => ({
   },
 }));
 
+const remoteMessages = vi.hoisted(() => ({ unexpectedError: vi.fn(() => "translated") }));
+vi.mock("#lib/api/remote-messages.svelte.js", () => remoteMessages);
+
 const env = vi.hoisted(() => ({
   instanceKey: undefined as string | undefined,
   devAutoLogin: undefined as string | undefined,
@@ -1330,6 +1333,14 @@ describe("hooks: handleError", () => {
     const outcome = await handleError({ kind: "unknown", error: new Error("boom"), event });
 
     expect(outcome).toMatchObject({ message: "boom", errorId: expect.any(String) });
+  });
+
+  it("words a throw that is no Error, also where no language is set and every text is empty", async () => {
+    remoteMessages.unexpectedError.mockReturnValueOnce("");
+    quiet();
+    const outcome = await handleError({ kind: "unknown", error: { odd: true }, event });
+
+    expect(outcome).toMatchObject({ message: "Nocturne could not do this. Try again." });
   });
 });
 

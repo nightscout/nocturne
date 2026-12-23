@@ -121,7 +121,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
     }
 
     [Fact]
-    public async Task Screens_polling_at_different_times_each_write_once_a_minute()
+    public async Task Screens_polling_at_different_times_each_write_every_other_minute()
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
@@ -138,7 +138,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
             _time.Advance(TimeSpan.FromSeconds(18));
         }
 
-        written.Should().HaveCount(4, "over three minutes each screen writes at its first poll and once 60 s have passed");
+        written.Should().HaveCount(4, "in 2 minutes 42 seconds each screen writes at its first poll and once 110 s have passed");
         (await ScreensAsync(tenant, id)).Should().HaveCount(2);
     }
 

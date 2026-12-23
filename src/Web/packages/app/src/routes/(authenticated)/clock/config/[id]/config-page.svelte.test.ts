@@ -257,6 +257,7 @@ describe("clock builder page keeping the edits", () => {
       browserPage.getByRole("button", { name: `Text: ${text}`, exact: true });
 
     beforeEach(async () => {
+      mocks.parts = [];
       mocks.face = {
         name: "Bedside",
         config: {
@@ -291,6 +292,25 @@ describe("clock builder page keeping the edits", () => {
 
       await expect.poll(onCanvas).toEqual([["Text: B"], ["Text: C"]]);
       await expect.element(element("B")).toHaveFocus();
+    });
+
+    it("moves and removes an element that was just added, with no click on it", async () => {
+      await browserPage.getByRole("button", { name: "Add an element to the last row" }).click();
+      await browserPage.getByRole("button", { name: "Time", exact: true }).click();
+      await expect.poll(onCanvas).toEqual([
+        ["Text: A", "Text: B"],
+        ["Text: C", "Time"],
+      ]);
+      const time = browserPage.getByRole("button", { name: "Time", exact: true });
+      await expect.element(time).toHaveFocus();
+
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.poll(onCanvas).toEqual([
+        ["Text: A", "Text: B"],
+        ["Time", "Text: C"],
+      ]);
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(onCanvas).toEqual([["Text: A", "Text: B"], ["Text: C"]]);
     });
 
     it("leaves an element that has the focus but is not selected", async () => {

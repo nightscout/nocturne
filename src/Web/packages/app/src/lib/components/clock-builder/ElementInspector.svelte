@@ -32,6 +32,7 @@
     isChartFeatureKey,
     type InternalElement,
     isTextElement,
+    isBackgroundChart,
     isShowOptionChecked,
     isCategoryChecked,
     getTrackerName,
@@ -136,7 +137,11 @@
     </Button>
   </div>
   <p class="mt-1 text-xs text-muted-foreground">
-    Use the arrow keys to move this element. Use the Delete key to remove it.
+    {#if isBackgroundChart(element)}
+      On the canvas, use the Delete key to remove this element.
+    {:else}
+      On the canvas, use the arrow keys to move this element and the Delete key to remove it.
+    {/if}
   </p>
 
   <div class="mt-4 space-y-4">
