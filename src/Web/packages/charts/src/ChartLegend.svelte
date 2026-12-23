@@ -87,7 +87,7 @@
     scheduledTrackerMarkers: ScheduledTrackerMarker[];
     /** Undefined when there is no mode data: the legend then names no mode. */
     currentPumpMode: string | undefined;
-    /** How long ago the mode was last known, set once it is too old to be current. */
+    /** How long ago the mode was last known to be true; unset while it is current. */
     currentPumpModeAge?: string;
     uniquePumpModes: (string | undefined)[];
 

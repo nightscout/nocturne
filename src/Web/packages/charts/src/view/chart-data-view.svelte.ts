@@ -312,7 +312,7 @@ export interface ChartDataView {
   // Pump mode
   /** Undefined when there is no mode data. */
   readonly currentPumpMode: string | undefined;
-  /** When `currentPumpMode` was last known to be true, once that is too long ago to be current. */
+  /** When `currentPumpMode` was last known to be true; null while it is current. */
   readonly pumpModeLastKnownMills: number | null;
   readonly uniquePumpModes: string[];
 
