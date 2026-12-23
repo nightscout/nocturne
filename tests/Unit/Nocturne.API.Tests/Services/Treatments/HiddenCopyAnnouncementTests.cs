@@ -1397,6 +1397,23 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The moved temp basal is sent under its own id, while clients hold its group under the id of the relay's.</summary>
+    [Fact]
+    public async Task A_moved_temp_basal_deleted_before_its_event_leaves_the_document_clients_hold()
+    {
+        await UploadAsync(Dose("Temp Basal", Relay));
+        var pumps = Dose("Temp Basal", Pump);
+        var key = pumps.Id!;
+        await UploadAsync(pumps);
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key })));
+
+        await writer.CreateTreatmentsAsync([Resent(Dose("Temp Basal", Pump, At + 20 * 60_000), key)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>A V4 withdrawal tells no legacy client, so the late event is the one to create the copy reads show.</summary>
     [Fact]
     public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()

@@ -81,8 +81,13 @@ internal sealed class ServedTreatmentEvents(
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
-                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var ids) && goneIds.Overlaps(ids)))
+                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var ids) && IsNewInPlaceOf(ids, t)))
                 && sent.All(change => change.Served.Id != t.Id);
+
+            // Clients can hold an id the group already had, unless this write created the group.
+            bool IsNewInPlaceOf(IReadOnlySet<string> ids, Treatment t) =>
+                goneIds.Overlaps(ids)
+                && (!ids.Contains(t.Id!) || sent.Any(change => change.Created && ids.Contains(change.Served.Id!)));
 
             bool TookCarbsUntold(Treatment t, Guid record) =>
                 t is { Id: { } id, CarbsRecordId: { } half }
