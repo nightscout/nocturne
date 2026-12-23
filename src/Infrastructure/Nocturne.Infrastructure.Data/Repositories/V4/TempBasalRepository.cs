@@ -247,13 +247,20 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 List<Guid> ids = [];
                 foreach (var row in completed)
                 {
-                    var updated = await ctx.TempBasals
-                        .Where(t => t.Id == row.Id && t.DeletedAt == null && t.Origin != suspended
-                            && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
-                        .ExecuteUpdateAsync(s => s
-                            .SetProperty(t => t.Rate, row.Rate)
-                            .SetProperty(t => t.ScheduledRate, row.ScheduledRate)
-                            .SetProperty(t => t.SysUpdatedAt, stamp), token);
+                    var live = ctx.TempBasals.Where(t => t.Id == row.Id && t.DeletedAt == null);
+                    var updated = row.Origin == TempBasalOrigin.Suspended
+                        ? await live
+                            .Where(t => t.Origin == suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(t => t.EndTimestamp, row.EndTimestamp)
+                                .SetProperty(t => t.SysUpdatedAt, stamp), token)
+                        : await live
+                            .Where(t => t.Origin != suspended
+                                && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(t => t.Rate, row.Rate)
+                                .SetProperty(t => t.ScheduledRate, row.ScheduledRate)
+                                .SetProperty(t => t.SysUpdatedAt, stamp), token);
                     if (updated > 0)
                         ids.Add(row.Id);
                 }
@@ -269,6 +276,17 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
 
         await RaiseBroadcastAsync([], [.. written.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(written));
         return written.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<TempBasal?> GetNewestFromSourceAsync(string source, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await ctx.TempBasals.AsNoTracking()
+            .Where(t => t.DataSource == source)
+            .InObservationOrder(descending: true)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : ToDomain(entity);
     }
 
     /// <inheritdoc />
