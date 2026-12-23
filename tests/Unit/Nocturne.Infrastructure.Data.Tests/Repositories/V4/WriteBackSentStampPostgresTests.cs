@@ -362,10 +362,23 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
         await StoreAsync(bolus, carbs);
 
-        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord(null, bolus.Id, [Sent]) { WithoutItsMeal = true }]);
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord(null, bolus.Id, [Sent]) { Rows = [bolus.Id] }]);
 
         (await KeptAsync("bolus", bolus)).Should().Be(Sent);
         (await KeptAsync("carbs", carbs)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_is_kept_on_each_row_it_carried_whatever_its_legacy_id()
+    {
+        var bolus = Row("bolus", "bolus");
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("bolus", bolus.Id, [Sent]) { Rows = [bolus.Id, carbs.Id] }]);
+
+        (await KeptAsync("bolus", bolus)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().Be(Sent);
     }
 
     /// <summary>The source of a half added to a connector's treatment is the connector's too.</summary>

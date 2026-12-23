@@ -961,9 +961,9 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public bool JoinsRecords { get; set; }
 
-    /// <summary>Whether it goes upstream as one half of a meal, without the other.</summary>
+    /// <summary>The stored rows whose content it carries upstream, or null when its sender does not say.</summary>
     [JsonIgnore]
-    public bool IsHalfAlone { get; set; }
+    public IReadOnlyCollection<Guid>? CarriedRows { get; set; }
 
     /// <summary>
     /// Whether it is one half of a meal whose other half has the same legacy id and does not go upstream, so what is

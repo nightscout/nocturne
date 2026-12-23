@@ -98,8 +98,8 @@ public sealed record WriteBackSentRecord(
     string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false)
 {
     /// <summary>
-    /// Whether a record named by its uuid went without the other half of its meal, whose row then keeps nothing of the
-    /// send. Otherwise the rows of its meal that have no legacy id keep it too.
+    /// The rows whose content the documents carried, which keep the send beside those of <see cref="LegacyId"/>. When
+    /// null, a record named by its uuid is taken to carry the rows of its meal that have no legacy id.
     /// </summary>
-    public bool WithoutItsMeal { get; init; }
+    public IReadOnlyCollection<Guid>? Rows { get; init; }
 }

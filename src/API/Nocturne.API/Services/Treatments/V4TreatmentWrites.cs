@@ -30,7 +30,7 @@ namespace Nocturne.API.Services.Treatments;
 /// <para>
 /// The half of a meal that is a connector's own (<see cref="IWriteBackSentRecords.GetConnectorsOwnRowsAsync"/>) stays
 /// here, whoever gave the other: the meal goes as the half a person or an app added. Once a connector's half went
-/// upstream, because someone changed it or an earlier version sent the meal whole, it stays in its document.
+/// upstream, because someone changed it, it stays in its document.
 /// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
@@ -87,6 +87,8 @@ internal sealed class V4TreatmentWrites(
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), changes, connectors, ct);
+        foreach (var document in outgoing)
+            document.Treatment.CarriedRows = [.. document.Rows.Select(r => r.Id)];
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
         var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
@@ -184,7 +186,6 @@ internal sealed class V4TreatmentWrites(
         Treatment Alone(Row row) => LegacyTreatmentTables.AssembleWritten([(IV4Record)row.Record, .. notes])[0];
 
         var treatment = Alone(half);
-        treatment.IsHalfAlone = true;
         treatment.SrvCreated = whole.Treatment.SrvCreated;
         treatment.SrvModified = whole.Treatment.SrvModified;
         var ofCarbs = half.Model == typeof(CarbIntake);

@@ -145,34 +145,44 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     /// (v4), and what was added is not lost from Nightscout by it.
     /// </summary>
     [Theory]
-    [InlineData("v1", "v1")]
-    [InlineData("v1", "v4")]
-    [InlineData("v4", "v1")]
-    [InlineData("v4", "v4")]
-    [InlineData("v3", "v3")]
-    public async Task AnEditAndADelete_OfTheConnectorsHalf_LeaveWhatWasAdded(string added, string edited)
+    [InlineData("v1", "v1", true)]
+    [InlineData("v1", "v4", true)]
+    [InlineData("v4", "v1", true)]
+    [InlineData("v4", "v4", true)]
+    [InlineData("v3", "v3", true)]
+    [InlineData("v1", "v1", false)]
+    [InlineData("v1", "v4", false)]
+    [InlineData("v4", "v1", false)]
+    [InlineData("v4", "v4", false)]
+    [InlineData("v3", "v3", false)]
+    public async Task AnEditAndADelete_OfTheConnectorsHalf_LeaveWhatWasAdded(string added, string edited, bool pumpGaveTheBolus)
     {
-        var group = await StoreFromPumpAsync(bolus: true);
+        var group = await StoreFromPumpAsync(pumpGaveTheBolus);
+        var (pumpRoute, addedRoute) = pumpGaveTheBolus ? (Boluses, Carbs) : (Carbs, Boluses);
+        var (pumpField, addedField) = pumpGaveTheBolus ? ("insulin", "carbs") : ("carbs", "insulin");
+        JsonObject Of(bool bolus, double value) => bolus ? BolusOf(value, group) : CarbsOf(value, group);
+        Task HeldAsync(double pumps, double adds) => pumpGaveTheBolus ? AssertHeldAsync(pumps, adds) : AssertHeldAsync(adds, pumps);
+
         if (added == "v4")
-            await CreateV4Async(Carbs, CarbsOf(20, group));
+            await CreateV4Async(addedRoute, Of(!pumpGaveTheBolus, 20));
         else
-            await EditServedAsync(added, "carbs", 20);
-        var pump = (string)(await OneV4Async(Boluses))["id"]!;
+            await EditServedAsync(added, addedField, 20);
+        var pump = (string)(await OneV4Async(pumpRoute))["id"]!;
 
         if (edited == "v4")
-            await V4Async(HttpMethod.Put, $"{Boluses}/{pump}", BolusOf(5, group));
+            await V4Async(HttpMethod.Put, $"{pumpRoute}/{pump}", Of(pumpGaveTheBolus, 5));
         else
-            await EditServedAsync(edited, "insulin", 5);
-        await AssertHeldAsync(5, 20);
+            await EditServedAsync(edited, pumpField, 5);
+        await HeldAsync(5, 20);
 
         // The changed half was sent, so an edit of the other keeps it.
-        await V4Async(HttpMethod.Put, $"{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}", CarbsOf(22, group));
-        await AssertHeldAsync(5, 22);
+        await V4Async(HttpMethod.Put, $"{addedRoute}/{(string)(await OneV4Async(addedRoute))["id"]!}", Of(!pumpGaveTheBolus, 22));
+        await HeldAsync(5, 22);
 
-        await DeleteAsync($"/api/v4/{Boluses}/{pump}");
-        await AssertHeldAsync(0, 22);
+        await DeleteAsync($"/api/v4/{pumpRoute}/{pump}");
+        await HeldAsync(0, 22);
         await SyncAsync();
-        DoseOf(await OneServedAsync()).Should().Be((0, 22));
+        DoseOf(await OneServedAsync()).Should().Be(pumpGaveTheBolus ? (0, 22) : (22, 0));
     }
 
     private async Task AssertHeldAsync(double insulin, double carbs)
@@ -182,20 +192,24 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     [Theory]
-    [InlineData("v1")]
-    [InlineData("v3")]
-    [InlineData("v4")]
-    public async Task ADeleteOfTheConnectorsHalf_LeavesWhatWasAdded(string added)
+    [InlineData("v1", true)]
+    [InlineData("v3", true)]
+    [InlineData("v4", true)]
+    [InlineData("v1", false)]
+    [InlineData("v3", false)]
+    [InlineData("v4", false)]
+    public async Task ADeleteOfTheConnectorsHalf_LeavesWhatWasAdded(string added, bool pumpGaveTheBolus)
     {
-        var group = await StoreFromPumpAsync(bolus: true);
+        var group = await StoreFromPumpAsync(pumpGaveTheBolus);
         if (added == "v4")
-            await CreateV4Async(Carbs, CarbsOf(20, group));
+            await CreateV4Async(pumpGaveTheBolus ? Carbs : Boluses, pumpGaveTheBolus ? CarbsOf(20, group) : BolusOf(20, group));
         else
-            await EditServedAsync(added, "carbs", 20);
+            await EditServedAsync(added, pumpGaveTheBolus ? "carbs" : "insulin", 20);
 
-        await DeleteAsync($"/api/v4/{Boluses}/{(string)(await OneV4Async(Boluses))["id"]!}");
+        var pumpRoute = pumpGaveTheBolus ? Boluses : Carbs;
+        await DeleteAsync($"/api/v4/{pumpRoute}/{(string)(await OneV4Async(pumpRoute))["id"]!}");
 
-        await AssertHeldAsync(0, 20);
+        await (pumpGaveTheBolus ? AssertHeldAsync(0, 20) : AssertHeldAsync(20, 0));
     }
 
     /// <summary>An edit through v1 that leaves out a half takes it out of the meal.</summary>
@@ -248,14 +262,31 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertHeldAsync(6, then switch { "deleted" => 0, "moved" => 20, _ => 25 });
     }
 
-    /// <summary>A half under the connector's id came alone, so a change of it in Nightscout does not take out the other.</summary>
-    [Fact]
-    public async Task AChangeInNightscout_OfAHalfUnderTheConnectorsId_LeavesTheConnectorsHalf()
+    /// <summary>
+    /// The connector's half was never in Nightscout, so neither a change nor a delete there of the other takes it out.
+    /// A change of a half that is stored under one id with it cannot be applied alone, as of a split preBolus meal.
+    /// </summary>
+    [Theory]
+    [InlineData("v1", true, false)]
+    [InlineData("v1", false, false)]
+    [InlineData("v4", true, false)]
+    [InlineData("v4", false, false)]
+    [InlineData("v1", false, true)]
+    [InlineData("v4", false, true)]
+    [InlineData("v4", true, true)]
+    public async Task AChangeInNightscout_OfWhatWasAdded_LeavesTheConnectorsHalf(string added, bool pumpGaveTheBolus, bool invalidated)
     {
-        await StoreFromPumpAsync(bolus: true);
-        await EditServedAsync("v1", "carbs", 20);
+        var group = await StoreFromPumpAsync(pumpGaveTheBolus);
+        var field = pumpGaveTheBolus ? "carbs" : "insulin";
+        if (added == "v4")
+            await CreateV4Async(pumpGaveTheBolus ? Carbs : Boluses, pumpGaveTheBolus ? CarbsOf(20, group) : BolusOf(20, group));
+        else
+            await EditServedAsync("v1", field, 20);
         var held = await TreatmentUpstreamAsync();
-        held["carbs"] = 30;
+        if (invalidated)
+            held["isValid"] = false;
+        else
+            held[field] = 30;
         if (IsOldest)
             await WriteUpstreamAsync(Treatments, Without(held, "_id"));
         else
@@ -263,6 +294,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         await SyncAsync();
 
-        Number(await OneServedAsync(), "insulin").Should().Be(6);
+        var served = await OneServedAsync();
+        Number(served, pumpGaveTheBolus ? "insulin" : "carbs").Should().Be(pumpGaveTheBolus ? 6 : 40);
+        if (added == "v4" && !invalidated)
+            Number(served, field).Should().Be(30);
     }
 }

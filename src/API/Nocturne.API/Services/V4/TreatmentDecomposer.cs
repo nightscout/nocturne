@@ -2380,9 +2380,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
             return sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
                 || echoed.Contains(carbsKey) || leftOut.Value.ServesCarbs(carbsKey)
+                || await StayedHereAsync(carbs)
                 || await ServedRecords.StillServedAsync(
                     new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, carbs.Carbs > 0, meal), ct);
         }
+
+        // A pump connector's half of a meal is not sent with the other, so the source never held it to take out.
+        async Task<bool> StayedHereAsync(V4Models.CarbIntake carbs) =>
+            ReadFromNightscout && V4TreatmentChanges.IsOfAConnector(carbs.DataSource)
+            && !(await _keys.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id);
 
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())
         {
@@ -2702,8 +2708,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <para>
     /// An upload takes the carbs keyed apart from an invalidated meal that go with it
     /// (<see cref="MealCarbsOwnership.GoWithTheirBolus"/>). A pull takes only those its source held:
-    /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back sends a
-    /// meal as one document whatever the sources of its records, so an upstream edit of a sent meal
+    /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back may have
+    /// sent the carbs with the meal whatever their source, so an upstream edit of a sent meal
     /// (<see cref="UpstreamEditOf"/>) takes carbs of any source that do not, and carbs with no legacy id when the
     /// document holds carbs.
     /// </para>

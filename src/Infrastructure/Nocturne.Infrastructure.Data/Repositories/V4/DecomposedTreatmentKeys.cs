@@ -408,7 +408,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             // Stryker disable once Equality : with no row ids the lookups it skips find nothing
             if (stamp.ByRow.Count > 0)
             {
-                Guid[] rowIds = [.. stamp.ByRow.Where(r => !r.Value.WithoutItsMeal).Select(r => r.Key)];
+                Guid[] rowIds = [.. stamp.ByRow.Where(r => r.Value.Rows is null).Select(r => r.Key)];
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
                     foreach (var (id, correlationId) in await table.CorrelationsAsync(db, rowIds, token))
