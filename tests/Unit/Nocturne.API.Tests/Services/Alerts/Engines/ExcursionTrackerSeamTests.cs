@@ -383,7 +383,7 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         Task.FromResult(_rules.GetValueOrDefault(alertRuleId));
 
     public Task<AlertExcursion> CreateExcursionAsync(
-        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        Guid alertRuleId, DateTime startedAt, ExcursionSilence? silence, DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         Write("create");

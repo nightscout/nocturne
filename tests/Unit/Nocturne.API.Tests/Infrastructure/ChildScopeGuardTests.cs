@@ -133,6 +133,7 @@ public partial class ChildScopeGuardTests
         // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
         // the matched meal's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
+        "src/API/Nocturne.API/Services/V4/PumpModeFolder.cs: WrittenPumpModeFolder.FoldWrittenAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
 
         // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to

@@ -574,8 +574,12 @@
   {#if status?.configured && !status.connected}
     <ConfirmDialog
       bind:open={purgeDialogOpen}
+      onOpenChange={(open) => {
+        if (open) message = "";
+      }}
       title="Delete imported Google Health data?"
       confirmLabel="Delete imported data"
+      confirmationPhrase="DELETE"
       destructive
       {busy}
       onConfirm={() =>
@@ -588,8 +592,11 @@
     >
       {#snippet description()}
         Measurements, meals and fluid intake imported through Google Health will be deleted from
-        Nocturne. Data stored by Google is unchanged.
+        Nocturne. Data stored by Google is unchanged. You cannot undo this action.
       {/snippet}
+      {#if message}
+        <p role="alert" class="text-sm text-destructive">{message}</p>
+      {/if}
       {#snippet trigger(props)}
         <Button variant="destructive" disabled={busy || disconnecting} {...props}>
           Delete imported Google Health data

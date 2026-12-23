@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Auth;
 /// Finishes a sign-in once a method has proved who the subject is: admission, the second-factor
 /// gate, the session, last-login and the <see cref="AuthAuditEventType.Login"/> row, in that order.
 /// It answers with a <see cref="SignInOutcome"/> and writes no cookie; the caller hands the outcome
-/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>.
+/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>. Every sign-in a person makes ends here, one
+/// that enrols a first passkey too (<see cref="PasskeyEnrolment"/>).
 /// </summary>
 /// <remarks>
 /// Admission runs before the gate so a non-member is never minted a step-up token, and is answered

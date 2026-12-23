@@ -642,6 +642,49 @@ fn a_supersession_is_read_only_for_a_named_rule() {
 }
 
 #[test]
+fn a_silence_names_the_open_rule_that_made_it() {
+    let (higher, lower) = (
+        "00000000-0000-0000-0000-000000000001",
+        "00000000-0000-0000-0000-000000000002",
+    );
+    let relation = |muted: Value| {
+        json!({ "supersedes": { higher: [lower] }, "open": [higher], "muted": muted,
+                "severities": { higher: "critical", lower: "warning" } })
+    };
+    let open = |muted: Value| {
+        process(&json!({
+            "schema_version": 1,
+            "condition_met": true,
+            "rule_id": lower,
+            "supersession": relation(muted),
+            "now": "2026-01-05T12:00:00Z",
+        }))
+    };
+    let check = |tracker: &Value, muted: Value| {
+        act(&json!({
+            "schema_version": 1,
+            "tracker": tracker,
+            "rule_id": lower,
+            "action": { "type": "supersession", "supersession": relation(muted) },
+            "now": "2026-01-05T12:01:00Z",
+        }))
+    };
+
+    let silent = open(json!([]));
+    assert_eq!(silent["superseded_by"], json!(higher));
+    let released = check(&silent["tracker"], json!([higher]));
+    assert_eq!(released["transition"]["released"], json!(true));
+    assert!(released.get("superseded_by").is_none(), "{released}");
+
+    let sent = open(json!([higher]));
+    assert!(sent["transition"].get("silent").is_none(), "{sent}");
+    assert!(sent.get("superseded_by").is_none(), "{sent}");
+    let silenced = check(&sent["tracker"], json!([]));
+    assert_eq!(silenced["transition"], json!({ "type": "silenced" }));
+    assert_eq!(silenced["superseded_by"], json!(higher));
+}
+
+#[test]
 fn the_lifecycle_rides_the_tracker_while_open_and_is_dropped_once_closed() {
     let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
     let snoozed = act_at(
