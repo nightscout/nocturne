@@ -48,8 +48,7 @@ internal sealed record AnswerDecision(bool Ended, bool Renotify, DateTime? Watch
 /// <param name="AutoResolve">The auto-resolve close, when the same evaluation closed an excursion.</param>
 /// <param name="StateMoved">
 /// Nothing was written because the stored state the decision read has changed without a transition, so
-/// the caller evaluates again. <see cref="ExcursionTracker"/> does not: its close is dropped, and only
-/// one the sweep asks for is asked for again.
+/// the caller decides again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// </param>
 internal sealed record ExcursionWrite(
     ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool StateMoved = false);
