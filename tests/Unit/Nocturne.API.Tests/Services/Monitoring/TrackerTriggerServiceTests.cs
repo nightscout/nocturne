@@ -119,6 +119,10 @@ public class TrackerTriggerServiceTests
                 ids.Where(id => !_outranked.Contains(id))
                     .ToDictionary(id => id, id => (IReadOnlyList<Guid>)(_copiesOf.GetValueOrDefault(id) ?? [])));
 
+        _repository
+            .Setup(r => r.GetDeviceEventCopiesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _outranked.Contains(id) ? null : _copiesOf.GetValueOrDefault(id) ?? []);
+
         _sut = new TrackerTriggerService(
             _repository.Object,
             _duplicates.Object,

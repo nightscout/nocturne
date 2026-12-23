@@ -94,7 +94,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Publishes that this type was written, with no record to announce. <see cref="RaiseBroadcastAsync"/>
     /// publishes for every write that reaches it; a write that does not calls this itself.
     /// </summary>
-    protected Task ReportWrittenAsync() => _changes.PublishWrittenAsync([typeof(TModel)]);
+    protected Task ReportWrittenAsync() => ReportWrittenAsync([typeof(TModel)]);
+
+    /// <summary><see cref="ReportWrittenAsync()"/> for each of <paramref name="recordTypes"/>.</summary>
+    protected Task ReportWrittenAsync(IEnumerable<Type> recordTypes) => _changes.PublishWrittenAsync(recordTypes);
 
     private Task PublishAsync(
         IReadOnlyList<TModel> created,
@@ -1474,6 +1477,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         int SkippedDeleted,
         Dictionary<TEntity, TEntity> SentForHidden)
     {
+        /// <summary>The record types whose rows <see cref="SaveAsync"/> moved to another group.</summary>
+        public HashSet<Type> Regrouped { get; } = [];
+
         public static UpsertSplit Empty(List<TEntity> toInsert, int skippedDeleted = 0) =>
             new([], [], [], [], toInsert, skippedDeleted, new(ReferenceEqualityComparer.Instance));
 
@@ -1522,7 +1528,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 await ctx.SaveChangesAsync(ct);
             else
                 await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
-            await TreatmentGroups.MoveAsync(ctx, left, ct);
+            Regrouped.UnionWith(await TreatmentGroups.MoveAsync(ctx, left, ct));
         }
 
         /// <summary>
@@ -1767,7 +1773,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     e => e.LegacyId,
                     (_, t) => BlockingLegacyIdsAsync(ctx, split.ToInsert, t),
                     token);
-                var joined = await JoinSentGroupsAsync(ctx, split.ToInsert.Except(toInsert), token);
+                HashSet<Type> regrouped =
+                [
+                    .. legacy.Regrouped, .. split.Regrouped,
+                    .. await JoinSentGroupsAsync(ctx, split.ToInsert.Except(toInsert), token),
+                ];
 
                 await OnBulkSavedAsync(
                     ctx,
@@ -1784,13 +1794,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     toInsert,
                     split.SkippedDeleted + blockedSkipped,
                     new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
-                return (upserts, toInsert, joined);
+                return (upserts, toInsert, regrouped);
             },
             standsWithoutCheck: attempt =>
-                replaced.Count == 0 && attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0 && !attempt.joined,
+                replaced.Count == 0 && attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0 && attempt.regrouped.Count == 0,
             ct: ct);
 
-        var (upserts, inserted, joinedGroups) = written;
+        var (upserts, inserted, regrouped) = written;
         var updated = upserts.AnsweredUpdated.Select(e => Answered(upserts, e)).ToList();
         var unchanged = upserts.AnsweredUnchanged.Select(ToDomain).ToList();
         var committed = new BulkWrite<TModel>([.. updated, .. unchanged, .. inserted.Select(ToDomain)], upserts.SkippedDeleted)
@@ -1820,10 +1830,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
             }
-            else if (joinedGroups)
-            {
-                await ReportWrittenAsync();
-            }
+
+            if (regrouped.Count > 0)
+                await ReportWrittenAsync(regrouped);
         }
         catch (Exception ex)
         {
@@ -1841,12 +1850,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// rest of the row's group (<see cref="TreatmentGroups"/>). Carbs a source adds to a bolus already stored come
     /// under the bolus's id, and would otherwise be stored apart from it.
     /// </summary>
-    /// <returns>Whether a row changed its group.</returns>
-    private static async Task<bool> JoinSentGroupsAsync(
+    /// <returns>The record types of the rows that changed their group.</returns>
+    private static async Task<IReadOnlyCollection<Type>> JoinSentGroupsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> skipped, CancellationToken ct)
     {
         if (!TreatmentGroups.Holds<TEntity>())
-            return false;
+            return [];
 
         var sent = skipped
             .Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.DataSource is not null
@@ -1854,28 +1863,30 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .DistinctBy(e => LegacyKeyCase.Stored<TEntity>(e.LegacyId!))
             .ToDictionary(e => LegacyKeyCase.Stored<TEntity>(e.LegacyId!)!);
         if (sent.Count == 0)
-            return false;
+            return [];
 
         var forms = LegacyKeyCase.LookupForms<TEntity>(sent.Keys);
-        var stored = await ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId)).ToListAsync(ct);
-        var joined = new List<TEntity>();
-        foreach (var row in stored)
-        {
-            if (!sent.TryGetValue(LegacyKeyCase.Stored<TEntity>(row.LegacyId!)!, out var record)
-                || row.DataSource != record.DataSource || row.CorrelationId == record.CorrelationId)
-                continue;
+        await ctx.PlanForEachArrayAsync(forms.Length, ct);
+        // Most of what a connector sends again names the group its row is in, so only the ids are read first.
+        var stored = await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => e.LegacyId != null && forms.Contains(e.LegacyId))
+            .Select(e => new { e.Id, e.LegacyId, e.DataSource, e.CorrelationId })
+            .ToListAsync(ct);
+        var joining = stored
+            .Where(row => sent.TryGetValue(LegacyKeyCase.Stored<TEntity>(row.LegacyId!)!, out var record)
+                && row.DataSource == record.DataSource && row.CorrelationId != record.CorrelationId)
+            .Select(row => row.Id)
+            .ToList();
+        if (joining.Count == 0)
+            return [];
 
-            row.CorrelationId = record.CorrelationId;
-            joined.Add(row);
-        }
-
-        if (joined.Count == 0)
-            return false;
+        var joined = await ctx.Set<TEntity>().Where(e => joining.Contains(e.Id)).ToListAsync(ct);
+        foreach (var row in joined)
+            row.CorrelationId = sent[LegacyKeyCase.Stored<TEntity>(row.LegacyId!)!].CorrelationId;
 
         var left = TreatmentGroups.LeftBy(ctx, joined);
         await ctx.SaveChangesAsync(ct);
-        await TreatmentGroups.MoveAsync(ctx, left, ct);
-        return true;
+        return [typeof(TModel), .. await TreatmentGroups.MoveAsync(ctx, left, ct)];
     }
 
     /// <summary>

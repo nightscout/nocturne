@@ -142,7 +142,6 @@ public sealed class TrackerService(
     ITenantAccessor tenantAccessor,
     IAlertAcknowledgementService acknowledgements,
     TrackerDeviceEventWriter deviceEvents,
-    IDuplicateGroupReader duplicates,
     TimeProvider timeProvider,
     ILogger<TrackerService> logger) : ITrackerService
 {
@@ -328,7 +327,7 @@ public sealed class TrackerService(
                     definition.StartEventType,
                     started.StartedAt,
                     startNotes,
-                    $"{started.Id}:start",
+                    TrackerDeviceEventWriter.StartKey(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
             }
@@ -353,13 +352,13 @@ public sealed class TrackerService(
 
         try
         {
-            var survivors = await duplicates.GetSurvivorsAsync(RecordType.DeviceEvent, [startEventId], CancellationToken.None);
-            var copies = survivors.GetValueOrDefault(startEventId, []).Select(id => id.ToString()).ToHashSet();
+            var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
+                .Select(id => id.ToString()).ToHashSet();
             var completed = new List<TrackerInstance>();
             foreach (var run in succession.Completed)
             {
                 if (run.StartTreatmentId is not { } startedBy || !copies.Contains(startedBy)
-                    || await WithdrawAsync(definition, run, startedBy) is not { } endedInstead)
+                    || await TrackerSuccession.WithdrawAsync(repository, run, CancellationToken.None) is not { } endedInstead)
                 {
                     completed.Add(run);
                     continue;
@@ -381,31 +380,6 @@ public sealed class TrackerService(
             return succession;
         }
     }
-
-    /// <summary>Withdraws <paramref name="run"/>, and ends what it had replaced when it ended. Null when it is no longer there.</summary>
-    private Task<List<TrackerInstance>?> WithdrawAsync(TrackerDefinition definition, TrackerInstance run, string startedBy) =>
-        repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id,
-            async (tx, token) =>
-            {
-                if (run.CompletedAt is not { } endedAt
-                    || await tx.RevertStartAsync(definition.Id, startedBy, endedAt, token) is not { } revert)
-                    return null;
-
-                List<TrackerInstance> ended = [];
-                foreach (var replaced in revert.Reopened)
-                    if (await tx.CompleteInstanceAsync(
-                            replaced.Id,
-                            TrackerSchedule.ReasonForReplacement(definition.LifespanHours, replaced.StartedAt, endedAt),
-                            completionNotes: null,
-                            completeTreatmentId: null,
-                            endedAt,
-                            token) is { } won)
-                        ended.Add(won);
-                return ended;
-            },
-            standsWithoutCheck: ended => ended is null,
-            CancellationToken.None);
 
     /// <inheritdoc />
     public async Task<TrackerCompletion> CompleteInstanceAsync(

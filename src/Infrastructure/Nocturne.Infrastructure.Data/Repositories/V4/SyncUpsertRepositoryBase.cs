@@ -93,6 +93,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
                 List<Guid> promoted = [];
+                IReadOnlyCollection<Type> regrouped = [];
                 var left = TreatmentGroups.LeftBy(ctx, [existing]);
                 if (hidden || left.Count > 0)
                     await ctx.ExecuteInTransactionJudgedByCommitAsync(
@@ -100,7 +101,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                             async lifted =>
                             {
                                 var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted);
-                                await TreatmentGroups.MoveAsync(ctx, left, lifted);
+                                regrouped = await TreatmentGroups.MoveAsync(ctx, left, lifted);
                                 return saved;
                             },
                             token),
@@ -112,6 +113,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
                 await AnnouncePromotedAsync(promoted, [existing.Id], origin, ct);
+                if (regrouped.Count > 0)
+                    await ReportWrittenAsync(regrouped);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
         }
@@ -201,8 +204,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return [.. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
     }
 
-    /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredKeysAsync" />
-    public async Task<IEnumerable<TModel>> OfStoredKeysAsync(
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
+    public async Task<IEnumerable<TModel>> OfStoredGroupsAsync(
         IReadOnlyCollection<TModel> records, CancellationToken ct = default)
     {
         var keyed = records
@@ -216,7 +219,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var syncIds = keyed.Select(r => r.Entity.SyncIdentifier!).Distinct().ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var held = (await ctx.Set<TEntity>().AsNoTracking()
-                .Where(e => sources.Contains(e.DataSource!) && syncIds.Contains(e.SyncIdentifier!))
+                .Where(e => sources.Contains(e.DataSource!) && syncIds.Contains(e.SyncIdentifier!) && e.CorrelationId != null)
                 .Select(e => new { e.DataSource, e.SyncIdentifier })
                 .ToListAsync(ct))
             .Select(e => SoftDeleteDedupExtensions.SyncKey(e.DataSource, e.SyncIdentifier))

@@ -106,14 +106,14 @@ public class BasalInjectionController(
     /// <returns>A fully-populated <see cref="BasalInjection"/> ready for persistence. <see cref="BasalInjection.InsulinContext"/> is populated by the caller after PatientInsulin resolution.</returns>
     protected override BasalInjection MapUpdateToModel(
         Guid id, UpdateBasalInjectionRequest request, BasalInjection existing) => new BasalInjection
-        {
-            Id = id,
-            Units = request.Units,
-            Notes = request.Notes,
-            CorrelationId = request.CorrelationId ?? existing.CorrelationId,
-            LegacyId = existing.LegacyId,
-            CreatedAt = existing.CreatedAt,
-        }.WithHeaderFrom(request);
+    {
+        Id = id,
+        Units = request.Units,
+        Notes = request.Notes,
+        CorrelationId = request.CorrelationId ?? existing.CorrelationId,
+        LegacyId = existing.LegacyId,
+        CreatedAt = existing.CreatedAt,
+    }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(

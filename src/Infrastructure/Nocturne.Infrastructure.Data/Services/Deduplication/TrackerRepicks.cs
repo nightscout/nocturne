@@ -13,7 +13,7 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// started then goes to the record that now stands for the change, as when a live write outranks a copy.
 /// </summary>
 /// <remarks>
-/// Only a copy whose run is still going counts (<see cref="IDeviceEventReactor.GetFollowedAsync"/>), so a merge in a
+/// Only a copy that started a run counts (<see cref="IDeviceEventReactor.GetReactedAsync"/>), so a merge in a
 /// tenant's history starts no run. A failure is logged and swallowed: the merge is committed.
 /// </remarks>
 internal static class TrackerRepicks
@@ -32,20 +32,20 @@ internal static class TrackerRepicks
 
         try
         {
-            var followed = await reactor.GetFollowedAsync(outranked, ct);
-            if (followed.Count == 0)
+            var reacted = await reactor.GetReactedAsync(outranked, ct);
+            if (reacted.Count == 0)
                 return;
 
             await using var db = await contexts.CreateAsync(ct);
             Guid[] primaries =
             [
-                .. (await DuplicateGroupPrimaries.GroupLinksAsync(db, RecordType.DeviceEvent, [.. followed], ct))
-                    .Where(link => link.IsPrimary && !followed.Contains(link.RecordId))
+                .. (await DuplicateGroupPrimaries.GroupLinksAsync(db, RecordType.DeviceEvent, [.. reacted], ct))
+                    .Where(link => link.IsPrimary && !reacted.Contains(link.RecordId))
                     .Select(link => link.RecordId).Distinct(),
             ];
             var events = await db.DeviceEvents.AsNoTracking().Where(e => primaries.Contains(e.Id)).ToListAsync(ct);
             if (events.Count > 0)
-                await reactor.OnReplayedAsync([.. events.Select(DeviceEventMapper.ToDomainModel)], ct);
+                await reactor.OnRepickedAsync([.. events.Select(DeviceEventMapper.ToDomainModel)], ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

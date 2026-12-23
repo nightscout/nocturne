@@ -138,7 +138,7 @@ public class BolusControllerTests
             .Callback((IEnumerable<Bolus> models, WriteOrigin _, CancellationToken _) => written.AddRange(models))
             .ReturnsAsync([]);
         _repoMock
-            .Setup(r => r.OfStoredKeysAsync(It.IsAny<IReadOnlyCollection<Bolus>>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.OfStoredGroupsAsync(It.IsAny<IReadOnlyCollection<Bolus>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Bolus> models, CancellationToken _) =>
                 models.Where(m => m.SyncIdentifier == "stored"));
         var named = Guid.NewGuid();

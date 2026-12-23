@@ -13,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -92,9 +93,15 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
             NullLogger<TrackerTriggerService>.Instance);
 
     /// <summary>Stores <paramref name="entry"/> in a group of its own, as linking that missed its copies leaves it.</summary>
-    private async Task<DeviceEvent> ApartAsync(DeviceEvent entry)
+    private async Task<DeviceEvent> ApartAsync(DeviceEvent entry, bool reacts = false)
     {
-        var stored = await Events(linked: false, reacts: false).CreateAsync(entry, WriteOrigin.Live);
+        var stored = await Events(linked: false, reacts).CreateAsync(entry, WriteOrigin.Live);
+        await LinkApartAsync(stored);
+        return stored;
+    }
+
+    private async Task LinkApartAsync(DeviceEvent stored)
+    {
         await using var db = await _contexts.CreateAsync();
         db.LinkedRecords.Add(new LinkedRecordEntity
         {
@@ -104,12 +111,15 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
             RecordType = "deviceevent",
             RecordId = stored.Id,
             SourceTimestamp = stored.Mills,
-            DataSource = DeduplicationInput.UnknownDataSource,
+            DataSource = stored.DataSource ?? DeduplicationInput.UnknownDataSource,
             IsPrimary = true,
         });
         await db.SaveChangesAsync();
-        return stored;
     }
+
+    private async Task MergeAsync() =>
+        (await DeduplicationModules.Reconciler(_contexts, reactor: Trigger()).MergeAllAsync(RecordType.DeviceEvent, default))
+            .Should().Be(1);
 
     /// <param name="linked">Whether a written event joins its duplicate group at once.</param>
     /// <param name="reacts">Whether the trackers hear of a write.</param>
@@ -217,11 +227,71 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await OneRunSinceAsync(own.Timestamp, own.Id);
     }
 
-    private TrackerService Service() =>
+    [Theory]
+    [InlineData(20, true)]
+    [InlineData(20, false)]
+    [InlineData(-20, true)]
+    [InlineData(-20, false)]
+    public async Task A_merge_leaves_one_run_when_both_records_had_started_one(int minutesAfter, bool entryFirst)
+    {
+        DeviceEvent entry = null!;
+        if (entryFirst)
+            entry = await ApartAsync(Entry(minutesAfter), reacts: true);
+        await ApartAsync(Inferred(), reacts: true);
+        if (!entryFirst)
+            entry = await ApartAsync(Entry(minutesAfter), reacts: true);
+
+        await MergeAsync();
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+        await Trigger().OnDeletedAsync([entry]);
+        (await RunsAsync()).Should().Equal(new Run(PreviousStart, null, null));
+    }
+
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(-20, true)]
+    public async Task A_merge_with_a_manual_start_leaves_the_run_the_person_started(int minutesAfter, bool manualFirst)
+    {
+        var at = ChangedAt.AddMinutes(minutesAfter);
+        if (!manualFirst)
+            await ApartAsync(Inferred(), reacts: true);
+        var manual = (await Service(linked: false).StartInstanceAsync(_definition, "owner", null, null, at, null, default)).Started!;
+        await using (var db = await _contexts.CreateAsync())
+            await LinkApartAsync(DeviceEventMapper.ToDomainModel(
+                await db.DeviceEvents.SingleAsync(e => e.SyncIdentifier == TrackerDeviceEventWriter.StartKey(manual.Id))));
+        if (manualFirst)
+            await ApartAsync(Inferred(), reacts: true);
+        _broadcasts.Clear();
+
+        await MergeAsync();
+
+        await OneRunSinceAsync(at, startedBy: null);
+        (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Should().ContainSingle().Which.Id.Should().Be(manual.Id);
+        _broadcasts.Select(b => b.Action).Should().Equal(
+            TrackerRealtimeAction.Delete, manualFirst ? TrackerRealtimeAction.Reopen : TrackerRealtimeAction.Complete);
+    }
+
+    [Fact]
+    public async Task A_merge_leaves_a_copys_run_that_a_later_change_ended()
+    {
+        var inferred = await ApartAsync(Inferred(), reacts: true);
+        var next = await ApartAsync(Entry(3 * 1440), reacts: true);
+        await ApartAsync(Entry(20));
+
+        await MergeAsync();
+
+        (await RunsAsync()).Should().Equal(
+            new Run(PreviousStart, inferred.Timestamp, null),
+            new Run(inferred.Timestamp, next.Timestamp, inferred.Id.ToString()),
+            new Run(next.Timestamp, null, next.Id.ToString()));
+    }
+
+    private TrackerService Service(bool linked = true) =>
         new(Trackers(), _broadcast.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IAlertRepository>(),
             new SettableTenantAccessor(), Mock.Of<IAlertAcknowledgementService>(),
-            new TrackerDeviceEventWriter(Events(), Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance),
-            new DuplicateGroupReader(_contexts), TimeProvider.System, NullLogger<TrackerService>.Instance);
+            new TrackerDeviceEventWriter(Events(linked), Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance),
+            TimeProvider.System, NullLogger<TrackerService>.Instance);
 
     [Fact]
     public async Task A_manual_start_takes_back_the_run_an_inferred_copy_of_its_change_started()

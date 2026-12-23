@@ -350,7 +350,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return;
 
         var stored = Repository is ISyncKeyedRepository<TModel> keyed
-            ? (await keyed.OfStoredKeysAsync(unnamed, ct)).ToHashSet(ReferenceEqualityComparer.Instance)
+            ? (await keyed.OfStoredGroupsAsync(unnamed, ct)).ToHashSet(ReferenceEqualityComparer.Instance)
             : [];
         foreach (var model in unnamed.Where(m => !stored.Contains(m)))
             model.CorrelationId = Guid.CreateVersion7();

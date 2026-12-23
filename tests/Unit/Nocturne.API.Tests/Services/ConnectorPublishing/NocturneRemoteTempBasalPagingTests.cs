@@ -69,20 +69,25 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
 
     private static Guid IdOf(char name) => new($"0190a000-0000-7000-8000-0000000000{(int)name:x2}");
 
-    private static object Span(char name, double minute, TempBasalOriginEvidence? evidence = null) => new Dictionary<string, object?>
+    private static object Span(
+        char name, double minute, TempBasalOriginEvidence? evidence = null,
+        TempBasalOrigin origin = TempBasalOrigin.Algorithm, Guid? snapshot = null) => new Dictionary<string, object?>
     {
         ["id"] = IdOf(name),
         ["startTimestamp"] = Noon.AddMinutes(minute),
         ["endTimestamp"] = Noon.AddMinutes(minute + 5),
         ["rate"] = 1.5,
-        ["origin"] = TempBasalOrigin.Algorithm,
+        ["origin"] = origin,
         ["originEvidence"] = evidence,
+        ["apsSnapshotId"] = snapshot,
         ["device"] = "Trio",
         ["legacyId"] = $"treatment-{name}",
     };
 
     /// <summary>Syncs the whole history of a remote that lists <paramref name="spans"/> in this order.</summary>
-    private async Task SyncAsync(params object[] spans)
+    private Task SyncAsync(params object[] spans) => SyncAsync(succeeds: true, spans);
+
+    private async Task SyncAsync(bool succeeds, params object[] spans)
     {
         _remote = [.. spans];
         _pages = 0;
@@ -90,7 +95,7 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
             new SyncRequest { DataTypes = [SyncDataType.TempBasals], From = Noon.AddHours(-1), To = Noon.AddHours(5) },
             new NocturneRemoteConnectorConfiguration { Url = "https://remote.example", AccessToken = "token", MaxCount = 2 },
             CancellationToken.None);
-        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        result.Success.Should().Be(succeeds, string.Join("; ", result.Errors));
     }
 
     private Task<List<TempBasalEntity>> RowsAsync() =>
@@ -141,18 +146,51 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
     }
 
     [Theory]
-    [InlineData('A')]
-    [InlineData('C')]
-    [InlineData('E')]
-    public async Task A_span_the_remote_replaced_is_deleted_when_its_start_is_read_whole(char replaced)
+    [InlineData('A', 50, 40, 40, 20, 10)]
+    [InlineData('B', 50, 40, 40, 20, 10)]
+    [InlineData('C', 50, 40, 40, 20, 10)]
+    [InlineData('D', 50, 40, 40, 20, 10)]
+    [InlineData('E', 50, 40, 40, 20, 10)]
+    [InlineData('B', 50, 40, 30, 20)]
+    [InlineData('D', 50, 40, 30, 20)]
+    [InlineData('A', 40, 40, 30)]
+    [InlineData('A', 40, 40, 40, 40, 30)]
+    [InlineData('D', 40, 40, 40, 40)]
+    public async Task A_span_the_remote_replaced_is_deleted(char replaced, params int[] minutes)
     {
-        List<(char Name, int Minute)> spans = [('A', 50), ('B', 40), ('C', 40), ('D', 20), ('E', 10)];
-        await SyncAsync([.. spans.Select(s => Span(s.Name, s.Minute))]);
+        await SyncAsync([.. minutes.Select((minute, i) => Span((char)('A' + i), minute))]);
 
-        await SyncAsync([.. spans.Select(s => Span(s.Name == replaced ? 'Z' : s.Name, s.Minute))]);
+        await SyncAsync([.. minutes.Select((minute, i) => Span('A' + i == replaced ? 'Z' : (char)('A' + i), minute))]);
 
         (await DeletedAsync()).Should().Be($"{replaced}");
-        (await LiveAsync()).Should().HaveLength(5).And.Contain("Z");
+        (await LiveAsync()).Should().HaveLength(minutes.Length).And.Contain("Z");
+    }
+
+    [Fact]
+    public async Task A_span_the_remote_no_longer_has_at_the_start_a_page_ended_in_is_deleted()
+    {
+        await SyncAsync(Span('A', 50), Span('B', 40), Span('C', 40), Span('D', 20));
+
+        await SyncAsync(Span('A', 50), Span('B', 40), Span('D', 20));
+
+        (await DeletedAsync()).Should().Be("C");
+        (await LiveAsync()).Should().Be("ABD");
+    }
+
+    [Fact]
+    public async Task A_crawl_that_fails_after_a_page_deletes_none_at_the_start_the_page_ended_in()
+    {
+        object[] remote = [Span('A', 50), Span('B', 40), Span('C', 40), Span('D', 20)];
+        await SyncAsync(remote);
+
+        _afterPage = page =>
+        {
+            if (page == 2)
+                throw new HttpRequestException("remote gone");
+        };
+        await SyncAsync(succeeds: false, Span('A', 50), Span('B', 40), Span('D', 20));
+
+        (await DeletedAsync()).Should().BeEmpty();
     }
 
     [Theory]
@@ -171,5 +209,20 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
         row.Origin.Should().Be(nameof(TempBasalOrigin.Algorithm));
         row.OriginEvidence.Should().Be(stored.ToString());
         (row.AdditionalPropertiesJson?.Contains(TempBasalAutomaticFlag.Field) ?? false).Should().Be(automatic);
+    }
+
+    [Theory]
+    [InlineData(TempBasalOriginEvidence.Uploader, TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot)]
+    [InlineData(TempBasalOriginEvidence.Uncorroborated, TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot)]
+    [InlineData(TempBasalOriginEvidence.Reported, TempBasalOrigin.Manual, TempBasalOriginEvidence.Reported)]
+    public async Task A_span_the_remote_links_to_a_snapshot_is_the_loops_unless_its_source_stated_an_origin(
+        TempBasalOriginEvidence sent, TempBasalOrigin origin, TempBasalOriginEvidence stored)
+    {
+        await SyncAsync(Span('A', 10, sent, TempBasalOrigin.Manual, Guid.CreateVersion7()));
+
+        var row = (await RowsAsync()).Should().ContainSingle().Subject;
+        row.Origin.Should().Be(origin.ToString());
+        row.OriginEvidence.Should().Be(stored.ToString());
+        row.ApsSnapshotId.Should().BeNull();
     }
 }

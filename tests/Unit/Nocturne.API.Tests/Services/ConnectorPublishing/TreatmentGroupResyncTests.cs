@@ -95,11 +95,13 @@ public sealed class TreatmentGroupResyncTests : IDisposable
         await AddAsync(25, Stored);
         await AddAsync(10, Guid.CreateVersion7());
         await AddAsync(11, null);
+        _store.Changes.Clear();
 
         await SyncAsync(Dose(Sent, keyed));
 
         (await BolusGroupAsync()).Should().Be(Sent);
         (await CarbsOfTheMealAsync()).Should().Equal(25);
+        _store.Changes.Changes.Select(change => change.RecordType).Should().Contain(typeof(CarbIntake), "a cache of carbs holds the meal under its old id");
     }
 
     [Theory]
@@ -174,7 +176,7 @@ public sealed class TreatmentGroupResyncTests : IDisposable
     {
         var boluses = new BolusRepository(
             new TestNocturneDbContextFactory(_store.Context), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
-            NullLogger<BolusRepository>.Instance);
+            NullLogger<BolusRepository>.Instance, _store.Changes);
         await SyncAsync(Dose(Stored));
         await AddAsync(25, Stored);
 
@@ -183,10 +185,12 @@ public sealed class TreatmentGroupResyncTests : IDisposable
         (await BolusGroupAsync()).Should().Be(Stored);
         (await CarbsOfTheMealAsync()).Should().Equal(25);
 
+        _store.Changes.Clear();
         await boluses.UpsertAsync(Dose(Sent), WriteOrigin.Live);
         _store.Context.ChangeTracker.Clear();
         (await BolusGroupAsync()).Should().Be(Sent);
         (await CarbsOfTheMealAsync()).Should().Equal(25);
+        _store.Changes.Changes.Select(change => change.RecordType).Should().Contain(typeof(CarbIntake));
     }
 
     [Fact]
@@ -202,19 +206,22 @@ public sealed class TreatmentGroupResyncTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_the_records_whose_key_a_live_row_holds_are_of_a_stored_key()
+    public async Task Only_the_records_whose_key_a_live_row_of_a_group_holds_are_of_a_stored_group()
     {
         var boluses = new BolusRepository(
             new TestNocturneDbContextFactory(_store.Context), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
             NullLogger<BolusRepository>.Instance);
         await SyncAsync(Dose(Stored));
+        var single = Dose(null);
+        single.LegacyId = single.SyncIdentifier = "bolus-3";
+        await SyncAsync(single);
         var held = Dose(null);
         var otherSource = Dose(null);
         otherSource.DataSource = "another";
         var otherKey = Dose(null);
         otherKey.SyncIdentifier = "bolus-2";
 
-        (await boluses.OfStoredKeysAsync([held, otherSource, otherKey, Dose(null, keyed: false)]))
+        (await boluses.OfStoredGroupsAsync([held, single, otherSource, otherKey, Dose(null, keyed: false)]))
             .Should().ContainSingle().Which.Should().BeSameAs(held);
     }
 }

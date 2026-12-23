@@ -25,7 +25,8 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     <para>
 ///     A temp basal whose origin the remote holds as a default, not yet judged or with no snapshot near
 ///     enough to judge it by, comes with <see cref="TempBasalOriginEvidence.Uploader"/>, so this instance
-///     judges it against the snapshots it has.
+///     judges it against the snapshots it has. One that the remote links to a snapshot is settled by that
+///     link, which is not imported, so it comes as the loop's.
 ///     </para>
 ///     <para>
 ///     A temp basal also loses the duration its uploader sent, so it is served whole as every
@@ -50,10 +51,12 @@ public static class ImportHelper
         {
             // Reads the remote's legacy id, so it comes before that is replaced.
             if (record is TempBasal judged)
-                judged.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(judged) switch
+                (judged.Origin, judged.OriginEvidence) = TempBasalOriginProvenance.EvidenceOf(judged) switch
                 {
-                    TempBasalOriginEvidence.Uncorroborated => TempBasalOriginEvidence.Uploader,
-                    var evidence => evidence,
+                    TempBasalOriginEvidence.Uploader or TempBasalOriginEvidence.Uncorroborated => judged.ApsSnapshotId is null
+                        ? (judged.Origin, TempBasalOriginEvidence.Uploader)
+                        : (TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot),
+                    var evidence => (judged.Origin, evidence),
                 };
 
             record.LegacyId = record.Id.ToString();

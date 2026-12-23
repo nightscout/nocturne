@@ -65,7 +65,7 @@ public static class TrackerSuccession
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
         Func<TrackerSuccessionResult, Task<TrackerSuccessionResult>>? afterCommit = null,
-        Func<IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null)
+        Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         TrackerSuccessionResult? attempted = null;
@@ -79,7 +79,7 @@ public static class TrackerSuccession
                     return attempted with { Outcome = TrackerSuccessionOutcome.StartedEarlier, Started = found };
                 if (alreadyStarted?.Invoke(running, startedAt) == true)
                     return new TrackerSuccessionResult(TrackerSuccessionOutcome.AlreadyStarted, null, completed);
-                if (stop is not null && await stop(running, token) is { } stopped)
+                if (stop is not null && await stop(tx, running, token) is { } stopped)
                     return new TrackerSuccessionResult(stopped, null, completed);
                 if (definition.Mode == TrackerMode.Duration)
                 {
@@ -138,6 +138,36 @@ public static class TrackerSuccession
 
         return result;
     }
+
+    /// <summary>
+    /// Takes back <paramref name="run"/>, which another start of the same change replaced, and ends what it had
+    /// replaced where it ended itself, by the same record. The caller broadcasts.
+    /// </summary>
+    /// <returns>The runs that end there now, or null when <paramref name="run"/> is running or no longer there.</returns>
+    public static Task<List<TrackerInstance>?> WithdrawAsync(
+        ITrackerRepository repository, TrackerInstance run, CancellationToken ct) =>
+        repository.ExecuteUnderDefinitionLockAsync(
+            run.DefinitionId,
+            async (tx, token) =>
+            {
+                if (run is not { CompletedAt: { } endedAt, StartTreatmentId: { } startedBy }
+                    || await tx.RevertStartAsync(run.DefinitionId, startedBy, endedAt, token) is not { } revert)
+                    return null;
+
+                List<TrackerInstance> ended = [];
+                foreach (var replaced in revert.Reopened)
+                    if (await tx.CompleteInstanceAsync(
+                            replaced.Id,
+                            TrackerSchedule.ReasonForReplacement(replaced.Definition.LifespanHours, replaced.StartedAt, endedAt),
+                            run.CompletionNotes,
+                            run.CompleteTreatmentId,
+                            endedAt,
+                            token) is { } won)
+                        ended.Add(won);
+                return ended;
+            },
+            standsWithoutCheck: ended => ended is null,
+            ct);
 }
 
 /// <summary>How a <see cref="TrackerSuccession.StartAsync"/> call ended.</summary>

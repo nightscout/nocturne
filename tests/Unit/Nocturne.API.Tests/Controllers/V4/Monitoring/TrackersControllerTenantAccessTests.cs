@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
-using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Extensions;
@@ -70,7 +69,6 @@ public class TrackersControllerTenantAccessTests
                 Mock.Of<IDeviceEventRepository>(),
                 Mock.Of<IPatientDeviceStamper>(),
                 NullLogger<TrackerDeviceEventWriter>.Instance),
-            Mock.Of<IDuplicateGroupReader>(),
             TimeProvider.System,
             NullLogger<TrackerService>.Instance), timeProvider: TimeProvider.System);
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };

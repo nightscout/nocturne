@@ -138,6 +138,20 @@ public interface ITrackerRepository
         IReadOnlyCollection<string> startTreatmentIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The runs, running or ended and of any definition, whose <see cref="TrackerInstance.StartTreatmentId"/> is one
+    /// of <paramref name="startTreatmentIds"/>, newest start first.
+    /// </summary>
+    Task<IReadOnlyList<TrackerInstance>> GetStartedByAsync(
+        IReadOnlyCollection<string> startTreatmentIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The other records of the change the device event <paramref name="eventId"/> stands for, or null when another
+    /// record of its duplicate group stands for it. Reads in the caller's unit, so a start can ask under its lock.
+    /// </summary>
+    Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
+
     /// <summary>Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>.</summary>
     Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,

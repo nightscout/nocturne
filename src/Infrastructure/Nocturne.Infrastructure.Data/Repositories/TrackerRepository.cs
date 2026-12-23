@@ -472,6 +472,34 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     }
 
     /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<TrackerInstance>> GetStartedByAsync(
+        IReadOnlyCollection<string> startTreatmentIds,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        if (startTreatmentIds.Count == 0)
+            return [];
+
+        var ids = startTreatmentIds.ToList();
+        return ToDomain(await Runs(lease.Context)
+            .Where(i => i.StartTreatmentId != null && ids.Contains(i.StartTreatmentId))
+            .OrderByDescending(i => i.StartedAt)
+            .ToListAsync(cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return (await DuplicateGroupPrimaries.SurvivorsAsync(
+            lease.Context, RecordType.DeviceEvent, [eventId], cancellationToken)).GetValueOrDefault(eventId);
+    }
+
+    /// <inheritdoc />
     public virtual async Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
         DateTime at,
