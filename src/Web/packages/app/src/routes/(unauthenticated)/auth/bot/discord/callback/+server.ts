@@ -65,6 +65,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   }
   const accessToken = DiscordTokenSchema.safeParse(await tokenResponse.json()).data?.access_token;
   if (!accessToken) {
+    console.error("Discord returned no access token");
     throw error(502, discordRefused());
   }
 
@@ -73,10 +74,12 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!userResponse.ok) {
+    console.error("Discord profile read failed:", userResponse.status);
     throw error(502, discordRefused());
   }
   const discordUser = DiscordUserSchema.safeParse(await userResponse.json()).data;
   if (!discordUser?.id) {
+    console.error("Discord returned a profile with no id");
     throw error(502, discordRefused());
   }
 

@@ -30,7 +30,7 @@ export function guestCodeMissing(): string {
 }
 
 export function guestCodeRejected(): string {
-  return "This code did not work. It expired, a person used it, or you typed it differently. Ask the person who shared it for a new code.";
+  return "This code did not work. It is not correct, or it is no longer valid. Ask the person who shared it for a new code.";
 }
 
 export function guestCodeUnchecked(): string {
@@ -58,7 +58,7 @@ export function authorizationUnexpected(status: number): string {
 }
 
 export function discordNotSetUp(): string {
-  return "Discord sign-in is not configured on this server.";
+  return "The Discord link is not configured on this server.";
 }
 
 export function instanceNotFound(): string {
@@ -83,7 +83,7 @@ export function discordLinkExpired(): string {
 }
 
 export function discordCredentialsMissing(): string {
-  return "Discord sign-in is not configured. Set the Discord credentials in Platform > Administration > Integrations (or DISCORD_APPLICATION_ID and DISCORD_CLIENT_SECRET), and set BASE_DOMAIN.";
+  return "The Discord link is not configured. Set the Discord credentials in Platform > Administration > Integrations (or DISCORD_APPLICATION_ID and DISCORD_CLIENT_SECRET), and set BASE_DOMAIN.";
 }
 
 export function discordRefused(): string {
