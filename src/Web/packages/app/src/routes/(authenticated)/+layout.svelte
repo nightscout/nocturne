@@ -58,7 +58,12 @@
   import "../../styles/coach-theme-overrides.css";
   import { createCoachMarkAdapter } from "#lib/coach-marks/adapter.js";
   import { createCoachRouter } from "#lib/coach-marks/router.js";
-  import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
+  import {
+    GLUCOSE_READ_GATE,
+    ONBOARDING_CORE_GATE,
+    coachAudience,
+    sequences,
+  } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
@@ -285,7 +290,10 @@
   labels={coachLabels()}
   {sequences}
   {audience}
-  gates={{ [ONBOARDING_CORE_GATE]: data.onboardingComplete }}
+  gates={{
+    [ONBOARDING_CORE_GATE]: data.onboardingComplete,
+    [GLUCOSE_READ_GATE]: satisfiesScope(data.effectivePermissions, "glucose.read"),
+  }}
   router={coachRouter}
 >
   <CoachParamHandler />

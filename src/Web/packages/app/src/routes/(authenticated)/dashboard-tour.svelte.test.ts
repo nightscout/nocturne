@@ -71,7 +71,7 @@ const pageData: HarnessProps["data"] = {
   lastSignIn: null,
   identityOffer: null,
   dashboardSlugs: [],
-  effectivePermissions: [],
+  effectivePermissions: ["*"],
   limitTo24Hours: false,
   refusedAsDemoSubject: false,
   refusedStaffWritesAsDemoSubject: false,
