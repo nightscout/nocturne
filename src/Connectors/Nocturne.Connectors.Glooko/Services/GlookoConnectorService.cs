@@ -805,7 +805,7 @@ public class GlookoConnectorService
         landed &= await ReplaceChangedDosesAsync(
             context, result, activeTypes, context.V4TreatmentMapper.Doses(batchData),
             context.FeedsReadInFull.Contains(GlookoConstants.NormalBolusesPath) && basalRead.Window is { } window
-                ? (window.From + GlookoConstants.UnsureWindowEdge, window.To - GlookoConstants.UnsureWindowEdge)
+                ? (window.From + GlookoConstants.UnsureWindowStart, window.To)
                 : null,
             boluses, carbs, cancellationToken);
 
