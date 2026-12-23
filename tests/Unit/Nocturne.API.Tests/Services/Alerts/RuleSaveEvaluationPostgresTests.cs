@@ -370,7 +370,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
         using var tenant = await SeedAsync();
         var rule = await SeedRuleAsync(tenant, Below70, enabled: false);
 
-        await tenant.Controller().ToggleRule(rule, CancellationToken.None);
+        await tenant.Controller().SetRuleEnabled(rule, new() { Enabled = true }, CancellationToken.None);
         await tenant.SettledAsync();
 
         tenant.Passes.Should().ContainSingle().Which.Should().Equal(rule);

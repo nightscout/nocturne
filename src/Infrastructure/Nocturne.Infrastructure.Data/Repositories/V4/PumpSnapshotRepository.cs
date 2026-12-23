@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -381,7 +382,21 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.PumpSnapshots.AsNoTracking();
+        return await LatestOfAsync(ctx.PumpSnapshots.AsNoTracking(), asOf, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LatestOfAsync(
+            ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
+            asOf, ct);
+    }
+
+    private static async Task<PumpSnapshot?> LatestOfAsync(
+        IQueryable<PumpSnapshotEntity> query, DateTime? asOf, CancellationToken ct)
+    {
         if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
         var entity = await query
             .OrderByDescending(e => e.Timestamp)

@@ -14,6 +14,7 @@
   import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
   import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
   import { bgDelta, bgLabel, bgText, onePlacePercent } from "#lib/utils/formatting.js";
@@ -22,8 +23,10 @@
 
   const params = requireDateParamsContext(14);
 
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
   const resource = contextResource(
-    () => readOverReportRange(params.dateRangeInput, getRangeAnalytics),
+    () => readOverReportRange(params.dateRangeInput, readAnalytics, { sent }),
     {
       errorTitle: "Error loading CGM comparison",
     }
