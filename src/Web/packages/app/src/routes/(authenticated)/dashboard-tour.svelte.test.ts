@@ -44,6 +44,7 @@ type HarnessProps = ComponentProps<typeof DashboardTourHarness>;
 
 const pageData: HarnessProps["data"] = {
   tenantless: false,
+  opening: null,
   dataSourceLabels: [],
   isAuthenticated: true,
   hasAccount: true,
