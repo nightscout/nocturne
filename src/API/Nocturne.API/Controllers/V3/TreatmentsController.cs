@@ -218,7 +218,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             }
 
             if (replaced is not null)
-                return V3Deduplicated(existingId, replaced.SrvModified);
+                return V3Deduplicated(replaced.Id ?? existingId, replaced.SrvModified);
 
             treatment.Id = existingId;
         }

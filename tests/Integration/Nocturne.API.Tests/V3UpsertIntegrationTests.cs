@@ -499,6 +499,48 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(2);
     }
 
+    /// <summary>AAPS uploads the insulin and the carbs of one meal as two documents, and they can have one type and time.</summary>
+    [Theory]
+    [InlineData("insulin", "carbs")]
+    [InlineData("carbs", "insulin")]
+    public async Task The_insulin_and_the_carbs_of_a_meal_do_not_replace_each_other(string first, string second)
+    {
+        JsonObject Half(string field, double amount)
+        {
+            var half = Document("treatments");
+            half.Remove("insulin");
+            (half["eventType"], half[field]) = ("Meal Bolus", amount);
+            return half;
+        }
+
+        await CreateAsync("treatments", Half(first, 4));
+        await CreateAsync("treatments", Half(second, 5));
+        (await SendAsync(HttpMethod.Post, "treatments", Half(first, 6))).Status.Should().Be(HttpStatusCode.OK);
+
+        var served = await OfThisDeviceAsync("treatments");
+        served.Select(half => (double?)half![first]).OfType<double>().Should().Equal(6);
+        served.Select(half => (double?)half![second]).OfType<double>().Should().Equal(5);
+    }
+
+    [Theory]
+    [InlineData("Meal Bolus")]
+    [InlineData("Bolus Wizard")]
+    public async Task A_replace_that_takes_the_insulin_away_answers_the_id_the_carbs_are_served_by(string eventType)
+    {
+        var document = Document("treatments", amount: 2);
+        (document["eventType"], document["carbs"]) = (eventType, 20);
+        await CreateAsync("treatments", document);
+        document.Remove("insulin");
+
+        var (status, body, _) = await SendAsync(HttpMethod.Post, "treatments", document);
+
+        status.Should().Be(HttpStatusCode.OK);
+        var id = body["identifier"]!.GetValue<string>();
+        (await ReadAsync($"treatments/{id}"))["carbs"]!.GetValue<double>().Should().Be(20);
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await OfThisDeviceAsync("treatments")).Should().BeEmpty();
+    }
+
     /// <summary>An app that got no answer sends the meal again, not knowing that a person deleted a part of it since.</summary>
     [Theory]
     [InlineData("nutrition/carbs", "carbs", 40)]
