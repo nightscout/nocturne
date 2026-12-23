@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -132,7 +133,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return await DeviceStatusMissingAsync(id, cancellationToken);
 
         // No Last-Modified and no 304: see DocumentNotModified.
-        return CreateV3SuccessResponse(ToDocument(result));
+        return CreateV3SuccessResponse(ApplyFieldSelection([ToDocument(result)], RequestedFields()).First());
     }
 
     /// <summary>
@@ -142,6 +143,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created records for an array.</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v3/devicestatus")]
@@ -253,10 +255,12 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]

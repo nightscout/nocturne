@@ -109,8 +109,8 @@
     {#if !settings.allowAcknowledge && !settings.allowSnooze}
       It cannot stop an alert.
     {/if}
-    It makes a sound only after a person selects Sound on this screen on the device. Sound plays only
-    while the clock page is open and the screen is on.
+    It makes a sound only after a person selects Sound on this screen on the device. Sound plays
+    only while the clock page is open and the screen is on.
   </p>
 {/snippet}
 
@@ -193,13 +193,12 @@
           placeholder="https://..."
           value={settings.backgroundImage ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            updateSetting("backgroundImage", e.currentTarget.value || undefined)}
+            updateSetting("backgroundImage", e.currentTarget.value || undefined)
+          }
         />
         {#if hasBackgroundImage}
           <div class="space-y-2">
-            <Label>
-              Image brightness: {typedPercent(settings.backgroundOpacity ?? 0)}
-            </Label>
+            <Label>Image brightness: {typedPercent(settings.backgroundOpacity ?? 0)}</Label>
             <Slider
               type="single"
               value={settings.backgroundOpacity ?? 100}
@@ -213,9 +212,7 @@
       </div>
       <Separator />
       <div class="space-y-2">
-        <Label>
-          Stale threshold: {settings.staleMinutes ?? 13} min
-        </Label>
+        <Label>Stale threshold: {settings.staleMinutes ?? 13} min</Label>
         <Slider
           type="single"
           value={settings.staleMinutes ?? 13}

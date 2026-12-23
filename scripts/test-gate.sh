@@ -3,7 +3,8 @@
 #   - holds one of HEAVY_SLOTS machine-wide slots while it builds and tests,
 #   - uses one machine-wide Postgres container (nocturne-test-pg) instead of one per test process,
 #   - writes the full output to a log file and prints only the summary and the failing tests.
-# Run only the tests near your change. The full suites and e2e run in CI, beside the hostile review.
+# Run only the tests near your change. The full suites and e2e run in CI once the
+# pull request is ready, not on a draft.
 #
 # The slots are a convention other scripts (issue-sweep's heavy-gate.sh) share; see "slots" below.
 set -uo pipefail
@@ -12,7 +13,8 @@ usage() {
   cat <<'EOF'
 usage: scripts/test-gate.sh <mode> [args]
 
-Run only the tests near your change. The full suites and e2e run in CI.
+Run only the tests near your change. The full suites and e2e run in CI once the pull
+request is ready, not on a draft.
 
   dotnet <project> <filter> [dotnet test args...]
         One test project, filtered (dotnet test --filter <filter>). <project> is a .csproj or its

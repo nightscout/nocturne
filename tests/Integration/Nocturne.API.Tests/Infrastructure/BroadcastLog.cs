@@ -76,11 +76,12 @@ public sealed class BroadcastLog
         }
 
         public Task OnServedChangedAsync(
-            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+            CancellationToken ct = default)
         {
-            foreach (var item in created.Concat(updated))
+            foreach (var item in created.Concat(updated).Concat(removed))
                 log.Record(item);
-            return inner.OnServedChangedAsync(created, updated, ct);
+            return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 
         public Task OnDeletedAsync(Treatment? item, CancellationToken ct = default)

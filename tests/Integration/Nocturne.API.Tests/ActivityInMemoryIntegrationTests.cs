@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -305,6 +307,33 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
         var stored = await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v1/activity/{id}");
         stored!.Description.Should().Be("After");
         stored.Duration.Should().Be(45);
+    }
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v4")]
+    public async Task UpdateActivity_NewNotesAndNoDuration_LeaveARunningPumpExerciseRunning(string version)
+    {
+        var mills = DateTimeOffset.UtcNow.AddMinutes(-30).ToUnixTimeMilliseconds();
+        const string id = "usermode-running";
+        await WithTenantScopeAsync(services => services.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
+            new StateSpan
+            {
+                OriginalId = id,
+                Category = StateSpanCategory.Exercise,
+                State = "Exercise",
+                StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
+                Source = DataSources.TConnectSyncConnector,
+            },
+            WriteOrigin.Live));
+
+        var put = await AuthenticatedClient.PutAsJsonAsync(
+            $"/api/{version}/activity/{id}", new { type = "Exercise", mills, notes = "edited" });
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await AuthenticatedClient.GetFromJsonAsync<Activity>($"/api/v4/activity/{id}"))!.Notes.Should().Be("edited");
+        (await GetStateSpansAsync("Exercise")).Should().ContainSingle(s => s.OriginalId == id)
+            .Which.EndMills.Should().BeNull();
     }
 
     /// <summary>The v1 save dates an activity that names no time by its receipt, as Nightscout does.</summary>

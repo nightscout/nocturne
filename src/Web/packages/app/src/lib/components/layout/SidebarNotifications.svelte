@@ -16,7 +16,12 @@
   import { NotificationUrgency } from "@nocturne/api-client";
   import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "./NotificationDialogs.svelte";
@@ -37,6 +42,7 @@
   const totalCount = $derived(inBell.length);
   const hiddenCount = $derived((realtimeStore?.inAppNotifications.length ?? 0) - totalCount);
   const readFailed = $derived(realtimeStore?.readFailed("notifications") ?? false);
+  const readPending = $derived(realtimeStore?.awaitsFirstRead("notifications") ?? false);
   const unread = $derived(inBell.filter((n) => !n.readAt));
   const unreadCount = $derived(unread.length);
 
@@ -154,14 +160,18 @@
           compact
           message="Could not load the notifications. Reload the page to try again."
         />
+      {:else if totalCount === 0 && toSee.length === 0 && readPending}
+        <ReadPending />
       {:else if totalCount === 0 && toSee.length === 0}
         <EmptyState
           art="chat-bubble"
           size="compact"
           title={hiddenCount > 0 ? "No notifications in the bell" : "No active notifications"}
-          body={hiddenCount > 0
-            ? "Notifications you hid from the bell are on the notifications page."
-            : undefined}
+          body={
+            hiddenCount > 0
+              ? "Notifications you hid from the bell are on the notifications page."
+              : undefined
+          }
         >
           {#snippet action()}
             <a href={resolve("notifications")} class="text-xs text-primary hover:underline">

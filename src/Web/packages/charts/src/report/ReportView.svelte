@@ -150,9 +150,9 @@
       <div class="min-w-0">
         <dt class="truncate text-xs text-muted-foreground">{fact.label}</dt>
         <dd class="mt-0.5 text-base leading-tight font-semibold tabular-nums">
-          {fact.value}{#if fact.unit}<span class="ml-1 text-xs font-normal text-muted-foreground"
-              >{fact.unit}</span
-            >{/if}
+          {fact.value}{#if fact.unit}
+            <span class="ml-1 text-xs font-normal text-muted-foreground">{fact.unit}</span>
+          {/if}
         </dd>
         {#if fact.note}
           <dd class="mt-0.5 text-xs text-pretty text-muted-foreground">{fact.note}</dd>
@@ -281,16 +281,23 @@
         format={zoned}
         heightClass={tableHeight}
         emptyText={labels.noData}
-        onselect={onselectrow && (selectable?.(panel) ?? true)
-          ? (row, i) => onselectrow(panel, row, i)
-          : undefined}
+        onselect={
+          onselectrow && (selectable?.(panel) ?? true)
+            ? (row, i) => onselectrow(panel, row, i)
+            : undefined
+        }
         selected={selected?.panel === panel.id ? selected.row : null}
       />
     {/if}
     {@render controls?.(panel)}
     {#if described}
       <!-- Stat tiles, and one stacked bar's key, print the panel's figures already. -->
-      {#if showFacts && panel.status === "ok" && !printsItsFigures(panel) && (panel.facts ?? []).length > 0}
+      {#if
+        showFacts &&
+        panel.status === "ok" &&
+        !printsItsFigures(panel) &&
+        (panel.facts ?? []).length > 0
+      }
         {@render facts(panel)}
       {/if}
       {#if panel.sentence && !sharedSentence && !embedded}

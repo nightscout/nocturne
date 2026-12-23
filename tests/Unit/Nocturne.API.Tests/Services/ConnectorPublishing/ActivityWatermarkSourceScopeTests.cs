@@ -133,6 +133,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);

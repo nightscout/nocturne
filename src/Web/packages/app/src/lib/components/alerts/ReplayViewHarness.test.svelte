@@ -15,6 +15,7 @@
     {result}
     rules={[]}
     chartEngine={({ range, onSettled }) =>
-      createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })}
+      createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
+    }
   />
 </div>

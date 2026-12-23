@@ -152,9 +152,9 @@
           <li class="flex flex-wrap items-center gap-3 py-2" data-testid="day-group-row">
             <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
               <Swatch swatch={dayGroupSwatch(report, ws.dayGroupLayersOf(g)[0])} />
-              <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only"
-                >Group {GROUP_LETTERS[g]}</span
-              >
+              <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only">
+                Group {GROUP_LETTERS[g]}
+              </span>
             </span>
             <Popover.Root>
               <Popover.Trigger>
@@ -188,9 +188,7 @@
     {#each PRESET_IDS as id (id)}
       {@const why = preset === id ? null : ws.dayGroupPresetReason(id)}
       {#if why}
-        <p class="text-xs text-muted-foreground">
-          {dayGroupPresetLabel(id)}: {why}
-        </p>
+        <p class="text-xs text-muted-foreground">{dayGroupPresetLabel(id)}: {why}</p>
       {/if}
     {/each}
   {:else if mode === HAPPENED && ws.dayFilter}
@@ -216,7 +214,11 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-    {#each kinds.filter((k, i) => k.reason && kinds.findIndex((x) => x.reason === k.reason) === i) as k (k.id)}
+    {#each
+      kinds.filter(
+        (k, i) => k.reason && kinds.findIndex((x) => x.reason === k.reason) === i
+      ) as k (k.id)
+    }
       <p class="text-xs text-muted-foreground">
         {formatList(
           kinds.filter((x) => x.reason === k.reason).map((x) => x.label),
@@ -241,9 +243,9 @@
         <li class="flex flex-wrap items-center gap-3 py-2" data-testid="day-group-row">
           <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
             <Swatch swatch={dayGroupSwatch(report, ws.dayGroupLayersOf(g)[0])} />
-            <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only"
-              >Group {GROUP_LETTERS[g]}</span
-            >
+            <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only">
+              Group {GROUP_LETTERS[g]}
+            </span>
           </span>
           <span class="text-sm">{label}</span>
           {#if sentences.length > 0}

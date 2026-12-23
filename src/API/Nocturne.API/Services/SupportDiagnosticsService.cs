@@ -1,9 +1,11 @@
+using Nocturne.API.Models;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services;
 
@@ -48,7 +50,8 @@ public class SupportConnectorSummary
 
     public bool IsEnabled { get; set; }
 
-    public bool IsHealthy { get; set; }
+    /// <inheritdoc cref="ConnectorStatusDto.Status"/>
+    public ConnectionStatus Status { get; set; }
 
     public DateTime? LastSuccessfulSync { get; set; }
 }
@@ -112,7 +115,7 @@ public class SupportDiagnosticsService(
                 {
                     Name = s.Name,
                     IsEnabled = s.IsEnabled,
-                    IsHealthy = s.IsHealthy,
+                    Status = s.Status,
                     LastSuccessfulSync = s.LastSuccessfulSync,
                 })
                 .ToList(),

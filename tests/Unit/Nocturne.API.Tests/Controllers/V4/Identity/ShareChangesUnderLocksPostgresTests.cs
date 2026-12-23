@@ -52,6 +52,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     public enum Act
     {
         Rotate,
+        Replace,
         TurnOff,
         SetScopes,
         GiveFullHistory,
@@ -132,7 +133,8 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
     private static async Task<IActionResult> RunAsync(Act act, ShareLinkController request) => (act switch
     {
-        Act.Rotate => await request.RotateShareLink(Ct),
+        Act.Rotate => await request.RotateShareLink(ct: Ct),
+        Act.Replace => await request.RotateShareLink(replace: true, Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
@@ -441,11 +443,13 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     }
 
     [Theory]
+    [InlineData(Act.Replace, true)]
+    [InlineData(Act.Replace, false)]
     [InlineData(Act.SetScopes, true)]
     [InlineData(Act.SetScopes, false)]
     [InlineData(Act.GiveFullHistory, true)]
     [InlineData(Act.GiveFullHistory, false)]
-    public async Task What_a_link_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
+    public async Task A_link_is_not_replaced_and_what_it_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
     {
         var s = await SeedAsync("off");
         var audited = await PublicAuditAsync(s);
@@ -464,6 +468,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         }
 
         ShareLinkControllerTests.ShouldSayTheLinkIsOff(result);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).Enabled.Should().BeFalse();
         var member = (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!;
         member.LimitTo24Hours.Should().BeTrue();
         member.EffectivePermissions().Should().BeEmpty();

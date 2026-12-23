@@ -75,7 +75,7 @@ final class CorpusScenarioTests: XCTestCase {
     }
 
     /// Each lifecycle step is the tracker request it names with the tracker the previous response
-    /// returned; its snapshot is the transition, `malformed_policy`, and the tracker's state and
+    /// returned; its snapshot is the transition, or an evaluation's result, `malformed_policy`, and the tracker's state and
     /// lifecycle (the corpus README).
     func testLifecycleScenariosMatchTheirSnapshots() throws {
         let directory = Self.corpusDirectory.appendingPathComponent("lifecycle")
@@ -92,14 +92,21 @@ final class CorpusScenarioTests: XCTestCase {
             XCTAssertEqual(steps.count, expectedSteps.count, name)
 
             var tracker: Any = NSNull()
+            var timers: Any = [String: Any]()
+            var notTrue: Any = [String: Any]()
             for (index, (step, expectedStep)) in zip(steps, expectedSteps).enumerated() {
                 var request = step
                 let call = try XCTUnwrap(request.removeValue(forKey: "call") as? String)
                 request["schema_version"] = 1
                 request["tracker"] = tracker
+                if call == "evaluate" {
+                    request["timers"] = timers
+                    request["not_true"] = notTrue
+                }
                 let json = try encode(request)
                 let raw: String
                 switch call {
+                case "evaluate": raw = evaluate(requestJson: json)
                 case "tracker_process": raw = trackerProcess(requestJson: json)
                 case "tracker_force_close": raw = trackerForceClose(requestJson: json)
                 case "tracker_close_elapsed_hysteresis": raw = trackerCloseElapsedHysteresis(requestJson: json)
@@ -112,10 +119,16 @@ final class CorpusScenarioTests: XCTestCase {
                 let returned = try XCTUnwrap(response["tracker"] as? [String: Any])
                 let projected = NSMutableDictionary()
                 if let flag = response["malformed_policy"] { projected["malformed_policy"] = flag }
-                projected["transition"] = try XCTUnwrap(response["transition"])
+                if call == "evaluate" {
+                    projected["result"] = try XCTUnwrap(response["result"])
+                    timers = try XCTUnwrap(response["timers"])
+                    notTrue = try XCTUnwrap(response["not_true"])
+                } else {
+                    projected["transition"] = try XCTUnwrap(response["transition"])
+                }
                 projected["tracker"] = returned.filter {
                     ["state", "acknowledged_at", "snoozed_until", "snooze_count", "silenced_since",
-                     "renotify_count", "renotify_from"].contains($0.key)
+                     "renotify_count", "renotify_from", "watched_until"].contains($0.key)
                 }
                 XCTAssertEqual(projected, expectedStep, "\(name) step \(index)")
                 tracker = returned

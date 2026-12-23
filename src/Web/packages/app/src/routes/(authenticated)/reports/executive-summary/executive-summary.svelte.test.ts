@@ -68,7 +68,7 @@ beforeEach(() => {
 
 it("names the consensus target range and the edges the API measured", async () => {
   applyPreferences({ glucoseUnits: "mg/dl" });
-  render(ExecutiveSummary);
+  await render(ExecutiveSummary);
   await expect
     .element(page.getByText("Percentage of time in the consensus target range (63–140 mg/dL)"))
     .toBeVisible();
@@ -82,7 +82,7 @@ it.each(["percent", "mmol/mol"] as const)(
   "omits the A1c target when variability is unavailable in %s",
   async (a1cUnits) => {
     applyPreferences({ a1cUnits });
-    render(ExecutiveSummary);
+    await render(ExecutiveSummary);
     await expect.element(page.getByText("No estimate for this window")).toBeVisible();
     await expect
       .element(page.getByText(/^Target: <(?:–|7\.00%|53\.0 mmol\/mol)$/))
@@ -100,7 +100,7 @@ it.each([
     a1cTarget: { percent: 7, mmolMol: 53.00565 },
   };
   applyPreferences({ a1cUnits });
-  render(ExecutiveSummary);
+  await render(ExecutiveSummary);
   await expect.element(page.getByText(target, { exact: true })).toBeVisible();
 });
 
@@ -119,7 +119,7 @@ it.each([
       coefficientOfVariationTarget: 36,
     };
     report.cvStatus = cvMet ? TargetStatus.Met : TargetStatus.NotMet;
-    const { container } = render(ExecutiveSummary);
+    const { container } = await render(ExecutiveSummary);
 
     const a1cCard = cardWith(container, "What is eHbA1c?");
     await expect.element(a1cCard.getByText("6.40%", { exact: true })).toBeVisible();
@@ -156,7 +156,7 @@ it.each([
       estimatedA1cMeetsTarget: { percent: true, mmolMol: false },
     };
     applyPreferences({ a1cUnits });
-    const { container } = render(ExecutiveSummary);
+    const { container } = await render(ExecutiveSummary);
 
     const a1cCard = cardWith(container, "What is eHbA1c?");
     await expect.element(a1cCard.getByText(shown, { exact: true })).toBeVisible();
@@ -168,25 +168,25 @@ it.each([
 it("shows no CV state when the assessment did not assess it", async () => {
   report.variability = { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 };
   report.cvStatus = TargetStatus.NotAssessed;
-  const { container } = render(ExecutiveSummary);
+  const { container } = await render(ExecutiveSummary);
   const cvCard = cardWith(container, "Glucose stability");
   await expect.element(cvCard.getByText("32%", { exact: true })).toBeVisible();
   await expect.element(cvCard.getByText(/^Target (not )?met$/)).not.toBeInTheDocument();
 });
 
 it("shows no target state when the variability is unavailable", async () => {
-  render(ExecutiveSummary);
+  await render(ExecutiveSummary);
   await expect.element(page.getByText(/^Target (not )?met$/)).not.toBeInTheDocument();
 });
 
 it("says the days of data are UTC days when range analytics carries a reason", async () => {
   report.reason = TimeZoneUnavailableReason.NotConfigured;
-  render(ExecutiveSummary);
+  await render(ExecutiveSummary);
   await expect.element(page.getByText("Days of data are counted on UTC days.")).toBeVisible();
 });
 
 it("shows the reliability badge without a note when range analytics carries no reason", async () => {
-  render(ExecutiveSummary);
+  await render(ExecutiveSummary);
   await expect.element(page.getByText(/Based on 3 days of data/)).toBeVisible();
   await expect
     .element(page.getByText("Days of data are counted on UTC days."))
@@ -196,7 +196,7 @@ it("shows the reliability badge without a note when range analytics carries no r
 it("writes the percentages of the figure strip with the viewer's decimal mark", async () => {
   applyPreferences({ regionFormat: "de-DE" });
   try {
-    render(ExecutiveSummary);
+    await render(ExecutiveSummary);
     await expect.element(page.getByText("4,0", { exact: true })).toBeVisible();
     await expect.element(page.getByText("26,0", { exact: true })).toBeVisible();
     await expect.element(page.getByText("4.0", { exact: true })).not.toBeInTheDocument();
@@ -207,7 +207,7 @@ it("writes the percentages of the figure strip with the viewer's decimal mark", 
 
 it("shows no CV target when the assessment gave none", async () => {
   report.variability = { coefficientOfVariation: 31.6 };
-  const { container } = render(ExecutiveSummary);
+  const { container } = await render(ExecutiveSummary);
   const cvCard = cardWith(container, "Glucose stability");
   await expect.element(cvCard.getByText("32%", { exact: true })).toBeVisible();
   await expect.element(cvCard.getByText(/^Target:/)).not.toBeInTheDocument();

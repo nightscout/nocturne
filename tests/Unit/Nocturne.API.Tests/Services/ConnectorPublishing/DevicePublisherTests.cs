@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
@@ -29,6 +30,7 @@ public class DevicePublisherTests
     private readonly Mock<IUploaderSnapshotRepository> _mockUploaderSnapshotRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
     private readonly Mock<IPatientDeviceRepository> _mockPatientDeviceRepository;
+    private readonly Mock<ITreatmentService> _mockTreatments = new();
     private readonly DevicePublisher _publisher;
 
     public DevicePublisherTests()
@@ -57,9 +59,41 @@ public class DevicePublisherTests
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
+            _mockTreatments.Object,
             new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );
+    }
+
+    [Fact]
+    public async Task PublishDeviceEventsAsync_FoldsWhatTheStoreReturned_InTheOrderSent()
+    {
+        var at = new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+        DeviceEvent[] sent =
+        [
+            new() { LegacyId = "b", EventType = DeviceEventType.PumpSuspend, Timestamp = at },
+            new() { LegacyId = "a", EventType = DeviceEventType.PumpResume, Timestamp = at },
+        ];
+        _mockDeviceEventRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([sent[1], sent[0]]);
+
+        (await _publisher.PublishDeviceEventsAsync(sent, "test-source", WriteOrigin.Backfill)).Should().BeTrue();
+
+        _mockTreatments.Verify(d => d.FoldPumpSuspensionsAsync(
+            It.Is<IReadOnlyList<DeviceEvent>>(l => l.SequenceEqual(sent)), WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishDeviceEventsAsync_ReturnsFalse_WhenTheFoldFailsToStore(Exception failure)
+    {
+        _mockTreatments
+            .Setup(d => d.FoldPumpSuspensionsAsync(
+                It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        (await _publisher.PublishDeviceEventsAsync([new DeviceEvent()], "test-source", WriteOrigin.Live)).Should().BeFalse();
     }
 
     [Fact]

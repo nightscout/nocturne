@@ -7,16 +7,11 @@
   import { Chart, Svg, Area, Circle, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear } from "d3";
-  import type { GlucoseTracePoint, ProfileChange, ProfileVersion } from "#lib/api/index.js";
-  import {
-    glucoseAxisMax,
-    highestGlucose,
-    isDrawn,
-    loneRunPoints,
-    withRunBreaks,
-  } from "@nocturne/charts/core";
+  import type { GlucoseTrace, ProfileChange, ProfileVersion } from "#lib/api/index.js";
+  import { glucoseAxisMax, glucoseMarks, highestGlucose, isDrawn } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
+  import GapNote from "./GapNote.svelte";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
   import { DOT_RADIUS, tracePoints, type TracePoint } from "./trace-runs.js";
 
@@ -24,7 +19,7 @@
     range: [number, number];
     versions: ProfileVersion[];
     changes: ProfileChange[];
-    glucose: GlucoseTracePoint[] | null;
+    glucose: GlucoseTrace | null;
     /** The stage's window, or null when the stage does not draw one. */
     window: [number, number] | null;
     selectedChange: number | null;
@@ -57,9 +52,8 @@
     return (name: string | undefined) => TONES[names.indexOf(name ?? "") % TONES.length];
   });
 
-  const trace = $derived(tracePoints(glucose));
-  const drawnTrace = $derived(withRunBreaks(trace));
-  const loneBuckets = $derived(loneRunPoints(trace));
+  const trace = $derived(tracePoints(glucose?.points ?? null));
+  const marks = $derived(glucoseMarks(trace, false));
 
   const glucoseYMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -172,7 +166,7 @@
         >
           <Svg>
             <Area
-              data={drawnTrace}
+              data={marks.line}
               x={(d: TracePoint) => d.t}
               defined={isDrawn}
               y0={(d: TracePoint) => d.low}
@@ -181,16 +175,16 @@
               class="fill-glucose-in-range/20"
             />
             <Spline
-              data={drawnTrace}
+              data={marks.line}
               x={(d: TracePoint) => d.t}
               defined={isDrawn}
               y={(d: TracePoint) => d.v}
               curve={curveLinear}
               class="fill-none stroke-glucose-in-range stroke-1"
             />
-            {#if loneBuckets.length > 0}
+            {#if marks.dots.length > 0}
               <Circle
-                data={loneBuckets}
+                data={marks.dots}
                 key={(d: TracePoint) => d.t}
                 cx={(d: TracePoint) => d.t}
                 cy={(d: TracePoint) => d.v}
@@ -224,4 +218,6 @@
       </span>
     {/each}
   </div>
+
+  <GapNote {glucose} drawing="strip" />
 </div>

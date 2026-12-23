@@ -30,14 +30,14 @@ const missing = () => page.getByText("Auto-resolve is on, but it has no conditio
 
 describe("AutoResolveSection with no condition", () => {
   it("asks a reader who can change the rule for one", async () => {
-    show(true);
+    await show(true);
 
     await expect.element(add()).toBeVisible();
     expect(missing().elements()).toHaveLength(0);
   });
 
   it("tells a reader who cannot change the rule only that there is none", async () => {
-    show(false);
+    await show(false);
 
     await expect.element(missing()).toBeVisible();
     expect(add().elements()).toHaveLength(0);

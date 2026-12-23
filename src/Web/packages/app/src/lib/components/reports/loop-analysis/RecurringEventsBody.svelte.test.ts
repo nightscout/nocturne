@@ -35,10 +35,10 @@ function withEvent(kind: RecurringEventKind, overrides: Partial<RecurringEventRe
 
 describe("RecurringEventsBody", () => {
   it("puts each rule under found, not found or not checked", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
-    await expect.element(card("Low after a dose")).toHaveTextContent("3 times, 3.00 each week");
-    await expect.element(card("Long high")).toHaveTextContent("2 times, 2.00 each week");
+    await expect.element(card("Low after a dose")).toMatchTextContent("3 times, 3.00 each week");
+    await expect.element(card("Long high")).toMatchTextContent("2 times, 2.00 each week");
     const notFound = section("Not found in this range");
     for (const name of [
       "Low at night",
@@ -57,7 +57,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("states the coverage and how meals are logged", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     await expect
       .element(page.getByText("CGM readings cover 94% of the analyzed time."))
@@ -68,7 +68,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("states each card's breakdown and links its events to Day in review", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     const lows = card("Low after a dose");
     await expect.element(lows.getByText("2 of 3 came after a correction bolus.")).toBeVisible();
@@ -89,16 +89,16 @@ describe("RecurringEventsBody", () => {
       perWeek: 1,
       occurrences: recurringEventsRange().events![1].occurrences!.slice(0, 1),
     });
-    show(recurringEventsResponse({ primary: one }));
+    await show(recurringEventsResponse({ primary: one }));
 
-    await expect.element(card("Long high")).toHaveTextContent("1 time, 1.00 each week");
+    await expect.element(card("Long high")).toMatchTextContent("1 time, 1.00 each week");
     await expect
       .element(card("Long high").getByRole("heading", { name: "The most recent event" }))
       .toBeVisible();
   });
 
   it("marks the meal rules that count only the logged meals", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     const notFound = section("Not found in this range");
     expect(
@@ -125,7 +125,7 @@ describe("RecurringEventsBody", () => {
       "The filters remove part of the time of each exercise session, so the report did not check this rule.",
     ],
   ])("says why a rule is not checked for %s", async (reason, text) => {
-    show(
+    await show(
       recurringEventsResponse({
         primary: withEvent(RecurringEventKind.DropDuringExercise, { notCheckedReason: reason }),
       })
@@ -142,7 +142,7 @@ describe("RecurringEventsBody", () => {
       exerciseSessionsChecked: 12,
       exerciseSessionsNotChecked: 2,
     });
-    show(recurringEventsResponse({ primary: range }));
+    await show(recurringEventsResponse({ primary: range }));
 
     await expect
       .element(
@@ -154,7 +154,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("shows the count and the rate as one phrase", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     await expect
       .element(card("Low after a dose").getByText("3 times, 3.00 each week", { exact: true }))
@@ -167,7 +167,7 @@ describe("RecurringEventsBody", () => {
       perWeek: 2,
       byHour: Array.from({ length: 24 }, (_, h) => (h === 3 ? 2 : 0)),
     });
-    show(recurringEventsResponse({ comparison }));
+    await show(recurringEventsResponse({ comparison }));
 
     await expect
       .element(card("Low after a dose").getByText("Compared range: 3 times, 3.00 each week."))
@@ -183,14 +183,16 @@ describe("RecurringEventsBody", () => {
   });
 
   it("shows no compared counts without a compared range", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     await expect.element(card("Low after a dose")).toBeVisible();
     expect(page.getByText(/^Compared range:/).elements()).toHaveLength(0);
   });
 
   it("says site days need access to devices, and does not promise them, when they are withheld", async () => {
-    show(recurringEventsResponse({ withheldSeries: [LoopAnalysisSeries.RecurringEventSiteDays] }));
+    await show(
+      recurringEventsResponse({ withheldSeries: [LoopAnalysisSeries.RecurringEventSiteDays] })
+    );
 
     const highs = card("Long high");
     await expect
@@ -198,22 +200,22 @@ describe("RecurringEventsBody", () => {
       .toBeVisible();
     await expect
       .element(highs.getByText(/^A high is glucose above/))
-      .not.toHaveTextContent(/site/i);
+      .not.toMatchTextContent(/site/i);
   });
 
   it("states the site day rule when site days are shown", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     expect(
       card("Long high").getByText("The site day of each high needs access to devices.").elements()
     ).toHaveLength(0);
     await expect
       .element(card("Long high").getByText(/^A high is glucose above/))
-      .toHaveTextContent(/Day 1 of a site/);
+      .toMatchTextContent(/Day 1 of a site/);
   });
 
   it("charts each found rule by hour of the day", async () => {
-    show(recurringEventsResponse());
+    await show(recurringEventsResponse());
 
     await expect
       .element(page.getByRole("slider", { name: "Low after a dose by hour of the day" }))
@@ -224,7 +226,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("shows nothing but the reason when the caller's access does not include the data", async () => {
-    show(recurringEventsResponse(WITHHELD_RECURRING_EVENTS));
+    await show(recurringEventsResponse(WITHHELD_RECURRING_EVENTS));
 
     await expect
       .element(page.getByText("Your access does not include the data for this page"))
@@ -233,7 +235,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("shows nothing but the reason for a history-clamped caller", async () => {
-    show(
+    await show(
       recurringEventsResponse({
         withheldReason: RecurringEventsWithheldReason.HistoryClamped,
         primary: undefined,
@@ -247,7 +249,7 @@ describe("RecurringEventsBody", () => {
   });
 
   it("asks for a time zone when there is none", async () => {
-    show(
+    await show(
       recurringEventsResponse({
         timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
       })

@@ -35,7 +35,8 @@ injection**. Each tile shows its count.
 ### The list
 
 The table lists the records of the period. Select a row to open the record and
-edit it.
+edit it. If a connector stored the record, a later sync does not replace the
+values that you changed.
 
 ## How to use it
 

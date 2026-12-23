@@ -126,9 +126,7 @@
   <Label>Insulin</Label>
   {#if form.insulinType && !form.patientInsulinId}
     <div class="mb-1.5">
-      <Badge variant="secondary">
-        {form.insulinType} (unlinked)
-      </Badge>
+      <Badge variant="secondary">{form.insulinType} (unlinked)</Badge>
     </div>
   {/if}
   <Select.Root

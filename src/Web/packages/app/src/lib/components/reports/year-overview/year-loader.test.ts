@@ -43,12 +43,10 @@ describe("year overview loading", () => {
   });
 
   it("does not ask again for a year that is loaded again as soon as it is ready", async () => {
-    const summary = vi.fn(
-      async (): Promise<YearSummaryResponse> => ({
-        dailySummary: { days: [] },
-        griTimeline: { periods: [] },
-      })
-    );
+    const summary = vi.fn(async (): Promise<YearSummaryResponse> => ({
+      dailySummary: { days: [] },
+      griTimeline: { periods: [] },
+    }));
     let again: Promise<boolean> | undefined;
     const loader = new YearLoader(
       { summary },

@@ -13,6 +13,17 @@ public class SyncResult
     public ConnectorSyncReason? Reason { get; set; }
 
     /// <summary>
+    /// When the source last changed the oldest record a re-import read: the stored records it did not reach
+    /// were last changed no later. Null when the source did not say, and for a run that ends with any
+    /// <see cref="Reason"/> but <see cref="ConnectorSyncReason.ReimportCutShort"/>.
+    /// </summary>
+    public DateTimeOffset? UnreadBefore
+    {
+        get => Reason == ConnectorSyncReason.ReimportCutShort ? field : null;
+        set;
+    }
+
+    /// <summary>
     /// Set when the run was refused because another run of the same connector and tenant was
     /// already in flight. Distinct from <see cref="Success"/> being false, which reports a run
     /// that was attempted and failed.
@@ -50,6 +61,9 @@ public class SyncResult
     /// stored of that dose is kept.
     /// </summary>
     public int DosesUnreadable { get; set; }
+
+    /// <summary>The basal programs left out because a rate in them could not be read.</summary>
+    public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
 
     /// <summary>
     /// Records the run fetched but did not write because a stored row of another source holds their

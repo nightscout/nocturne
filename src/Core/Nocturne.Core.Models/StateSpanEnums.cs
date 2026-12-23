@@ -52,7 +52,13 @@ public enum StateSpanCategory
     /// <summary>
     /// Detected motion class from xDrip (walking, still, in vehicle), held until the next one
     /// </summary>
-    Motion
+    Motion,
+
+    /// <summary>
+    /// A loop app's <c>OpenAPS Offline</c> treatment (<see cref="OfflineMarkers"/>): time its loop does not run. Not a
+    /// <see cref="PumpMode"/> suspension, since the pump can still deliver its scheduled basal.
+    /// </summary>
+    LoopSuspension
 }
 
 /// <summary>
@@ -167,6 +173,17 @@ public enum TemporaryTargetState
     Active,
 
     Cancelled
+}
+
+/// <summary>The states a <see cref="StateSpanCategory.LoopSuspension"/> span is written with.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LoopSuspensionState>))]
+public enum LoopSuspensionState
+{
+    /// <summary>The loop does not run while the span lasts.</summary>
+    Suspended,
+
+    /// <summary>The loop runs again, from the span's start. The span ends there and is never active.</summary>
+    Running
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProfileState>))]

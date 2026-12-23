@@ -16,28 +16,28 @@ function open() {
 describe("a calculated line of a given chart", () => {
   it("takes the first signal until the member chooses another", async () => {
     const { report, block } = open();
-    render(GivenChartAdvanced, { report, block });
+    await render(GivenChartAdvanced, { report, block });
     await page.getByTestId("block-advanced").click();
 
     const add = page.getByTestId("add-calculated");
-    await expect.element(add.getByLabelText("From")).toHaveTextContent("Delivered basal");
+    await expect.element(add.getByLabelText("From")).toMatchTextContent("Delivered basal");
     await expect.element(add.getByRole("button", { name: "Add the line" })).toBeEnabled();
   });
 
   it("forgets a chosen signal that left the chart, and adds no line until another is chosen", async () => {
     const { report, block } = open();
-    render(GivenChartAdvanced, { report, block });
+    await render(GivenChartAdvanced, { report, block });
     await page.getByTestId("block-advanced").click();
     const add = page.getByTestId("add-calculated");
 
     await add.getByLabelText("From").click();
     await page.getByRole("option", { name: "IOB" }).click();
-    await expect.element(add.getByLabelText("From")).toHaveTextContent("IOB");
+    await expect.element(add.getByLabelText("From")).toMatchTextContent("IOB");
 
     const iob = report.givenLayers(block).find((l) => l.id === "iob")!;
     expect(report.removeGivenLayer(block, iob)).toBeNull();
 
-    await expect.element(add.getByLabelText("From")).toHaveTextContent("Choose a signal");
+    await expect.element(add.getByLabelText("From")).toMatchTextContent("Choose a signal");
     await expect.element(add.getByRole("button", { name: "Add the line" })).toBeDisabled();
     await expect.element(add.getByText("Choose the signal to calculate from first.")).toBeVisible();
   });
@@ -68,7 +68,7 @@ describe("a goals layer of a given chart", () => {
 
   it("asks for a fact while it has none", async () => {
     const { report, block } = withGoals({ name: "goals" }, null);
-    render(GivenChartAdvanced, { report, block });
+    await render(GivenChartAdvanced, { report, block });
     await page.getByTestId("block-advanced").click();
 
     await expect.element(page.getByText("Choose a fact to show its goals.")).toBeVisible();
@@ -76,7 +76,7 @@ describe("a goals layer of a given chart", () => {
 
   it("asks for a fact while its fields to draw are an empty list", async () => {
     const { report, block } = withGoals({ name: "goals" }, { y: [] });
-    render(GivenChartAdvanced, { report, block });
+    await render(GivenChartAdvanced, { report, block });
     await page.getByTestId("block-advanced").click();
 
     await expect.element(page.getByText("Choose a fact to show its goals.")).toBeVisible();
@@ -88,7 +88,7 @@ describe("a goals layer of a given chart", () => {
       [{ name: "goals" }, { y: ["cv"] }],
     ] as const) {
       const { report, block } = withGoals(dataset, bindings);
-      const { unmount } = render(GivenChartAdvanced, { report, block });
+      const { unmount } = await render(GivenChartAdvanced, { report, block });
       await page.getByTestId("block-advanced").click();
 
       await expect.element(page.getByTestId("given-advanced")).toBeVisible();

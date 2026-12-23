@@ -1,9 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi } from "vitest";
-import type { Component } from "svelte";
+import { tick, type Component } from "svelte";
+import { formatMediumDateTime } from "#lib/utils/formatting.js";
 import {
   LegacyConsumableKind,
   ProfileAttribute,
+  StateSpanCategory,
+  type GlucoseTrace,
   type ProfileChange,
   type ProfileVersion,
 } from "#lib/api/index.js";
@@ -106,11 +109,13 @@ function stageProps(overrides: Record<string, unknown> = {}) {
         { startMills: from + 3 * hour, endMills: from + 4 * hour, value: 140, high: 160 },
       ],
     },
-    glucose: [
-      { mills: from + 0.5 * hour, average: 110, min: 100, max: 130 },
-      { mills: from + hour, average: 120, min: 100, max: 140 },
-      { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
-    ],
+    glucose: {
+      points: [
+        { mills: from + 0.5 * hour, average: 110, min: 100, max: 130 },
+        { mills: from + hour, average: 120, min: 100, max: 140 },
+        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+      ],
+    },
     basalDelivery: [
       { id: "a", startMills: from, endMills: from + 6 * hour, rate: 0.4 },
       { id: "b", startMills: from + 6 * hour, endMills: to, rate: 1.1 },
@@ -118,7 +123,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     pumpModes: [
       {
         id: "pm",
-        label: "Automatic",
+        state: "Automatic",
         startMills: from,
         endMills: to,
         color: "var(--pump-mode-automatic)",
@@ -129,7 +134,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     sleep: [
       {
         id: "s",
-        label: "",
+        state: "",
         startMills: from,
         endMills: from + 6 * hour,
         color: "var(--pump-mode-sleep)",
@@ -178,7 +183,7 @@ const pointAt = (container: Element, hours: number) => {
 
 describe("therapy timeline stage", () => {
   it("titles and draws each device marker by what the event renews, a pod start as a site change", async () => {
-    const screen = render(
+    const screen = await render(
       TimelineStage,
       stageProps({
         deviceEvents: [
@@ -206,8 +211,8 @@ describe("therapy timeline stage", () => {
       })
     );
 
-    const shapeOf = (icon: Component<IconProps>) =>
-      render(icon).container.querySelector("svg")?.innerHTML;
+    const shapeOf = async (icon: Component<IconProps>) =>
+      (await render(icon)).container.querySelector("svg")?.innerHTML;
     for (const [title, icon] of [
       ["Site change", SiteChangeIcon],
       ["Pump battery change", BatteryIcon],
@@ -216,14 +221,40 @@ describe("therapy timeline stage", () => {
     ] as const) {
       const marker = screen.getByTitle(new RegExp(`^${title},`));
       await expect.element(marker).toBeInTheDocument();
-      expect(marker.element().querySelector("svg")?.innerHTML).toBe(shapeOf(icon));
+      expect(marker.element().querySelector("svg")?.innerHTML).toBe(await shapeOf(icon));
     }
-    expect(shapeOf(SiteChangeIcon)).not.toBe(shapeOf(SensorIcon));
+    expect(await shapeOf(SiteChangeIcon)).not.toBe(await shapeOf(SensorIcon));
+  });
+
+  it("words each span as the chart does, and an activity that only repeats its category as the category", async () => {
+    const span = (id: string, state: string, category?: StateSpanCategory) => ({
+      id,
+      state,
+      category,
+      startMills: from,
+      endMills: to,
+      color: "",
+    });
+    const screen = await render(
+      TimelineStage,
+      stageProps({
+        pumpModes: [span("p", "EaseOff")],
+        overrides: [span("o", "Running")],
+        activities: [
+          span("a", "exercise", StateSpanCategory.Exercise),
+          span("b", "Swim", StateSpanCategory.Exercise),
+          span("c", "", StateSpanCategory.Travel),
+        ],
+      })
+    );
+
+    for (const label of ["Ease off", "Running", "Exercise", "Swim", "Travel"])
+      await expect.element(screen.getByTitle(new RegExp(`^${label}, `))).toBeInTheDocument();
   });
 
   it("draws a lane for each schedule, the glucose and the context data, and a mark for the change", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(TimelineStage, stageProps({ onSelectChange }));
+    const screen = await render(TimelineStage, stageProps({ onSelectChange }));
 
     for (const lane of [
       "Basal",
@@ -247,7 +278,7 @@ describe("therapy timeline stage", () => {
     // Without targets the glucose lane is the only one the range colours could come from.
     const props = stageProps({ thresholds: null });
     props.lanes.targets = [];
-    const screen = render(TimelineStage, props);
+    const screen = await render(TimelineStage, props);
 
     await expect.element(screen.getByText("Glucose", { exact: true })).toBeInTheDocument();
     await expect
@@ -262,7 +293,7 @@ describe("therapy timeline stage", () => {
   });
 
   it("reads the values of every lane at the pointer", async () => {
-    const screen = render(TimelineStage, stageProps());
+    const screen = await render(TimelineStage, stageProps());
     const group = screen.getByRole("group", { name: "Therapy timeline lanes" });
     await expect.element(group).toBeInTheDocument();
 
@@ -284,12 +315,142 @@ describe("therapy timeline stage", () => {
 
     stage.dispatchEvent(new PointerEvent("pointerleave"));
     await expect
-      .element(screen.getByText("Point at the lanes to read the values at a time."))
+      .element(
+        screen.getByText("Point at the lanes, or select a time in them, to read the values.")
+      )
       .toBeInTheDocument();
   });
 
+  describe("by touch", () => {
+    const loneGlucose = () => ({
+      points: [
+        { mills: from + hour, average: 123, min: 100, max: 140 },
+        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+        { mills: from + 10 * hour, average: 200, min: 190, max: 210, startsRun: true },
+      ],
+    });
+    const HINT = "Point at the lanes, or select a time in them, to read the values.";
+
+    async function stage(overrides = {}) {
+      const screen = await render(
+        TimelineStage,
+        stageProps({ glucose: loneGlucose(), ...overrides })
+      );
+      await expect.element(screen.getByText(HINT)).toBeInTheDocument();
+      const box = screen.container
+        .querySelector(".pointer-events-none.absolute")!
+        .getBoundingClientRect();
+      const lane = (name: string) => screen.container.querySelector(`[data-lane="${name}"] svg`)!;
+      const fire = (type: string, target: Element, clientX: number, pointerType = "touch") =>
+        target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, clientX }));
+      return {
+        screen,
+        lane,
+        fire,
+        /** What a browser sends for a tap, the leave as the finger lifts included. */
+        tap(target: Element, hours: number, offsetPx = 0) {
+          const x = box.left + (box.width * hours) / 24 + offsetPx;
+          for (const type of ["pointerdown", "pointermove", "pointerup"]) fire(type, target, x);
+          screen.container
+            .querySelector('[role="group"]')!
+            .dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" }));
+        },
+        readout: () => screen.getByTestId("timeline-readout").element().textContent!,
+        timeOf: (hours: number) => formatMediumDateTime(new Date(from + hours * hour)),
+      };
+    }
+
+    it("shows the values at a tap, and keeps them after the finger lifts until the next tap", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      tap(lane("glucose"), 1.1);
+      await expect.poll(readout).toMatch(/123 mg\/dL|6\.8 mmol\/L/);
+      expect(readout()).not.toContain(HINT);
+
+      tap(lane("glucose"), 5);
+      await expect.poll(readout).toContain(timeOf(5));
+      expect(readout()).not.toMatch(/123 mg\/dL|6\.8 mmol\/L/);
+    });
+
+    it("takes a dot within a finger's width, and shows the time of the dot", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      for (const side of [-20, 20]) {
+        tap(lane("glucose"), 5);
+        await expect.poll(readout).toContain(timeOf(5));
+        tap(lane("glucose"), 10, side);
+        await expect.poll(readout).toContain(timeOf(10));
+        expect(readout()).toMatch(/200 mg\/dL|11\.1 mmol\/L/);
+      }
+
+      tap(lane("glucose"), 10, 30);
+      await expect.poll(readout).not.toContain(timeOf(10));
+      expect(readout()).not.toMatch(/200 mg\/dL|11\.1 mmol\/L/);
+    });
+
+    it("keeps the tapped time on a lane that does not hold the dot", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      tap(lane("sensitivity"), 10, 20);
+
+      await expect.poll(readout).not.toContain(HINT);
+      expect(readout()).not.toContain(timeOf(10));
+    });
+
+    it.each([
+      ["that scrolls the page", "pointercancel"],
+      ["at the end of the page, which scrolls nothing", "pointerup"],
+    ])("shows nothing for a swipe %s", async (_, end) => {
+      const { fire, lane, readout } = await stage();
+
+      fire("pointerdown", lane("glucose"), 300);
+      for (const type of ["pointermove", end, "pointerleave"]) fire(type, lane("glucose"), 340);
+
+      await tick();
+      expect(readout()).toContain(HINT);
+    });
+
+    it("keeps the time when a finger taps the readout itself", async () => {
+      const { screen, tap, lane, readout, timeOf } = await stage();
+      tap(lane("glucose"), 5);
+      await expect.poll(readout).toContain(timeOf(5));
+
+      tap(screen.getByTestId("timeline-readout").element(), 9);
+
+      await tick();
+      expect(readout()).toContain(timeOf(5));
+    });
+
+    it("shows the values under a pen that hovers", async () => {
+      const { screen, readout, timeOf } = await stage();
+      const plot = screen.container.querySelector(".pointer-events-none.absolute")!;
+      const { left, width } = plot.getBoundingClientRect();
+
+      screen.container.querySelector('[role="group"]')!.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "pen",
+          buttons: 0,
+          clientX: left + (width * 6) / 24,
+        })
+      );
+
+      await expect.poll(readout).toContain(timeOf(6));
+    });
+
+    it("drops the time when the window moves away from it", async () => {
+      const { screen, tap, lane, readout } = await stage();
+      tap(lane("glucose"), 1);
+      await expect.poll(readout).not.toContain(HINT);
+
+      await screen.rerender({ window: [from + 5 * hour, to] });
+
+      await expect.poll(readout).toContain(HINT);
+    });
+  });
+
   it("keeps each value in its slot and the readout one height as the pointer moves", async () => {
-    const screen = render(TimelineStage, stageProps());
+    const screen = await render(TimelineStage, stageProps());
     const group = screen.getByRole("group", { name: "Therapy timeline lanes" });
     await expect.element(group).toBeInTheDocument();
 
@@ -346,27 +507,33 @@ describe("therapy timeline stage", () => {
       render(TimelineStage, stageProps({ basalDelivery }));
 
     it("stops the delivered basal at the end of a span and starts it again at the next", async () => {
-      const { container } = renderDelivery(delivery("a", 0, 6, 0.4), delivery("b", 9, 24, 1.1));
+      const { container } = await renderDelivery(
+        delivery("a", 0, 6, 0.4),
+        delivery("b", 9, 24, 1.1)
+      );
 
       await expect.poll(() => stretches(container, DELIVERED).flat()).toEqual([0, 6, 9, 24]);
       expect(stretches(container, DELIVERED)).toHaveLength(2);
     });
 
     it("stops the delivered basal at the end of the last span", async () => {
-      const { container } = renderDelivery(delivery("a", 0, 6, 0.4), delivery("b", 6, 18, 1.1));
+      const { container } = await renderDelivery(
+        delivery("a", 0, 6, 0.4),
+        delivery("b", 6, 18, 1.1)
+      );
 
       await expect.poll(() => stretches(container, DELIVERED)).toEqual([[0, 18]]);
     });
 
     it("runs a last span with no end to the end of the window", async () => {
-      const { container } = renderDelivery(delivery("a", 9, undefined, 1.1));
+      const { container } = await renderDelivery(delivery("a", 9, undefined, 1.1));
 
       await expect.poll(() => stretches(container, DELIVERED)).toEqual([[9, 24]]);
     });
 
     it("joins spans that touch, and spans a few seconds apart", async () => {
       const seconds = 20 / 3600;
-      const { container } = renderDelivery(
+      const { container } = await renderDelivery(
         delivery("a", 0, 6, 0.4),
         delivery("b", 6, 12 - seconds, 1.1),
         delivery("c", 12, 24, 0.7)
@@ -376,19 +543,19 @@ describe("therapy timeline stage", () => {
     });
 
     it("reads no delivery in a gap, and a delivery of zero as zero", async () => {
-      const screen = renderDelivery(delivery("a", 0, 6, 0), delivery("b", 9, 24, 1.1));
+      const screen = await renderDelivery(delivery("a", 0, 6, 0), delivery("b", 9, 24, 1.1));
       const readout = screen.getByTestId("timeline-readout");
       await expect.element(readout).toBeInTheDocument();
 
       pointAt(screen.container, 3);
-      await expect.element(readout).toHaveTextContent("0.00 U/h delivered");
+      await expect.element(readout).toMatchTextContent("0.00 U/h delivered");
 
       pointAt(screen.container, 7.5);
-      await expect.element(readout).not.toHaveTextContent("delivered");
-      await expect.element(readout).toHaveTextContent("0.80 U/h");
+      await expect.element(readout).not.toMatchTextContent("delivered");
+      await expect.element(readout).toMatchTextContent("0.80 U/h");
 
       pointAt(screen.container, 10);
-      await expect.element(readout).toHaveTextContent("1.10 U/h delivered");
+      await expect.element(readout).toMatchTextContent("1.10 U/h delivered");
     });
 
     it("draws no schedule over time that has none", async () => {
@@ -401,7 +568,7 @@ describe("therapy timeline stage", () => {
         { startMills: from, endMills: from + 8 * hour, value: 90, high: 120 },
         { startMills: from + 10 * hour, endMills: to, value: 100, high: 110 },
       ];
-      const { container } = render(TimelineStage, props);
+      const { container } = await render(TimelineStage, props);
 
       await expect.poll(() => stretches(container, TARGET).flat()).toEqual([0, 8, 10, 24]);
       expect(stretches(container, TARGET)).toHaveLength(2);
@@ -431,18 +598,18 @@ describe("therapy timeline stage", () => {
     });
 
     /** The stage without the target band, which has the colours of the glucose spread. */
-    const renderPoints = (
+    const renderPoints = async (
       loop: ReturnType<typeof cycle>[],
       glucose: ReturnType<typeof bucket>[] | null
     ) => {
-      const props = stageProps({ glucose });
+      const props = stageProps({ glucose: glucose && { points: glucose } });
       props.lanes.targets = [];
       props.lanes.loop = loop;
       return render(TimelineStage, props);
     };
 
     it("stops the loop's sensitivity before the gap, and reads it only where it is drawn", async () => {
-      const screen = renderPoints(
+      const screen = await renderPoints(
         [cycle(1), cycle(1.2), cycle(1.4), cycle(5, true), cycle(5.2)],
         null
       );
@@ -456,29 +623,32 @@ describe("therapy timeline stage", () => {
         ]);
 
       pointAt(screen.container, 1.3);
-      await expect.element(readout).toHaveTextContent("from the loop");
+      await expect.element(readout).toMatchTextContent("from the loop");
       // Six minutes after the last cycle before the gap.
       pointAt(screen.container, 1.5);
-      await expect.element(readout).not.toHaveTextContent("from the loop");
+      await expect.element(readout).not.toMatchTextContent("from the loop");
       pointAt(screen.container, 5.1);
-      await expect.element(readout).toHaveTextContent("from the loop");
+      await expect.element(readout).toMatchTextContent("from the loop");
     });
 
     it("draws a cycle between two gaps as a dot, and reads it there", async () => {
-      const screen = renderPoints([cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)], null);
+      const screen = await renderPoints(
+        [cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)],
+        null
+      );
       const readout = screen.getByTestId("timeline-readout");
 
       await expect
         .poll(() => screen.container.querySelectorAll("circle.fill-insulin").length)
         .toBe(2);
       pointAt(screen.container, 5);
-      await expect.element(readout).toHaveTextContent("from the loop");
+      await expect.element(readout).toMatchTextContent("from the loop");
       pointAt(screen.container, 7);
-      await expect.element(readout).not.toHaveTextContent("from the loop");
+      await expect.element(readout).not.toMatchTextContent("from the loop");
     });
 
     it("stops the average glucose and its spread before the gap, and reads nothing in it", async () => {
-      const screen = renderPoints(
+      const screen = await renderPoints(
         [],
         [bucket(1), bucket(1.5), bucket(2), bucket(8, true), bucket(9)]
       );
@@ -492,13 +662,13 @@ describe("therapy timeline stage", () => {
       expect(stretches(screen.container, SPREAD)).toEqual(drawn);
 
       pointAt(screen.container, 1.7);
-      await expect.element(readout).toHaveTextContent(/120 mg\/dL|6\.7 mmol\/L/);
+      await expect.element(readout).toMatchTextContent(/120 mg\/dL|6\.7 mmol\/L/);
       pointAt(screen.container, 5);
-      await expect.element(readout).not.toHaveTextContent(/120 mg\/dL|6\.7 mmol\/L/);
+      await expect.element(readout).not.toMatchTextContent(/120 mg\/dL|6\.7 mmol\/L/);
     });
 
     it("draws the only bucket of a window with readings", async () => {
-      const screen = renderPoints([], [bucket(3)]);
+      const screen = await renderPoints([], [bucket(3)]);
 
       await expect
         .poll(() => screen.container.querySelectorAll("circle.fill-glucose-in-range").length)
@@ -507,8 +677,57 @@ describe("therapy timeline stage", () => {
     });
   });
 
+  describe("the shortest gap of the glucose lane", () => {
+    const { points } = stageProps().glucose;
+    const NOTE =
+      "In the Glucose lane, the glucose line breaks at each gap of 21 minutes or more. It can hide shorter gaps.";
+
+    it("is named, and names its lane", async () => {
+      const screen = await render(
+        TimelineStage,
+        stageProps({ glucose: { points, shortestGapMinutes: 21 } })
+      );
+
+      await expect.element(screen.getByText(NOTE)).toBeVisible();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["the server names no length", { glucose: { points } }],
+      ["there are no readings", { glucose: { points: [], shortestGapMinutes: 21 } }],
+      ["the reader may not see glucose", { glucose: null }],
+      [
+        "the lane is hidden",
+        { glucose: { points, shortestGapMinutes: 21 }, hidden: new Set(["glucose"]) },
+      ],
+    ])("is not named when %s", async (_, overrides) => {
+      const screen = await render(TimelineStage, stageProps(overrides));
+
+      await expect.element(screen.getByText("Devices", { exact: true })).toBeInTheDocument();
+      expect(screen.container.textContent).not.toContain("gap");
+    });
+
+    it("moves no lane when it appears", async () => {
+      const screen = await render(TimelineStage, stageProps({ glucose: { points } }));
+      const lanes = ["Basal", "Glucose", "Pump mode", "Devices"];
+      const tops = () =>
+        lanes.map((lane) =>
+          Math.round(
+            screen.getByText(lane, { exact: true }).element().getBoundingClientRect().top -
+              screen.getByRole("group").element().getBoundingClientRect().top
+          )
+        );
+      await expect.element(screen.getByText("Devices", { exact: true })).toBeInTheDocument();
+      const before = tops();
+
+      await screen.rerender({ glucose: { points, shortestGapMinutes: 21 } });
+      await expect.element(screen.getByText(NOTE)).toBeVisible();
+
+      expect(tops()).toEqual(before);
+    });
+  });
+
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
-    const screen = render(
+    const screen = await render(
       TimelineStage,
       stageProps({
         hidden: new Set(["glucose", "pump", "life", "devices"]),
@@ -527,14 +746,16 @@ describe("therapy timeline stage", () => {
 describe("version ribbon", () => {
   it("draws a block per version and selects a change from its mark", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(VersionRibbon, {
+    const screen = await render(VersionRibbon, {
       range: [from, to],
       versions,
       changes: [profileSwitch],
-      glucose: [
-        { mills: from + hour, average: 120, min: 100, max: 140 },
-        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
-      ],
+      glucose: {
+        points: [
+          { mills: from + hour, average: 120, min: 100, max: 140 },
+          { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+        ],
+      },
       window: [from, from + 6 * hour],
       selectedChange: null,
       onSelectChange,
@@ -553,11 +774,11 @@ describe("version ribbon", () => {
       max: 140,
       startsRun,
     });
-    const { container } = render(VersionRibbon, {
+    const { container } = await render(VersionRibbon, {
       range: [from, to],
       versions,
       changes: [],
-      glucose: [bucket(1), bucket(2), bucket(8, true), bucket(9)],
+      glucose: { points: [bucket(1), bucket(2), bucket(8, true), bucket(9)] },
       window: null,
       selectedChange: null,
     });
@@ -570,9 +791,53 @@ describe("version ribbon", () => {
     expect(stretches(container, 'path[class*="fill-glucose-in-range/20"]')).toEqual(drawn);
   });
 
+  describe("the shortest gap", () => {
+    const points = [{ mills: from + hour, average: 120, min: 100, max: 140 }];
+    const renderGap = (glucose: GlucoseTrace | null) =>
+      render(VersionRibbon, {
+        range: [from, to],
+        versions,
+        changes: [],
+        glucose,
+        window: null,
+        selectedChange: null,
+      });
+
+    it.each([
+      [21, "21 minutes"],
+      [60, "1 hour"],
+      [300, "5 hours"],
+      [1140, "19 hours"],
+      [1440, "1 day"],
+      [2880, "2 days"],
+    ])("names %i minutes as %s", async (shortestGapMinutes, length) => {
+      const screen = await renderGap({ points, shortestGapMinutes });
+
+      await expect
+        .element(
+          screen.getByText(
+            `In this strip, the glucose line breaks at each gap of ${length} or more. It can hide shorter gaps.`
+          )
+        )
+        .toBeVisible();
+    });
+
+    it.each<[string, GlucoseTrace | null]>([
+      ["the server names no length", { points }],
+      ["the server sends null", { points, shortestGapMinutes: null! }],
+      ["there are no readings", { points: [], shortestGapMinutes: 300 }],
+      ["the reader may not see glucose", null],
+    ])("says nothing when %s", async (_, glucose) => {
+      const screen = await renderGap(glucose);
+
+      await expect.element(screen.getByText("Day 120%")).toBeInTheDocument();
+      expect(screen.container.textContent).not.toContain("gap");
+    });
+  });
+
   it("moves the window to where the track is pressed, inside the range", async () => {
     const onWindowMove = vi.fn();
-    const screen = render(VersionRibbon, {
+    const screen = await render(VersionRibbon, {
       range: [from, to],
       versions,
       changes: [],
@@ -604,7 +869,7 @@ describe("version ribbon", () => {
 describe("version list", () => {
   it("lists versions newest first and opens the change that started one", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(VersionList, {
+    const screen = await render(VersionList, {
       versions,
       changeTimes: new Set([changeAt]),
       selectedChange: null,
@@ -623,7 +888,7 @@ describe("version list", () => {
 
 describe("change detail", () => {
   it("shows the values before and after an edit and the glucose either side", async () => {
-    const screen = render(ChangeDetail, {
+    const screen = await render(ChangeDetail, {
       change: edit,
       glucose: {
         before: {
@@ -644,7 +909,7 @@ describe("change detail", () => {
   });
 
   it("names a switch, its source and its note, and leaves glucose out for a viewer who cannot read it", async () => {
-    const screen = render(ChangeDetail, { change: profileSwitch, glucose: null });
+    const screen = await render(ChangeDetail, { change: profileSwitch, glucose: null });
 
     await expect
       .element(screen.getByRole("heading", { name: "Profile switch" }))
@@ -658,7 +923,7 @@ describe("change detail", () => {
   });
 
   it("says the glucose is loading until it arrives", async () => {
-    const screen = render(ChangeDetail, { change: edit, glucose: undefined });
+    const screen = await render(ChangeDetail, { change: edit, glucose: undefined });
 
     await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
   });

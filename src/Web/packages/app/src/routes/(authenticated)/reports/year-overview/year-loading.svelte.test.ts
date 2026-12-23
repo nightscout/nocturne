@@ -31,7 +31,7 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
 }));
 
 import Harness from "./YearOverview.test-harness.svelte";
-import type { YearOverviewOpening } from "#lib/server/page-opening.js";
+import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
@@ -76,15 +76,15 @@ describe("year overview page loading", () => {
       availableDataSources: [],
       thresholds: { veryLow: 50, low: 63, high: 140, veryHigh: 260 },
     });
-    render(Harness);
+    await render(Harness);
 
-    await expect.element(page.getByTestId("bands-2025")).toHaveTextContent("50,63,140,260");
+    await expect.element(page.getByTestId("bands-2025")).toMatchTextContent("50,63,140,260");
   });
 
   it("asks for the current year before the list of years arrives", async () => {
     requests.metadata.mockImplementation(() => new Promise(() => {}));
     requests.daily.mockImplementation(() => new Promise(() => {}));
-    render(Harness);
+    await render(Harness);
 
     await vi.waitFor(() => expect(requests.daily).toHaveBeenCalledOnce());
     expect(requests.daily.mock.calls[0][0].year).toBe(2025);
@@ -96,9 +96,9 @@ describe("year overview page loading", () => {
       days: year === 2025 ? [] : [{ date: `${year}-01-01`, totalCarbs: 45 }],
     }));
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness);
+    await render(Harness);
 
-    await expect.element(page.getByTestId("year-2024")).toHaveTextContent("2024-01-01");
+    await expect.element(page.getByTestId("year-2024")).toMatchTextContent("2024-01-01");
     expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024]);
     expect(document.querySelector("[data-year='2025']")).toBeNull();
   });
@@ -113,12 +113,12 @@ describe("year overview page loading", () => {
     );
     requests.daily.mockResolvedValue({ days: [] });
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness);
+    await render(Harness);
     await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalledOnce());
     await page.getByRole("button", { name: "Prepare print" }).click();
     expect(requests.metadata).toHaveBeenCalledOnce();
     discover({ years: [2025], availableDataSources: [] });
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     expect(requests.daily).toHaveBeenCalledOnce();
   });
 
@@ -126,7 +126,7 @@ describe("year overview page loading", () => {
     let settle!: () => void;
     requests.daily.mockResolvedValue({ days: [] });
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness, {
+    await render(Harness, {
       props: {
         settle: () =>
           new Promise<void>((resolve) => {
@@ -140,7 +140,7 @@ describe("year overview page loading", () => {
     await vi.waitFor(() => expect(settle).toBeDefined());
     await expect.element(sources).toBeDisabled();
     settle();
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     await expect.element(sources).not.toBeDisabled();
   });
   it("finishes the newest year before loading another visible year", async () => {
@@ -158,7 +158,7 @@ describe("year overview page loading", () => {
           finishGri = resolve;
         })
     );
-    render(Harness);
+    await render(Harness);
     await vi.waitFor(() => expect(requests.daily).toHaveBeenCalledOnce());
     expect(requests.gri).toHaveBeenCalledOnce();
     enter(2023, 2024, 2025);
@@ -176,7 +176,7 @@ describe("year overview page loading", () => {
     enter(2024, 2023);
     expect(requests.daily).toHaveBeenCalledOnce();
     finishGri({ periods: [] });
-    await expect.element(page.getByTestId("year-2025")).toHaveTextContent('"totalCarbs":45');
+    await expect.element(page.getByTestId("year-2025")).toMatchTextContent('"totalCarbs":45');
     await vi.waitFor(() => expect(document.querySelector("[data-year='2024']")).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 0));
     enter(2023, 2024);
@@ -191,13 +191,13 @@ describe("year overview page loading", () => {
       days: [{ date: `${year}-01-01`, totalCarbs: 45 }],
     }));
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness);
-    await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-01-01");
+    await render(Harness);
+    await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-01-01");
     expect(requests.daily).toHaveBeenCalledOnce();
     await page.getByRole("button", { name: "Prepare print" }).click();
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024, 2023]);
-    await expect.element(page.getByTestId("year-2023")).toHaveTextContent('"totalCarbs":45');
+    await expect.element(page.getByTestId("year-2023")).toMatchTextContent('"totalCarbs":45');
   });
 
   describe("with the reads the server sent", () => {
@@ -206,12 +206,16 @@ describe("year overview page loading", () => {
       dailySummary: { days: [{ date: "2025-02-02", totalCarbs: 45 }] },
       griTimeline: { periods: [] },
     };
-    const sent = (change: Partial<YearOverviewOpening> = {}): YearOverviewOpening => ({
-      year: 2025,
-      servedAt: Date.now(),
-      years: Promise.resolve(years),
-      summary: Promise.resolve(summary),
-      ...change,
+    const sent = ({
+      year = 2025,
+      servedAt = Date.now(),
+      answers = [Promise.resolve(years), Promise.resolve(summary)] as Promise<unknown>[],
+    } = {}): PageOpening => ({
+      servedAt,
+      answers: {
+        [openingKey("getAvailableYears")]: answers[0],
+        [openingKey("getYearSummary", { year })]: answers[1],
+      },
     });
     beforeEach(() => {
       requests.daily.mockResolvedValue({ days: [{ date: "2025-03-03" }] });
@@ -219,9 +223,9 @@ describe("year overview page loading", () => {
     });
 
     it("shows them without asking for them", async () => {
-      render(Harness, { props: { opening: sent() } });
+      await render(Harness, { props: { opening: sent() } });
 
-      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-02-02");
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-02-02");
       await expect
         .element(page.getByRole("button", { name: "All data sources" }))
         .not.toBeDisabled();
@@ -232,25 +236,25 @@ describe("year overview page loading", () => {
     it("asks again when the page is opened again", async () => {
       const opening = sent();
       const first = await render(Harness, { props: { opening } });
-      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-02-02");
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-02-02");
       await first.unmount();
-      render(Harness, { props: { opening } });
+      await render(Harness, { props: { opening } });
 
-      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-03-03");
       expect(requests.metadata).toHaveBeenCalledOnce();
     });
 
-    it.each<[string, () => Partial<YearOverviewOpening>]>([
+    it.each<[string, () => Parameters<typeof sent>[0]]>([
       [
         "the server could not read them",
-        () => ({ years: Promise.resolve(null), summary: Promise.resolve(null) }),
+        () => ({ answers: [Promise.resolve(null), Promise.resolve(null)] }),
       ],
       ["the server's year is another", () => ({ year: 2026 })],
       ["the document is an old one", () => ({ servedAt: Date.now() - 3_600_000 })],
     ])("asks itself when %s", async (_, change) => {
-      render(Harness, { props: { opening: sent(change()) } });
+      await render(Harness, { props: { opening: sent(change()) } });
 
-      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-03-03");
       expect(requests.daily).toHaveBeenCalledOnce();
       expect(requests.daily.mock.calls[0][0].year).toBe(2025);
     });
@@ -260,13 +264,13 @@ describe("year overview page loading", () => {
         toFake: ["Date", "setTimeout", "clearTimeout"],
         now: new Date(2025, 5, 1),
       });
-      render(Harness, {
-        props: { opening: sent({ years: new Promise(() => {}), summary: new Promise(() => {}) }) },
+      await render(Harness, {
+        props: { opening: sent({ answers: [new Promise(() => {}), new Promise(() => {})] }) },
       });
       await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS + 100);
       vi.useRealTimers();
 
-      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-03-03");
     });
   });
 });

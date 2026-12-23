@@ -121,7 +121,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("creates a meal bolus as the create schemas take it", async () => {
-    render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -133,7 +133,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("starts a new entry at the time it is given", async () => {
-    render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -149,7 +149,7 @@ describe("EntryEditDialog saves", () => {
       body: { message: "Insulin is too high" },
     });
     const onClose = vi.fn();
-    render(EntryEditDialog, { open: true, entry: null, onClose });
+    await render(EntryEditDialog, { open: true, entry: null, onClose });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -167,7 +167,7 @@ describe("EntryEditDialog saves", () => {
       { kind: "deviceEvent", data: { id: id(5), mills: at } },
       { kind: "basalInjection", data: { id: id(6), mills: at, units: 10 } },
     ];
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -213,7 +213,7 @@ describe("EntryEditDialog saves", () => {
         },
       },
     ];
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -245,7 +245,7 @@ describe("EntryEditDialog saves", () => {
       { kind: "deviceEvent", data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown } },
     ];
     const onClose = vi.fn();
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
 
     const save = page.getByRole("button", { name: "Save changes" });
     await expect.element(save).toBeEnabled();
@@ -262,7 +262,7 @@ describe("EntryEditDialog saves", () => {
       kind: "deviceEvent",
       data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown },
     };
-    render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
 
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
