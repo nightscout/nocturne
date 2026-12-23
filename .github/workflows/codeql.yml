@@ -3,8 +3,9 @@ name: "CodeQL Advanced"
 on:
   push:
     branches: [ "main" ]
+  # Without a branch filter: when a stacked pull request's base is merged, GitHub retargets it to main
+  # and starts no run, so it would never get the checks.
   pull_request:
-    branches: [ "main" ]
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '17 13 * * 6'
@@ -20,13 +21,12 @@ permissions: {}
 
 jobs:
   # A pull request is analysed once it is ready, not while it is a draft, and only for the languages
-  # whose files it touches. Pushes to main and the
-  # weekly schedule analyse everything: main pushes also refresh the overlay base database that
-  # pull requests' incremental analysis starts from.
+  # whose files it touches. Pushes to main and the weekly schedule analyse everything: main pushes
+  # also refresh the overlay base database that pull requests' incremental analysis starts from.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.actor != 'github-actions[bot]' && !github.event.pull_request.draft
+    if: ${{ !github.event.pull_request.draft }}
     permissions:
       pull-requests: read
     outputs:

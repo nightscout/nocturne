@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Coverage report for a pull request: line and branch coverage per area, the change against
-// main's last baseline, and coverage of the lines the pull request adds (patch coverage).
+// main's nearest earlier baseline, and coverage of the lines the pull request adds (patch coverage).
 //
 //   node .github/scripts/coverage-report.mjs \
 //     --reports 'coverage-input/**/*.xml' \
