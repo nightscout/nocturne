@@ -39,7 +39,7 @@ internal sealed class OverlappingWrites(
         recent.Tell(tenant.TenantId, began ?? _start, rows, document, sent, creates);
 
     /// <inheritdoc cref="RecentWrites.Forget"/>
-    public void Forget(string document) => recent.Forget(tenant.TenantId, document);
+    public void Forget(IReadOnlySet<string> documents) => recent.Forget(tenant.TenantId, documents);
 
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write

@@ -44,10 +44,12 @@ internal sealed class SettledSpanTreatments(
         if (settled.Count == 0)
             return;
 
-        overlapping?.Note(settled.Keys);
+        var projection = services.GetRequiredService<IV4ToLegacyProjectionService>();
+        IReadOnlyDictionary<string, Treatment> served;
         try
         {
-            await SendAsync(settled.Keys);
+            served = await projection.GetProjectedStateSpanTreatmentsAsync(
+                [.. settled.Keys.Select(id => id.ToString())], CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -55,17 +57,11 @@ internal sealed class SettledSpanTreatments(
             return;
         }
 
-        if (overlapping is not null)
-            await overlapping.CorrectAsync(settled.Keys, SendAsync);
-
-        async Task SendAsync(IReadOnlyCollection<Guid> spans)
-        {
-            var served = await services.GetRequiredService<IV4ToLegacyProjectionService>()
-                .GetProjectedStateSpanTreatmentsAsync([.. spans.Select(id => id.ToString())], CancellationToken.None);
-            foreach (var (id, treatment) in served)
-                treatment.DataSource ??= settled[Guid.Parse(id)];
-            await clients.OnServedChangedAsync(
-                created: [], updated: [.. served.Values.DistinctBy(treatment => treatment.Id)], removed: [], CancellationToken.None);
-        }
+        foreach (var (id, treatment) in served)
+            treatment.DataSource ??= settled[Guid.Parse(id)];
+        await new ServedTreatmentEvents(clients, overlapping, rows => projection.GetServedRowsAsync(rows, CancellationToken.None))
+            .TellAsync(
+                new ToldChanges([.. served.Values.DistinctBy(treatment => treatment.Id).Select(t => new ServedChange(t, Created: false))]),
+                settled.Keys);
     }
 }

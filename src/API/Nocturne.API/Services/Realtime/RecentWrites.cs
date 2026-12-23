@@ -126,17 +126,17 @@ internal sealed class RecentWrites(TimeProvider clock)
     }
 
     /// <summary>
-    /// Forgets that <paramref name="document"/> was created, once clients are told of its delete: a record it held is
+    /// Forgets that <paramref name="documents"/> were created, once clients are told of their delete: a record one held is
     /// in no document, whichever copy of it is still stored.
     /// </summary>
-    public void Forget(Guid tenant, string document)
+    public void Forget(Guid tenant, IReadOnlySet<string> documents)
     {
         lock (_gate)
         {
             if (!_tenants.TryGetValue(tenant, out var held))
                 return;
 
-            foreach (var note in held.Rows.Values.Where(note => note.Document == document))
+            foreach (var note in held.Rows.Values.Where(note => note.Document is { } document && documents.Contains(document)))
                 (note.Document, note.ToldAt) = (null, 0);
         }
     }

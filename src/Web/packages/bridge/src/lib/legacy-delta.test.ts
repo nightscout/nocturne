@@ -173,6 +173,11 @@ describe('LegacyDeltaBuffer', () => {
     ]);
   });
 
+  it('keeps a field named action that the uploader set', () => {
+    const doc = { _id: 'a', mills: 5, action: 'primed' };
+    expect(treatmentsAfter(['create', { colName: 'treatments', doc }])).toEqual([doc]);
+  });
+
   it.each(['create', 'update'] as const)('sends a %s that is then removed as the removal', (eventType) => {
     expect(treatmentsAfter([eventType, dose('a', 5, 1)], ['delete', removal('a')])).toEqual([{ _id: 'a', action: 'remove' }]);
   });

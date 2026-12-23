@@ -150,10 +150,10 @@ public sealed class OverlappingWritesTests
         var second = Writer();
         first.Note([Row, OtherRow]);
         first.Tell([Row, OtherRow], "a", Documents("a"), creates: true);
-        Writer(OtherTenant).Forget("a");
+        Writer(OtherTenant).Forget(new HashSet<string> { "a" });
         second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Elsewhere);
 
-        first.Forget("a");
+        first.Forget(new HashSet<string> { "a" });
 
         second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Unknown);
     }

@@ -221,7 +221,7 @@ function gather(pending: PendingDocuments, key: DeltaKey, doc: Payload): void {
   // As a client does with an update of a document it no longer holds.
   if (action === 'update' && folded.removal && !folded.doc) return;
 
-  folded.doc = content;
+  folded.doc = action === 'update' ? content : doc;
   folded.created ||= action !== 'update';
 }
 

@@ -378,6 +378,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var groups = new List<ShownCopies>();
         var shown = new List<FetchedRecord>();
         var gone = new HashSet<string>();
+        var inPlaceOf = new Dictionary<Guid, string>();
         foreach (var table in LegacyTreatmentTables.All)
         {
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
@@ -387,19 +388,37 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 db, [.. rows.Except(copies.SelectMany(g => g.Members.Select(m => m.Id)))], ct));
             foreach (var before in await table.BeforeDeleteAsync(db, rows, copies: none, ct))
             {
-                gone.UnionWith(before.Hidden.Append(before.Shown)
-                    .Select(row => row.ServedAs ?? table.Project(row.Record, CarbFoodIndex.Empty).Id!));
+                gone.UnionWith(before.Hidden.Append(before.Shown).Select(IdOf));
                 if (before.Left is { } left)
+                {
                     shown.Add(left);
+                    inPlaceOf[left.Id] = IdOf(before.Shown);
+                }
             }
+
+            string IdOf(FetchedRecord row) => row.ServedAs ?? table.Project(row.Record, CarbFoodIndex.Empty).Id!;
+        }
+
+        var storedSince = new HashSet<Guid>();
+        if (gone.Count > 0)
+        {
+            var holders = await LegacyTreatmentTables.KeyedTableOf<TempBasal>().LiveByTreatmentKeyAsync(db, gone, ct);
+            storedSince.UnionWith(holders.Select(RecordId).Except(shown.Select(RecordId)));
+            shown.AddRange(holders);
         }
 
         shown.AddRange(await PartnersAsync(db, groups.SelectMany(g => g.Members).Concat(shown).ToList(), ct));
-        var served = await ServedAsync(
-            db, [.. shown.DistinctBy(RecordId).Select(row => new ChangedRow(row, Created: false))], started: none, ct);
+        shown = [.. shown.DistinctBy(RecordId)];
+        var served = await ServedAsync(db, [.. shown.Select(row => new ChangedRow(row, Created: false))], started: none, ct);
         List<Treatment> treatments = [.. served.Select(c => c.Served).DistinctBy(t => t.Id)];
-        gone.ExceptWith(treatments.Select(t => t.Id!));
-        return new ServedRows(treatments, RowsOf(groups), gone);
+        // A temp basal is served under its legacy id, which a row stored since the delete can hold too.
+        gone.ExceptWith(treatments.Where(t => t.RecordId is not { } record || !storedSince.Contains(record)).Select(t => t.Id!));
+        var apart = treatments.Select(t => t.RecordId).ToHashSet();
+        var carbsOfMeals = treatments.Select(t => t.CarbsRecordId).ToHashSet();
+        var folded = shown
+            .Where(row => !apart.Contains(row.Id) && (row.Record is Note || carbsOfMeals.Contains(row.Id)))
+            .Select(RecordId).ToHashSet();
+        return new ServedRows(treatments, RowsOf(groups), gone, inPlaceOf, folded);
     }
 
     /// <inheritdoc />

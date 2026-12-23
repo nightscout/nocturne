@@ -19,9 +19,10 @@ public sealed class SettledSpanTreatmentsTests
 
     /// <summary>Another write moves the end again after the first read of it, and may have sent its event already.</summary>
     [Theory]
-    [InlineData(true, new[] { 60.0, 30.0 })]
-    [InlineData(false, new[] { 60.0 })]
-    public async Task The_last_end_a_client_is_sent_is_the_one_stored(bool overlapped, double[] sent)
+    [InlineData("nothing", new[] { "update 60" })]
+    [InlineData("end", new[] { "update 60", "update 30" })]
+    [InlineData("delete", new[] { "update 60", "delete" })]
+    public async Task The_last_event_a_client_is_sent_is_what_is_stored(string meanwhile, string[] sent)
     {
         var overlapping = Writes();
         var other = Writes();
@@ -29,21 +30,28 @@ public sealed class SettledSpanTreatmentsTests
         var projection = new Mock<IV4ToLegacyProjectionService>();
         projection.Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
-                ids.ToDictionary(id => id, id => new Treatment { Id = id, Duration = stored }));
-        var ends = new List<double?>();
+                ids.ToDictionary(id => id, id => new Treatment { Id = id, RecordId = Guid.Parse(id), Duration = stored }));
+        projection.Setup(p => p.GetServedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> _, CancellationToken _) => new ServedRows(
+                meanwhile == "delete" ? [] : [new Treatment { Id = SpanId.ToString(), RecordId = SpanId, Duration = stored }],
+                [], meanwhile == "delete" ? new HashSet<string> { SpanId.ToString() } : new HashSet<string>(),
+                new Dictionary<Guid, string>(), new HashSet<Guid>()));
+        var events = new List<string>();
         var broadcast = new Mock<ISignalRBroadcastService>();
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) =>
             {
-                if (overlapped && ends.Count == 0)
+                if (meanwhile != "nothing" && events.Count == 0)
                 {
                     stored = 30;
                     other.Note([SpanId]);
                 }
 
-                ends.Add(((Treatment)((StorageDocumentEvent)payload).Doc).Duration);
+                events.Add($"update {((Treatment)((StorageDocumentEvent)payload).Doc).Duration}");
             })
             .Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
+            .Callback(() => events.Add("delete")).Returns(Task.CompletedTask);
         var span = new StateSpan
         {
             RecordId = SpanId, Category = StateSpanCategory.Override, OriginalId = "running", Source = "uploader",
@@ -60,7 +68,7 @@ public sealed class SettledSpanTreatmentsTests
                 ]),
                 CancellationToken.None);
 
-        ends.Should().Equal(sent.Select(end => (double?)end));
+        events.Should().Equal(sent);
     }
 
     private OverlappingWrites Writes() =>
