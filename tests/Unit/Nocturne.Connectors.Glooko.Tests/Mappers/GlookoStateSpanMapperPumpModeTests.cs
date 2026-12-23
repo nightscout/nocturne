@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -110,6 +111,19 @@ public class GlookoStateSpanMapperPumpModeTests
         var span = spans[0];
         span.Category.Should().Be(StateSpanCategory.PumpConnectivity);
         span.State.Should().Be("BluetoothOff");
+    }
+
+    [Fact]
+    public void A_time_without_sensor_data_is_no_state_of_the_pump()
+    {
+        const string point = "[{\"x\":1779230416,\"duration\":600}]";
+        var response = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $"{{\"series\":{{\"pumpCamapsNoCgmMode\":{point},\"pumpCamapsNoPumpConnectivityMode\":{point}}}}}")!;
+
+        var spans = _mapper.TransformV3ToStateSpans(response)
+            .Concat(_mapper.TransformV3PumpModeToStateSpans(response));
+
+        spans.Should().ContainSingle().Which.Metadata!["glookoType"].Should().Be("camaps_no_pump");
     }
 
     [Fact]
