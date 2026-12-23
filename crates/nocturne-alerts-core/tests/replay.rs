@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use nocturne_alerts_core::context::SensorContext;
+use nocturne_alerts_core::context::{SensorContext, StartedSpan};
 use nocturne_alerts_core::engine::{OnUnknown, Rule};
 use nocturne_alerts_core::eval::DEFAULT_GLUCOSE_FRESHNESS;
 use nocturne_alerts_core::model::{CURRENT_SCHEMA, ConditionKind, SCHEMA_VERSION};
@@ -467,4 +467,84 @@ fn the_leaf_log_records_the_first_observation_and_every_flip() {
             ]
         }])
     );
+}
+
+/// Engine-semantics.md §8: a rule's `enabled_at` is the rule's current value,
+/// so a window before it is replayed as if the host had not sent it.
+#[test]
+fn enabled_at_changes_nothing_in_a_replay() {
+    let mut override_since_eleven = reading(0, 100);
+    override_since_eleven.context.active_override = Some(StartedSpan { started_at: t(-60) });
+    let ticks: Vec<ReplayTick> = (0..=8)
+        .map(|i| ReplayTick {
+            at: t(i * 5),
+            ..override_since_eleven.clone()
+        })
+        .collect();
+    let sustained = rule(
+        1,
+        ConditionKind::Sustained,
+        json!({ "minutes": 30, "child": {
+            "type": "override_active", "override_active": { "is_active": true }
+        } }),
+    );
+    let never_read: Vec<ReplayTick> = ticks
+        .iter()
+        .map(|tick| ReplayTick {
+            context: SensorContext::default(),
+            ..tick.clone()
+        })
+        .collect();
+    let signal_loss = rule(
+        2,
+        ConditionKind::SignalLoss,
+        json!({ "timeout_minutes": 30 }),
+    );
+    let enabled = |r: &Rule| Rule {
+        enabled_at: Some(t(-180)),
+        ..r.clone()
+    };
+
+    let out = replay(&[enabled(&sustained)], ticks.clone(), with_ticks()).unwrap();
+    assert_eq!(
+        kinds(&out.events),
+        vec![(30, id(1), ReplayEventKind::Fired)]
+    );
+    assert_eq!(out, replay(&[sustained], ticks, with_ticks()).unwrap());
+
+    let out = replay(&[enabled(&signal_loss)], never_read.clone(), with_ticks()).unwrap();
+    assert_eq!(kinds(&out.events), vec![]);
+    assert_eq!(
+        out,
+        replay(&[signal_loss], never_read, with_ticks()).unwrap()
+    );
+}
+
+/// The replay knows which of its own alerts are open, whatever the host could
+/// read.
+#[test]
+fn a_tick_whose_alerts_were_not_read_still_reads_the_replay_s_own() {
+    let rules = [
+        rule(1, ConditionKind::Threshold, below(70)),
+        rule(
+            2,
+            ConditionKind::Not,
+            json!({ "child": { "type": "alert_state", "alert_state": firing_of(1) } }),
+        ),
+    ];
+    let unread = |minutes, mgdl| {
+        let mut tick = reading(minutes, mgdl);
+        tick.context.active_alerts_unknown = true;
+        tick
+    };
+    let out = replay(&rules, [unread(0, 100), unread(5, 60)], with_ticks()).unwrap();
+    let child: Vec<Truth> = out
+        .ticks
+        .unwrap()
+        .iter()
+        .flat_map(|tick| &tick.rules)
+        .filter(|r| r.rule_id == id(2))
+        .map(|r| r.state.unwrap().met)
+        .collect();
+    assert_eq!(child, vec![Truth::True, Truth::False]);
 }
