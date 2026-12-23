@@ -15,8 +15,8 @@ namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
 /// An edit names one reading whatever the type it is stored as. An edit that changes the type moves the
-/// reading to its new type's table under the id and correlation it was stored with, and the system
-/// retires the row it moved from. The 24-hex prefix of a uuid legacy id names that reading too.
+/// reading to its new type's table under the id and correlation it was stored with, from the row it was
+/// stored in. The 24-hex prefix of a uuid legacy id names that reading too.
 /// </summary>
 [Trait("Category", "Unit")]
 public class EntryDecomposerRetypeTests
@@ -29,6 +29,8 @@ public class EntryDecomposerRetypeTests
     private readonly Mock<ICalibrationRepository> _cal = new();
     private readonly AuditContext _audit = new() { SubjectId = Guid.NewGuid(), AuthType = "Session", SubjectName = "editor" };
     private readonly List<string> _calls = [];
+    private readonly List<(string Type, Guid Id)> _movedFrom = [];
+    private Guid? _movedOnto;
     private readonly List<SensorGlucose> _sgWritten;
     private readonly List<MeterGlucose> _mgWritten;
     private readonly List<Calibration> _calWritten;
@@ -61,6 +63,19 @@ public class EntryDecomposerRetypeTests
                 written.AddRange(records);
             })
             .ReturnsAsync((IEnumerable<T> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        var movable = repository.As<IMovableRecordRepository<T>>();
+        movable.Setup(r => r.Retirement(It.IsAny<Guid>())).Returns((Guid id) => new Retirement(type, id));
+        movable
+            .Setup(r => r.MoveHereAsync(
+                It.IsAny<T>(), It.IsAny<Guid?>(), It.IsAny<IReadOnlyList<IRecordRetirement>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((T record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin _, CancellationToken _) =>
+            {
+                _calls.Add($"move to {type}{(_audit.IsSystem ? " as system" : "")}");
+                _movedFrom.AddRange(from.Cast<Retirement>().Select(r => (r.Type, r.Id)));
+                _movedOnto = onto;
+                written.Add(record);
+            })
+            .ReturnsAsync((T record, Guid? _, IReadOnlyList<IRecordRetirement> _, WriteOrigin _, CancellationToken _) => new BulkWrite<T>([record], 0));
         repository
             .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(HeldLegacyIds.None);
@@ -74,6 +89,8 @@ public class EntryDecomposerRetypeTests
             .ReturnsAsync(1);
         return written;
     }
+
+    private sealed record Retirement(string Type, Guid Id) : IRecordRetirement;
 
     private static void Serves<TRepository, T>(Mock<TRepository> repository, params T[] rows)
         where TRepository : class, ILegacyKeyedRepository<T>
@@ -105,20 +122,19 @@ public class EntryDecomposerRetypeTests
     private static Entry Sgv(string id) => new() { Id = id, Type = "sgv", Mills = At, Sgv = 140 };
 
     [Fact]
-    public async Task An_edit_that_changes_the_type_moves_the_reading_and_the_system_retires_its_old_row()
+    public async Task An_edit_that_changes_the_type_moves_the_reading_from_its_old_row_in_one_write()
     {
         var stored = new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = Id, CorrelationId = Guid.CreateVersion7() };
         Serves(_sg, stored);
 
-        await _decomposer.DecomposeAsync(Mbg(Id), WriteOrigin.Live);
+        var result = await _decomposer.DecomposeAsync(Mbg(Id), WriteOrigin.Live);
 
         _mgWritten.Should().ContainSingle().Which.Should().Match<MeterGlucose>(
             m => m.LegacyId == Id && m.CorrelationId == stored.CorrelationId);
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, [Id], []);
-        RetiresNothing<IMeterGlucoseRepository, MeterGlucose>(_mg);
-        RetiresNothing<ICalibrationRepository, Calibration>(_cal);
-        _calls.Should().Equal(["retire sgv as system", "write mbg"], "a client told of the write must not be told of a delete after it");
-        _audit.IsSystem.Should().BeFalse("the edit itself is the person's");
+        _movedFrom.Should().Equal(("sgv", stored.Id));
+        _movedOnto.Should().BeNull();
+        _calls.Should().Equal(["move to mbg"], "one call holds both halves, and the edit is the person's");
+        result.CreatedRecords.Should().Equal(_mgWritten);
     }
 
     [Fact]
@@ -136,79 +152,38 @@ public class EntryDecomposerRetypeTests
     }
 
     [Fact]
-    public async Task A_move_onto_an_id_a_person_deleted_in_the_new_type_retires_nothing()
+    public async Task A_move_that_stored_nothing_is_counted_as_deleted()
     {
         Serves(_sg, new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = Id });
-        _mg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { Id }, new HashSet<string> { Id }));
-
-        await _decomposer.DecomposeAsync(Mbg(Id), WriteOrigin.Live);
-
-        RetiresNothing<ISensorGlucoseRepository, SensorGlucose>(_sg);
-    }
-
-    [Fact]
-    public async Task A_move_onto_an_id_live_in_the_new_type_retires_the_old_row()
-    {
-        Serves(_sg, new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = Id });
-        _mg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { Id }, new HashSet<string>()));
-
-        await _decomposer.DecomposeAsync(Mbg(Id), WriteOrigin.Live);
-
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, [Id], []);
-    }
-
-    [Fact]
-    public async Task A_move_of_a_reading_a_person_deleted_meanwhile_retires_and_writes_nothing()
-    {
-        Serves(_sg, new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = Id });
-        _sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { Id }, new HashSet<string> { Id }));
+        _mg.As<IMovableRecordRepository<MeterGlucose>>()
+            .Setup(r => r.MoveHereAsync(
+                It.IsAny<MeterGlucose>(), It.IsAny<Guid?>(), It.IsAny<IReadOnlyList<IRecordRetirement>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<MeterGlucose>([], skippedDeleted: 1));
 
         var result = await _decomposer.DecomposeAsync(Mbg(Id), WriteOrigin.Live);
 
-        RetiresNothing<ISensorGlucoseRepository, SensorGlucose>(_sg);
-        _mgWritten.Should().BeEmpty();
         result.SkippedDeleted.Should().Be(1);
+        result.StoredRecords.Should().BeEmpty();
+        _calls.Should().BeEmpty("the reading is written by the move alone");
     }
 
     [Fact]
-    public async Task A_move_onto_a_reading_of_the_new_type_carries_the_moved_readings_correlation()
+    public async Task A_move_onto_a_reading_of_the_new_type_carries_the_moved_readings_correlation_and_the_stored_device()
     {
-        var own = new MeterGlucose { Id = Guid.CreateVersion7(), CorrelationId = Guid.CreateVersion7() };
+        var own = new MeterGlucose { Id = Guid.CreateVersion7(), CorrelationId = Guid.CreateVersion7(), PatientDeviceId = Guid.CreateVersion7() };
         var served = MongoObjectId.FromGuid(own.Id);
         var moved = new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = served, CorrelationId = Guid.CreateVersion7() };
         Serves(_mg, own);
         Serves(_sg, moved);
-        _mg.Setup(r => r.UpdateAsync(own.Id, It.IsAny<MeterGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, MeterGlucose model, WriteOrigin _, CancellationToken _) => model);
 
         await _decomposer.DecomposeAsync(Mbg(served), WriteOrigin.Live);
 
+        _movedOnto.Should().Be(own.Id);
+        _movedFrom.Should().Equal(("sgv", moved.Id));
+        _mgWritten.Should().ContainSingle().Which.Should().Match<MeterGlucose>(
+            m => m.CorrelationId == moved.CorrelationId && m.PatientDeviceId == own.PatientDeviceId);
         _mg.Verify(
-            r => r.UpdateAsync(own.Id, It.Is<MeterGlucose>(m => m.CorrelationId == moved.CorrelationId), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, [served], []);
-    }
-
-    [Fact]
-    public async Task A_move_onto_a_reading_of_the_new_type_whose_old_reading_a_person_deleted_meanwhile_updates_nothing()
-    {
-        var own = new MeterGlucose { Id = Guid.CreateVersion7(), CorrelationId = Guid.CreateVersion7() };
-        var served = MongoObjectId.FromGuid(own.Id);
-        Serves(_mg, own);
-        Serves(_sg, new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = served, CorrelationId = Guid.CreateVersion7() });
-        _sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { served }, new HashSet<string> { served }));
-
-        var result = await _decomposer.DecomposeAsync(Mbg(served), WriteOrigin.Live);
-
-        _mg.Verify(
-            r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<MeterGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        RetiresNothing<ISensorGlucoseRepository, SensorGlucose>(_sg);
-        result.SkippedDeleted.Should().Be(1);
+            r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<MeterGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -223,8 +198,7 @@ public class EntryDecomposerRetypeTests
 
         _mgWritten.Should().ContainSingle().Which.Should().Match<MeterGlucose>(
             m => m.LegacyId == served && m.CorrelationId == stored.CorrelationId);
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, [], [stored.Id]);
-        RetiresNothing<ICalibrationRepository, Calibration>(_cal);
+        _movedFrom.Should().Equal(("sgv", stored.Id));
     }
 
     [Fact]
@@ -237,7 +211,7 @@ public class EntryDecomposerRetypeTests
         await _decomposer.DecomposeAsync(Mbg(MongoObjectId.FromGuid(uuid)), WriteOrigin.Live);
 
         _mgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(uuid.ToString());
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, [uuid.ToString()], []);
+        _movedFrom.Should().Equal(("sgv", stored.Id));
     }
 
     [Fact]
@@ -286,13 +260,14 @@ public class EntryDecomposerRetypeTests
     [Fact]
     public async Task A_move_by_a_free_text_id_retires_the_row_stored_under_it()
     {
+        var stored = new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = "free-text" };
         _sg.Setup(r => r.GetByLegacyIdsAsync(It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "free-text" })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = "free-text" }]);
+            .ReturnsAsync([stored]);
 
         await _decomposer.DecomposeAsync(Mbg("free-text"), WriteOrigin.Live);
 
         _mgWritten.Should().ContainSingle().Which.LegacyId.Should().Be("free-text");
-        Retired<ISensorGlucoseRepository, SensorGlucose>(_sg, ["free-text"], []);
+        _movedFrom.Should().Equal(("sgv", stored.Id));
     }
 
     [Fact]

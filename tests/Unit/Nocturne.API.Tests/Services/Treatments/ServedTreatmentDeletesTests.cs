@@ -449,8 +449,14 @@ public sealed class ServedTreatmentDeletesTests : IDisposable
         await using var db = await _contexts.CreateAsync();
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, Source = source, Category = nameof(StateSpanCategory.Override),
-            State = "Custom", StartTimestamp = At.UtcDateTime, MetadataJson = """{"collection":"treatments","utcOffset":0}""",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            Source = source,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = At.UtcDateTime,
+            MetadataJson = """{"collection":"treatments","utcOffset":0}""",
         };
         db.StateSpans.Add(span);
         await db.SaveChangesAsync();

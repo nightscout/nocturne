@@ -41,11 +41,12 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         await UploadAsync(eventType);
         var row = await SingleRowAsync(route);
+        var held = (await InScopeAsync(s => s.GetTreatmentsAsync(find: null, count: 100))).Single().Id;
         var log = Broadcasts();
 
         (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}/{row}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        log.DeletedTreatments.Should().Equal(row.ToString());
+        log.DeletedTreatments.Should().Equal(held);
     }
 
     [Theory]
@@ -112,15 +113,15 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
             ["created_at"] = _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
         };
         foreach (var (name, value) in eventType switch
-                 {
-                     "Correction Bolus" => new JsonObject { ["insulin"] = 1.5 },
-                     "Carb Correction" => new JsonObject { ["carbs"] = 20 },
-                     "Temp Basal" => new JsonObject { ["absolute"] = 1.2, ["duration"] = 30 },
-                     "BG Check" => new JsonObject { ["glucose"] = 120, ["units"] = "mg/dl", ["glucoseType"] = "Finger" },
-                     "Note" => new JsonObject { ["notes"] = "walk" },
-                     "Temporary Override" => new JsonObject { ["duration"] = 30, ["reason"] = "run" },
-                     _ => new JsonObject(),
-                 })
+        {
+            "Correction Bolus" => new JsonObject { ["insulin"] = 1.5 },
+            "Carb Correction" => new JsonObject { ["carbs"] = 20 },
+            "Temp Basal" => new JsonObject { ["absolute"] = 1.2, ["duration"] = 30 },
+            "BG Check" => new JsonObject { ["glucose"] = 120, ["units"] = "mg/dl", ["glucoseType"] = "Finger" },
+            "Note" => new JsonObject { ["notes"] = "walk" },
+            "Temporary Override" => new JsonObject { ["duration"] = 30, ["reason"] = "run" },
+            _ => new JsonObject(),
+        })
             treatment[name] = value!.DeepClone();
 
         var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(treatment));
