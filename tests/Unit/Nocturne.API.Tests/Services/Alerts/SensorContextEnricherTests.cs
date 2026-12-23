@@ -2066,7 +2066,7 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_not_present()
+    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_neither_the_record_nor_a_schedule_gives_one()
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -3001,10 +3001,13 @@ public partial class SensorContextEnricherTests
         _fluid.VerifyNoOtherCalls();
     }
 
+    private Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.None();
+
     private CurrentBasalReader CurrentBasalOverTheStores() =>
         CurrentBasalReaders.Over(
             InsulinDeliveryReaders.Over(
-                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
             _apsSnapshotRepository.Object);
 
     private ITargetRangeResolver TargetRanges() =>
@@ -3051,7 +3054,8 @@ public partial class SensorContextEnricherTests
             _sensorStates.Object,
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
-                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
             _fluid.Object,
 
             Options.Create(options ?? new AlertEvaluationOptions()));

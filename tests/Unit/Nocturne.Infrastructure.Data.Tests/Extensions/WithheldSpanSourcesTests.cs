@@ -1,6 +1,9 @@
 using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Tests.Extensions;
 
@@ -22,6 +25,24 @@ public class WithheldSpanSourcesTests
             column.GetValue(known[0]).Should().Be(withheld, column.Name);
             column.GetValue(known[1]).Should().Be(column.GetValue(plain), column.Name);
         }
+    }
+
+    [Theory]
+    [InlineData(true, true, 26, true)]
+    [InlineData(true, true, 23, false)]
+    [InlineData(true, false, 26, false)]
+    [InlineData(false, true, 26, false)]
+    public void OnlyASpanAClampedWriteOpensFromAStoredRecordBeforeTheWindow_IsMarked(
+        bool clamped, bool fromStored, int hoursAgo, bool marked)
+    {
+        var reader = new CategoryReadContext();
+        if (clamped)
+            reader.ClampMemberHistory();
+        using var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().Options);
+        db.ReadContext = new TenantReadContext(null, reader, null);
+        var span = new StateSpan { StartTimestamp = DateTime.UtcNow.AddHours(-hoursAgo), OpenedFromStoredRecord = fromStored };
+
+        WithheldSpanSources.OpenedFromHidden(db, span).Should().Be(marked);
     }
 
     private static StateSpanEntity Filled(PropertyInfo[] columns, bool reopened)

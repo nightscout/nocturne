@@ -633,16 +633,22 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// </summary>
     public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
 
-    /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
+    /// <summary>
+    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
     public abstract Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
 
-    /// <summary>Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).</summary>
-    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, CancellationToken ct);
+    /// <summary>
+    /// Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
+    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, ISet<Guid> reopened, CancellationToken ct);
 }
 
 /// <inheritdoc cref="V4RecordTable"/>
@@ -850,8 +856,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     public override Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct: ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
+        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, reopened: reopened, ct: ct);
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
@@ -862,8 +868,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return released;
     }
 
-    public override Task<int> PurgeAsync(NocturneDbContext db, string by, CancellationToken ct) =>
-        Set(db).PurgeAsync(_ownedBy(by), ct);
+    public override Task<int> PurgeAsync(NocturneDbContext db, string by, ISet<Guid> reopened, CancellationToken ct) =>
+        Set(db).PurgeAsync(_ownedBy(by), reopened, ct);
 }
 
 /// <summary>

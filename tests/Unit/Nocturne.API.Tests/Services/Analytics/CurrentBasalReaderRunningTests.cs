@@ -193,4 +193,39 @@ public class CurrentBasalReaderRunningTests
         running.Piece!.DeliveredRate().Should().Be(0);
         running.Piece!.ScheduledRate.Should().BeNull();
     }
+
+    private static readonly ScheduleEntry[] ChangesTenMinutesAgo =
+        [new() { Time = "00:00", Value = 0.5 }, new() { Time = "11:50", Value = 0.8 }];
+
+    [Theory]
+    [InlineData(TempBasalOrigin.Manual)]
+    [InlineData(TempBasalOrigin.Algorithm)]
+    public async Task A_record_with_no_scheduled_rate_runs_beside_the_schedule_of_now_as_the_dashboard_shows_it(
+        TempBasalOrigin origin)
+    {
+        var stored = Temp(1);
+        stored.Origin = origin;
+        PumpDeliveryStores.HoldTempBasals(_temps, stored);
+        var reader = Reader(MockBasalSegments.Of(ChangesTenMinutesAgo).Object);
+
+        var running = await reader.ReadRunningAsync(Now, CancellationToken.None);
+
+        running.Piece!.ScheduledRate.Should().Be(0.8);
+        running.Piece.Origin.Should().Be(origin);
+        (await reader.ReadAsync(Now.ToMills(), CancellationToken.None))!.ScheduledRate.Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task A_scheduled_rate_the_record_has_is_kept_and_the_schedule_is_not_read()
+    {
+        var stored = Temp(1);
+        stored.ScheduledRate = 0.6;
+        PumpDeliveryStores.HoldTempBasals(_temps, stored);
+        var segments = MockBasalSegments.Flat(0.8);
+
+        var running = await Reader(segments.Object).ReadRunningAsync(Now, CancellationToken.None);
+
+        running.Piece!.ScheduledRate.Should().Be(0.6);
+        segments.VerifyNoOtherCalls();
+    }
 }

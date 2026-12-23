@@ -4,6 +4,7 @@ import {
   AlertRuleSeverity,
   ForecastCurve,
   MissingTherapySetting,
+  TherapySource,
   NotificationLabel,
 } from "@nocturne/api-client";
 import {
@@ -35,6 +36,8 @@ const ALLOWED_DIFFERENCES = {
 };
 
 const sorted = (keys: Iterable<string>) => [...keys].sort();
+
+const HERE = { enteredHere: true, profileName: null } as const;
 
 describe("the app's and the bot's alert text", () => {
   it("names the same held facts", () => {
@@ -86,7 +89,7 @@ describe("the app's and the bot's alert text", () => {
     expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
     expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
     for (const setting of settings) {
-      const copy = missingTherapySettingCopy(setting, ["*"], null);
+      const copy = missingTherapySettingCopy(setting, ["*"], HERE);
       expect(`Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`, setting).toBe(
         copy.forecastOff
       );
@@ -101,12 +104,55 @@ describe("the app's and the bot's alert text", () => {
     "words the forecast-off card as the app's notice to $reader for each missing setting",
     ({ granted, hasFullAccess }) => {
       for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-        const copy = missingTherapySettingCopy(setting, granted, null);
+        const copy = missingTherapySettingCopy(setting, granted, HERE);
         expect(copy.fix, setting).not.toBeNull();
         expect(
-          forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess,
+            profileSource: TherapySource.Entered,
+          }),
           setting
         ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`);
+      }
+    }
+  );
+
+  it.each([
+    {
+      source: TherapySource.Synced,
+      app: "Glooko",
+      manager: { app: "Glooko", imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Synced,
+      app: undefined,
+      manager: { app: null, imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Imported,
+      app: undefined,
+      manager: { app: null, imported: true, profileName: null },
+    },
+    { source: undefined, app: undefined, manager: undefined },
+    { source: TherapySource.None, app: undefined, manager: "nobody" as const },
+  ])(
+    "sends an owner to the same place as the app for a profile whose source is $source ($app)",
+    ({ source, app, manager }) => {
+      for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
+        const copy = missingTherapySettingCopy(setting, ["*"], manager);
+        const help = [copy.managed, copy.view?.text, copy.fix?.help].filter(Boolean).join(" ");
+        expect(
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess: true,
+            profileSource: source,
+            profileApp: app,
+          }),
+          setting
+        ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${help}`);
       }
     }
   );

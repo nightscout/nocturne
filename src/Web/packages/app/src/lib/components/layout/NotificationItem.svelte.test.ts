@@ -409,7 +409,7 @@ describe("NotificationItem forecast notice", () => {
     pageState.data = { effectivePermissions: ["*"] };
     await render(NotificationItem, {
       notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
-      profileManager: () => ({ app: "MyLife", profileName: "Default" }),
+      profileManager: () => ({ app: "MyLife", imported: false, profileName: "Default" }),
     });
 
     await expect

@@ -32,9 +32,11 @@ public static class TrackerSuccession
     /// <see cref="TrackerRealtimeAction.Complete"/>, then the new run as
     /// <see cref="TrackerRealtimeAction.Create"/>; with no <paramref name="broadcast"/> nothing is,
     /// for a caller inside a transaction it has yet to commit, which broadcasts after.
-    /// <paramref name="afterCommit"/> runs with the started run once the repository's work returns and
+    /// <paramref name="afterCommit"/> runs with the result of a start once the repository's work returns and
     /// before any broadcast, for a caller that owns no outer transaction, as the broadcasts are (see
-    /// <see cref="TrackerDeviceEventWriter"/>).
+    /// <see cref="TrackerDeviceEventWriter"/>), and gives the result to broadcast and return.
+    /// <paramref name="stop"/> is asked under the lock, with the running runs, whether the start still stands,
+    /// and names the outcome when it does not; nothing is then completed or started.
     /// </summary>
     /// <remarks>
     /// Every start is a compare-and-set write. A replay of a start that committed, inside this call,
@@ -62,7 +64,8 @@ public static class TrackerSuccession
         CancellationToken ct,
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
-        Func<TrackerInstance, Task>? afterCommit = null)
+        Func<TrackerSuccessionResult, Task<TrackerSuccessionResult>>? afterCommit = null,
+        Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         TrackerSuccessionResult? attempted = null;
@@ -76,6 +79,8 @@ public static class TrackerSuccession
                     return attempted with { Outcome = TrackerSuccessionOutcome.StartedEarlier, Started = found };
                 if (alreadyStarted?.Invoke(running, startedAt) == true)
                     return new TrackerSuccessionResult(TrackerSuccessionOutcome.AlreadyStarted, null, completed);
+                if (stop is not null && await stop(tx, running, token) is { } stopped)
+                    return new TrackerSuccessionResult(stopped, null, completed);
                 if (definition.Mode == TrackerMode.Duration)
                 {
                     if (replay && running.Count == 0
@@ -107,8 +112,8 @@ public static class TrackerSuccession
             ct
         );
 
-        if (afterCommit is not null && result.Started is { } committed)
-            await afterCommit(committed);
+        if (afterCommit is not null && result.Started is not null)
+            result = await afterCommit(result);
 
         foreach (var instance in result.Completed)
         {
@@ -133,6 +138,36 @@ public static class TrackerSuccession
 
         return result;
     }
+
+    /// <summary>
+    /// Takes back <paramref name="run"/>, which another start of the same change replaced, and ends what it had
+    /// replaced where it ended itself, by the same record. The caller broadcasts.
+    /// </summary>
+    /// <returns>The runs that end there now, or null when <paramref name="run"/> is running or no longer there.</returns>
+    public static Task<List<TrackerInstance>?> WithdrawAsync(
+        ITrackerRepository repository, TrackerInstance run, CancellationToken ct) =>
+        repository.ExecuteUnderDefinitionLockAsync(
+            run.DefinitionId,
+            async (tx, token) =>
+            {
+                if (run is not { CompletedAt: { } endedAt, StartTreatmentId: { } startedBy }
+                    || await tx.RevertStartAsync(run.DefinitionId, startedBy, endedAt, token) is not { } revert)
+                    return null;
+
+                List<TrackerInstance> ended = [];
+                foreach (var replaced in revert.Reopened)
+                    if (await tx.CompleteInstanceAsync(
+                            replaced.Id,
+                            TrackerSchedule.ReasonForReplacement(replaced.Definition.LifespanHours, replaced.StartedAt, endedAt),
+                            run.CompletionNotes,
+                            run.CompleteTreatmentId,
+                            endedAt,
+                            token) is { } won)
+                        ended.Add(won);
+                return ended;
+            },
+            standsWithoutCheck: ended => ended is null,
+            ct);
 }
 
 /// <summary>How a <see cref="TrackerSuccession.StartAsync"/> call ended.</summary>
@@ -144,6 +179,12 @@ public enum TrackerSuccessionOutcome
     AlreadyStarted,
     CompletedElsewhere,
     EndedSince,
+
+    /// <summary>Another record of the same change stands for it now.</summary>
+    Outranked,
+
+    /// <summary>A copy of the same change started a run since the caller undid what its copies had started.</summary>
+    CopyRunning,
 }
 
 /// <param name="Outcome">How the call ended.</param>
