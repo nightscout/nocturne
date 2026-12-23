@@ -1013,7 +1013,8 @@ public class NightscoutOpenSpanRecheckTests
         harness.Clock.Advance(TimeSpan.FromHours(7));
         harness.Republished.Clear();
         await harness.SyncAsync();
-        harness.Republished.Select(t => t.Id).Should().Contain(ids[2]);
+        await harness.SyncAsync();
+        harness.Republished.Select(t => t.Id).Should().BeEquivalentTo(ids);
     }
 
     [Fact]

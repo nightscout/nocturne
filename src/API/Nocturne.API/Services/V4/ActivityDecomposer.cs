@@ -237,6 +237,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         [
             .. heartRates.Select(h => h.Model.Id),
             .. stepCounts.Select(s => s.Model.Id),
+            .. sleep.Select(s => s.Activity.Id),
             .. stateSpans.Select(s => s.OriginalId),
         ]);
 

@@ -11,9 +11,9 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// heart rate, step count or sleep session, each under the activity's id.
 /// </summary>
 /// <remarks>
-/// A sleep session counts only as held, and only when an activity stored it, so a session of another
-/// source under the same id does not hold it. Its row names no connector, so no source's stored ids,
-/// fingerprints or deletes reach it.
+/// A sleep session counts only when an activity stored it, so a session a wearable recorded under the same id
+/// does not hold it. One whose row names no connector, as those stored before the row kept one, is held and
+/// is none of a source's stored ids, fingerprints or deletes.
 /// </remarks>
 public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSends
 {

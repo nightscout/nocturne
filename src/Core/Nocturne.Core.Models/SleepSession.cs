@@ -171,6 +171,13 @@ public class SleepSession
     public string? OriginalId { get; set; }
 
     /// <summary>
+    /// The connector that writes the session from an activity. Not on the wire, so no client can claim a
+    /// connector's session.
+    /// </summary>
+    [JsonIgnore]
+    public string? DataSource { get; set; }
+
+    /// <summary>
     /// Source-specific metadata (stored as JSON).
     /// </summary>
     [JsonPropertyName("metadata")]

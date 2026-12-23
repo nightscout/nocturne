@@ -217,7 +217,13 @@ public class SleepSessionRepository : ISleepSessionRepository
             {
                 entity.CreatedAt = existing.CreatedAt;
                 if (existing.DeletedAt is null)
+                {
                     entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
+                    entity.UpstreamFingerprint = existing.UpstreamFingerprint;
+                    if (!StoredDataSourceExtensions.UpsertClaims(existing.DataSource, entity.DataSource))
+                        entity.DataSource = existing.DataSource;
+                }
+
                 if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
                     (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
                 ctx.SleepSessions.Remove(existing);
@@ -309,6 +315,7 @@ public class SleepSessionRepository : ISleepSessionRepository
 
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
+            (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 

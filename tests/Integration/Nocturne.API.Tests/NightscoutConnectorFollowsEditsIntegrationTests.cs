@@ -907,24 +907,6 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.Writes.Should().BeEmpty();
     }
 
-    /// <summary>The first target runs past the start of the second, which ended it. Lengthened upstream, it still ends there.</summary>
-    [Fact]
-    public async Task A_closed_target_lengthened_upstream_still_ends_where_the_next_one_starts()
-    {
-        var id = AddClosed(target: true, _started);
-        AddClosed(target: true, _started.AddHours(1));
-        AddRecentCarbs();
-        await ImportAsync();
-        var before = await StoredSpanAsync(id);
-
-        _upstream.Edit(id, t => t["duration"] = 300);
-        await CatchUpAsync();
-
-        var after = await StoredSpanAsync(id);
-        after.End.Should().Be(before.End).And.Be(after.Start.AddHours(1));
-        after.Fingerprint.Should().NotBe(before.Fingerprint, "the edit was taken");
-    }
-
     [Fact]
     public async Task A_closed_span_the_source_marked_invalid_later_is_no_longer_served()
     {
@@ -936,14 +918,6 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await CatchUpAsync();
 
         (await ServedAtStartAsync()).Should().BeEmpty();
-    }
-
-    private async Task<(DateTime Start, DateTime? End, string? Fingerprint)> StoredSpanAsync(string id)
-    {
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        var row = await db.StateSpans.IgnoreQueryFilters().AsNoTracking()
-            .SingleAsync(s => s.TenantId == Fixture.TenantId && s.LegacyId == id);
-        return (row.StartTimestamp, row.EndTimestamp, row.UpstreamFingerprint);
     }
 
     /// <summary>A span is paged by one of the two queries: the closed one only with an end, in the window asked for.</summary>

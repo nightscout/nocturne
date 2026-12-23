@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
-using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;

@@ -51,6 +51,7 @@ public sealed class DecomposedActivityKeys(
             .. await Spans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, keys, ct),
             .. await db.HeartRates.FingerprintsFromSourceAsync(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys, ct),
             .. await db.StepCounts.FingerprintsFromSourceAsync(SourcedLegacyRows.Original<StepCountEntity>(), source, keys, ct),
+            .. await Sessions(db).FingerprintsFromSourceAsync(SessionKey, source, keys, ct),
         ];
 
         return stored.GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(
@@ -74,6 +75,7 @@ public sealed class DecomposedActivityKeys(
             await Spans(db).StampUnfingerprintedAsync(SourcedLegacyRows.Spans, source, ids, values, ct);
             await db.HeartRates.StampUnfingerprintedAsync(SourcedLegacyRows.Original<HeartRateEntity>(), source, ids, values, ct);
             await db.StepCounts.StampUnfingerprintedAsync(SourcedLegacyRows.Original<StepCountEntity>(), source, ids, values, ct);
+            await Sessions(db).StampUnfingerprintedAsync(SessionKey, source, ids, values, ct);
             await transaction.CommitAsync(ct);
         });
     }
@@ -91,6 +93,8 @@ public sealed class DecomposedActivityKeys(
                 .StoredFromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source).ToListAsync(ct),
             .. await db.StepCounts.AsNoTracking().Where(s => s.Timestamp >= from && s.Timestamp <= to)
                 .StoredFromSource(SourcedLegacyRows.Original<StepCountEntity>(), source).ToListAsync(ct),
+            .. await Sessions(db).AsNoTracking().Where(s => s.StartTime >= from && s.StartTime <= to)
+                .StoredFromSource(SessionKey, source).ToListAsync(ct),
         ];
 
         var byId = new Dictionary<string, DateTime>(StringComparer.Ordinal);
@@ -101,7 +105,7 @@ public sealed class DecomposedActivityKeys(
 
     /// <inheritdoc />
     /// <remarks>
-    /// The three tables are swept in one transaction, so a failure on a later table leaves none of an
+    /// The four tables are swept in one transaction, so a failure on a later table leaves none of an
     /// activity's rows deleted.
     /// </remarks>
     public async Task<IReadOnlySet<string>> DeleteFromSourceAsync(
@@ -118,11 +122,13 @@ public sealed class DecomposedActivityKeys(
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
             var heartRates = db.HeartRates.FromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys);
             var stepCounts = db.StepCounts.FromSource(SourcedLegacyRows.Original<StepCountEntity>(), source, keys);
+            var sessions = Sessions(db).FromSource(SessionKey, source, keys);
             HashSet<string> removed =
             [
                 .. await spans.Select(s => s.LegacyId!).ToListAsync(token),
                 .. await heartRates.Select(h => h.OriginalId!).ToListAsync(token),
                 .. await stepCounts.Select(s => s.OriginalId!).ToListAsync(token),
+                .. await sessions.Select(s => s.OriginalId!).ToListAsync(token),
             ];
 
             List<Type> tables = [];
@@ -132,6 +138,8 @@ public sealed class DecomposedActivityKeys(
                 tables.Add(typeof(HeartRate));
             if (await db.AuditedSoftDeleteAsync(stepCounts, db.AuditContext, scope, ct: token) > 0)
                 tables.Add(typeof(StepCount));
+            if (await db.AuditedSoftDeleteAsync(sessions, db.AuditContext, scope, ct: token) > 0)
+                tables.Add(typeof(SleepSession));
             return (removed, tables);
         }, ct: ct);
 
@@ -154,7 +162,7 @@ public sealed class DecomposedActivityKeys(
         [
             .. await Named(db.HeartRates, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
             .. await Named(db.StepCounts, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
-            .. await Named(Sessions(db), ids).Select(r => Candidate(r.OriginalId!, r.Id, null, r.WriteBackSentFingerprint)).ToListAsync(ct),
+            .. await Named(Sessions(db), ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
         ];
         return
         [
@@ -176,6 +184,8 @@ public sealed class DecomposedActivityKeys(
     /// </summary>
     private static LegacyWireIdLookups.WriteBackCandidate Candidate(string originalId, Guid id, string? source, string? fingerprint) =>
         new(originalId, id, source, DeletedAt: null, WrittenLive: false, fingerprint);
+
+    private static SourcedKey<SleepSessionEntity> SessionKey { get; } = new(s => s.OriginalId, s => s.DataSource, s => s.StartTime);
 
     private static IQueryable<SleepSessionEntity> Sessions(NocturneDbContext db) =>
         db.SleepSessions.Where(s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource);

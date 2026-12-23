@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.DeviceStatuses;
@@ -149,6 +150,32 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     public bool HasLegacyKeyedSnapshot(DeviceStatus ds)
         => ds.Pump != null || ds.OpenAps != null || ds.Loop != null
             || ds.Uploader != null || ds.UploaderBattery.HasValue;
+
+    /// <summary>The fields Nightscout, not the uploader, keeps in a document, and the mark of a deleted one.</summary>
+    private static readonly string[] ServerFields =
+        ["_id", "identifier", "srvCreated", "srvModified", "subject", "modifiedBy", "isReadOnly", "isValid"];
+
+    /// <summary>
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream status as the source serves it, less
+    /// <see cref="ServerFields"/>. The whole document is hashed, its fields in name order and without those that are
+    /// null, so a field that moves from the extension data to a property of its own keeps the fingerprint.
+    /// </summary>
+    internal static string UpstreamFingerprint(DeviceStatus ds)
+    {
+        var document = JsonSerializer.SerializeToNode(ds)!.AsObject();
+        foreach (var field in ServerFields)
+            document.Remove(field);
+        return Fingerprint([Ordered(document)]);
+
+        static JsonNode? Ordered(JsonNode? node) => node switch
+        {
+            JsonObject fields => new JsonObject(fields.Where(f => f.Value is not null)
+                .OrderBy(f => f.Key, StringComparer.Ordinal)
+                .Select(f => KeyValuePair.Create(f.Key, Ordered(f.Value)))),
+            JsonArray items => new JsonArray([.. items.Select(Ordered)]),
+            _ => node?.DeepClone(),
+        };
+    }
 
     /// <summary>
     /// AAPS sends <c>date</c> instead of <c>mills</c>. A status without <c>created_at</c> is dated
@@ -886,7 +913,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <remarks>
     /// Four phases, each a fixed number of queries whatever the batch's size: the preload, the models
     /// built in memory, one bulk upsert per table, and the override and pump-mode folds over the
-    /// spans the preload read, written back in one update and one upsert.
+    /// spans the preload read, written back in one update and one upsert. Written with no connector publish
+    /// under way, the snapshots' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
     /// </remarks>
     public async Task<DeviceStatusDecomposition> DecomposeBatchAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, WriteOrigin origin, CancellationToken ct = default,
@@ -916,6 +944,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         result.Stored = stored;
         result.Begin([.. batch.Select(s => s.CorrelationId)]);
 
+        using var restated = OpenRestatedScope(batch.Select(s => s.LegacyId));
         var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
