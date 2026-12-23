@@ -1321,9 +1321,12 @@ class SocketIOServer {
     this.broadcastToBothNamespaces("clear_alarm", clear, tenantSlug);
   }
 
-  /** Clears the web app's alarm overlay while an engine alarm sounds, which `/alarm` clients hold too. */
+  /**
+   * Clears the web app's alarm overlay while an engine alarm sounds, which `/alarm` clients hold
+   * too.
+   */
   broadcastOverlayClearAlarm(clear: unknown, tenantSlug?: string): void {
-    this.emitTarget(tenantSlug)?.emit('clear_alarm', clear);
+    this.emitTarget(tenantSlug)?.emit("clear_alarm", clear);
   }
 
   broadcastNotification(notification: unknown, tenantSlug?: string): void {
