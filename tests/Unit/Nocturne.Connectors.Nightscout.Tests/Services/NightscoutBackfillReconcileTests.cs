@@ -939,6 +939,13 @@ public class NightscoutBackfillReconcileTests
                 });
             }
 
+            // The searches of every date before a delete: every id a harness holds is found before them.
+            if (Regex.IsMatch(url, @"/api/v1/(entries|activity)\.json\?.*find\[(_id|identifier)\]\[\$in\]"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+                });
+
             var byIdentifier = Regex.Match(url, @"/api/v1/(entries|activity)\.json\?.*find\[identifier\]=(.+)$");
             if (byIdentifier.Success)
             {

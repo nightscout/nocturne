@@ -141,7 +141,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (dose.SourceId != dose.Id && MongoObjectId.IsObjectIdAnyCase(dose.SourceId))
             Take(await FindTreatmentByObjectIdAsync(dose.SourceId, cancellationToken), asked, gone.Found, held);
         if (held.Count == 0)
-            Take(await FindTreatmentsByStringIdAsync(asked, cancellationToken), asked, gone.Found, held);
+            Take(await FindByStringIdAsync<Treatment>("treatments", asked, cancellationToken), asked, gone.Found, held);
         return held.Count > 0 || await gone.FoundAroundAsync(dose.SourceId, dose.DocumentAt, cancellationToken);
     }
 }

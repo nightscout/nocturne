@@ -18,20 +18,52 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     ids share a find: a sync sends at most three for every <see cref="IdsPerFind"/> treatments it would
     ///     otherwise delete, and none when it would delete none.
     /// </summary>
+    private Task FindTreatmentsAtAnyDateAsync(
+        IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken)
+    {
+        return FindAtAnyDateAsync<Treatment>(ids, found, held,
+            asked => FindByStringIdAsync<Treatment>("treatments", asked, cancellationToken),
+            asked => FindAsync(FindAny("id", [.. asked.SelectMany(LegacyIdCase.UpstreamForms)])),
+            asked => FindAsync(FindIdentifiers(asked)));
+
+        // Nightscout searches only the last four days unless the find bounds created_at.
+        Task<Served<Treatment>> FindAsync(string find) => FetchDocumentsAsync<Treatment>(
+            BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null) + find, LookUpMoved<Treatment>(), cancellationToken);
+    }
+
+    /// <summary>
+    ///     As <see cref="FindTreatmentsAtAnyDateAsync"/>, for entries <see cref="EntryExistsUpstreamAsync"/> did not
+    ///     find: by a string <c>_id</c>, then by <c>identifier</c>, which that lookup asks for near the stored time only.
+    ///     The second find bounds <c>date</c> for the reason given there, so it does not reach an entry whose
+    ///     <c>date</c> is not a number.
+    /// </summary>
+    private Task FindEntriesAtAnyDateAsync(
+        IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
+        FindAtAnyDateAsync<Entry>(ids, found, held,
+            asked => FindByStringIdAsync<Entry>("entries", asked, cancellationToken),
+            asked => FetchDocumentsAsync<Entry>(
+                BuildEntriesUrl(DateTime.UnixEpoch, null, _currentConfig.MaxCount) + FindIdentifiers(asked),
+                LookUpMoved<Entry>(), cancellationToken));
+
+    /// <summary>
+    ///     As <see cref="FindTreatmentsAtAnyDateAsync"/>, for activities by a string <c>_id</c> alone:
+    ///     <see cref="ActivityExistsUpstreamAsync"/> has asked for the other keys at any date.
+    /// </summary>
+    private Task FindActivitiesAtAnyDateAsync(
+        IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
+        FindAtAnyDateAsync<Activity>(ids, found, held,
+            asked => FindByStringIdAsync<Activity>("activity", asked, cancellationToken));
+
+    /// <summary>Sends each of <paramref name="finds"/> for the ids no earlier one found, <see cref="IdsPerFind"/> at a time.</summary>
     /// <param name="ids">The ids the source is about to be taken to have lost.</param>
     /// <param name="found">Takes every document served.</param>
-    /// <param name="held">Takes the ids that are not shown to be gone (<see cref="Take"/>).</param>
-    /// <param name="cancellationToken">Cancels the reads.</param>
-    private async Task FindTreatmentsAtAnyDateAsync(
-        IReadOnlyCollection<string> ids, List<Treatment> found, ISet<string> held, CancellationToken cancellationToken)
+    /// <param name="held">Takes the ids that are not shown to be gone (<see cref="Take{T}"/>).</param>
+    /// <param name="finds">The finds, each given the ids it asks for.</param>
+    private async Task FindAtAnyDateAsync<T>(
+        IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held,
+        params Func<string[], Task<Served<T>>>[] finds)
+        where T : ProcessableDocumentBase
     {
-        Func<string[], Task<Served<Treatment>>>[] finds =
-        [
-            asked => FindTreatmentsByStringIdAsync(asked, cancellationToken),
-            asked => FindAsync(FindAny("id", [.. asked.SelectMany(LegacyIdCase.UpstreamForms)])),
-            asked => FindAsync(FindIdentifiers(asked)),
-        ];
-
         foreach (var group in ids.Chunk(IdsPerFind))
         {
             foreach (var find in finds)
@@ -41,35 +73,35 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     Take(await find(asked), asked, found, held);
             }
         }
-
-        // Nightscout searches only the last four days unless the find bounds created_at.
-        Task<Served<Treatment>> FindAsync(string find) => FetchDocumentsAsync<Treatment>(
-            BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null) + find, "LookUpMovedTreatment", cancellationToken);
     }
 
+    private static string LookUpMoved<T>() => $"LookUpMoved{typeof(T).Name}";
+
     /// <summary>
-    ///     The documents stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
+    ///     The documents of <paramref name="collection"/> stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
     ///     <c>[$in]</c> matches a string on every release, except a 24-hex one on 15.0.7 and 15.0.8, which cast it.
     /// </summary>
-    private Task<Served<Treatment>> FindTreatmentsByStringIdAsync(string[] ids, CancellationToken cancellationToken) =>
-        FetchDocumentsAsync<Treatment>(
-            $"/api/v1/treatments.json?count={_currentConfig.MaxCount}"
+    private Task<Served<T>> FindByStringIdAsync<T>(string collection, string[] ids, CancellationToken cancellationToken)
+        where T : ProcessableDocumentBase =>
+        FetchDocumentsAsync<T>(
+            $"/api/v1/{collection}.json?count={_currentConfig.MaxCount}"
             + FindIn("_id", ids.SelectMany(LegacyIdCase.UpstreamForms)),
-            "LookUpMovedTreatment", cancellationToken);
+            LookUpMoved<T>(), cancellationToken);
 
     /// <summary>
     ///     Takes what a find for <paramref name="asked"/> served. An id a document names, or an unreadable one may, is
     ///     held. A document that names none of them comes from a source that ignored the find, and a full page can have
     ///     left one out, so either proves nothing and holds every id asked for.
     /// </summary>
-    private void Take(Served<Treatment> served, string[] asked, List<Treatment> found, ISet<string> held)
+    private void Take<T>(Served<T> served, string[] asked, List<ProcessableDocumentBase> found, ISet<string> held)
+        where T : ProcessableDocumentBase
     {
         found.AddRange(served.Documents);
         var provesNothing = served.Count >= _currentConfig.MaxCount
-            || served.Documents.Any(t => !asked.Any(id => NamesInAnyCase(t, id)))
+            || served.Documents.Any(d => !asked.Any(id => NamesInAnyCase(d, id)))
             || served.Unreadable.Any(d => !asked.Any(id => MayBe(d, id)));
         held.UnionWith(asked.Where(id => provesNothing
-            || served.Documents.Any(t => NamesInAnyCase(t, id))
+            || served.Documents.Any(d => NamesInAnyCase(d, id))
             || served.Unreadable.Any(d => MayBe(d, id))));
     }
 
@@ -81,20 +113,38 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     /// <param name="gone">The delete pass, with what its lookups served (<see cref="GoneUpstream.Found"/>).</param>
     /// <param name="ids">The ids looked up and held.</param>
-    /// <param name="served">The copies of the window's read.</param>
-    private List<Treatment> FoundUpstream(GoneUpstream gone, IReadOnlyCollection<string> ids, IdentifierCopies? served)
+    /// <param name="recent">The window's read, with its copies.</param>
+    private List<T> FoundUpstream<T>(GoneUpstream gone, IReadOnlyCollection<string> ids, RecentRecords<T> recent)
+        where T : ProcessableDocumentBase
     {
-        var named = gone.Found
-            .Where(t => t.Id is { Length: > 0 } && ids.Any(id => Names(t, id)))
-            .DistinctBy(t => LegacyIdCase.Stored(t.Id))
+        var named = gone.Found.OfType<T>()
+            .Where(d => d.Id is { Length: > 0 } && ids.Any(id => Names(d, id)))
+            .DistinctBy(d => LegacyIdCase.Stored(d.Id))
             .ToList();
         var copies = new IdentifierCopies();
         copies.Read(named);
-        named.RemoveAll(t => TreatmentTime(t) is null || copies.Shadows(t) || served?.Shadows(t) == true);
+        named.RemoveAll(d => recent.TimeOf(d) is null || copies.Shadows(d) || recent.Copies?.Shadows(d) == true);
 
-        foreach (var treatment in named)
-            treatment.DataSource = ConnectorSource;
+        foreach (var document in named)
+            StampSource(document);
         return named;
+    }
+
+    /// <summary>Names this connector as the source of a document a lookup served, as the crawl does for one it reads.</summary>
+    private void StampSource(ProcessableDocumentBase document)
+    {
+        switch (document)
+        {
+            case Entry entry:
+                entry.DataSource = ConnectorSource;
+                break;
+            case Treatment treatment:
+                treatment.DataSource = ConnectorSource;
+                break;
+            case Activity activity:
+                activity.DataSource = ConnectorSource;
+                break;
+        }
     }
 
     /// <summary>A document published under the <paramref name="Key"/> of the row it names by a hash.</summary>

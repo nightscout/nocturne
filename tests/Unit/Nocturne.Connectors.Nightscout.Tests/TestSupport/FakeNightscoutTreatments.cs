@@ -47,13 +47,20 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// <c>created_at</c> bound and served last. Entries are always empty.
 /// </para>
 /// <para>
+/// With <paramref name="collection"/> <c>entries</c> it answers the finds of that collection instead, whose bounds
+/// and default window are on <c>date</c> in Unix milliseconds, and every other collection is empty. <c>activity</c>
+/// is read as treatments are. The writes above are those of treatments alone.
+/// </para>
+/// <para>
 /// A document seeded with <c>asObjectId: false</c> keeps a string <c>_id</c>, as 15.0.6 stored the one
 /// a client sent. Under 15.0.8 a 24-hex one is then found by no find by <c>_id</c>, as at 15.0.7 and
 /// 15.0.8, which have no <c>matchEitherForm</c>.
 /// </para>
 /// </remarks>
-internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHandler
+internal sealed class FakeNightscoutTreatments(string version, string collection = "treatments") : HttpMessageHandler
 {
+    private readonly bool _isEntries = collection == "entries";
+    private readonly string _timeField = collection == "entries" ? "date" : "created_at";
     private static readonly Regex ObjectIdShape = new("^[0-9a-fA-F]{24}$");
     private int _minted;
 
@@ -64,7 +71,7 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
 
     public int Refusals { get; private set; }
 
-    /// <summary>Every treatments find the upstream was asked, in order.</summary>
+    /// <summary>Every find of its collection the upstream was asked, in order.</summary>
     public List<Uri> Reads { get; } = [];
 
     /// <summary>The finds that named an id rather than reading a time range, as unescaped queries.</summary>
@@ -97,7 +104,7 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
     {
         if (request.Method == HttpMethod.Get)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/api/v1/entries.json", StringComparison.Ordinal))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/api/v1/entries.json", StringComparison.Ordinal) != _isEntries)
                 return Json(HttpStatusCode.OK, new JsonArray());
 
             Reads.Add(request.RequestUri!);
@@ -169,8 +176,11 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             find.RemoveAll(p => NamesAnId(p.Key));
         var count = query.Where(p => p.Key == "count").Select(p => int.Parse(p.Value)).DefaultIfEmpty(int.MaxValue).First();
 
-        var bounds = find.Where(p => p.Key.StartsWith("find[created_at]", StringComparison.Ordinal))
-            .Select(p => (Op: p.Key["find[created_at]".Length..], At: DateTimeOffset.Parse(p.Value)))
+        var timeKey = $"find[{_timeField}]";
+        var bounds = find.Where(p => p.Key.StartsWith(timeKey, StringComparison.Ordinal))
+            .Select(p => (Op: p.Key[timeKey.Length..], At: _isEntries
+                ? DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(p.Value, CultureInfo.InvariantCulture))
+                : DateTimeOffset.Parse(p.Value)))
             .ToList();
         if (bounds.Count == 0 && !find.Any(p => p.Key.StartsWith("find[_id]", StringComparison.Ordinal) || p.Key.StartsWith("find[dateString]", StringComparison.Ordinal)))
             bounds.Add(("[$gte]", Now - TimeSpan.FromDays(4)));
@@ -193,8 +203,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             .Where(d =>
                 (identifiers.Count == 0 || identifiers.Contains((string?)d["identifier"] ?? ""))
                 && (clientIds.Count == 0 || clientIds.Contains((string?)d["id"] ?? ""))
-                && bounds.All(b => CreatedAt(d) is { } at && InBound(at, b.Op, b.At)))
-            .OrderByDescending(CreatedAt)
+                && bounds.All(b => TimeOf(d) is { } at && InBound(at, b.Op, b.At)))
+            .OrderByDescending(TimeOf)
             .Take(count)
             .ToList();
     }
@@ -219,8 +229,14 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             ? stored.IsObjectId && stored.Id == value.ToLowerInvariant()
             : !stored.IsObjectId && stored.Id == value;
 
-    private static DateTimeOffset? CreatedAt(JsonObject document) =>
-        DateTimeOffset.TryParse((string?)document["created_at"], out var at) ? at : null;
+    private DateTimeOffset? TimeOf(JsonObject document)
+    {
+        if (_isEntries)
+            return document["date"] is JsonValue value && value.TryGetValue<long>(out var mills)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(mills)
+                : null;
+        return DateTimeOffset.TryParse((string?)document["created_at"], out var at) ? at : null;
+    }
 
     private static bool InBound(DateTimeOffset at, string op, DateTimeOffset bound) => op switch
     {
@@ -228,24 +244,30 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
         "[$gt]" => at > bound,
         "[$lte]" => at <= bound,
         "[$lt]" => at < bound,
-        _ => throw new NotSupportedException($"find[created_at]{op}"),
+        _ => throw new NotSupportedException($"A time bound {op}"),
     };
 
     /// <summary>Stores <paramref name="doc"/> under a string or ObjectId <c>_id</c>, as a client other than Nocturne would.</summary>
     public void Seed(JsonObject doc, bool asObjectId) =>
         Documents.Add(new Stored((string)doc["_id"]!, asObjectId, doc));
 
-    /// <summary>Seeds a treatment created at <paramref name="createdAt"/> under <paramref name="id"/>.</summary>
+    /// <summary>Seeds a document of <paramref name="createdAt"/> under <paramref name="id"/>.</summary>
     public JsonObject Add(string id, DateTimeOffset createdAt, Action<JsonObject> fill, bool asObjectId = true)
     {
-        var doc = new JsonObject
-        {
-            ["_id"] = id,
-            ["created_at"] = createdAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-        };
+        var doc = new JsonObject { ["_id"] = id };
+        MoveTo(doc, createdAt);
         fill(doc);
         Seed(doc, asObjectId);
         return doc;
+    }
+
+    /// <summary>Gives <paramref name="document"/> the time <paramref name="at"/>, in every field its collection keeps it in.</summary>
+    public void MoveTo(JsonObject document, DateTimeOffset at)
+    {
+        document[_isEntries ? "dateString" : "created_at"] =
+            at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        if (_isEntries)
+            document["date"] = at.ToUnixTimeMilliseconds();
     }
 
     /// <summary>Changes the treatment stored under <paramref name="id"/> in place, as an upsert keeping its <c>_id</c> does.</summary>
