@@ -76,7 +76,7 @@ internal sealed class AlertOrchestrator(
         var open = new OpenSet(await repository.GetSupersessionAsync(ct));
 
         var anomalies = new Dictionary<string, ClockAnomaly>(StringComparer.Ordinal);
-        var outcome = AlertPassOutcome.Decided;
+        var outcome = enriched.HasUnreadFacts ? AlertPassOutcome.Failed : AlertPassOutcome.Decided;
         foreach (var rule in open.Supersession.Order(evaluable, r => r.Id))
         {
             try
