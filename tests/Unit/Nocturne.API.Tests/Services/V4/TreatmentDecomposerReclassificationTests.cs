@@ -1721,11 +1721,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             return meal;
         }
 
-        for (var sync = 0; sync < 2; sync++)
+        Treatment[] order = mealLast ? [Version(carbsId, 45), Meal()] : [Meal(), Version(carbsId, 45)];
+        await ReadAsync(import, order[0]);
+        foreach (var document in (Treatment[])[order[1], Meal(), Version(carbsId, 45), Meal()])
         {
-            Treatment[] order = mealLast ? [Version(carbsId, 45), Meal()] : [Meal(), Version(carbsId, 45)];
-            foreach (var document in order)
-                await ReadAsync(import, document);
+            await ReadAsync(import, document);
 
             (await StoredCarbsAsync()).Should().Equal((Newer, mealNewer ? 30 : 45));
             (await _context.Boluses.AsNoTracking().Select(b => new { b.LegacyId, b.Insulin }).ToListAsync())

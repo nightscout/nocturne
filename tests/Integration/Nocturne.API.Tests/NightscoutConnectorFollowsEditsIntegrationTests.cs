@@ -1207,4 +1207,71 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await DosesAsync(gone)).Boluses.Should().BeEmpty();
         (await DosesAsync(copy)).Boluses.Should().BeEmpty();
     }
+
+    /// <summary>
+    /// Carbs of three hours ago that hold the one sync identifier of the test, in a document the source stored
+    /// <paramref name="storedAfter"/> that time.
+    /// </summary>
+    private string AddVersion(double grams, TimeSpan storedAfter)
+    {
+        var at = _started.AddDays(3).AddHours(-3);
+        var id = $"{(at + storedAfter).ToUnixTimeSeconds():x8}aabbccddee{Random.Shared.Next(0xFFFFFF):x6}";
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Carb Correction";
+            t["carbs"] = grams;
+            t["enteredBy"] = "Loop";
+            t["syncIdentifier"] = $"sync-{_config.Url}";
+        });
+        return id;
+    }
+
+    private async Task<List<(string? LegacyId, double Carbs, Guid Row)>> VersionsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return [.. (await db.CarbIntakes.AsNoTracking().Where(c => c.SyncIdentifier == key).ToListAsync())
+            .Select(c => (c.LegacyId, c.Carbs, c.Id))];
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_documents_of_one_dose_the_one_stored_last_counts_at_every_sync(bool newerFirst)
+    {
+        _config.MaxCount = 1;
+        var first = newerFirst ? AddVersion(45, TimeSpan.FromMinutes(2)) : AddVersion(30, TimeSpan.FromMinutes(1));
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var row = (await VersionsAsync()).Should().ContainSingle().Subject;
+        row.LegacyId.Should().Be(first);
+
+        var second = newerFirst ? AddVersion(30, TimeSpan.FromMinutes(1)) : AddVersion(45, TimeSpan.FromMinutes(2));
+
+        for (var sync = 0; sync < 3; sync++)
+        {
+            await CatchUpAsync();
+            (await VersionsAsync()).Should().Equal((newerFirst ? first : second, 45, row.Row));
+        }
+        await CrawlAsync();
+        (await VersionsAsync()).Should().Equal((newerFirst ? first : second, 45, row.Row));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_follows_the_document_that_is_left_when_the_other_is_deleted(bool newerDeleted)
+    {
+        var older = AddVersion(30, TimeSpan.FromMinutes(1));
+        var newer = AddVersion(45, TimeSpan.FromMinutes(2));
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+
+        _upstream.Remove(newerDeleted ? newer : older);
+        await CatchUpAsync();
+
+        (await VersionsAsync()).Select(v => (v.LegacyId, v.Carbs)).Should().Equal(newerDeleted ? (older, 30.0) : (newer, 45.0));
+    }
 }
