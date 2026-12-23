@@ -90,7 +90,7 @@
         {:else if status === "unanswered"}
           {retryReason}
         {:else if status === "missing"}
-          Open the link in your email again.
+          If you did not confirm your email address before, open the link in your email again.
         {:else}
           The link has expired or was already used.
           {#if retryReason}

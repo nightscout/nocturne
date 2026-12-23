@@ -121,7 +121,7 @@ describe("Confirm email page", () => {
     state.url = new URL("https://acme.nocturne.example/auth/confirm-email");
     await render(ConfirmEmailPage);
 
-    await expect.element(page.getByText("Open the link in your email again.")).toBeInTheDocument();
+    await expect.element(page.getByText(/open the link in your email again/)).toBeInTheDocument();
     expect(state.redeem).not.toHaveBeenCalled();
   });
 });
