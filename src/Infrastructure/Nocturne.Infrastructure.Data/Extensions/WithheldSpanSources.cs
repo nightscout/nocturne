@@ -23,19 +23,25 @@ public static class WithheldSpanSources
     /// Whether <paramref name="span"/>, as stored before a release or a settle ends it at <paramref name="end"/>, is in the
     /// window only because of a clamped write: this one, or an earlier one that marked it, if it has not left the window since.
     /// </summary>
-    internal static bool ReopenedIntoWindow(NocturneDbContext db, StateSpanEntity span, DateTime? end)
+    internal static bool ReopenedIntoWindow(NocturneDbContext db, StateSpanEntity span, DateTime? end) =>
+        ReopenedIntoWindow(db, span.EndTimestamp, span.ReopenedIntoWindow, end);
+
+    /// <inheritdoc cref="ReopenedIntoWindow(NocturneDbContext, StateSpanEntity, DateTime?)"/>
+    internal static bool ReopenedIntoWindow(NocturneDbContext db, DateTime? storedEnd, bool marked, DateTime? end)
     {
         var now = db.Clock.GetUtcNow().UtcDateTime;
         return HistoryClamp.Shows(end, now)
-            && (HistoryClamp.Shows(span.EndTimestamp, now) ? span.ReopenedIntoWindow : db.HistoryClamped || ClampedWriteScope.IsOpen);
+            && (HistoryClamp.Shows(storedEnd, now) ? marked : OfClampedWriter(db));
     }
+
+    internal static bool OfClampedWriter(NocturneDbContext db) => db.HistoryClamped || ClampedWriteScope.IsOpen;
 
     /// <summary>
     /// Whether a clamped write opens <paramref name="span"/> from a stored record the clamp hides, as a late resume does
     /// that cuts the suspension over a hidden suspend. The span has the source of that record.
     /// </summary>
     internal static bool OpenedFromHidden(NocturneDbContext db, StateSpan span) =>
-        db.HistoryClamped && span.OpenedFromRecordAt is { } at && !HistoryClamp.Shows(at, db.Clock.GetUtcNow().UtcDateTime);
+        OfClampedWriter(db) && span.OpenedFromRecordAt is { } at && !HistoryClamp.Shows(at, db.Clock.GetUtcNow().UtcDateTime);
 
     /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>
     internal static StateSpan AsAnswered(this NocturneDbContext db, StateSpanEntity row, StateSpan span)

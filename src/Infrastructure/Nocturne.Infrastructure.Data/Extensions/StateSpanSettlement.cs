@@ -154,11 +154,18 @@ internal sealed class StateSpanSettlement(
 
     private Task<int> SaveLiftedAsync(CancellationToken ct)
     {
-        // A span that a writer with the whole history gives an end is in the window, if it is, by that end.
+        // A span that a writer with the whole history gives an end is in the window, if it is, by that end. A clamped
+        // writer's job gives one an end only because of what that writer took away.
         if (!ctx.HistoryClamped)
         {
-            foreach (var row in _taken.Keys.Where(r => r.ReopenedIntoWindow && ctx.Entry(r).Property(s => s.EndTimestamp).IsModified))
-                row.ReopenedIntoWindow = false;
+            foreach (var row in _taken.Keys)
+            {
+                var entry = ctx.Entry(row);
+                var end = entry.Property(s => s.EndTimestamp);
+                if (entry.State == EntityState.Modified && end.IsModified)
+                    row.ReopenedIntoWindow = ClampedWriteScope.IsOpen
+                        && WithheldSpanSources.ReopenedIntoWindow(ctx, end.OriginalValue, row.ReopenedIntoWindow, row.EndTimestamp);
+            }
         }
 
         return ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);

@@ -3930,7 +3930,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var result = new TreatmentDecomposition();
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct);
+        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct, uploaded: false);
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
@@ -4044,13 +4044,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </param>
     /// <param name="sources">The treatment each span opened or changed belongs to.</param>
     /// <param name="ct">Cancels the operation.</param>
+    /// <param name="uploaded">Whether the writer sent <paramref name="events"/>, and did not only cause stored ones to be folded again.</param>
     private async Task<SpanState> FoldPumpSuspensionsAsync(
         List<(BatchTreatment Treatment, DeviceEventType Type)> events,
         IReadOnlyDictionary<int, V4Models.DeviceEvent> storedAs,
         IReadOnlyDictionary<int, DateTime> arrivals,
         DateTime? storedBy,
         Dictionary<StateSpan, BatchTreatment> sources,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool uploaded = true)
     {
         var stored = await StoredSuspensionsAsync(events, storedAs, storedBy, ct);
         var batch = events
@@ -4084,7 +4086,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (folded.Opened is { } opened)
             {
                 sources[opened] = owner;
-                opened.OpenedFromRecordAt = folded.By is PumpTransition.Suspend { OnlyInsideACut: true } covered ? covered.Clock.At : null;
+                opened.OpenedFromRecordAt = folded.By is PumpTransition.Suspend suspend && (!uploaded || suspend.OnlyInsideACut) ? suspend.Clock.At : null;
             }
             if (folded.Unmatched && stored.FoldedAgain.All(e => e.Transition != folded.By))
                 Logger.LogWarning(

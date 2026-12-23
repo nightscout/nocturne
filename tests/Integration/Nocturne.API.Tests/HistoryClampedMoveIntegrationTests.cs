@@ -308,6 +308,50 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(hidden);
     }
 
+    public enum Dropped
+    {
+        SuspendOverASuspend,
+        SuspendOverAStatus,
+        Resume,
+    }
+
+    /// <summary>
+    /// A clamped writer re-types a pump event at its own time, before the window. Without the suspend, what its
+    /// suspension covered opens a span. Without the resume, the hidden suspension runs on to the next one, in the window.
+    /// </summary>
+    [Theory]
+    [InlineData(Dropped.SuspendOverASuspend)]
+    [InlineData(Dropped.SuspendOverAStatus)]
+    [InlineData(Dropped.Resume)]
+    public async Task A_span_that_a_retyped_pump_event_brings_into_the_window_is_read_without_its_source(Dropped dropped)
+    {
+        var (hidden, retyped) = ($"stored-{NewId()}", NewId());
+        var start = DateTime.UtcNow.AddHours(-30);
+        object Event(string id, string type, double after, string source) =>
+            new { _id = id, eventType = type, created_at = Iso(start.AddHours(after)), app = source, data_source = source };
+        Task StoreAsync(object treatment) => PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { treatment });
+        await StoreAsync(Event(dropped == Dropped.Resume ? NewId() : retyped, "Pump Suspend", 0, dropped == Dropped.Resume ? hidden : "first"));
+        if (dropped == Dropped.Resume)
+            await StoreAsync(Event(retyped, "Pump Resume", 2, "first"));
+        await StoreAsync(Event(NewId(), "Pump Resume", 28, "first"));
+        if (dropped == Dropped.SuspendOverASuspend)
+            await StoreAsync(Event(NewId(), "Pump Suspend", 4, hidden));
+        if (dropped == Dropped.SuspendOverAStatus)
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v4/device-status/pump", new[]
+            {
+                new { timestamp = Iso(start.AddHours(4)), clock = Iso(start.AddHours(4)), device = hidden, dataSource = hidden, syncIdentifier = NewId(), suspended = true },
+            })).IsSuccessStatusCode.Should().BeTrue();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(start.AddHours(dropped == Dropped.Resume ? 2 : 0)) } });
+
+        (await ColumnAsync<DateTime?>("SELECT end_timestamp FROM state_spans WHERE source = @key AND deleted_at IS NULL", hidden))
+            .Should().ContainSingle().Which.Should().BeCloseTo(start.AddHours(28), TimeSpan.FromSeconds(1));
+        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain("Suspended").And.NotContain(hidden);
+        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(hidden);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

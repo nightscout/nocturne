@@ -172,7 +172,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
-            DateTime? storedAt = ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
+            DateTime? storedAt = storedBy is null && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);
