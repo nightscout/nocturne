@@ -55,7 +55,7 @@ describe("describePasskeyError", () => {
 
   it("does not claim a passkey exists when signing in fails that way", () => {
     expect(describePasskeyError(domError("InvalidStateError"), "login")).toContain(
-      "can't be used here"
+      "cannot use this passkey here"
     );
   });
 
@@ -82,7 +82,7 @@ describe("describePasskeyError", () => {
       new CeremonyOptionsError("The server returned no passkey options"),
       "login"
     );
-    expect(message).toContain("couldn't start the passkey step");
+    expect(message).toContain("Could not start the passkey step");
     expect(message).not.toContain("JSON");
   });
 
@@ -108,7 +108,7 @@ describe("describePasskeyError", () => {
   });
 
   it("tolerates non-error throws", () => {
-    expect(describePasskeyError(null, "login")).toContain("couldn't complete");
-    expect(describePasskeyError("boom", "register")).toContain("couldn't complete");
+    expect(describePasskeyError(null, "login")).toContain("Could not complete");
+    expect(describePasskeyError("boom", "register")).toContain("Could not complete");
   });
 });
