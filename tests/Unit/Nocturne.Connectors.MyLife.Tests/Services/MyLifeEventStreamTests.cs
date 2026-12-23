@@ -1,0 +1,59 @@
+using System.Net;
+using System.Text;
+using System.Xml.Linq;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.MyLife.Services;
+using Xunit;
+
+namespace Nocturne.Connectors.MyLife.Tests.Services;
+
+/// <summary>The months a window asks the service for, and the events read from the encrypted archives it answers with.</summary>
+[Trait("Category", "Unit")]
+public class MyLifeEventStreamTests
+{
+    [Theory]
+    [InlineData("2026-03-10", "2026-03-10", "202603")]
+    [InlineData("2026-01-31", "2026-03-01", "202601", "202602", "202603")]
+    [InlineData("2025-11-15", "2026-01-02", "202511", "202512", "202601")]
+    public async Task EveryMonthOfTheWindowIsAskedForOnce_AndEveryFileOfItsArchiveIsRead(
+        string since, string until, params string[] months)
+    {
+        var service = new MonthService();
+        var sync = new MyLifeSyncService(
+            new MyLifeSoapClient(new HttpClient(service), NullLogger<MyLifeSoapClient>.Instance),
+            NullLogger<MyLifeSyncService>.Instance);
+
+        var batches = new List<MyLifeMonthBatch>();
+        await foreach (var batch in sync.FetchEventsPerMonthAsync(
+            "https://example.com", "token", "patient-1", Utc(since), Utc(until), CancellationToken.None))
+            batches.Add(batch);
+
+        service.Asked.Should().Equal(months);
+        batches.Select(b => b.Month).Should().Equal(months);
+        batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal(months.SelectMany(m => new[] { $"{m}-a", $"{m}-b" }));
+    }
+
+    private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, null), DateTimeKind.Utc);
+
+    /// <summary>Reads the month by the exact name of its element, as the service does.</summary>
+    private sealed class MonthService : HttpMessageHandler
+    {
+        private static readonly XNamespace Service = "http://tempuri.org/";
+
+        public List<string?> Asked { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var month = body.Descendants(Service + "month").SingleOrDefault()?.Value;
+            Asked.Add(month);
+            var archive = MyLifeArchives.Encrypted($$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $"<Envelope><Body><SyncEventsResult>{archive}</SyncEventsResult></Body></Envelope>", Encoding.UTF8, "text/xml"),
+            };
+        }
+    }
+}
