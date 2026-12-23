@@ -151,6 +151,30 @@ public class ClockAnomalyNoticeTests
     }
 
     [Fact]
+    public async Task An_evaluation_leaves_the_notice_of_a_stream_that_stays_ahead()
+    {
+        await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(10)), Now, CancellationToken.None);
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(10)), Now, CancellationToken.None);
+
+        await _notice.ReportAsync(Context(), [], CancellationToken.None);
+
+        Standing.Should().Equal(new[] { ClockAnomalyNotice.ReadingFact }, "only the reading selection sees the newest stored reading");
+        _archived.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_owners_other_notifications_do_not_stop_the_notice()
+    {
+        _active.Add(new InAppNotificationDto { Type = InAppNotificationType.AlertFiring.ToWireString(), SourceId = null });
+
+        await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(10)), Now, CancellationToken.None);
+
+        _created.Should().Be(1);
+        Standing.Should().Contain(ClockAnomalyNotice.ReadingFact);
+    }
+
+    [Fact]
     public async Task Every_rule_reading_one_fact_shares_one_notification()
     {
         IReadOnlyCollection<ClockAnomaly> ahead = [new("last_site_change_at", TimeSpan.FromHours(1))];

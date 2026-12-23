@@ -11,13 +11,13 @@
   } from "#lib/utils/formatting.js";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
   import {
-    attributeLabel,
     attributeUnit,
     attributeValue,
     isSwitch,
     profileLabel,
     timeOfDay,
   } from "./timeline-format.js";
+  import { attributeLabel } from "./timeline-labels.svelte.js";
 
   interface Props {
     change: ProfileChange;

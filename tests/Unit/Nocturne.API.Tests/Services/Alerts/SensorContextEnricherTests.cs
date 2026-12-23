@@ -266,6 +266,118 @@ public partial class SensorContextEnricherTests
         errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
     }
 
+    /// <summary>
+    /// "Time since the last carbs" and "since the last bolus" count from the latest treatment that holds
+    /// some, in whatever order the store returns them; one that holds none is not a last one. They are
+    /// looked for in the day before the evaluation.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_last_carbs_and_the_last_bolus_are_the_latest_of_each(bool newestFirst)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        Treatment At(int minutesAgo, double? carbs, double? insulin) =>
+            new() { Mills = now.AddMinutes(-minutesAgo).ToMills(), Carbs = carbs, Insulin = insulin };
+        Treatment[] oldestFirst =
+        [
+            At(300, carbs: 40, insulin: 4),
+            At(90, carbs: 15, insulin: null),
+            At(45, carbs: null, insulin: 1.5),
+            At(10, carbs: 0, insulin: 0),
+        ];
+        var dayAgoMills = now.AddHours(-24).ToMills();
+        var nowMills = now.ToMills();
+        _treatmentService
+            .Setup(t => t.GetTreatmentsByRangeAsync(dayAgoMills, nowMills, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestFirst ? Enumerable.Reverse(oldestFirst).ToArray() : oldestFirst);
+        AlertRuleSnapshot[] rules =
+        [
+            MakeRule(AlertConditionType.TimeSinceLastCarb, """{"schema_version":2,"operator":">","minutes":60}"""),
+            MakeRule(AlertConditionType.TimeSinceLastBolus, """{"schema_version":2,"operator":">","minutes":60}"""),
+        ];
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.LastCarbAt.Should().Be(now.AddMinutes(-90));
+        enriched.LastBolusAt.Should().Be(now.AddMinutes(-45));
+    }
+
+    /// <summary>
+    /// A forecast without a main curve, an uploader that reports no battery and a tenant with no profile
+    /// activation leave their own fact absent. None of them fails the pass, which every rule shares.
+    /// </summary>
+    [Fact]
+    public async Task A_source_that_answers_without_the_value_leaves_only_its_own_fact_absent()
+    {
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GlucosePredictionResponse
+            {
+                IntervalMinutes = 5,
+                Predictions = new PredictionCurves { Default = null, IobOnly = [100] },
+            });
+        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = null });
+        _profileActivations.Setup(r => r.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedProfileActivation?)null);
+        AlertRuleSnapshot[] rules =
+        [
+            LowRule(),
+            MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}"""),
+            MakeRule(AlertConditionType.UploaderBattery, """{"schema_version":2,"operator":"<","value":20}"""),
+            MakeRule(AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Profile","is_active":true}"""),
+        ];
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.LatestValue.Should().Be(110m);
+        enriched.Predictions.Should().BeEmpty();
+        enriched.PredictionCurves.Keys.Should().Equal(ForecastCurve.Iob);
+        enriched.UploaderBatteryPercent.Should().BeNull();
+        enriched.HasEverUploaderSnapshot.Should().BeTrue();
+        enriched.ActiveStateSpans.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Live reads the newest reservoir and sensor start, and marks its COB and forecast reads as live, so a
+    /// record a fast uploader clock dates slightly ahead still counts. A replay tick reads each as of the tick.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_read_has_no_cutoff_at_its_own_clock_and_a_replay_read_stops_at_its_tick(bool replay)
+    {
+        var tick = Now.AddDays(-7);
+        DateTime? asOf = replay ? tick : null;
+        DateTimeOffset? forecastAt = replay ? new DateTimeOffset(tick) : null;
+        var live = !replay;
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 1 });
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = 10 });
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GlucosePredictionResponse { IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
+        AlertRuleSnapshot[] rules =
+        [
+            MakeRule(AlertConditionType.Iob, """{"schema_version":2,"operator":">","value":2}"""),
+            MakeRule(AlertConditionType.Cob, """{"schema_version":2,"operator":">","value":2}"""),
+            MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}"""),
+            MakeRule(AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<","value":20}"""),
+            MakeRule(AlertConditionType.SensorAge, """{"schema_version":2,"operator":">","minutes":14400}"""),
+        ];
+
+        if (replay)
+            await BuildEnricher().EnrichAsOfAsync(BaseContext(), rules, tick, CancellationToken.None);
+        else
+            await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        _iobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), live, It.IsAny<CancellationToken>()), Times.Once);
+        _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), live, It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _predictionService.Verify(p => p.GetPredictionsAsync(It.IsAny<string?>(), forecastAt, It.IsAny<CancellationToken>()), Times.Once);
+        _reservoirEstimator.Verify(e => e.GetEstimateAsync(asOf, It.IsAny<CancellationToken>()), Times.Once);
+        _deviceEventRepository.Verify(r => r.GetLatestByEventTypeAsync(DeviceEventType.SensorStart, asOf, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task BgAndTrend_only_rule_triggers_no_external_fetches()
     {
@@ -546,6 +658,19 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task Predictions_from_a_reading_after_a_long_gap_are_absent()
+    {
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+        var enricher = BuildEnricher(
+            predictionService: PredictionServiceTests.Forecasting(carbRatio: 10, PredictionServiceTests.AfterAGap()));
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.Predictions.Should().BeEmpty();
+        enriched.PredictionCurves.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Predictions_maps_curve_to_offset_minutes_using_response_interval()
     {
         var enricher = BuildEnricher();
@@ -715,6 +840,31 @@ public partial class SensorContextEnricherTests
             await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
 
         asOf.Should().Be(replay ? tick : null);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_deleted_rules_an_auto_resolve_tree_names_are_marked_and_all_of_them_when_the_read_fails(bool readFails)
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+        var read = _alertRepository.Setup(r => r.GetDeletedRuleIdsAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { deleted, stored })), It.IsAny<CancellationToken>()));
+        if (readFails)
+            read.ThrowsAsync(new TimeoutException("store unavailable"));
+        else
+            read.ReturnsAsync(new HashSet<Guid> { deleted });
+        AlertRuleSnapshot Reading(Guid other) =>
+            MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""") with
+            {
+                AutoResolveEnabled = true,
+                AutoResolveParams = AlertStateTrees.NotFiring(other),
+            };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [Reading(deleted), Reading(stored)], CancellationToken.None);
+
+        enriched.DeletedAlertRules.Should().BeEquivalentTo(readFails ? new[] { deleted, stored } : [deleted]);
+        enriched.DeletedAlertRulesUnread.Should().Be(readFails);
     }
 
     [Fact]
@@ -1256,13 +1406,15 @@ public partial class SensorContextEnricherTests
         context.OverridesRead.Should().Be(new SpansRead(now, null));
     }
 
-    [Fact]
-    public async Task A_device_status_override_ahead_is_reported_while_another_override_is_in_force()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(StateSpanMetadataExtensions.DeviceStatusCollection)]
+    public async Task A_device_status_override_ahead_is_reported_while_another_override_is_in_force(string? inForce)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         var (context, _) = await OverrideRuleOverAsync(
-            OverrideSpan(now.AddMinutes(-30), null),
+            OverrideSpan(now.AddMinutes(-30), inForce),
             OverrideSpan(now.AddMinutes(20), StateSpanMetadataExtensions.DeviceStatusCollection));
 
         context.ActiveOverride!.StartedAt.Should().Be(now.AddMinutes(-30));

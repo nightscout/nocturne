@@ -5,6 +5,10 @@ namespace Nocturne.Core.Models.Authorization;
 /// settings, claim mappings and discovery document as the JSON they are kept in. The service that owns the
 /// key and the shapes does the encrypting and the parsing.
 /// </summary>
+/// <param name="ClientSecretUnreadable">
+/// Whether the last start found that <paramref name="ClientSecretEncrypted"/> cannot be decrypted. A
+/// secret stored since then clears it.
+/// </param>
 public sealed record OidcProviderRecord(
     Guid Id,
     string Name,
@@ -25,7 +29,8 @@ public sealed record OidcProviderRecord(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string? AppleSettingsJson = null,
-    bool? TrustEmailForAccountMatching = null);
+    bool? TrustEmailForAccountMatching = null,
+    bool ClientSecretUnreadable = false);
 
 /// <summary>
 /// A provider to store. <paramref name="Id"/> is given for a config-managed provider, whose id is

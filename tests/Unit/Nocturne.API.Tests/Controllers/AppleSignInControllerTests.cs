@@ -52,7 +52,7 @@ public class AppleSignInControllerTests
     {
         var result = await _controller.Callback("c", null, null, null);
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error?error=invalid_state");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/auth/error?error=invalid_state");
         _authService.VerifyNoOtherCalls();
     }
 }

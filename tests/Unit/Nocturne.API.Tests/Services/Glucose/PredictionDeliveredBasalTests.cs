@@ -118,7 +118,7 @@ public class PredictionDeliveredBasalTests
         new(
             Mock.Of<IEntryService>(e =>
                 e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<IEnumerable<Entry>>(new[] { new Entry { Sgv = 150, Mgdl = 150, Mills = NowMills } })),
+                == Task.FromResult<IEnumerable<Entry>>(PredictionServiceTests.LevelReadings())),
             Mock.Of<ITreatmentService>(t =>
                 t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
@@ -136,7 +136,6 @@ public class PredictionDeliveredBasalTests
             NullLogger<PredictionService>.Instance)
         {
             Version = "test",
-            Status = new OrefModels.GlucoseStatus { Glucose = 150 },
         };
 
     private async Task<List<OrefModels.OrefTreatment>> HandedAsync()

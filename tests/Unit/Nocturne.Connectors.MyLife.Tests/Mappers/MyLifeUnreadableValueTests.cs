@@ -1,9 +1,9 @@
-using System.Globalization;
 using FluentAssertions;
 using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Mappers;
@@ -114,16 +114,8 @@ public class MyLifeUnreadableValueTests
     [Fact]
     public void APrimingAmountIsWrittenAlikeInEveryCulture()
     {
-        var culture = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-            Records(Event(MyLifeEventType.Priming, 0, info: """{"PrimingAmount":1.5}"""))
-                .DeviceEvents.Should().ContainSingle().Which.Notes.Should().EndWith("(Priming amount: 1.5U)");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("de-DE");
+        Records(Event(MyLifeEventType.Priming, 0, info: """{"PrimingAmount":1.5}"""))
+            .DeviceEvents.Should().ContainSingle().Which.Notes.Should().EndWith("(Priming amount: 1.5U)");
     }
 }

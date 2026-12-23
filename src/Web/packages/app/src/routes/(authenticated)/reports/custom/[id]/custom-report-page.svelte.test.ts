@@ -93,6 +93,16 @@ vi.mock("#lib/utils/index.js", async (original) => ({
   },
 }));
 
+const excludedAsked = vi.hoisted(() => ({
+  ranges: [] as { startDate: string; endDate: string }[],
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: (range: { startDate: string; endDate: string }) => {
+    excludedAsked.ranges.push(range);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
+}));
+
 import CustomReportPage from "./+page.svelte";
 
 /** The page data of a signed-in member of a tenant, whose drafts this browser keeps. */
@@ -113,6 +123,28 @@ async function pickDates() {
 }
 
 describe("saved custom report page", () => {
+  it("says what the figures leave out of the range the panels cover together", async () => {
+    excludedAsked.ranges = [];
+    pageState.data = { ...MEMBER, effectivePermissions: ["glucose.read", "reports.read"] };
+    const result = statTilesResult();
+    const [panel] = result.panels;
+    runResult = () => ({
+      ...result,
+      panels: [
+        { ...panel, window: { from: Date.UTC(2026, 9, 5), to: Date.UTC(2026, 9, 8) } },
+        { ...panel, id: "other", window: { from: Date.UTC(2026, 9, 1), to: Date.UTC(2026, 9, 6) } },
+      ],
+    });
+    await render(CustomReportPage, {});
+
+    await expect
+      .element(page.getByText("Statistics do not use 1h 30m of this report period"))
+      .toBeVisible();
+    expect(excludedAsked.ranges).toEqual([
+      { startDate: "2026-10-01T00:00:00.000Z", endDate: "2026-10-08T00:00:00.000Z" },
+    ]);
+  });
+
   beforeEach(() => {
     for (const list of Object.values(calls)) list.length = 0;
     pageState.params = { id: "a1" };

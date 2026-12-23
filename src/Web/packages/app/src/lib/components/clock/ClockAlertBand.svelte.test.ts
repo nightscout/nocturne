@@ -21,6 +21,14 @@ describe("ClockAlertBand", () => {
     expect(page.getByRole("button", { name: "Seen" }).elements()).toHaveLength(0);
   });
 
+  it("announces what fired and not its age, which changes each minute", async () => {
+    await render(ClockAlertBand, { alerts: [firing], now: Date.now() });
+
+    const announced = page.getByRole("alert").element();
+    expect(announced.textContent).toContain(firing.ruleName);
+    expect(announced.querySelector("[title]")).toBeNull();
+  });
+
   it("records that it was seen here", async () => {
     const seen: string[] = [];
     await render(ClockAlertBand, {

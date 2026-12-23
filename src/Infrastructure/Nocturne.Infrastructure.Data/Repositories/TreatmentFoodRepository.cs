@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -149,8 +150,9 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
     }
 
     /// <summary>
-    /// Create a food breakdown entry.
+    /// Create a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
+    /// <remarks>Two creates of one id can overlap: see <see cref="V4.SyncUpsertRepositoryBase{TModel,TEntity}.CreateOnceAsync"/>.</remarks>
     /// <param name="entry">The food breakdown entry to create.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The created food breakdown entry.</returns>
@@ -159,12 +161,41 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
         CancellationToken cancellationToken = default
     )
     {
+        for (var again = false; ; again = true)
+        {
+            try
+            {
+                return await InsertOrGetAsync(entry, cancellationToken);
+            }
+            catch (DbUpdateException ex) when (_unit is null && entry.Id != Guid.Empty && ex.IsPrimaryKeyViolationOf<TreatmentFoodEntity>())
+            {
+                if (again)
+                    throw IdBlocked(entry.Id);
+            }
+        }
+    }
+
+    private static RecreationBlockedException IdBlocked(Guid id) =>
+        new(nameof(TreatmentFood), RecreationBlockedException.RecordIdIdentity(id));
+
+    private async Task<TreatmentFood> InsertOrGetAsync(TreatmentFood entry, CancellationToken cancellationToken)
+    {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
-        var entity = TreatmentFoodMapper.ToEntity(entry);
-        db.Set<TreatmentFoodEntity>().Add(entity);
-        await db.SaveChangesAsync(cancellationToken);
-        await ReportWrittenAsync();
+        var entity = entry.Id == Guid.Empty
+            ? null
+            : await db.Set<TreatmentFoodEntity>().FirstOrDefaultAsync(tf => tf.Id == entry.Id, cancellationToken);
+        if (entity is null)
+        {
+            entity = TreatmentFoodMapper.ToEntity(entry);
+            db.Set<TreatmentFoodEntity>().Add(entity);
+            await db.SaveChangesAsync(cancellationToken);
+            await ReportWrittenAsync();
+        }
+        else if (entity.CarbIntakeId != entry.CarbIntakeId)
+        {
+            throw IdBlocked(entry.Id);
+        }
 
         var food = entity.FoodId.HasValue
             ? await db
