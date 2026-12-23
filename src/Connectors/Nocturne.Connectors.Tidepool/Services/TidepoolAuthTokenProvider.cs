@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Tidepool.Services;
 
@@ -80,6 +82,18 @@ public class TidepoolAuthTokenProvider(
         return (sessionToken, expiresAt, metadata.Count > 0 ? metadata : null);
     }
 
+    /// <summary>
+    ///     The reason in the 403 body of a sign-in whose password was right but whose email address the
+    ///     person has not confirmed yet.
+    /// </summary>
+    private const string NotVerified = "The user hasn't verified this account yet";
+
+    /// <remarks>
+    ///     The answers are those of Tidepool's own server (tidepool-org/shoreline, <c>Login</c> in
+    ///     <c>user/api.go</c>): 400 without credentials, 401 for a user name and password that match no
+    ///     account, 403 for <see cref="NotVerified"/>, 500 for a fault, each with
+    ///     <c>{ "code", "reason" }</c>.
+    /// </remarks>
     private async Task<(string? Token, string? UserId, bool ShouldRetry)> LoginAsync(TidepoolConnectorConfiguration config, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -98,6 +112,9 @@ public class TidepoolAuthTokenProvider(
             // don't burn three attempts with multi-minute backoff — that blocks every other tenant of
             // this connector. Transient errors (5xx, 429) still return true and retry.
             var shouldRetry = await HandleErrorResponseAsync(response, "Tidepool authentication", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Forbidden
+                && ReadJsonString(await response.Content.ReadAsStringAsync(cancellationToken), "reason") == NotVerified)
+                RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
             return (null, null, shouldRetry);
         }
 
