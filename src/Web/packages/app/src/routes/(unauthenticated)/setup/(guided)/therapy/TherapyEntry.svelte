@@ -19,6 +19,7 @@
   import { InsulinActionTimeNote } from "#lib/components/patient/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
+  import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
   interface Props {
@@ -49,20 +50,7 @@
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
-  const otherUnitLabel = $derived(getUnitLabel(units === "mmol" ? "mg/dl" : "mmol"));
   const glucoseStep = $derived(units === "mmol" ? 0.1 : 1);
-
-  function unitWarning(field: TherapyGlucoseField) {
-    return (value: number) =>
-      rules.some(
-        (r) =>
-          r.field === field &&
-          r.glucoseUnits === units &&
-          ((r.below != null && value < r.below) || (r.above != null && value > r.above))
-      )
-        ? `This looks like a value in ${otherUnitLabel}, but these fields are in ${unitLabel}. Check which unit the number from the care team is in.`
-        : undefined;
-  }
 
   async function save() {
     saving = true;
@@ -184,7 +172,7 @@
     entries={sensitivity}
     onchange={(entries) => (sensitivity = entries)}
     step={glucoseStep}
-    warning={unitWarning(TherapyGlucoseField.Sensitivity)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Sensitivity)}
   />
 
   <ScheduleView
@@ -197,7 +185,7 @@
     onchange={(entries) => (targetRange = entries)}
     range
     step={glucoseStep}
-    warning={unitWarning(TherapyGlucoseField.Target)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Target)}
   />
 
   <div class="flex flex-wrap items-center justify-end gap-3">

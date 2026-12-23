@@ -9,6 +9,16 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Profiles;
 
+/// <inheritdoc cref="ProfileOrigins"/>
+public interface IProfileOrigins
+{
+    /// <summary>The origin of every stored profile, by name.</summary>
+    Task<IReadOnlyDictionary<string, ProfileOrigin>> ReadAllAsync(CancellationToken ct);
+
+    /// <summary>The origin of <paramref name="profileName"/>, which is <see cref="TherapySource.None"/> when it is not stored.</summary>
+    Task<ProfileOrigin> OfAsync(string profileName, CancellationToken ct);
+}
+
 /// <summary>
 /// Decides who a stored profile belongs to: the one rule for whether its values can be changed in Nocturne.
 /// </summary>
@@ -27,26 +37,27 @@ namespace Nocturne.API.Services.Profiles;
 /// default flag makes one.
 /// </para>
 /// </remarks>
-public sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimeProvider time)
+internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimeProvider time) : IProfileOrigins
 {
     /// <summary>How long after a row was created a change of it is still the write that created it.</summary>
     private static readonly TimeSpan SameWrite = TimeSpan.FromMinutes(1);
 
-    /// <summary>The origin of every stored profile, by name.</summary>
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, ProfileOrigin>> ReadAllAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         return await ReadAsync(db, null, ct);
     }
 
-    /// <summary>The origin of <paramref name="profileName"/>, which is <see cref="TherapySource.None"/> when it is not stored.</summary>
+    /// <inheritdoc />
     public async Task<ProfileOrigin> OfAsync(string profileName, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         return await OfAsync(db, profileName, ct);
     }
 
-    internal async Task<ProfileOrigin> OfAsync(NocturneDbContext db, string profileName, CancellationToken ct) =>
+    /// <summary>As the other overload, on a context a write holds its lock on.</summary>
+    public async Task<ProfileOrigin> OfAsync(NocturneDbContext db, string profileName, CancellationToken ct) =>
         (await ReadAsync(db, profileName, ct)).GetValueOrDefault(profileName)
         ?? new ProfileOrigin { ProfileName = profileName, Source = TherapySource.None };
 

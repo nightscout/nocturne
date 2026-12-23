@@ -1,0 +1,238 @@
+<script lang="ts" module>
+  export type ScheduleKind = "basal" | "carbRatio" | "sensitivity" | "targetRange";
+</script>
+
+<script lang="ts">
+  import { EmptyState } from "#lib/components/shared/index.js";
+  import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+  } from "#lib/components/ui/card/index.js";
+  import * as Alert from "#lib/components/ui/alert/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import Activity from "@lucide/svelte/icons/activity";
+  import Droplet from "@lucide/svelte/icons/droplet";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Target from "@lucide/svelte/icons/target";
+  import TrendingUp from "@lucide/svelte/icons/trending-up";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import type { Icon } from "@lucide/svelte";
+  import ScheduleView from "./ScheduleView.svelte";
+  import ScheduleEditor from "./ScheduleEditor.svelte";
+  import { editProfile } from "#lib/api/generated/profiles.generated.remote.js";
+  import { TherapyGlucoseField, type WrongUnitRule } from "#lib/api/index.js";
+  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import { getUnitLabel } from "#lib/utils/formatting.js";
+  import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
+
+  interface Entry {
+    time?: string;
+    value?: number;
+    low?: number;
+    high?: number;
+  }
+
+  interface Props {
+    kind: ScheduleKind;
+    profileName: string;
+    /** The profile's entries now; glucose values are in mg/dL */
+    entries: Entry[];
+    /**
+     * The id of the settings row these values were read with, for a profile that can be changed here.
+     * Without it the card only shows the schedule.
+     */
+    versionId?: string;
+    wrongUnitRules?: WrongUnitRule[];
+  }
+
+  let { kind, profileName, entries, versionId, wrongUnitRules = [] }: Props = $props();
+
+  interface Look {
+    title: string;
+    description: string;
+    icon: typeof Icon;
+    iconClass?: string;
+    empty: string;
+    add: string;
+    saveError: string;
+  }
+
+  const look = $derived.by((): Look => {
+    switch (kind) {
+      case "basal":
+        return {
+          title: "Basal rates",
+          description: "Background insulin delivery rates",
+          icon: Activity,
+          empty: "No basal rates set",
+          add: "Set the basal rates",
+          saveError: "We could not save the basal rates.",
+        };
+      case "carbRatio":
+        return {
+          title: "Carb ratios (I:C)",
+          description: "Grams of carbs per unit of insulin",
+          icon: Droplet,
+          iconClass: "text-success",
+          empty: "No carb ratio set",
+          add: "Set a carb ratio",
+          saveError: "We could not save the carb ratios.",
+        };
+      case "sensitivity":
+        return {
+          title: "Insulin sensitivity (ISF)",
+          description: "BG drop per unit of insulin",
+          icon: TrendingUp,
+          empty: "No insulin sensitivity set",
+          add: "Set the insulin sensitivity",
+          saveError: "We could not save the insulin sensitivity.",
+        };
+      case "targetRange":
+        return {
+          title: "Target range",
+          description: "Desired blood glucose range",
+          icon: Target,
+          iconClass: "text-glucose-in-range",
+          empty: "No target range set",
+          add: "Set the target range",
+          saveError: "We could not save the target range.",
+        };
+    }
+  });
+
+  const glucose = $derived(kind === "sensitivity" || kind === "targetRange");
+
+  /**
+   * What the open editor edits: the units its values are typed in and the version they were read from. Both stay
+   * as they were when it opened, so a change of either meanwhile cannot relabel what was typed or hide a conflict.
+   */
+  let editing = $state.raw<{ units: "mg/dl" | "mmol"; versionId: string } | null>(null);
+  const units = $derived(editing?.units ?? glucoseUnits.current);
+
+  const unit = $derived.by(() => {
+    switch (kind) {
+      case "basal":
+        return "U/hr";
+      case "carbRatio":
+        return "g/U";
+      case "sensitivity":
+        return `${getUnitLabel(units)}/U`;
+      case "targetRange":
+        return getUnitLabel(units);
+    }
+  });
+  const step = $derived(kind === "basal" ? 0.05 : glucose && units === "mg/dl" ? 1 : 0.1);
+  const warning = $derived(
+    glucose
+      ? wrongUnitWarning(
+          wrongUnitRules,
+          kind === "sensitivity" ? TherapyGlucoseField.Sensitivity : TherapyGlucoseField.Target
+        )
+      : undefined
+  );
+
+  function edit() {
+    if (versionId) editing = { units: glucoseUnits.current, versionId };
+  }
+
+  async function save(typed: Entry[]) {
+    if (!editing) return;
+    await editProfile({
+      profileName,
+      versionId: editing.versionId,
+      glucoseUnits: editing.units,
+      [kind]: typed.map((e) =>
+        kind === "targetRange"
+          ? { time: e.time ?? "", low: e.low, high: e.high }
+          : { time: e.time ?? "", value: e.value }
+      ),
+    });
+    editing = null;
+  }
+</script>
+
+{#snippet note()}
+  <Alert.Root variant="warning">
+    <TriangleAlert class="h-4 w-4" />
+    <Alert.Description>
+      Other apps can read this profile. An app that imports its settings from Nocturne may dose with
+      these values.
+    </Alert.Description>
+  </Alert.Root>
+  <p class="text-xs text-muted-foreground">
+    The new values apply from now. Earlier dates keep the values they had.
+  </p>
+{/snippet}
+
+{#if editing}
+  <ScheduleEditor
+    title={look.title}
+    description={look.description}
+    {unit}
+    icon={look.icon}
+    iconClass={look.iconClass}
+    range={kind === "targetRange"}
+    {entries}
+    {glucose}
+    {step}
+    allowZero={kind === "basal"}
+    {warning}
+    {note}
+    {save}
+    cancel={() => (editing = null)}
+    saveErrorMessage={look.saveError}
+  />
+{:else if entries.length > 0}
+  <ScheduleView
+    title={look.title}
+    description={look.description}
+    {unit}
+    icon={look.icon}
+    iconClass={look.iconClass}
+    {entries}
+    sourceUnits={glucose ? "mg/dl" : undefined}
+  >
+    {#snippet actions()}
+      {#if versionId}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Edit {look.title}"
+          onclick={edit}
+        >
+          <Pencil class="mr-1 h-4 w-4" />
+          Edit
+        </Button>
+      {/if}
+    {/snippet}
+  </ScheduleView>
+{:else}
+  {@const HeaderIcon = look.icon}
+  <Card>
+    <CardHeader class="pb-3">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+          <HeaderIcon class="h-5 w-5 {look.iconClass ?? 'text-primary'}" />
+        </div>
+        <div>
+          <CardTitle class="text-base">{look.title}</CardTitle>
+          <CardDescription size="sm">{look.description}</CardDescription>
+        </div>
+      </div>
+    </CardHeader>
+    <CardContent>
+      <EmptyState
+        art="report-pages"
+        size="compact"
+        title={look.empty}
+        action={versionId ? add : undefined}
+      />
+    </CardContent>
+  </Card>
+  {#snippet add()}
+    <Button variant="outline" size="sm" onclick={edit}>{look.add}</Button>
+  {/snippet}
+{/if}

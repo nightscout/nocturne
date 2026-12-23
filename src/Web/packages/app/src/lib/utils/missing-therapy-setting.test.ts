@@ -18,8 +18,10 @@ const OWNER = ["*"];
 const THERAPY_WRITER = ["glucose.read", "therapy.readwrite"];
 const VIEWER = ["glucose.read", "therapy.read"];
 
-const GLOOKO: ProfileManager = { app: "Glooko", profileName: "Work days" };
-const UNNAMED: ProfileManager = { app: null, profileName: null };
+const GLOOKO: ProfileManager = { app: "Glooko", imported: false, profileName: "Work days" };
+const UNNAMED: ProfileManager = { app: null, imported: false, profileName: null };
+
+const IMPORTED: ProfileManager = { app: null, imported: true, profileName: "Default" };
 
 const PROFILE_SETTINGS = [
   MissingTherapySetting.CarbRatio,
@@ -106,11 +108,14 @@ describe("missingTherapySettingCopy for a profile that another app manages", () 
     [MissingTherapySetting.Targets, "a target range"],
   ];
 
-  it.each(SENT)("says only that the app did not send %s, with a view link", (setting, what) => {
+  it.each(SENT)("says that the app did not send %s, and where a writer sets it", (setting, what) => {
     expect(missingTherapySettingCopy(setting, OWNER, GLOOKO)).toMatchObject({
       fix: null,
       managed: `Glooko manages this profile and did not send ${what}.`,
-      view: { text: "View the therapy profile.", href: "/settings/profile?name=Work%20days" },
+      view: {
+        text: "Set the value in Glooko, or copy the profile to set it in Nocturne.",
+        href: "/settings/profile?name=Work%20days",
+      },
     });
   });
 
@@ -118,7 +123,34 @@ describe("missingTherapySettingCopy for a profile that another app manages", () 
     expect(missingTherapySettingCopy(setting, OWNER, UNNAMED)).toMatchObject({
       fix: null,
       managed: `Another app manages this profile and did not send ${what}.`,
-      view: { href: "/settings/profile" },
+      view: {
+        text: "Set the value in that app, or copy the profile to set it in Nocturne.",
+        href: "/settings/profile",
+      },
+    });
+  });
+
+  it.each(SENT)("sends a writer to copy an imported profile without %s", (setting, what) => {
+    expect(missingTherapySettingCopy(setting, OWNER, IMPORTED)).toMatchObject({
+      fix: null,
+      managed: `This profile was imported without ${what}.`,
+      view: {
+        text: "Copy the profile to set the value in Nocturne.",
+        href: "/settings/profile?name=Default",
+      },
+    });
+  });
+
+  it.each(PROFILE_SETTINGS)("sends an owner with no profile to enter one: %s", (setting) => {
+    expect(missingTherapySettingCopy(setting, OWNER, "nobody")).toMatchObject({
+      fix: { help: "Enter a therapy profile.", href: "/setup/therapy" },
+      managed: null,
+      view: null,
+    });
+    expect(missingTherapySettingCopy(setting, THERAPY_WRITER, "nobody")).toMatchObject({
+      fix: null,
+      managed: null,
+      view: null,
     });
   });
 
@@ -172,8 +204,10 @@ describe("the texts wuchale extracts", () => {
     const cases = [
       missingTherapySettingCopy(setting, OWNER, null),
       missingTherapySettingCopy(setting, THERAPY_WRITER, null),
-      missingTherapySettingCopy(setting, OWNER, { app: "{0}", profileName: null }),
+      missingTherapySettingCopy(setting, OWNER, { app: "{0}", imported: false, profileName: null }),
       missingTherapySettingCopy(setting, OWNER, UNNAMED),
+      missingTherapySettingCopy(setting, OWNER, IMPORTED),
+      missingTherapySettingCopy(setting, OWNER, "nobody"),
       missingTherapySettingCopy(setting, OWNER, undefined),
     ];
     const shown = cases.flatMap(({ label, forecastOff, fix, managed, view }) => [
@@ -217,7 +251,9 @@ describe("the lists of missing settings", () => {
       },
       {
         label: "No carb ratio",
-        value: "Glooko manages this profile and did not send a carb ratio.",
+        value:
+          "Glooko manages this profile and did not send a carb ratio. Set the value in Glooko, or copy the profile to set it in Nocturne.",
+        href: "/settings/profile?name=Work%20days",
       },
     ]);
   });

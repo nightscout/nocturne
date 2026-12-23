@@ -27,7 +27,7 @@ public class TherapySetupService(
     ISensitivityScheduleRepository sensitivityRepo,
     ITargetRangeScheduleRepository targetRangeRepo,
     IPatientRecordRepository patientRecords,
-    ProfileOrigins origins,
+    IProfileOrigins origins,
     IHandEnteredProfiles handEntered,
     TimeProvider time) : ITherapySetupService
 {

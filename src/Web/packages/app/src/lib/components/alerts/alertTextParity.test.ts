@@ -4,6 +4,7 @@ import {
   AlertRuleSeverity,
   ForecastCurve,
   MissingTherapySetting,
+  TherapySource,
   NotificationLabel,
 } from "@nocturne/api-client";
 import {
@@ -104,9 +105,52 @@ describe("the app's and the bot's alert text", () => {
         const copy = missingTherapySettingCopy(setting, granted, null);
         expect(copy.fix, setting).not.toBeNull();
         expect(
-          forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess,
+            profileSource: TherapySource.Entered,
+          }),
           setting
         ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`);
+      }
+    }
+  );
+
+  it.each([
+    {
+      source: TherapySource.Synced,
+      app: "Glooko",
+      manager: { app: "Glooko", imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Synced,
+      app: undefined,
+      manager: { app: null, imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Imported,
+      app: undefined,
+      manager: { app: null, imported: true, profileName: null },
+    },
+    { source: undefined, app: undefined, manager: undefined },
+    { source: TherapySource.None, app: undefined, manager: "nobody" as const },
+  ])(
+    "sends an owner to the same place as the app for a profile whose source is $source ($app)",
+    ({ source, app, manager }) => {
+      for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
+        const copy = missingTherapySettingCopy(setting, ["*"], manager);
+        const help = [copy.managed, copy.view?.text, copy.fix?.help].filter(Boolean).join(" ");
+        expect(
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess: true,
+            profileSource: source,
+            profileApp: app,
+          }),
+          setting
+        ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${help}`);
       }
     }
   );

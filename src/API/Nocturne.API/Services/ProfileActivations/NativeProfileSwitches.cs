@@ -55,7 +55,7 @@ public sealed class NativeProfileSwitches
     private readonly ICarbRatioScheduleRepository _carbRatio;
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targets;
-    private readonly ProfileOrigins _origins;
+    private readonly IProfileOrigins _origins;
     private readonly IAuditContext _audit;
     private readonly TimeProvider _time;
 
@@ -69,7 +69,7 @@ public sealed class NativeProfileSwitches
         ICarbRatioScheduleRepository carbRatio,
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targets,
-        ProfileOrigins origins,
+        IProfileOrigins origins,
         IAuditContext audit,
         TimeProvider time)
     {

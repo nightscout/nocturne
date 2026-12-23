@@ -26,7 +26,7 @@ vi.mock("#lib/api/predictions.remote.js", async () => {
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  const profileInUse = { name: "Default", isExternallyManaged: false };
+  const profileInUse = { name: "Default", source: "Entered" };
   return { getActivationStatus: () => remoteQuery(() => ({ profileInUse })) };
 });
 

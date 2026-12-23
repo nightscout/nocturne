@@ -17,7 +17,7 @@ import { activeProfileManager } from "./profile-manager.svelte.js";
 
 const MANAGED = {
   name: "Pump",
-  isExternallyManaged: true,
+  source: "Synced",
   enteredBy: "Uploader",
   dataSource: "glooko-connector",
 };
@@ -28,7 +28,7 @@ const serve = (status: Record<string, unknown>) =>
 beforeEach(() => {
   vi.clearAllMocks();
   page.data = { dataSourceLabels: [{ id: "glooko-connector", brandName: "Glooko" }] };
-  serve({ profileInUse: { name: "Home", isExternallyManaged: false } });
+  serve({ profileInUse: { name: "Home", source: "Entered" } });
 });
 
 describe("activeProfileManager", () => {
@@ -46,11 +46,28 @@ describe("activeProfileManager", () => {
     expect(activeProfileManager(["carb_ratio"], ["*"])).toBeNull();
   });
 
+  it("says that nobody manages a profile that does not exist", () => {
+    serve({ profileInUse: { name: "Default", source: "None" } });
+
+    expect(activeProfileManager(["carb_ratio"], ["*"])).toBe("nobody");
+  });
+
+  it("says that a profile was imported", () => {
+    serve({ profileInUse: { name: "Default", source: "Imported" } });
+
+    expect(activeProfileManager(["carb_ratio"], ["*"])).toEqual({
+      app: null,
+      imported: true,
+      profileName: "Default",
+    });
+  });
+
   it("names the data source of the managed profile the server says is in use", () => {
     serve({ active: { baseProfileName: "Replaced" }, profileInUse: MANAGED });
 
     expect(activeProfileManager(["carb_ratio"], ["therapy.read"])).toEqual({
       app: "Glooko",
+      imported: false,
       profileName: "Pump",
     });
   });
@@ -60,7 +77,11 @@ describe("activeProfileManager", () => {
     expect(activeProfileManager(["targets"], ["*"])?.app).toBe("Uploader");
 
     serve({ profileInUse: { ...MANAGED, dataSource: undefined, enteredBy: undefined } });
-    expect(activeProfileManager(["targets"], ["*"])).toEqual({ app: null, profileName: "Pump" });
+    expect(activeProfileManager(["targets"], ["*"])).toEqual({
+      app: null,
+      imported: false,
+      profileName: "Pump",
+    });
   });
 
   it("does not know with a server that does not name the profile in use", () => {

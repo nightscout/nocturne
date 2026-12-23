@@ -52,7 +52,7 @@ const lasting: SetupHubItem = {
 const children = createRawSnippet(() => ({ render: () => "<p>step</p>" }));
 
 beforeEach(() => {
-  state.profileInUse = { name: "Default", isExternallyManaged: false };
+  state.profileInUse = { name: "Default", source: "Entered" };
   pageState.data.effectivePermissions = ["*"];
   state.items = [lasting, { key: "Sharing", state: "Open", canSetAside: true }];
 });
@@ -97,14 +97,14 @@ describe("the guided page of a lasting item", () => {
   });
 
   it("names the app that manages the profile and did not send a setting, with a link to view it", async () => {
-    state.profileInUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    state.profileInUse = { name: "Default", source: "Synced", enteredBy: "MyLife" };
     await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
 
     const gaps = page.getByTestId("therapy-setting-gaps");
     await expect
       .element(gaps)
       .toMatchTextContent(
-        "No carb ratio. MyLife manages this profile and did not send a carb ratio. View the therapy profile. Not known without it:"
+        "No carb ratio. MyLife manages this profile and did not send a carb ratio. Set the value in MyLife, or copy the profile to set it in Nocturne. Not known without it:"
       );
     expect(gaps.getByRole("link", { name: "No carb ratio." }).elements()).toHaveLength(0);
     await expect

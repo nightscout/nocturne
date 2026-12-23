@@ -14,10 +14,12 @@ interface TherapySettingFix {
   href: string;
 }
 
-/** The app that manages the therapy profile, which makes the profile read-only here. */
+/** Where a therapy profile that is read-only here comes from. */
 export interface ProfileManager {
-  /** Null when the profile does not say. */
+  /** The app that manages it. Null when the profile does not say. */
   app: string | null;
+  /** An import brought the profile, so no app is known to manage it now. */
+  imported: boolean;
   profileName: string | null;
 }
 
@@ -29,7 +31,7 @@ export interface ProfileManager {
 export type ProfileManagerReader = (
   settings: readonly MissingTherapySettingValue[],
   granted: readonly string[] | undefined
-) => ProfileManager | null | undefined;
+) => ProfileManager | "nobody" | null | undefined;
 
 interface ProfileView {
   text: string;
@@ -43,11 +45,11 @@ export interface MissingTherapySettingCopy {
   forecastOff: string;
   /** Null for a reader who cannot set it, and unless the setting is known to be set here. */
   fix: TherapySettingFix | null;
-  /** That another app manages the profile and did not send the setting; null unless that is known. */
+  /** That the profile came from elsewhere without the setting; null unless that is known. */
   managed: string | null;
   /**
-   * Where a reader who can change therapy settings looks at the profile, when there is no `fix` for
-   * a setting of it. It promises nothing about who sets the value.
+   * What a reader who can change therapy settings does about a setting of a profile that is read-only
+   * here, with a link to the profile, where they can copy it.
    */
   view: ProfileView | null;
 }
@@ -55,22 +57,25 @@ export interface MissingTherapySettingCopy {
 /**
  * The copy for a therapy setting the server says a calculation lacked, for a reader with the
  * `granted` scopes (`page.data.effectivePermissions`). Unknown scopes read as none. `manager` is
- * the answer of `activeProfileManager`: null for a profile that is set here, undefined while that
- * is not known.
+ * the answer of `activeProfileManager`: "nobody" while there is no profile, null for a profile that is
+ * set here, undefined while that is not known.
  */
 export function missingTherapySettingCopy(
   setting: MissingTherapySettingValue,
   granted: readonly string[] | undefined,
-  manager: ProfileManager | null | undefined
+  manager: ProfileManager | "nobody" | null | undefined
 ): MissingTherapySettingCopy {
   const words = missingSettingWords(setting);
   const scopes = granted ?? [];
+  if (isProfileSetting(setting) && manager === "nobody") {
+    return { ...words, fix: enterProfile(scopes), managed: null, view: null };
+  }
   if (isProfileSetting(setting) && manager !== null) {
     return {
       ...words,
       fix: null,
-      managed: manager ? notSent(setting, manager.app) : null,
-      view: satisfiesScope(scopes, "therapy.readwrite") ? profileView(manager?.profileName) : null,
+      managed: manager ? notSent(setting, manager) : null,
+      view: satisfiesScope(scopes, "therapy.readwrite") ? profileView(manager) : null,
     };
   }
   return { ...words, fix: therapySettingFix(setting, scopes), managed: null, view: null };
@@ -118,33 +123,54 @@ function missingSettingWords(
   }
 }
 
-function profileView(profileName: string | null | undefined): ProfileView {
+/** Guided setup takes a profile while there is none, and opens only for full access. */
+function enterProfile(granted: readonly string[]): TherapySettingFix | null {
+  return satisfiesScope(granted, "*")
+    ? {
+        help: "Enter a therapy profile.",
+        href: resolve("/(unauthenticated)/setup/(guided)/therapy"),
+      }
+    : null;
+}
+
+function profileView(manager: ProfileManager | undefined): ProfileView {
   const profile = resolve("/(authenticated)/settings/profile");
   return {
-    text: "View the therapy profile.",
-    href: profileName ? `${profile}?name=${encodeURIComponent(profileName)}` : profile,
+    text: readOnlyAdvice(manager),
+    href: manager?.profileName
+      ? `${profile}?name=${encodeURIComponent(manager.profileName)}`
+      : profile,
   };
 }
 
-/**
- * Says only what is known. A connector can manage a profile and never send a setting (MyLife sends
- * basal rates only), or pass on what a pump holds, so no text says where to set the value.
- */
-function notSent(setting: ProfileSetting, app: string | null): string {
+/** An app can manage a profile and never send a setting (MyLife sends basal rates only), so the copy is named too. */
+function readOnlyAdvice(manager: ProfileManager | undefined): string {
+  if (!manager) return "View the therapy profile.";
+  if (manager.imported) return "Copy the profile to set the value in Nocturne.";
+  return manager.app
+    ? `Set the value in ${manager.app}, or copy the profile to set it in Nocturne.`
+    : "Set the value in that app, or copy the profile to set it in Nocturne.";
+}
+
+function notSent(setting: ProfileSetting, { app, imported }: ProfileManager): string {
   switch (setting) {
     case "carb_ratio":
+      if (imported) return "This profile was imported without a carb ratio.";
       return app
         ? `${app} manages this profile and did not send a carb ratio.`
         : "Another app manages this profile and did not send a carb ratio.";
     case "sensitivity":
+      if (imported) return "This profile was imported without an insulin sensitivity.";
       return app
         ? `${app} manages this profile and did not send an insulin sensitivity.`
         : "Another app manages this profile and did not send an insulin sensitivity.";
     case "basal_schedule":
+      if (imported) return "This profile was imported without basal rates.";
       return app
         ? `${app} manages this profile and did not send basal rates.`
         : "Another app manages this profile and did not send basal rates.";
     case "targets":
+      if (imported) return "This profile was imported without a target range.";
       return app
         ? `${app} manages this profile and did not send a target range.`
         : "Another app manages this profile and did not send a target range.";
@@ -200,11 +226,13 @@ export function missingSettingLabels(settings: readonly MissingTherapySettingVal
 export function missingSettingInfo(
   settings: readonly MissingTherapySettingValue[],
   granted: readonly string[] | undefined,
-  manager: ProfileManager | null | undefined
+  manager: ProfileManager | "nobody" | null | undefined
 ): PillInfoItem[] {
   return settings.map((setting) => {
     const { label, fix, managed, view } = missingTherapySettingCopy(setting, granted, manager);
-    if (!managed && view) return { label, value: view.text, href: view.href };
+    if (view) {
+      return { label, value: managed ? `${managed} ${view.text}` : view.text, href: view.href };
+    }
     return { label, value: managed ?? fix?.help ?? "" };
   });
 }

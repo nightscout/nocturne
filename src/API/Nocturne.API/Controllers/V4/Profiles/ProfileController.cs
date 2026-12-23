@@ -60,7 +60,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly IRawMmolProfileDetector _rawMmol;
     private readonly IProfileMoveStamper _moves;
-    private readonly ProfileOrigins _origins;
+    private readonly IProfileOrigins _origins;
     private readonly IHandEnteredProfiles _handEntered;
     private readonly IAuditContext _audit;
 
@@ -93,7 +93,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         ILoopClosedLoopStamper closedLoop,
         IRawMmolProfileDetector rawMmol,
         IProfileMoveStamper moves,
-        ProfileOrigins origins,
+        IProfileOrigins origins,
         IHandEnteredProfiles handEntered,
         IAuditContext audit
     )
@@ -411,6 +411,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     private void RefusePersonsEdit(V4RecordBase? written, V4RecordBase? stored)
     {
         if (_audit.GrantId() is null
+            || Enum.TryParse<AuthType>(_audit.AuthType, out var credential) && SessionCredentials.IsSession(credential)
             || written?.DataSource == DataSources.ManualEntry
             || stored?.DataSource == DataSources.ManualEntry)
             throw new ConflictRefusedException(
