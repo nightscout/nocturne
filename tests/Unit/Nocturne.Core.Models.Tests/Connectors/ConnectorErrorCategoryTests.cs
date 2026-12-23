@@ -80,6 +80,7 @@ public class ConnectorErrorCategoryTests
     [InlineData(ConnectorSyncReason.TimedOut, "network")]
     [InlineData(ConnectorSyncReason.NotSetUp, "config")]
     [InlineData(ConnectorSyncReason.FetchFailed, "upstream")]
+    [InlineData(ConnectorSyncReason.ReimportCutShort, "upstream")]
     [InlineData(ConnectorSyncReason.Stalled, "config")]
     public void AStoredReasonDecidesTheCategory(ConnectorSyncReason reason, string expected) =>
         ConnectorErrorCategory.Classify(isHealthy: false, reason, null).Should().Be(expected);

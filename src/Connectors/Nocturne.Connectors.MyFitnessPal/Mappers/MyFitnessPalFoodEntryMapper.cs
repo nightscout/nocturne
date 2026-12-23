@@ -22,6 +22,10 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to meal name, from <see cref="MyFitnessPalMealAttributor"/>. Entries missing
     ///     from it are imported without a meal name.
     /// </param>
+    /// <param name="storedMealNames">
+    ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
+    ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
+    /// </param>
     /// <param name="withoutCarbs">Takes the ids of the entries in the window that have no carbs value.</param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
@@ -29,6 +33,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
+        IReadOnlyDictionary<string, string>? storedMealNames = null,
         ICollection<string>? withoutCarbs = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
@@ -42,7 +47,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             }
 
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
-            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName, clock);
+            var storedMealName = mealName is null ? storedMealNames?.GetValueOrDefault(entry.Id) : null;
+            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName ?? storedMealName, clock);
             if (consumedAt < from || consumedAt > to)
                 continue;
 
@@ -65,6 +71,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
                 ConsumedAt = consumedAt,
                 LoggedAt = TryParseTimestamp(entry.LoggedAt),
                 MealName = mealName,
+                StoredMealName = isTimeInferred ? storedMealName : null,
                 Carbs = carbs,
                 Protein = nutrition.Protein ?? 0,
                 Fat = nutrition.Fat ?? 0,

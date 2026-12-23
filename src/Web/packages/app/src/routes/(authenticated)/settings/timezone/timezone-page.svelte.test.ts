@@ -2,10 +2,11 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { RecorrectOutcomeKind } from "#lib/api/index.js";
+import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
 
 const state = vi.hoisted(() => ({
-  connectors: [] as { connectorId: string; displayName: string }[],
-  outcomes: [] as { connectorId: string; outcome: RecorrectOutcomeKind }[],
+  connectors: [] as { connectorId: string; displayName: string; leavesDataBefore?: string }[],
+  outcomes: [] as { connectorId: string; outcome: RecorrectOutcomeKind; unreadBefore?: string }[],
   recorrect: vi.fn(),
   query: undefined as unknown,
 }));
@@ -51,11 +52,13 @@ describe("timezone history page", () => {
       )
       .toBeInTheDocument();
     await expect
-      .element(page.getByText(/Re-import recent Glooko and Tandem Source\s+data/))
+      .element(
+        page.getByText(
+          /does not correct all the data that is already stored\.\s+Re-import Glooko and Tandem Source data\s+to correct it/
+        )
+      )
       .toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Re-import recent data" }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Re-import data" })).toBeInTheDocument();
   });
 
   it("hides the re-import button and says why when no connector is listed", async () => {
@@ -67,7 +70,7 @@ describe("timezone history page", () => {
         )
       )
       .toBeInTheDocument();
-    expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Re-import data" }).elements()).toHaveLength(0);
   });
 
   it("shows one outcome line per connector after a re-import", async () => {
@@ -80,7 +83,7 @@ describe("timezone history page", () => {
       { connectorId: "tandem", outcome: RecorrectOutcomeKind.AlreadyRunning },
     ];
     render(Page);
-    await page.getByRole("button", { name: "Re-import recent data" }).click();
+    await page.getByRole("button", { name: "Re-import data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect.element(page.getByText("Glooko: re-imported.")).toBeInTheDocument();
     await expect
@@ -93,7 +96,7 @@ describe("timezone history page", () => {
     state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
     state.outcomes = [{ connectorId: "glooko", outcome: RecorrectOutcomeKind.Failed }];
     render(Page);
-    await page.getByRole("button", { name: "Re-import recent data" }).click();
+    await page.getByRole("button", { name: "Re-import data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect.element(page.getByText("Glooko: re-import failed.")).toBeInTheDocument();
   });
@@ -110,11 +113,69 @@ describe("timezone history page", () => {
     state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
     state.outcomes = [{ connectorId: "glooko", outcome: RecorrectOutcomeKind.NotSetUp }];
     render(Page);
-    await page.getByRole("button", { name: "Re-import recent data" }).click();
+    await page.getByRole("button", { name: "Re-import data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect
       .element(page.getByText("Glooko: finish the setup of this connection, then try again."))
       .toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      unreadBefore: "2025-03-04T05:06:00Z",
+      rest: `It corrected only entries last changed in MyFitnessPal on or after ${formatDateTime("2025-03-04T05:06:00Z")}.`,
+    },
+    { unreadBefore: undefined, rest: "It corrected only the entries changed most recently." },
+  ])(
+    "says which entries a re-import that was cut short corrected ($unreadBefore)",
+    async ({ unreadBefore, rest }) => {
+      state.connectors = [{ connectorId: "myfitnesspal", displayName: "MyFitnessPal" }];
+      state.outcomes = [
+        { connectorId: "myfitnesspal", outcome: RecorrectOutcomeKind.CutShort, unreadBefore },
+      ];
+      render(Page);
+      await page.getByRole("button", { name: "Re-import data" }).click();
+      await page.getByRole("button", { name: "Re-import", exact: true }).click();
+      await expect
+        .element(
+          page.getByText(
+            `MyFitnessPal: the re-import did not reach all the stored entries. ${rest}`
+          )
+        )
+        .toBeInTheDocument();
+      expect(page.getByText("MyFitnessPal: re-imported.").elements()).toHaveLength(0);
+    }
+  );
+
+  it("says before a re-import where each source starts that does not cover all its data", async () => {
+    state.connectors = [
+      { connectorId: "glooko", displayName: "Glooko", leavesDataBefore: "2025-06-17T12:00:00Z" },
+      { connectorId: "myfitnesspal", displayName: "MyFitnessPal" },
+      {
+        connectorId: "tandem",
+        displayName: "Tandem Source",
+        leavesDataBefore: "2026-06-23T12:00:00Z",
+      },
+    ];
+    render(Page);
+    await page.getByRole("button", { name: "Re-import data" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Re-import data?" });
+    await expect
+      .element(dialog.getByText("Stored data is corrected in place and is not duplicated."))
+      .toBeInTheDocument();
+    for (const [name, start] of [
+      ["Glooko", "2025-06-17T12:00:00Z"],
+      ["Tandem Source", "2026-06-23T12:00:00Z"],
+    ])
+      await expect
+        .element(
+          dialog.getByText(
+            `${name}: the re-import starts at about ${formatMediumDate(start)}. Data from before then is not changed.`,
+            { exact: true }
+          )
+        )
+        .toBeInTheDocument();
+    expect(dialog.getByText(/^MyFitnessPal:/).elements()).toHaveLength(0);
   });
 
   it("shows neither the no-source text nor the button while the sources load", async () => {
@@ -123,7 +184,7 @@ describe("timezone history page", () => {
     render(Page);
     await expect.element(page.getByText("Loading the connected sources.")).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
-    expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Re-import data" }).elements()).toHaveLength(0);
   });
 
   it("shows the failure and a retry when the sources fail to load", async () => {
@@ -132,6 +193,6 @@ describe("timezone history page", () => {
     render(Page);
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
-    expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Re-import data" }).elements()).toHaveLength(0);
   });
 });
