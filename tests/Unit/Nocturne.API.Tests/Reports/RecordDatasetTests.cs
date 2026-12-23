@@ -1003,7 +1003,7 @@ public class RecordDatasetTests
 
         harness.Profiles.Invocations
             .Where(i => i.Method.Name == nameof(IActiveProfileResolver.GetPermanentActiveAtAsync))
-            .Select(i => (long)i.Arguments[0])
+            .Select(i => Assert.IsType<long>(i.Arguments[0]))
             .Should().Equal(end.ToUnixTimeMilliseconds());
     }
 
