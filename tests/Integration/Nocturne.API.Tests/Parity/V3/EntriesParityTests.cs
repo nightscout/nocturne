@@ -332,8 +332,12 @@ public class EntriesParityTests : ParityTestBase
         {
             await AssertPostParityAsync("/api/v3/entries", new
             {
-                type = "sgv", device = "test-device", sgv = amount,
-                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+                type = "sgv",
+                device = "test-device",
+                sgv = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
             });
         }
 

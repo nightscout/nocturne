@@ -1431,7 +1431,7 @@ internal static class LegacyTreatmentTables
                 Duration = duration,
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 // The length the switch runs for, where an edit before SettleEditedLength left other milliseconds
-                DurationInMilliseconds = (activation.RequestedDurationMs is > 0 ? activation.RequestedDurationMs : span.DurationInMilliseconds)
+                DurationInMilliseconds = (activation.RequestedDurationMs is > 0 ? activation.RequestedDurationMs : UploadedMilliseconds(metadata))
                     ?? (duration is { } minutes ? (long)Math.Round(minutes * 60_000) : null),
                 Profile = span.ProfileName,
                 ProfileJson = span.ProfileJson,

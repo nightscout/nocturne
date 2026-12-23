@@ -396,11 +396,19 @@ public class DDataServiceTests
         var at = now - 5 * Day;
         var profileSwitch = new Treatment
         {
-            Id = "switch", EventType = "Profile Switch", Mills = at - 90 * Day, Duration = 0, Profile = "Weekday",
+            Id = "switch",
+            EventType = "Profile Switch",
+            Mills = at - 90 * Day,
+            Duration = 0,
+            Profile = "Weekday",
         };
         var olderSwitch = new Treatment
         {
-            Id = "older-switch", EventType = "Profile Switch", Mills = at - 100 * Day, Duration = 0, Profile = "Old",
+            Id = "older-switch",
+            EventType = "Profile Switch",
+            Mills = at - 100 * Day,
+            Duration = 0,
+            Profile = "Old",
         };
         var siteChange = new Treatment { Id = "site", EventType = "Site Change", Mills = at - 20 * Day };
         var olderSiteChange = new Treatment { Id = "older-site", EventType = "Site Change", Mills = at - 25 * Day };
@@ -554,6 +562,26 @@ public class DDataServiceTests
         var baseTreatment = result.FirstOrDefault(t => t.Mills == 1000);
         Assert.NotNull(baseTreatment);
         Assert.True(baseTreatment.Duration < 60); // Should be cut by end event
+    }
+
+    /// <summary>The temp basal uploaded is itself cut, and every reader of a length takes the milliseconds first.</summary>
+    [Fact]
+    public void ACancelledTempBasalOrTarget_EndsInTheExactLengthToo()
+    {
+        const long start = 1_780_000_000_000;
+        Treatment Of(string type, int at, int minutes) => new()
+        {
+            EventType = type,
+            Mills = start + at * 60_000L,
+            Duration = minutes,
+            DurationInMilliseconds = minutes * 60_000L,
+        };
+        var (temp, target) = (Of("Temp Basal", 0, 30), Of("Temporary Target", 1, 60));
+
+        var ddata = _ddataService.ProcessTreatments([temp, Of("Temp Basal", 10, 0), target, Of("Temporary Target", 21, 0)], false);
+
+        Assert.Equal(10 * 60_000, temp.LengthInMilliseconds);
+        Assert.Equal(20 * 60_000, Assert.Single(ddata.TempTargetTreatments).LengthInMilliseconds);
     }
 
     [Fact]

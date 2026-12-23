@@ -210,8 +210,11 @@ public class SettingsParityTests : ParityTestBase
         {
             await AssertPostParityAsync("/api/v3/settings", new
             {
-                identifier = "parity-repeat", size = amount,
-                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+                identifier = "parity-repeat",
+                size = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
             });
         }
 

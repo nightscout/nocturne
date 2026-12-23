@@ -364,6 +364,8 @@ public class DDataService : IDDataService
                 var newDurationMs = endT.Mills - baseT.Mills;
                 var newDurationMins = newDurationMs / 60000.0; // Convert back to minutes
                 baseT.Duration = newDurationMins;
+                if (baseT.DurationInMilliseconds is not null)
+                    baseT.DurationInMilliseconds = newDurationMs;
 
                 if (!string.IsNullOrEmpty(endT.Profile))
                 {

@@ -643,11 +643,13 @@ public abstract class BaseV3Controller<T> : ControllerBase
         V3Inserted(getAction, MongoObjectId.Coerce(storedId));
 
     /// <summary>
-    /// Whether <paramref name="id"/> has the shape of an id Nocturne makes from a record's own. One that names nothing
-    /// stored is most likely of an erased record, and a document stored under it would bring that back past the block
-    /// the erasure left.
+    /// Whether <paramref name="id"/> is one an erased document was served by or stored under
+    /// (<see cref="ITombstoneStore.IsErasedAsync"/>). A write that names it stores nothing.
     /// </summary>
-    protected static bool IsServedShape(string? id) => MongoObjectId.IsGuidPrefixShaped(id);
+    protected async Task<bool> IsErasedAsync(V3Collection collection, string? id, CancellationToken ct) =>
+        !string.IsNullOrEmpty(id)
+        && HttpContext.RequestServices?.GetService<ITombstoneStore>() is { } store
+        && await store.IsErasedAsync(collection, id, ct);
 
     /// <summary>
     /// The V3 answer to a write that stored a new document under <paramref name="identifier"/>,

@@ -238,8 +238,11 @@ public class DeviceStatusParityTests : ParityTestBase
         {
             await AssertPostParityAsync("/api/v3/devicestatus", new
             {
-                device = "test-device", uploaderBattery = amount,
-                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+                device = "test-device",
+                uploaderBattery = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
             });
         }
 

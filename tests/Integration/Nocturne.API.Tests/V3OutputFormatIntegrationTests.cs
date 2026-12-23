@@ -21,7 +21,10 @@ public class V3OutputFormatIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var created = await AuthenticatedClient.PostAsJsonAsync("/api/v3/entries", new
         {
-            type = "sgv", sgv = 121, app = "it", device = _device,
+            type = "sgv",
+            sgv = 121,
+            app = "it",
+            device = _device,
             date = DateTimeOffset.UtcNow.AddHours(-Random.Shared.Next(2, 900)).ToUnixTimeMilliseconds(),
         });
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
@@ -119,7 +122,10 @@ public class V3OutputFormatIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             (await AuthenticatedClient.PutAsJsonAsync($"/api/v3/settings/{_device}-{name}", new
             {
-                date = 1_796_889_600_000, app = "it", device = _device, name,
+                date = 1_796_889_600_000,
+                app = "it",
+                device = _device,
+                name,
             })).StatusCode.Should().Be(HttpStatusCode.Created);
         }
 

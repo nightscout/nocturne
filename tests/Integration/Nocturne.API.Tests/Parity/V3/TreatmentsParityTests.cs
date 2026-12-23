@@ -328,8 +328,11 @@ public class TreatmentsParityTests : ParityTestBase
         {
             await AssertPostParityAsync("/api/v3/treatments", new
             {
-                eventType = "Correction Bolus", insulin = amount,
-                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+                eventType = "Correction Bolus",
+                insulin = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
             });
         }
 

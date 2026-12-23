@@ -85,7 +85,10 @@ internal static partial class V3Rendering
         using var stream = new MemoryStream();
         using (var xml = XmlWriter.Create(stream, new XmlWriterSettings
         {
-            Encoding = new UTF8Encoding(false), Indent = true, NewLineChars = "\n", NewLineHandling = NewLineHandling.None,
+            Encoding = new UTF8Encoding(false),
+            Indent = true,
+            NewLineChars = "\n",
+            NewLineHandling = NewLineHandling.None,
         }))
         {
             WriteElement(xml, documents is JsonArray ? ArrayRoot : Singular(ArrayRoot), documents);

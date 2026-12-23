@@ -242,8 +242,12 @@ public class FoodParityTests : ParityTestBase
         {
             await AssertPostParityAsync("/api/v3/food", new
             {
-                type = "food", name = "Apple", carbs = amount,
-                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+                type = "food",
+                name = "Apple",
+                carbs = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
             });
         }
     }

@@ -185,11 +185,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var sent = await SentBodyAsync(cancellationToken);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
-        if (existingTreatment is null && treatment.IsValid != false && IsServedShape(treatment.Id))
-        {
-            treatment.Id = null;
-            existingTreatment = await FindStoredAsync(treatment, cancellationToken);
-        }
+        if (existingTreatment is null && await IsErasedAsync(V3Collection.Treatments, treatment.Id, cancellationToken))
+            return V3Deduplicated(treatment.Id, srvModified: null);
 
         // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
         // (InvalidUploads in Services/V4).
@@ -543,7 +540,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
     private async Task<ActionResult> CreateMissingAsync(string id, Treatment treatment, JsonElement sent, CancellationToken ct)
     {
-        if (IsServedShape(id) || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+        if (await IsErasedAsync(V3Collection.Treatments, id, ct)
+            || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
             return await TreatmentMissingAsync(id, ct);
 
         if (UndatedReplaceRefusal(sent) is { } undated)

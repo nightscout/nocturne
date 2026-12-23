@@ -677,8 +677,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Category = StateSpanCategory.Override,
         State = OverrideState.Custom.ToString(),
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
-        EndTimestamp = treatment.Duration is > 0
-            ? (treatment.Mills + (long)(treatment.Duration.Value * 60 * 1000)).ToUtcDateTime()
+        EndTimestamp = treatment.LengthInMilliseconds is > 0 and var length
+            ? (treatment.Mills + length).ToUtcDateTime()
             : null,
         Source = treatment.DataSource,
         OriginalId = treatment.Id,

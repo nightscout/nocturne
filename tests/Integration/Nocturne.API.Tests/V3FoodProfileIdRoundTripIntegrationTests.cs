@@ -263,8 +263,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<Seed, Address>();
         foreach (var seed in Enum.GetValues<Seed>())
-        foreach (var address in Enum.GetValues<Address>())
-            data.Add(seed, address);
+            foreach (var address in Enum.GetValues<Address>())
+                data.Add(seed, address);
         return data;
     }
 
@@ -272,8 +272,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<Seed, Address>();
         foreach (var seed in new[] { Seed.LegacyId, Seed.UuidKeyed, Seed.V3Created })
-        foreach (var address in Enum.GetValues<Address>())
-            data.Add(seed, address);
+            foreach (var address in Enum.GetValues<Address>())
+                data.Add(seed, address);
         return data;
     }
 }

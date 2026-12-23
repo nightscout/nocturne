@@ -340,7 +340,10 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var document = new Dictionary<string, object?>
         {
-            ["date"] = NewTime().ToUnixTimeMilliseconds(), ["app"] = "it", ["device"] = "bare", ["uploaderBattery"] = "x",
+            ["date"] = NewTime().ToUnixTimeMilliseconds(),
+            ["app"] = "it",
+            ["device"] = "bare",
+            ["uploaderBattery"] = "x",
         };
         var id = await CreateAsync("devicestatus", document);
         (await ReadAsync("devicestatus", id)).GetProperty("identifier").GetString().Should().Be(id);

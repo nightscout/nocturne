@@ -196,8 +196,9 @@ public class EntriesController : BaseV3Controller<Entry>
         // it, when the write names it (InvalidUploads in Services/V4).
         var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
         var named = existingEntry is not null;
-        if (!named && entry.IsValid != false && IsServedShape(entry.Id))
-            entry.Id = null;
+        if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
+            return V3Deduplicated(entry.Id, srvModified: null);
+
         if (entry.IsValid != false)
         {
             if (existingEntry is null && entry.Mills > 0)
@@ -478,7 +479,8 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
     private async Task<ActionResult> CreateMissingAsync(string id, Entry entry, JsonElement sent, CancellationToken ct)
     {
-        if (IsServedShape(id) || (await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
+        if (await IsErasedAsync(V3Collection.Entries, id, ct)
+            || (await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
             return await EntryMissingAsync(id, ct);
 
         if (UndatedReplaceRefusal(sent) is { } undated)
@@ -489,10 +491,7 @@ public class EntriesController : BaseV3Controller<Entry>
         if (created.Rejected is [{ Reason: var reason }])
             return CreateV3ErrorResponse(400, reason);
 
-        // An erased entry's id is held against being stored again
-        return await _entryService.GetEntryByIdAsync(id, ct) is null
-            ? await EntryMissingAsync(id, ct)
-            : V3Created(nameof(GetEntry), id);
+        return V3Created(nameof(GetEntry), id);
     }
 
     private Task<ActionResult> EntryMissingAsync(string id, CancellationToken ct) =>

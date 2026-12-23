@@ -201,11 +201,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var recordsList = deviceStatusRecords.ToList();
         var single = recordsList is [var only] ? only : null;
         var existing = single is null ? null : await FindStoredAsync(single, cancellationToken);
-        if (existing is null && single is not null && single.IsValid != false && IsServedShape(single.Id))
-        {
-            single.Id = null;
-            existing = await FindStoredAsync(single, cancellationToken);
-        }
+        if (existing is null && await IsErasedAsync(V3Collection.DeviceStatus, single?.Id, cancellationToken))
+            return V3Deduplicated(single!.Id, srvModified: null);
 
         var named = !string.IsNullOrEmpty(single?.Id);
         foreach (var deviceStatus in recordsList)
@@ -329,7 +326,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
             return V3Replaced();
 
-        if (IsServedShape(id) || (await _deviceStatuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0)
+        if (await IsErasedAsync(V3Collection.DeviceStatus, id, cancellationToken)
+            || (await _deviceStatuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0)
             return await DeviceStatusMissingAsync(id, cancellationToken);
 
         // Stored under the id its path names, as Nightscout does.
@@ -338,10 +336,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         deviceStatus.Id = id;
         var created = await _deviceStatuses.CreateDeviceStatusesAsync([deviceStatus], cancellationToken: cancellationToken);
-        // An erased status's id is held against being stored again
-        return await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is null
-            ? await DeviceStatusMissingAsync(id, cancellationToken)
-            : V3Created(nameof(GetDeviceStatusById), created.Single().Id);
+        return V3Created(nameof(GetDeviceStatusById), created.Single().Id);
     }
 
     /// <summary>
@@ -440,7 +435,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var sameTime = FindQuery.ParseDeviceStatus(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["device"] = status.Device, ["date"] = mills,
+            ["device"] = status.Device,
+            ["date"] = mills,
         }));
         return (await _deviceStatuses.GetDeviceStatusesAsync(sameTime, count: 10, skip: 0, ct))
             .Where(stored => AppOf(stored) is not { } app || app == AppOf(status))

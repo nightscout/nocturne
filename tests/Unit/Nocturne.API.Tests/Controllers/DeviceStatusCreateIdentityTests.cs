@@ -96,7 +96,9 @@ public class DeviceStatusCreateIdentityTests
             .Setup(s => s.GetDeviceStatusByIdAsync("loop-status-7", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus
             {
-                Id = "loop-status-7", Device = "loop://a", SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Id = "loop-status-7",
+                Device = "loop://a",
+                SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
 
         var result = await V3().CreateDeviceStatus(Json("""{"_id":"loop-status-7","device":"loop://a","app":"Loop"}"""));
