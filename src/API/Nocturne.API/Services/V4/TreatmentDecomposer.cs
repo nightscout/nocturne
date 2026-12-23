@@ -2295,8 +2295,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var storedCorrelations = stored.CorrelationIds();
         foreach (var id in treatments.Select(t => t.Id).OfType<string>())
         {
-            if (MealCarbsApartScope.Of(id)?.CorrelationId is { } group)
-                storedCorrelations.TryAdd(id, group);
+            if (MealCarbsApartScope.Of(id) is { } apart)
+                storedCorrelations.TryAdd(id, apart.CorrelationId ?? Guid.CreateVersion7());
         }
 
         var correlationIds = new Dictionary<string, Guid>(storedCorrelations, StringComparer.Ordinal);
@@ -2316,6 +2316,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .Select(w => w.Treatment.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var mealCarbs = await LoadMealCarbsAsync(
             writing.Select(w => w.Treatment.Id), sentWithoutCarbs, stored, storedCorrelations, ct);
+        await LeaveCarbsOfDeletedOnesAsync(writing, mealCarbs, ct);
         foreach (var id in writing.Select(w => w.Treatment.Id).OfType<string>())
         {
             if (MealCarbsApartScope.Of(id) is { } apart)
@@ -3445,6 +3446,28 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         return meals;
+    }
+
+    /// <summary>
+    /// Takes out of <paramref name="mealCarbs"/> those of an uploaded meal whose own carbs a person deleted. The ones
+    /// left in its group are others, so the meal's stay deleted, rather than written onto them.
+    /// </summary>
+    private async Task LeaveCarbsOfDeletedOnesAsync(
+        IEnumerable<BatchTreatment> writing, Dictionary<string, MealCarbs> mealCarbs, CancellationToken ct)
+    {
+        if (!Uploaded)
+            return;
+
+        string[] others =
+        [
+            .. writing.Where(w => !w.Edits && w.Classification.Writes<V4Models.CarbIntake>()).Select(w => w.Treatment.Id).OfType<string>()
+                .Where(id => mealCarbs.TryGetValue(id, out var carbs) && carbs.Record.LegacyId != id),
+        ];
+        if (others.Length == 0 || await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(others, ct) is not { } held)
+            return;
+
+        foreach (var id in held.DeletedByUser)
+            mealCarbs.Remove(id);
     }
 
     /// <summary>

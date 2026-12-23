@@ -405,7 +405,7 @@ internal class TreatmentReadService : ITreatmentStore
         _store.ReadBackAsync(stored, ct);
 
     /// <inheritdoc />
-    public Task<Treatment> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default) =>
+    public Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default) =>
         _store.GetUpstreamDocumentAsync(written, ct);
 
     /// <inheritdoc />

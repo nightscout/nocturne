@@ -597,6 +597,22 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
             .Should().Equal([30], "no copy of them is stored either");
     }
 
+    /// <summary>Its app sends the meal again at its next sync. Reads serve the other writer's larger carbs with the bolus.</summary>
+    [Fact]
+    public async Task A_meal_sent_again_after_its_own_carbs_were_deleted_is_not_written_onto_the_others()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, carbs: 24);
+        var own = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
+        await StoreCarbsAsync(bolus, AnotherGrant, NewLegacyId());
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{own}")).IsSuccessStatusCode.Should().BeTrue();
+        (await InsulinAsync()).Should().Equal(2);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 24));
+
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(30);
+        (await InsulinAsync()).Should().Equal(2);
+    }
+
     /// <summary>A meal sent as one document is one document under every id it has.</summary>
     [Fact]
     public async Task Carbs_under_the_id_of_their_bolus_name_the_meal()

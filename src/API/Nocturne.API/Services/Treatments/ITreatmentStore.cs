@@ -119,9 +119,10 @@ internal interface ITreatmentStore
     /// <summary>
     /// What upstream is sent of the edited treatment <paramref name="written"/>: itself, unless it is carbs served apart
     /// from a bolus that holds their legacy id. Upstream holds the two as one document, which the carbs alone would
-    /// replace, so it is sent as the bolus is served, or with those carbs when that has none.
+    /// replace, so it is sent as the bolus is served, or with those carbs when that has none. Nothing is sent when the
+    /// caller's history clamp hides that bolus.
     /// </summary>
-    Task<Treatment> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
+    Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
 
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
@@ -238,6 +239,9 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
 }
+
+/// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
+internal sealed record UpstreamDocument(Treatment? Treatment);
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>

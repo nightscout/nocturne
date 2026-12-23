@@ -182,7 +182,8 @@ internal sealed class LegacyTreatmentStore(
     /// <paramref name="write"/> (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
     /// are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans every legacy
     /// id. Each table is read once for all of them, the meal halves of what they name once per meal
-    /// table, and the state spans once for those no record holds.
+    /// table, and the state spans once for those no record holds. Only carbs that may share a bolus's legacy id are
+    /// looked up one by one (<see cref="ApartAsync"/>).
     /// </summary>
     /// <param name="treatments">The treatments of the create, in the order they were sent.</param>
     /// <param name="write">Writes the treatments, once they are keyed.</param>
@@ -585,17 +586,21 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
-    internal async Task<Treatment> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
+    internal async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
     {
-        if (written is not { Insulin: null, Carbs: not null, RecordId: { } row, LegacyId: { Length: > 0 } key }
-            || await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
-            return written;
+        if (written is not { Insulin: null, Carbs: not null, RecordId: { } row, LegacyId: { Length: > 0 } key })
+            return new UpstreamDocument(written);
+        if (await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
+        {
+            var hidden = (await _repositories.Boluses.GetCorrelationIdsByLegacyIdAsync([key], ct)).Any();
+            return new UpstreamDocument(hidden ? null : written);
+        }
 
         var meal = await ProjectAsync(bolus, ct);
         if (meal is { Carbs: not null } || await _repositories.CarbIntakes.GetByIdAsync(row, ct) is not { } carbs)
-            return meal ?? written;
+            return new UpstreamDocument(meal ?? written);
         bolus.CorrelationId = carbs.CorrelationId ??= Guid.CreateVersion7();
-        return (await _projection.GetProjectedTogetherAsync([bolus, carbs], ct)).FirstOrDefault() ?? meal ?? written;
+        return new UpstreamDocument((await _projection.GetProjectedTogetherAsync([bolus, carbs], ct)).FirstOrDefault() ?? meal ?? written);
     }
 
     /// <summary>

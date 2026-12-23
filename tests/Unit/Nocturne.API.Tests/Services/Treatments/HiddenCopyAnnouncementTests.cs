@@ -758,6 +758,44 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
     }
 
+    /// <summary>The app sends the meal again as it was. The carbs a person deleted stay deleted, and are written onto no others.</summary>
+    [Fact]
+    public async Task The_meal_sent_again_after_its_carbs_served_apart_became_a_dose_leaves_the_others()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var id = MongoObjectId.FromGuid(Guid.Parse(apart));
+        await _service.UpdateTreatmentAsync(id, Resent(Dose("Correction Bolus", Pump), id));
+
+        await UploadAsync(Resent(Meal(Pump), key));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(4.7, 50);
+    }
+
+    [Fact]
+    public async Task Carbs_that_lost_their_group_are_changed_and_not_stored_again()
+    {
+        await UploadAsync(Meal(Pump));
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.CorrelationId, (Guid?)null));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+
+        await WriteCarbsByAsync("edit", MongoObjectId.FromGuid(Guid.Parse(apart)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 20);
+    }
+
     [Theory]
     [InlineData(true, 20)]
     [InlineData(false, 24)]
