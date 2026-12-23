@@ -104,7 +104,6 @@ public class GlookoV3Series
     [JsonPropertyName("pumpCamapsPumpDeliverySuspendedMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsPumpDeliverySuspendedMode { get; set; }
     [JsonPropertyName("pumpCamapsNoPumpConnectivityMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoPumpConnectivityMode { get; set; }
     [JsonPropertyName("pumpCamapsBluetoothTurnedOffMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsBluetoothTurnedOffMode { get; set; }
-    [JsonPropertyName("pumpCamapsNoCgmMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoCgmMode { get; set; }
 
     // Pump mode series — Control-IQ
     [JsonPropertyName("pumpControliqAutomaticMode")] public GlookoV3PumpModeDataPoint[]? PumpControliqAutomaticMode { get; set; }
