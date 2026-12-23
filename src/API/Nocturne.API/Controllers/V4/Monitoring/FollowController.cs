@@ -25,6 +25,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [Authorize]
 [Route("api/v4/follow")]
 [DenyNoAccountViewer]
+[ErrorEnvelope]
 [Produces("application/json")]
 public class FollowController(FollowReader reader) : ControllerBase
 {

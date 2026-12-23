@@ -13,6 +13,6 @@ export function roleSummary(role: TenantRoleDto): string | undefined {
     role.slug === "follower" &&
     role.accessLevel === RoleAccessLevel.ReadOnly &&
     FOLLOWER_READS.every(holds)
-    ? "Can see glucose, insulin, carbs, devices, alerts and alert rules, but cannot change them. If they acknowledge an alert, it stops for them only."
+    ? "Can see glucose, insulin, carbs, devices, trackers, alerts and alert rules, but cannot change them. If they acknowledge an alert, it stops for them only."
     : undefined;
 }

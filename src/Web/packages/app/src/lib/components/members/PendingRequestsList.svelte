@@ -140,9 +140,9 @@
                     id="request-role-{request.id}-{role.id}"
                     checked={getSelectedRoles(request.id ?? "").includes(role.id ?? "")}
                     disabled={isBusy}
-                    aria-describedby={summary
-                      ? `request-role-summary-${request.id}-${role.id}`
-                      : undefined}
+                    aria-describedby={
+                      summary ? `request-role-summary-${request.id}-${role.id}` : undefined
+                    }
                     onCheckedChange={() => toggleRole(request.id ?? "", role.id ?? "")}
                   />
                   <label

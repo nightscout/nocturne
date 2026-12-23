@@ -40,7 +40,7 @@ access:
 | Role | What they can do |
 |------|------------------|
 | Viewer | Read-only: blood glucose and the whole Reports section. For a quick glance. |
-| Follower | Read-only: glucose, insulin, carbs, device status, alerts and alert rules. For a parent or a partner whose own phone app needs the alert rules. If a Follower acknowledges an alert, it stops for them only. |
+| Follower | Read-only: glucose, insulin, carbs, device status, trackers, alerts and alert rules. For a parent or a partner whose own phone app needs the alert rules. If a Follower acknowledges an alert, it stops for them only. |
 | Clinician | Read-only access across all data, including therapy settings and reports. For a doctor reviewing your numbers. |
 | Caretaker | Everything a Clinician sees. They can also log treatments, manage alerts, and set up data sources: connect, change, sync, and remove them. For someone who actively helps day to day. |
 | Administrator | Full access to data and settings, including inviting and managing other people. For a co-parent or trusted manager. |

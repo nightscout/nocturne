@@ -163,8 +163,8 @@ screen:
 
 Trackers belong to your site, not to one person. Each
 [member](/docs/sharing/members) who can see alerts can see all of your trackers.
-A Clinician, a Caretaker, an Administrator and the Owner can see alerts. A member
-who can manage alerts can also start, complete, change and delete each tracker,
+A Follower, a Clinician, a Caretaker, an Administrator and the Owner can see alerts.
+A member who can manage alerts can also start, complete, change and delete each tracker,
 not only the ones they made. A Caretaker, an Administrator and the Owner can
 manage alerts.
 
