@@ -305,9 +305,8 @@
             </div>
           {/if}
           {#if
-              selectedConnector.lastSyncAttempt &&
-              (!syncs || !selectedConnector.lastSuccessfulSync)
-            }
+            selectedConnector.lastSyncAttempt && (!syncs || !selectedConnector.lastSuccessfulSync)
+          }
             <div class="flex items-center justify-between">
               <span class="text-sm text-muted-foreground">Last sync attempt</span>
               <span class="font-medium text-destructive">
