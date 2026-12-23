@@ -3,7 +3,9 @@ import { getRequestEvent, query, form } from "$app/server";
 import { z } from "zod";
 import { error, invalid, redirect } from "@sveltejs/kit";
 import { deviceApprove } from "#lib/api/generated/oAuths.generated.remote.js";
-import { describeSubmitError } from "#lib/forms/submit-error.js";
+import { isWorthRetrying } from "#lib/api/api-outage.js";
+import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
 async function fetchDeviceInfo(userCode: string) {
@@ -28,7 +30,9 @@ export const getDeviceInfo = query(
   async ({ userCode }) => {
     try {
       return await fetchDeviceInfo(userCode);
-    } catch {
+    } catch (err) {
+      if (isWorthRetrying(err))
+        throw error(errorStatus(err) ?? 503, "Could not look up the device code");
       throw error(400, "Invalid or expired device code");
     }
   }
@@ -65,9 +69,14 @@ const deviceLookupSchema = z.object({
 export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => {
   try {
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
-  } catch {
+  } catch (err) {
     invalid(
-      issue.user_code("Invalid or expired device code. Please check the code and try again.")
+      issue.user_code(
+        redeemRetryMessage(
+          err,
+          "Nocturne could not check the code. Wait a minute and try again."
+        ) ?? "Invalid or expired device code. Please check the code and try again."
+      )
     );
   }
 });
@@ -76,6 +85,13 @@ const deviceApproveSchema = z.object({
   user_code: z.string().min(1, "User code is required"),
 });
 
+function describeUndecided(err: unknown): string {
+  return (
+    redeemRetryMessage(err, "Nocturne could not save your answer. Wait a minute and try again.") ??
+    describeSubmitError(err, "The device code has expired or is no longer valid")
+  );
+}
+
 /** Form handler to approve a device authorization request */
 export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) => {
   try {
@@ -83,9 +99,7 @@ export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) =
     return { success: true };
   } catch (err) {
     console.error("Error approving device:", err);
-    invalid(
-      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
-    );
+    invalid(issue.user_code(describeUndecided(err)));
   }
 });
 
@@ -96,9 +110,7 @@ export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
     return { denied: true };
   } catch (err) {
     console.error("Error denying device:", err);
-    invalid(
-      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
-    );
+    invalid(issue.user_code(describeUndecided(err)));
   }
 });
 
