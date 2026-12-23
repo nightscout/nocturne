@@ -65,7 +65,7 @@ describe("Recovery mode page", () => {
   });
 
   it("spends a typed code and moves on to registering a passkey for its account", async () => {
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await page.getByLabelText("Recovery code from your administrator").fill("  typed-code  ");
     await page.getByRole("button", { name: "Continue" }).click();
@@ -78,7 +78,7 @@ describe("Recovery mode page", () => {
   it("redeems the code a link carries straight away and drops it from the address bar", async () => {
     state.url = new URL("https://acme.nocturne.example/auth/recovery?code=linked-code");
 
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
     expect(state.redeem).toHaveBeenCalledWith({ code: "linked-code" });
@@ -87,7 +87,7 @@ describe("Recovery mode page", () => {
 
   it("explains a code that no longer works", async () => {
     state.redeem.mockImplementation(async () => error(400, "Bad Request"));
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await page.getByLabelText("Recovery code from your administrator").fill("spent-code");
     await page.getByRole("button", { name: "Continue" }).click();
@@ -105,7 +105,7 @@ describe("Recovery mode page", () => {
   it("sends a refused code or link to the request page when email recovery is offered", async () => {
     state.emailRecoveryOffered = true;
     state.redeem.mockImplementation(async () => error(400, "Bad Request"));
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await page.getByLabelText("Recovery code from your administrator").fill("spent-code");
     await page.getByRole("button", { name: "Continue" }).click();
@@ -117,14 +117,14 @@ describe("Recovery mode page", () => {
 
   it("points a refused code to an administrator, with no request page, when email recovery is not offered", async () => {
     state.redeem.mockImplementation(async () => error(400, "Bad Request"));
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await page.getByLabelText("Recovery code from your administrator").fill("spent-code");
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect
       .element(page.getByTestId("recovery-code-next-step"))
-      .toHaveTextContent("Ask an administrator for a new code.");
+      .toMatchTextContent("Ask an administrator for a new code.");
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
       .not.toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("Recovery mode page", () => {
 
   it("reports a throttled attempt as throttled", async () => {
     state.redeem.mockImplementation(async () => error(429, "Too many requests"));
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await page.getByLabelText("Recovery code from your administrator").fill("any-code");
     await page.getByRole("button", { name: "Continue" }).click();
@@ -144,7 +144,7 @@ describe("Recovery mode page", () => {
 
   it("offers a signed-in member the recovery link of a locked-out member", async () => {
     state.pageData = { isAuthenticated: true };
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await expect.element(page.getByRole("button", { name: "Create link" })).toBeInTheDocument();
     expect(page.getByText("Sign in again to make a recovery link.").elements()).toHaveLength(0);
@@ -152,7 +152,7 @@ describe("Recovery mode page", () => {
 
   it("gives a handed-off session a sign-in in place of the recovery link", async () => {
     state.pageData = { isAuthenticated: true, isHandedOffSession: true };
-    render(RecoveryPage);
+    await render(RecoveryPage);
 
     await expect.element(page.getByText("Alex", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Sign in again to make a recovery link.")).toBeVisible();

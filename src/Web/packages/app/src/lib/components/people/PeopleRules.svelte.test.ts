@@ -69,7 +69,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
   });
 
   it("reads the overview with the viewer's own flag rules", async () => {
-    render(PeoplePage);
+    await render(PeoplePage);
     await expect.element(page.getByText("Amy")).toBeVisible();
 
     expect(overview.args.length).toBeGreaterThan(0);
@@ -77,7 +77,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
   });
 
   it("links to the flag rules", async () => {
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByRole("link", { name: "Flag rules" })).toBeVisible();
   });
@@ -85,7 +85,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
   it("reads again sooner while rules are still being checked for some people", async () => {
     vi.useFakeTimers();
     overview.pending = 3;
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
@@ -97,7 +97,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
 
   it("does not read again sooner once no one is pending", async () => {
     vi.useFakeTimers();
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS * 4);
@@ -111,7 +111,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
       attention: [ruleAttention(makeRuleReason(), NotificationUrgency.Hazard)],
     });
     overview.tenants = [ruled, makePerson({ slug: "amy" })];
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
     await expect

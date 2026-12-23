@@ -456,9 +456,7 @@
                 placeholder="Brief summary of the issue"
                 maxlength={256}
               />
-              <p class="text-xs text-muted-foreground text-right">
-                {title.length}/256
-              </p>
+              <p class="text-xs text-muted-foreground text-right">{title.length}/256</p>
             </div>
 
             <!-- Description -->
@@ -467,9 +465,11 @@
               <Textarea
                 id="issue-description"
                 bind:value={description}
-                placeholder={template === "feature"
-                  ? "Describe the feature and why it would be useful..."
-                  : "Describe the issue in detail..."}
+                placeholder={
+                  template === "feature"
+                    ? "Describe the feature and why it would be useful..."
+                    : "Describe the issue in detail..."
+                }
                 rows={4}
               />
             </div>
@@ -768,8 +768,9 @@
               >
                 Diagnostic info
               </summary>
-              <pre
-                class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{diagnosticInfo}</pre>
+              <pre class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{
+                diagnosticInfo
+              }</pre>
             </details>
           </div>
 

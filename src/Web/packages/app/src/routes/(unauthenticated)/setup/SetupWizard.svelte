@@ -457,11 +457,8 @@
         <ShieldAlert class="mx-auto mb-4 h-12 w-12 text-destructive" />
         <h2 class="text-xl font-semibold mb-3">HTTPS required</h2>
         <p class="text-muted-foreground text-sm leading-relaxed">
-          Nocturne requires a secure connection. Open this site using <strong
-            class="text-foreground"
-          >
-            https://
-          </strong>
+          Nocturne requires a secure connection. Open this site using
+          <strong class="text-foreground">https://</strong>
           instead of http://.
         </p>
         <p class="text-muted-foreground text-xs mt-4">
@@ -698,9 +695,9 @@
                     <ArrowRight class="h-4 w-4" />
                   </Button>
                 {:else if currentStep?.id === "units"}
-                  <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}
-                    >Skip for now</Button
-                  >
+                  <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}>
+                    Skip for now
+                  </Button>
 
                   <Button onclick={handleUnitsLeave} disabled={unitsSaving || !units || !timezone}>
                     Continue

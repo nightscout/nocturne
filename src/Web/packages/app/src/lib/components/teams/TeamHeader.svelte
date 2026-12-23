@@ -163,8 +163,8 @@
     <p class="text-sm text-muted-foreground" data-testid="team-facts">
       {#if isManager}
         {plural((team.managers ?? []).length, ["# manager", "# managers"])}
-        · {plural(staffCount, ["# staff member", "# staff members"])}
-        · {plural(peopleCount, ["# person", "# people"])}
+        · {plural(staffCount, ["# staff member", "# staff members"])} ·
+        {plural(peopleCount, ["# person", "# people"])}
         {#if waitingCount > 0}
           · {plural(waitingCount, ["# link waits", "# links wait"])}
         {/if}

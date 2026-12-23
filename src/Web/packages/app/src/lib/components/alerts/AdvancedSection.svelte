@@ -151,9 +151,9 @@
 
     <section class="space-y-3">
       <div class="space-y-1.5">
-        <Label for="alert-glucose-freshness"
-          >Minutes until a glucose reading counts as missing</Label
-        >
+        <Label for="alert-glucose-freshness">
+          Minutes until a glucose reading counts as missing
+        </Label>
         <p id="alert-glucose-freshness-help" class="text-sm text-muted-foreground">
           The rule counts a glucose reading as missing when Nocturne received it more than this
           number of minutes ago. This applies to conditions on the glucose value, rate of change,
@@ -177,13 +177,16 @@
           max={options?.maxGlucoseFreshnessMinutes}
           step="1"
           placeholder={defaultBound === undefined ? "" : String(defaultBound)}
-          aria-describedby={rangeIssue
-            ? "alert-glucose-freshness-help alert-glucose-freshness-error"
-            : "alert-glucose-freshness-help"}
+          aria-describedby={
+            rangeIssue
+              ? "alert-glucose-freshness-help alert-glucose-freshness-error"
+              : "alert-glucose-freshness-help"
+          }
           aria-invalid={rangeIssue ? true : undefined}
           value={editor.glucoseFreshnessMinutes ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            setBound(e.currentTarget.value)}
+            setBound(e.currentTarget.value)
+          }
         />
         <Button
           type="button"

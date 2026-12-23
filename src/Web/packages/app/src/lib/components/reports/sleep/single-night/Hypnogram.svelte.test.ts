@@ -36,7 +36,7 @@ const basalOf = (maxBasalRate: number) => ({
 
 async function deliveredHeight(maxBasalRate: number): Promise<number> {
   basal = basalOf(maxBasalRate);
-  const { container } = render(Hypnogram, {
+  const { container } = await render(Hypnogram, {
     stages: [],
     startTime: start,
     endTime: end,
@@ -64,7 +64,7 @@ describe("Hypnogram basal lane", () => {
 
   it("draws no basal lane for the empty range a reader without treatments.read is sent", async () => {
     basal = basalOf(0);
-    render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
@@ -72,7 +72,7 @@ describe("Hypnogram basal lane", () => {
 
   it("draws no basal lane before the server has answered", async () => {
     basal = undefined;
-    render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe("Hypnogram glucose overlay", () => {
       glucoseMax: 300,
       thresholds: {},
     };
-    const { container } = render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(2);
     const [low, high] = [...container.querySelectorAll("circle")].map((c) =>
@@ -104,7 +104,7 @@ describe("Hypnogram glucose overlay", () => {
 
   it("draws no overlay for a night with no readings", async () => {
     actogram = { glucoseData: [], glucoseMax: null, thresholds: {} };
-    const { container } = render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(container.querySelectorAll("circle")).toHaveLength(0);
@@ -117,7 +117,7 @@ describe("Hypnogram stage spans", () => {
   });
 
   it("marks each span with its display lane, not the stage's text", async () => {
-    const { container } = render(Hypnogram, {
+    const { container } = await render(Hypnogram, {
       stages: [
         {
           stage: SleepStageType.AwakeInBed,

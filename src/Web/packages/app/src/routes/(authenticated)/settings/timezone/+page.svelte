@@ -129,8 +129,8 @@
       {:else}
         Some sources record times in local clock time.
       {/if}
-      Tell Nocturne where you were over time so that data gets the correct time. Add an entry when you
-      move or travel. Nocturne handles daylight saving automatically.
+      Tell Nocturne where you were over time so that data gets the correct time. Add an entry when
+      you move or travel. Nocturne handles daylight saving automatically.
     </p>
   </div>
 
@@ -276,14 +276,13 @@
   onConfirm={runRecorrect}
 >
   {#snippet description()}
-    Nocturne reads your {connectorNames} data again and corrects the times with your timezone history.
-    Stored data is corrected in place and is not duplicated.
+    Nocturne reads your {connectorNames} data again and corrects the times with your timezone
+    history. Stored data is corrected in place and is not duplicated.
     {#each connectors as c (c.connectorId)}
       {#if c.leavesDataBefore}
         <span class="mt-2 block">
-          {c.displayName ?? c.connectorId}: the re-import starts at about {formatMediumDate(
-            c.leavesDataBefore
-          )}. Data from before then is not changed.
+          {c.displayName ?? c.connectorId}: the re-import starts at about
+          {formatMediumDate(c.leavesDataBefore)}. Data from before then is not changed.
         </span>
       {/if}
     {/each}

@@ -128,15 +128,13 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
     sleep: sleep
       ? (sleep.data ?? [])
           .filter((s: SleepSession) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
-          .map(
-            (s: SleepSession, i: number): LaneSpan => ({
-              id: s.id ?? `sleep-${s.startMills}-${i}`,
-              label: "",
-              startMills: Math.max(s.startMills ?? 0, from),
-              endMills: Math.min(s.endMills ?? to, to),
-              color: "var(--pump-mode-sleep)",
-            })
-          )
+          .map((s: SleepSession, i: number): LaneSpan => ({
+            id: s.id ?? `sleep-${s.startMills}-${i}`,
+            label: "",
+            startMills: Math.max(s.startMills ?? 0, from),
+            endMills: Math.min(s.endMills ?? to, to),
+            color: "var(--pump-mode-sleep)",
+          }))
       : null,
     deviceEvents: deviceEvents
       ? deviceEvents

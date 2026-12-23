@@ -24,7 +24,7 @@ describe("TrackerCompletionDialog", () => {
     [undefined, "Complete tracker", "Start another tracker after completion"],
     ["", "Complete tracker", "Start another tracker after completion"],
   ])("words the title and the option for the name %s", async (name, title, option) => {
-    open(name);
+    await open(name);
 
     await expect.element(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
     await expect.element(page.getByRole("checkbox", { name: option, exact: true })).toBeVisible();

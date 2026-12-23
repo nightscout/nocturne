@@ -605,7 +605,10 @@
 <div class="year-overview @container flex min-h-full">
   <!-- Main Content -->
   <div class="min-w-0 flex-1">
-    {#if !metadataLoaded || sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))}
+    {#if
+      !metadataLoaded ||
+      sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))
+    }
       <p class="hidden print:block">
         This overview is incomplete. Use the report's Print button to load all years before
         printing.

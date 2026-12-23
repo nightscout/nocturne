@@ -50,7 +50,7 @@ describe("ErrorDayCard chart readiness", () => {
     getChartData.mockReturnValue(remoteQuery(() => transformed()));
     const onChartReady = vi.fn();
 
-    render(Harness, { props: { day, expanded: true, onExpand: () => {}, onChartReady } });
+    await render(Harness, { props: { day, expanded: true, onExpand: () => {}, onChartReady } });
 
     await vi.waitFor(() => expect(onChartReady).toHaveBeenCalledWith(true));
   });
@@ -60,7 +60,7 @@ describe("ErrorDayCard chart readiness", () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const onChartReady = vi.fn();
 
-    render(Harness, { props: { day, expanded: true, onExpand: () => {}, onChartReady } });
+    await render(Harness, { props: { day, expanded: true, onExpand: () => {}, onChartReady } });
 
     await vi.waitFor(() => expect(onChartReady).toHaveBeenCalledWith(true));
   });

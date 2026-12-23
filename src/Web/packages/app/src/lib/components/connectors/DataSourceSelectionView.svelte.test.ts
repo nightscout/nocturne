@@ -24,7 +24,7 @@ const props = {
 
 describe("DataSourceSelectionView", () => {
   it("does not offer Google Health, which is set up on its own page", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [
         { id: "googlehealth", name: "Google Health", available: true },
@@ -37,7 +37,7 @@ describe("DataSourceSelectionView", () => {
   });
 
   it("offers an interactive session the phone apps and their platform filter", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
       uploaderApps: [xdrip],
@@ -57,7 +57,11 @@ describe("DataSourceSelectionView", () => {
       platform: UploaderPlatform.Mobile,
       category: UploaderCategory.AidSystem,
     };
-    render(DataSourceSelectionView, { ...props, connectors: [], uploaderApps: [xdrip, rockit] });
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [],
+      uploaderApps: [xdrip, rockit],
+    });
     const rockitButton = page.getByRole("button", { name: "Rockit" });
 
     await page.getByRole("button", { name: "iOS", exact: true }).click();
@@ -70,7 +74,7 @@ describe("DataSourceSelectionView", () => {
   });
 
   it("offers a handed-off session a sign-in in place of the phone apps, and keeps the cloud services", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
       uploaderApps: [xdrip],

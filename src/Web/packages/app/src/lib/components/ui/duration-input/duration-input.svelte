@@ -234,9 +234,7 @@
       <Tooltip.Content side="top" class="max-w-xs">
         <p class="font-medium mb-1">Supported formats:</p>
         <ul class="text-sm space-y-0.5">
-          <li>
-            <code class="bg-muted px-1 rounded">168</code>: plain hours
-          </li>
+          <li><code class="bg-muted px-1 rounded">168</code>: plain hours</li>
           <li>
             <code class="bg-muted px-1 rounded">7x24</code>
             or

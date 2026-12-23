@@ -16,7 +16,7 @@ const brings = (answer: Promise<unknown>, change: Partial<PageOpening> = {}): Pa
   ...change,
 });
 
-function open(opening: PageOpening | null, arg: object = ARG) {
+async function open(opening: PageOpening | null, arg: object = ARG) {
   appPage.data.opening = opening;
   // One query for one argument, as the framework caches it.
   const cached = remoteQuery(asked, { refresh: () => {} });
@@ -36,46 +36,46 @@ beforeEach(() => {
 describe("the answers a document brings", () => {
   it("are loading until they arrive, and then the query's own", async () => {
     let arrive!: (value: string) => void;
-    open(brings(new Promise((resolve) => (arrive = resolve))));
-    await expect.element(shown()).toHaveTextContent("loading");
+    await open(brings(new Promise((resolve) => (arrive = resolve))));
+    await expect.element(shown()).toMatchTextContent("loading");
 
     arrive("sent");
 
-    await expect.element(shown()).toHaveTextContent("sent");
+    await expect.element(shown()).toMatchTextContent("sent");
     expect(asked).not.toHaveBeenCalled();
   });
 
   it("are read again on a refresh, whether or not they have arrived", async () => {
     let arrive!: (value: string) => void;
-    open(brings(new Promise((resolve) => (arrive = resolve))));
+    await open(brings(new Promise((resolve) => (arrive = resolve))));
     await page.getByRole("button", { name: "Refresh" }).click();
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
 
     arrive("sent");
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 
   it("are used by the first page only", async () => {
     const opening = brings(Promise.resolve("sent"));
     const first = await open(opening);
-    await expect.element(shown()).toHaveTextContent("sent");
+    await expect.element(shown()).toMatchTextContent("sent");
     await first.unmount();
 
-    open(opening);
+    await open(opening);
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 
   it("are not used for a range the page comes to later", async () => {
     const view = await open(brings(Promise.resolve("sent")), { from: "x" });
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
 
     await view.rerender({ arg: ARG });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 
   it.each<[string, () => PageOpening | null, object?]>([
@@ -84,26 +84,26 @@ describe("the answers a document brings", () => {
     ["the document brings none", () => null],
     ["the page asks for another range", () => brings(Promise.resolve("sent")), { from: "x" }],
   ])("leave the page to ask when %s", async (_, opening, arg) => {
-    open(opening(), arg);
+    await open(opening(), arg);
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 
   it("leave the page to ask when the document brings the server's failure", async () => {
     const failing = remoteQueryError<string>(new Error("down"));
     vi.spyOn(failing, "refresh");
     appPage.data.opening = brings(Promise.resolve(null));
-    render(Harness, { props: { query: () => failing, arg: ARG } });
+    await render(Harness, { props: { query: () => failing, arg: ARG } });
 
     await vi.waitFor(() => expect(failing.refresh).toHaveBeenCalledOnce());
   });
 
   it("leave the page to ask when the document was cut off", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    open(brings(new Promise(() => {})));
+    await open(brings(new Promise(() => {})));
     await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS + 100);
     vi.useRealTimers();
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 });

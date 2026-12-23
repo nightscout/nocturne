@@ -214,7 +214,8 @@ export interface AlarmPlayback {
   readonly done: Promise<void>;
   /**
    * Stops this playback as {@link stopAlarmSound} does while it owns the channel, then lets a
-   * waiting {@link TrackedAlarm} come back. Once another playback has replaced it, it does nothing.
+   * waiting {@link TrackedAlarm} come back. Once another playback has replaced it, it does
+   * nothing.
    */
   stop(): void;
   /**

@@ -64,7 +64,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 1 },
     };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect.poll(() => compositionColumns(container).length).toBe(3);
   });
@@ -86,7 +86,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 2 },
     };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect.poll(() => compositionColumns(container).length).toBe(3);
     const chartLinks = compositionColumns(container).map(
@@ -124,7 +124,7 @@ describe("sleep report page", () => {
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
     await expect.element(page.getByText(words("do not have a time zone"))).toBeVisible();
@@ -147,7 +147,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 1 },
     };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText("Nights tracked")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -161,7 +161,7 @@ describe("sleep report page", () => {
     ];
     hoisted.trends = { days: ["2026-01-10"], nights: [], weeks: [], summary: { nightCount: 0 } };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect
       .poll(() =>
@@ -184,7 +184,7 @@ describe("sleep report page", () => {
     hoisted.sleepSpans = [{ startMills: day, endMills: day + 86_400_000, state: "asleep" }];
     hoisted.trends = { days: ["2026-01-10"], nights: [], weeks: [], summary: { nightCount: 0 } };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText("Asleep (unstaged)", { exact: true })).toBeVisible();
     expect(page.getByText("Unspecified", { exact: true }).elements()).toHaveLength(0);

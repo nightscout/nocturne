@@ -39,7 +39,7 @@ describe("consent approval", () => {
   });
 
   it("keeps Approve disabled until the API says what the app can delete", async () => {
-    render(ConsentPage);
+    await render(ConsentPage);
 
     await expect.element(approve()).toBeVisible();
     await expect.element(approve()).toBeDisabled();
@@ -55,7 +55,7 @@ describe("consent approval", () => {
       isKnown: true,
       deletionAccess: "ReadWrite",
     };
-    render(ConsentPage);
+    await render(ConsentPage);
 
     await expect
       .element(
@@ -67,7 +67,7 @@ describe("consent approval", () => {
 
   it("shows the error state, with nothing to approve, when the app details do not load", async () => {
     clientInfo.failure = new Error("client-info failed");
-    render(ConsentPage);
+    await render(ConsentPage);
 
     await expect
       .element(browserPage.getByText("Could not load the details of this app."))
@@ -84,7 +84,7 @@ describe("consent approval", () => {
       deletionAccess: "ReadWrite",
     };
     const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
-    render(ConsentPage);
+    await render(ConsentPage);
 
     await expect
       .element(browserPage.getByText("Sign in again to approve or deny this app."))
@@ -108,13 +108,13 @@ describe("consent approval", () => {
       isKnown: true,
       deletionAccess: "ReadWrite",
     };
-    render(ConsentPage);
+    await render(ConsentPage);
 
     await approve().click();
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("The redirect address is not allowed");
+      .toMatchTextContent("The redirect address is not allowed");
     await expect.element(approve()).toBeEnabled();
   });
 });

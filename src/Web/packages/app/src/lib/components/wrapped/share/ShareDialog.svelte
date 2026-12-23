@@ -481,12 +481,20 @@
     {#if step === "share"}
       <Dialog.Header>
         <Dialog.Title>
-          {#if variant === "year"}Share your year in review{:else if coda}Share your card{:else}Share
-            this slide{/if}
+          {#if variant === "year"}
+            Share your year in review
+          {:else if coda}
+            Share your card
+          {:else}
+            Share this slide
+          {/if}
         </Dialog.Title>
         <Dialog.Description>
-          {#if coda}The image shows only what this card shows.{:else}The image shows only what this
-            slide shows.{/if}
+          {#if coda}
+            The image shows only what this card shows.
+          {:else}
+            The image shows only what this slide shows.
+          {/if}
         </Dialog.Description>
       </Dialog.Header>
 
@@ -598,9 +606,9 @@
                   <DropdownMenu.Group>
                     <DropdownMenu.GroupHeading>Post the link on</DropdownMenu.GroupHeading>
                     {#each intents as intent (intent.platform)}
-                      <DropdownMenu.Item onSelect={() => post(intent.href)}
-                        >{intent.name}</DropdownMenu.Item
-                      >
+                      <DropdownMenu.Item onSelect={() => post(intent.href)}>
+                        {intent.name}
+                      </DropdownMenu.Item>
                     {/each}
                     <DropdownMenu.Item
                       onSelect={() => (mastodonLink ? post(mastodonLink.href) : askForServer())}
@@ -610,9 +618,9 @@
                   </DropdownMenu.Group>
                   {#if mastodon}
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={askForServer}
-                      >Change Mastodon server</DropdownMenu.Item
-                    >
+                    <DropdownMenu.Item onSelect={askForServer}>
+                      Change Mastodon server
+                    </DropdownMenu.Item>
                   {/if}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
@@ -642,9 +650,8 @@
               </form>
             {/if}
             <p class="text-xs text-muted-foreground">
-              The link stops working on {dayMonthYearText(
-                parseIsoDate(linkEndDay(link.year ?? year))
-              )}.
+              The link stops working on
+              {dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))}.
             </p>
           {:else if refusal}
             <p class="text-sm text-muted-foreground">{refusalText(refusal)}</p>
@@ -685,8 +692,11 @@
     {:else}
       <Dialog.Header>
         <Dialog.Title tabindex={-1} bind:ref={consentTitle}>
-          {#if variant === "year"}Make a public link to your year in review{:else}Make a public link
-            to this image{/if}
+          {#if variant === "year"}
+            Make a public link to your year in review
+          {:else}
+            Make a public link to this image
+          {/if}
         </Dialog.Title>
         <Dialog.Description>
           {#if variant === "year"}
@@ -719,9 +729,9 @@
         <p class="text-sm text-destructive" role="alert">{linkError}</p>
       {/if}
       <Dialog.Footer>
-        <Button variant="outline" disabled={step === "making"} onclick={() => (step = "share")}
-          >Cancel</Button
-        >
+        <Button variant="outline" disabled={step === "making"} onclick={() => (step = "share")}>
+          Cancel
+        </Button>
         <Button disabled={step === "making"} onclick={makeLink}>
           {#if step === "making"}
             <LoaderCircle class="animate-spin" aria-hidden="true" />

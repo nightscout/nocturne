@@ -159,9 +159,9 @@
         {#if rule}
           <Item.Description>{rule}</Item.Description>
         {:else if searching}
-          <Item.Description
-            >{sectionLabel(listed.section)} · {signalGroupLabel(listed.group)}</Item.Description
-          >
+          <Item.Description>
+            {sectionLabel(listed.section)} · {signalGroupLabel(listed.group)}
+          </Item.Description>
         {/if}
       </Item.Content>
       {#if inForce}

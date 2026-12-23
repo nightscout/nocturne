@@ -401,7 +401,8 @@
                 <p class="text-destructive">{message}</p>
                 {#if stack}
                   <pre
-                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground"
+                    >{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

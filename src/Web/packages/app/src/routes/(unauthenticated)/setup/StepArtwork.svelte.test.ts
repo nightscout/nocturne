@@ -31,7 +31,7 @@ describe("StepArtwork", () => {
   });
 
   it("plays a step's artwork once on its own", async () => {
-    render(StepArtwork, { art: "source" });
+    await render(StepArtwork, { art: "source" });
 
     await expect.element(artwork()).toHaveAttribute("data-artwork", "plug");
     await expect.element(artwork()).toHaveAttribute("data-autoplay", "once");
@@ -39,7 +39,7 @@ describe("StepArtwork", () => {
   });
 
   it("reveals the import artwork as far as the import has got", async () => {
-    const view = render(StepArtwork, { art: "import", progress: 0.25 });
+    const view = await render(StepArtwork, { art: "import", progress: 0.25 });
 
     await expect.element(artwork()).toHaveAttribute("data-autoplay", "never");
     await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(0.25);
@@ -53,7 +53,7 @@ describe("StepArtwork", () => {
   it("leaves a reduced-motion artwork finished", async () => {
     fakePlayer.state.motion = "reduced";
 
-    render(StepArtwork, { art: "import", progress: 0.4 });
+    await render(StepArtwork, { art: "import", progress: 0.4 });
 
     await expect.element(artwork()).toBeInTheDocument();
     expect(fakePlayer.seeks).toEqual([]);
@@ -61,7 +61,7 @@ describe("StepArtwork", () => {
 
   it("follows the import once the still drawn while the engine was cold goes live", async () => {
     Object.assign(fakePlayer.state, { mode: "static", motion: "reduced" });
-    render(StepArtwork, { art: "import", progress: 0.4 });
+    await render(StepArtwork, { art: "import", progress: 0.4 });
     await expect.element(artwork()).toBeInTheDocument();
     expect(fakePlayer.seeks).toEqual([]);
 
@@ -79,7 +79,7 @@ describe("StepArtwork theme", () => {
   it("hands the artwork the new surface when the theme changes", async () => {
     // Mounted on the client, after the page's hydration.
     document.documentElement.dataset.hydrated = "";
-    render(StepArtwork, { art: "welcome" });
+    await render(StepArtwork, { art: "welcome" });
     await expect.element(artwork()).toHaveAttribute("data-surface", "light");
 
     surfaceWatch.onchange?.("dark");
@@ -88,7 +88,7 @@ describe("StepArtwork theme", () => {
   });
 
   it("names no surface while it hydrates the server's pair of stills, then the one a theme change brings", async () => {
-    render(StepArtwork, { art: "welcome" });
+    await render(StepArtwork, { art: "welcome" });
     await expect.element(artwork()).toBeInTheDocument();
     expect(artwork().element().hasAttribute("data-surface")).toBe(false);
 

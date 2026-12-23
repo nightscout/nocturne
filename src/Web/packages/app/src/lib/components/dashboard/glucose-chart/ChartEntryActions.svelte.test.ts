@@ -34,7 +34,7 @@ describe("ChartEntryActions", () => {
       close: vi.fn(),
     } as unknown as PointInspection;
     let editTreatment!: (id: string) => Promise<void>;
-    render(Harness, {
+    await render(Harness, {
       props: {
         inspection,
         findNearby: () => [first, second],

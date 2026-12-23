@@ -18,7 +18,7 @@ describe("the error page", () => {
   it("shows the app's sentence for a missing_scope 403, never the scope", async () => {
     setError(403, { message: scopeSentence, code: "missing_scope" });
 
-    const { container } = render(ErrorPage, {});
+    const { container } = await render(ErrorPage, {});
 
     await expect.element(page.getByText(missingScopeError())).toBeVisible();
     expect(container.textContent).not.toContain("tenant.settings");
@@ -32,7 +32,7 @@ describe("the error page", () => {
       code: "sign_in_required",
     });
 
-    render(ErrorPage, {});
+    await render(ErrorPage, {});
 
     await expect.element(page.getByText(signInRequiredError())).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -42,7 +42,7 @@ describe("the error page", () => {
   it("keeps the message of an error that carries no scope code", async () => {
     setError(404, { message: "Not Found" });
 
-    render(ErrorPage, {});
+    await render(ErrorPage, {});
 
     await expect.element(page.getByText("Not Found")).toBeVisible();
   });

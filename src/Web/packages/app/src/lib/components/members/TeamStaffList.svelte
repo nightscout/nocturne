@@ -118,7 +118,11 @@
                   onConfirm={() => onUnblock(member.subjectId ?? "")}
                 />
               {/if}
-              {#if decides && !member.blocked && (member.status === STAFF_PENDING || member.status === STAFF_DECLINED)}
+              {#if
+                decides &&
+                !member.blocked &&
+                (member.status === STAFF_PENDING || member.status === STAFF_DECLINED)
+              }
                 <Button
                   variant="outline"
                   size="sm"
@@ -134,7 +138,11 @@
                   Approve
                 </Button>
               {/if}
-              {#if decides && !member.blocked && (member.status === STAFF_PENDING || member.status === STAFF_APPROVED)}
+              {#if
+                decides &&
+                !member.blocked &&
+                (member.status === STAFF_PENDING || member.status === STAFF_APPROVED)
+              }
                 <ConfirmDialog
                   title={`Decline ${name}?`}
                   confirmLabel="Decline"
@@ -187,8 +195,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    {name} stops seeing this site's data through every team, now and later. Access they
-                    have through you directly does not change. You can undo this.
+                    {name} stops seeing this site's data through every team, now and later. Access
+                    they have through you directly does not change. You can undo this.
                   {/snippet}
                 </ConfirmDialog>
               {/if}

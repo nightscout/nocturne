@@ -160,7 +160,8 @@
                 id="repull-type-{type}"
                 checked={!excludedTypes.has(type)}
                 onCheckedChange={(checked: boolean) =>
-                  checked ? excludedTypes.delete(type) : excludedTypes.add(type)}
+                  checked ? excludedTypes.delete(type) : excludedTypes.add(type)
+                }
                 data-testid="repull-type-{type}"
               />
               <Label for="repull-type-{type}" variant="option">
@@ -186,9 +187,7 @@
           {/if}
         </Button>
         {#if isRunning}
-          <span class="text-sm text-muted-foreground">
-            {elapsedSeconds}s elapsed
-          </span>
+          <span class="text-sm text-muted-foreground">{elapsedSeconds}s elapsed</span>
         {/if}
       </div>
 
@@ -196,8 +195,8 @@
         <Alert.Root variant="destructive" data-testid="repull-error">
           <AlertTriangle class="h-4 w-4" />
           <Alert.Description>
-            {errorMessage} If it ran for a long time before this, it may still be finishing on the server.
-            Check your data before trying again.
+            {errorMessage} If it ran for a long time before this, it may still be finishing on the
+            server. Check your data before trying again.
           </Alert.Description>
         </Alert.Root>
       {:else if result}
@@ -242,8 +241,9 @@
       {#if selectedDataTypes.length === dataTypes.length}
         This downloads every kind of data from {fromDate} up to now.
       {:else}
-        This downloads {plural(selectedDataTypes.length, ["# kind of data", "# kinds of data"])} from
-        {fromDate} up to now.
+        This downloads
+        {plural(selectedDataTypes.length, ["# kind of data", "# kinds of data"])} from {fromDate} up
+        to now.
       {/if}
       It runs while you wait and can take several minutes, so keep this tab open until it finishes.
     {/snippet}

@@ -387,8 +387,10 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}>Switch…</Button
+                    onclick={() => openSwitch(selectedProfileName)}
                   >
+                    Switch…
+                  </Button>
 
                   <Button
                     variant="ghost-destructive"

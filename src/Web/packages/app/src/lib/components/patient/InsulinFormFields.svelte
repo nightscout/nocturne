@@ -181,7 +181,9 @@
                   <div>{f.name}</div>
                   <div class="text-xs text-muted-foreground">
                     {#if f.defaultDia && f.defaultPeak}
-                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{f.concentration}
+                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{
+                        f.concentration
+                      }
                     {:else if f.defaultDia}
                       DIA {f.defaultDia}h &middot; U-{f.concentration}
                     {:else}

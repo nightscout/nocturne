@@ -33,7 +33,7 @@ describe("confirming a chat link", () => {
     [500, "Failed to link account. Try again."],
   ])("tells the member why a %i refusal linked nothing", async (status, message) => {
     claim_link.mockRejectedValue({ status, body: { message: "server wording" } });
-    render(AuthorizePage);
+    await render(AuthorizePage);
 
     await browser_page.getByRole("button", { name: "Connect" }).click();
 
@@ -43,7 +43,7 @@ describe("confirming a chat link", () => {
 
   it("offers a handed-off session a sign-in in place of Connect", async () => {
     page.data.isHandedOffSession = true;
-    render(AuthorizePage);
+    await render(AuthorizePage);
 
     await expect
       .element(browser_page.getByText("Sign in again to connect your chat account."))

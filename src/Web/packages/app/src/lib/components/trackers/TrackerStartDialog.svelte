@@ -231,9 +231,9 @@
         <Label for="startNotes">Notes (optional)</Label>
         <TextareaAutosize
           bind:value={startNotes}
-          placeholder={isEventMode
-            ? "For example, Dr. Smith, Room 204"
-            : "For example, left arm, lot #12345"}
+          placeholder={
+            isEventMode ? "For example, Dr. Smith, Room 204" : "For example, left arm, lot #12345"
+          }
         />
       </div>
 

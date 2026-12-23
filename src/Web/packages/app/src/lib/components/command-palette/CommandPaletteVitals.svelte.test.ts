@@ -34,7 +34,7 @@ describe("CommandPaletteVitals", () => {
   });
 
   it("shows the time since the last reading while connected", async () => {
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("123")).toBeVisible();
     await expect.element(page.getByText("2m ago")).toBeVisible();
@@ -43,7 +43,7 @@ describe("CommandPaletteVitals", () => {
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("Connection error")).toBeVisible();
     expect(page.getByText("2m ago").elements()).toHaveLength(0);
@@ -52,7 +52,7 @@ describe("CommandPaletteVitals", () => {
   it("says there is no data before the first reading", async () => {
     store.currentBG = 0;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("No data")).toBeVisible();
   });
@@ -61,7 +61,7 @@ describe("CommandPaletteVitals", () => {
     store.currentBG = 0;
     store.glucoseFailed = true;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("Could not load the glucose readings.")).toBeVisible();
     expect(page.getByText("No data").elements()).toHaveLength(0);

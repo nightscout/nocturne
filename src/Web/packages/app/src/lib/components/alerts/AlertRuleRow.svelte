@@ -199,9 +199,7 @@
         </span>
       {/each}
       {#if rule.channels.length > 4}
-        <span class="text-xs text-muted-foreground">
-          +{rule.channels.length - 4}
-        </span>
+        <span class="text-xs text-muted-foreground">+{rule.channels.length - 4}</span>
       {/if}
     </div>
   {/if}
@@ -276,8 +274,8 @@
                 {#if endsLowCover(rule)}
                   {lastLowCoverMessage()}
                 {/if}
-                This rule will stop firing immediately. Existing alert history is preserved. This action
-                cannot be undone.
+                This rule will stop firing immediately. Existing alert history is preserved. This
+                action cannot be undone.
               {/snippet}
             </ConfirmDialog>
           {/if}

@@ -69,20 +69,20 @@ review: leave them to CI. Do not call `pnpm test:browser` or `vitest` directly.
 
 ```typescript
 import { render } from "vitest-browser-svelte";
-import { page } from "@vitest/browser/context";
+import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import MyComponent from "./my-component.svelte";
 
 describe("MyComponent", () => {
   it("renders the title", async () => {
-    render(MyComponent, { props: { title: "Hello" } });
+    await render(MyComponent, { props: { title: "Hello" } });
 
     // Always use page.getBy* locators, never container queries
     await expect.element(page.getByText("Hello")).toBeVisible();
   });
 
   it("handles multiple matching elements", async () => {
-    render(MyComponent, { props: { items: ["a", "b", "c"] } });
+    await render(MyComponent, { props: { items: ["a", "b", "c"] } });
 
     // Use .first()/.nth()/.last() to avoid strict mode violations
     await expect.element(page.getByRole("listitem").first()).toBeVisible();
@@ -104,7 +104,7 @@ import { untrack } from "svelte";
 import { flushSync } from "svelte";
 
 it("updates derived value", async () => {
-  const result = render(MyComponent, { props: { count: 0 } });
+  const result = await render(MyComponent, { props: { count: 0 } });
 
   // Always use untrack() when reading $derived values in tests
   const value = untrack(() => result.component.derivedValue);
@@ -119,7 +119,7 @@ it("updates derived value", async () => {
 
 ```typescript
 // BAD: Using container queries
-const { container } = render(MyComponent);
+const { container } = await render(MyComponent);
 container.querySelector(".my-class"); // Never do this
 
 // GOOD: Use locators

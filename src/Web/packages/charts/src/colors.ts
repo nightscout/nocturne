@@ -41,8 +41,8 @@ export function getGlucoseColor(sgvMgdl: number, thresholds: GlucoseThresholds |
 /**
  * Anchor stops for the continuous glucose spectrum. [mgdl, hue, chroma, lightness] in oklch space.
  *
- * The theme palette's continuous colour. Like the range blend ({@link getGlucoseRangeBlend}) and the
- * heatmap fill, it is a documented exception to the "backend computes colours" rule because the
+ * The theme palette's continuous colour. Like the range blend ({@link getGlucoseRangeBlend}) and
+ * the heatmap fill, it is a documented exception to the "backend computes colours" rule because the
  * blend is presentation, not categorisation.
  */
 const SPECTRUM_STOPS: ReadonlyArray<readonly [number, number, number, number]> = [

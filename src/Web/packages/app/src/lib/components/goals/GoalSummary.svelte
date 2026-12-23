@@ -34,15 +34,17 @@
 </script>
 
 <span class="flex min-w-0 flex-col gap-1 text-left" data-testid="goal-summary">
-  <span class="line-clamp-2 text-xs text-muted-foreground" data-testid="goal-measure-name"
-    >{measureName(goal)}</span
-  >
+  <span class="line-clamp-2 text-xs text-muted-foreground" data-testid="goal-measure-name">
+    {measureName(goal)}
+  </span>
   <span class="flex items-baseline gap-1 {size === 'sm' ? 'min-h-6' : 'min-h-7'}">
     {#if figure}
       <span
         class="font-semibold tabular-nums {size === 'sm' ? 'text-lg' : 'text-xl'}"
-        data-testid="goal-figure">{figure.value}</span
+        data-testid="goal-figure"
       >
+        {figure.value}
+      </span>
       <span class="text-xs text-muted-foreground">{figure.unit}</span>
     {:else}
       <span class="text-xl font-semibold text-muted-foreground" aria-hidden="true">-</span>
@@ -67,8 +69,10 @@
       class="text-xs text-pretty text-muted-foreground"
       data-testid="goal-standing"
       title={detail}
-      aria-hidden="true">{status}</span
+      aria-hidden="true"
     >
+      {status}
+    </span>
     <span class="sr-only">{detail}</span>
   {/if}
 </span>

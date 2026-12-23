@@ -33,7 +33,7 @@ describe("CareLinkConnectPanel", () => {
   });
 
   it("starts sign-in for the region the user picked", async () => {
-    render(CareLinkConnectPanel);
+    await render(CareLinkConnectPanel);
 
     await page.getByRole("button", { name: "US", exact: true }).click();
     await page.getByRole("button", { name: "EU / outside-US" }).click();
@@ -48,7 +48,7 @@ describe("CareLinkConnectPanel", () => {
 
   it("stays on the region step when the server returns no sign-in URL", async () => {
     mocks.start.mockResolvedValue({ authorizeUrl: null, state: null });
-    render(CareLinkConnectPanel);
+    await render(CareLinkConnectPanel);
 
     await page.getByRole("button", { name: "Connect CareLink" }).click();
 
@@ -62,7 +62,7 @@ describe("CareLinkConnectPanel", () => {
   it("keeps the pasted code when the server cannot complete the sign-in", async () => {
     mocks.complete.mockResolvedValue({ success: false });
     const onConnected = vi.fn();
-    render(CareLinkConnectPanel, { props: { onConnected } });
+    await render(CareLinkConnectPanel, { props: { onConnected } });
 
     await page.getByRole("button", { name: "Connect CareLink" }).click();
     await page

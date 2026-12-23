@@ -131,7 +131,7 @@
       {monthLabel}
       {@render status?.()}
       {#if punchCardQuery.loading}
-        <span class="ml-2 text-xs text-muted-foreground font-normal"> loading… </span>
+        <span class="ml-2 text-xs text-muted-foreground font-normal">loading…</span>
       {/if}
     </div>
     <Button

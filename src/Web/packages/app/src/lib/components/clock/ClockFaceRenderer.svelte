@@ -286,7 +286,7 @@
     <div
       class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
       style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
-        scale}px;"
+      scale}px;"
     >
       {#if showCharts && defaults}
         <ClockChart
@@ -303,7 +303,7 @@
     <div
       class="flex items-center"
       style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-        1.0};{customCss ? ` ${customCss}` : ''}"
+      1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -319,7 +319,7 @@
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
         style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-          1.0};{customCss ? ` ${customCss}` : ''}"
+        1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}

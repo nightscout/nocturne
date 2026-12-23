@@ -31,7 +31,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       },
     ];
 
-    render(FirstReadingEmptyStateLoader, {
+    await render(FirstReadingEmptyStateLoader, {
       recentHistoryReady: true,
       hasRecentHistory: false,
     });
@@ -50,7 +50,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       },
     ];
 
-    render(FirstReadingEmptyStateLoader, {
+    await render(FirstReadingEmptyStateLoader, {
       recentHistoryReady: true,
       hasRecentHistory: false,
     });
@@ -62,7 +62,7 @@ describe("FirstReadingEmptyStateLoader", () => {
     state.mode = "value";
     state.connectors = [];
 
-    render(FirstReadingEmptyStateLoader, {
+    await render(FirstReadingEmptyStateLoader, {
       recentHistoryReady: true,
       hasRecentHistory: true,
     });
@@ -74,7 +74,7 @@ describe("FirstReadingEmptyStateLoader", () => {
     state.mode = "value";
     state.connectors = [];
 
-    render(FirstReadingEmptyStateLoader, {
+    await render(FirstReadingEmptyStateLoader, {
       recentHistoryReady: false,
       hasRecentHistory: false,
     });
@@ -86,7 +86,7 @@ describe("FirstReadingEmptyStateLoader", () => {
     state.mode = "error";
     state.error = { status: 403, message: "Forbidden" };
 
-    render(FirstReadingEmptyStateLoader, {
+    await render(FirstReadingEmptyStateLoader, {
       recentHistoryReady: true,
       hasRecentHistory: false,
     });

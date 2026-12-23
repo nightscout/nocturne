@@ -55,9 +55,7 @@
             <Syringe class="h-3 w-3" />
             IOB
           </div>
-          <div class="font-medium tabular-nums">
-            {totalIob.toFixed(2)}U
-          </div>
+          <div class="font-medium tabular-nums">{totalIob.toFixed(2)}U</div>
           {#if basalIob != null && bolusIob != null}
             <div class="text-xs text-muted-foreground tabular-nums">
               {basalIob.toFixed(2)} basal / {bolusIob.toFixed(2)} bolus
@@ -71,9 +69,7 @@
             <Apple class="h-3 w-3" />
             COB
           </div>
-          <div class="font-medium tabular-nums">
-            {(snapshot.cob ?? 0).toFixed(0)}g
-          </div>
+          <div class="font-medium tabular-nums">{(snapshot.cob ?? 0).toFixed(0)}g</div>
         </div>
 
         <!-- Current BG -->
@@ -135,9 +131,7 @@
               {#if snapshot.enactedRate != null}
                 {snapshot.enactedRate.toFixed(2)}U/hr
                 {#if snapshot.enactedDuration}
-                  <span class="text-xs text-muted-foreground">
-                    ({snapshot.enactedDuration}m)
-                  </span>
+                  <span class="text-xs text-muted-foreground">({snapshot.enactedDuration}m)</span>
                 {/if}
               {:else}
                 <Minus class="h-4 w-4 text-muted-foreground" />
@@ -147,17 +141,13 @@
           {#if snapshot.enactedBolusVolume && snapshot.enactedBolusVolume > 0}
             <div>
               <div class="text-muted-foreground">Auto-bolus</div>
-              <div class="font-medium tabular-nums">
-                {snapshot.enactedBolusVolume.toFixed(2)}U
-              </div>
+              <div class="font-medium tabular-nums">{snapshot.enactedBolusVolume.toFixed(2)}U</div>
             </div>
           {/if}
         {:else if snapshot.recommendedBolus != null && snapshot.recommendedBolus > 0}
           <div>
             <div class="text-muted-foreground">Recommended</div>
-            <div class="font-medium tabular-nums">
-              {snapshot.recommendedBolus.toFixed(2)}U
-            </div>
+            <div class="font-medium tabular-nums">{snapshot.recommendedBolus.toFixed(2)}U</div>
           </div>
         {/if}
       </div>

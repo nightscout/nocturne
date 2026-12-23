@@ -170,10 +170,9 @@
                       Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
                     </p>
                   {/if}
-                  <pre
-                    class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{prettyPayload(
-                      row.payload
-                    )}</pre>
+                  <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
+                    prettyPayload(row.payload)
+                  }</pre>
                 </details>
               </Table.Cell>
             </Table.Row>
@@ -215,8 +214,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep a
-    copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are
-    kept.
+    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
+    a copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page
+    are kept.
   {/snippet}
 </ConfirmDialog>

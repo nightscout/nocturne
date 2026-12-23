@@ -41,7 +41,7 @@ describe("finalizing a Discord link", () => {
     [500, "We could not complete the Discord link. If the link expired, try again from Settings."],
   ])("tells the member why a %i refusal linked nothing", async (status, message) => {
     confirm_discord_link.mockRejectedValue({ status, body: { message: "server wording" } });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await browser_page.getByRole("button", { name: "Link account" }).click();
 
@@ -54,7 +54,7 @@ describe("finalizing a Discord link", () => {
       status: 403,
       body: { message: "server wording", code: "sign_in_required" },
     });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await browser_page.getByRole("button", { name: "Link account" }).click();
 
@@ -69,7 +69,7 @@ describe("finalizing a Discord link", () => {
 
   it("offers a handed-off session a sign-in in place of Link account", async () => {
     page.data.isHandedOffSession = true;
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect
       .element(browser_page.getByText("Sign in again to link your Discord account."))
@@ -81,7 +81,7 @@ describe("finalizing a Discord link", () => {
   it("sends a visitor with no session to sign in, returning to the claim", async () => {
     page.data.isAuthenticated = false;
     goto.mockClear();
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await vi.waitFor(() =>
       expect(goto).toHaveBeenCalledWith(
@@ -107,7 +107,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "link", discordUsername: "dana" };
     confirm_relay_link.mockResolvedValue({ label: "dana", displayName: "Dana" });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("@dana")).toBeVisible();
     await browser_page.getByRole("button", { name: "Link account" }).click();
@@ -123,7 +123,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
   it("says the bot was added when the relay added it to a server", async () => {
     relayed("state=i.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "install", guildId: "1300000000000000001" };
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("Bot added to your Discord server")).toBeVisible();
     expect(browser_page.getByRole("button", { name: "Link account" }).elements()).toHaveLength(0);
@@ -132,7 +132,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
   it("cannot complete a claim that is not the member's to finish", async () => {
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = null;
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("Cannot complete this link")).toBeVisible();
   });
@@ -142,7 +142,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     ["failed", "Discord did not complete the request."],
   ])("explains a sign-in the relay reports as %s", async (error, sentence) => {
     relayed(`state=l.x.n.s&error=${error}`);
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText(sentence)).toBeVisible();
   });
@@ -151,7 +151,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     page.data.isHandedOffSession = true;
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "link", discordUsername: "dana" };
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect
       .element(browser_page.getByText("Sign in again to link your Discord account."))
@@ -163,7 +163,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     page.data.isAuthenticated = false;
     relayed("state=l.x.n.s&claim=relay-claim");
     goto.mockClear();
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await vi.waitFor(() =>
       expect(goto).toHaveBeenCalledWith(

@@ -102,7 +102,7 @@
                     <div class="font-medium">
                       {entryLabel(entry)}
                       {#if entryDetails(entry)}
-                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                        <span class="text-muted-foreground">- {entryDetails(entry)}</span>
                       {/if}
                     </div>
                     <div class="text-sm text-muted-foreground">

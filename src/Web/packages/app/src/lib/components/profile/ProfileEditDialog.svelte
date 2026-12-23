@@ -211,7 +211,8 @@
                   id="profile-name"
                   value={editedProfile.defaultProfile ?? ""}
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                    updateProfileField("defaultProfile", e.currentTarget.value)}
+                    updateProfileField("defaultProfile", e.currentTarget.value)
+                  }
                 />
               </div>
 
@@ -266,7 +267,8 @@
                     updateStoreField(
                       "dia",
                       e.currentTarget.value === "" ? undefined : Number(e.currentTarget.value)
-                    )}
+                    )
+                  }
                 />
               </div>
 
@@ -284,7 +286,8 @@
                     updateStoreField(
                       "carbs_hr",
                       e.currentTarget.value === "" ? undefined : Number(e.currentTarget.value)
-                    )}
+                    )
+                  }
                 />
               </div>
             </div>
@@ -391,7 +394,8 @@
                                 i,
                                 "value",
                                 Number(e.currentTarget.value)
-                              )}
+                              )
+                            }
                           />
                         </Table.Cell>
                         <Table.Cell>
@@ -457,7 +461,8 @@
                                 i,
                                 "value",
                                 Number(e.currentTarget.value)
-                              )}
+                              )
+                            }
                           />
                         </Table.Cell>
                         <Table.Cell>
@@ -563,7 +568,8 @@
                 value={tv.time ?? "00:00"}
                 class="w-28"
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  updateTimeValue(field, i, "time", e.currentTarget.value)}
+                  updateTimeValue(field, i, "time", e.currentTarget.value)
+                }
               />
             </Table.Cell>
             <Table.Cell class="text-right">
@@ -573,7 +579,8 @@
                 value={tv.value ?? 0}
                 class="ml-auto w-24 text-right"
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  updateTimeValue(field, i, "value", Number(e.currentTarget.value))}
+                  updateTimeValue(field, i, "value", Number(e.currentTarget.value))
+                }
               />
             </Table.Cell>
             <Table.Cell>

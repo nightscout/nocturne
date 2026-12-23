@@ -97,10 +97,11 @@
         {#if snoozeMinutes === null}
           A person can hold a button to snooze the alert.
         {:else}
-          A person can hold a button to snooze the alert for {minutesText(snoozeMinutes)} for each press.
+          A person can hold a button to snooze the alert for {minutesText(snoozeMinutes)} for each
+          press.
         {/if}
-        Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be
-        snoozed.
+        Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot
+        be snoozed.
       </li>
     {:else if face.allowSnooze && snoozeOff}
       <li>The clock does not offer snooze now. {snoozeOff}</li>

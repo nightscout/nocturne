@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("TargetRangeCard", () => {
   it("keeps the low and high fields after both are cleared, and saves once they are filled again", async () => {
-    render(TargetRangeCard, { profileName: "Default", schedule });
+    await render(TargetRangeCard, { profileName: "Default", schedule });
     await page.getByRole("button", { name: "Edit" }).click();
 
     const low = page.getByRole("spinbutton", { name: "Low from 00:00" });
@@ -49,7 +49,7 @@ describe("TargetRangeCard", () => {
   });
 
   it("starts a new target range blank and saves only once both values are filled", async () => {
-    render(TargetRangeCard, { profileName: "Default", schedule: null });
+    await render(TargetRangeCard, { profileName: "Default", schedule: null });
     await page.getByRole("button", { name: "Set target range" }).click();
 
     const low = page.getByRole("spinbutton", { name: "Low from 00:00" });
