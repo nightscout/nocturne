@@ -552,6 +552,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
                 || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
                 || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || !registration.SupportedDataTypes.Any(config.IsDataTypeEnabled)
                 || config.TimelineReadFrom(now) is not { } from)
                 continue;
 

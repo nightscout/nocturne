@@ -102,7 +102,6 @@ public class MyFitnessPalReimportTests
     {
         new MyFitnessPalConnectorConfiguration().TimelineReadFrom(Now.UtcDateTime).Should().Be(MyFitnessPalConstants.DiaryStart);
         new MyFitnessPalConnectorConfiguration { TimezoneOffset = 10 }.TimelineReadFrom(Now.UtcDateTime).Should().BeNull();
-        new MyFitnessPalConnectorConfiguration { SyncFood = false }.TimelineReadFrom(Now.UtcDateTime).Should().BeNull();
     }
 
     [Fact]
