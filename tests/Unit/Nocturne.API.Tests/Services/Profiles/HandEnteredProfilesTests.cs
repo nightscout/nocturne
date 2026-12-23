@@ -391,6 +391,7 @@ public class HandEnteredProfilesTests : IDisposable
     [InlineData("Loop")]
     [InlineData("loop")]
     [InlineData("  ")]
+    [InlineData("A name of more than one hundred characters, which is all that the profile name columns of the tables hold")]
     public async Task ACopy_NeedsANameOfItsOwn(string name)
     {
         await StoreAsync("Loop", dataSource: null);
