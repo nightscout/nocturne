@@ -99,7 +99,7 @@ public class DeliveredStreamRankingTests
     }
 
     [Fact]
-    public void AnEndedTempOfNoKnownRate_LeavesASuspensionSuspended()
+    public void AnEndedTempOfNoKnownRate_KeepsItsPartOfASuspension()
     {
         var suspension = new StateSpan
         {
@@ -110,8 +110,26 @@ public class DeliveredStreamRankingTests
             EndTimestamp = At(20),
         };
 
-        Rates([Unknown("pump-a", 0, 30)], suspension)
-            .Should().Equal(("pump-a", 0, 10, null), (null, 10, 20, 0.0), ("pump-a", 20, 30, null));
+        Rates([Unknown("pump-a", 0, 15)], suspension)
+            .Should().Equal(("pump-a", 0, 15, null), (null, 15, 20, 0.0));
+    }
+
+    [Fact]
+    public void TwoStreamsOfNoKnownRate_CoverTheirTimeOnce()
+    {
+        Rates([Unknown("pump-a", 0, 20), Unknown("pump-b", 10, 30)])
+            .Should().Equal(("pump-a", 0, 20, null), ("pump-b", 20, 30, null));
+    }
+
+    [Fact]
+    public void ATempOfNoKnownRate_EndsTheOpenTempOfALowerStream()
+    {
+        var unknown = Unknown("loop", 20, 60);
+        unknown.App = "AAPS";
+        var open = Temp("pump-a", 0, 60, 1);
+        open.EndTimestamp = null;
+
+        Rates([open, unknown]).Should().Equal(("pump-a", 0, 20, 1.0), ("loop", 20, 60, null));
     }
 
     private static TempBasal Unknown(string device, int from, int to)

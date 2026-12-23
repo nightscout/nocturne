@@ -2554,9 +2554,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// </para>
     /// <para>
     /// A record with no known rate (<see cref="TempBasalOriginExtensions.DeliveredRate"/>) does not say how much was
-    /// delivered, so it hides nothing that is known: whether it has an end or not, it keeps only the time that no
-    /// record of a known rate and no suspension covers. Within its stream it still ends the record before it. One
-    /// with no end does not say how long either, so it also ends where the pump next suspends or resumes.
+    /// delivered, so it keeps only the time that no record of a known rate covers, whatever their ranks. It still ends
+    /// the record before it in its stream, and a record with no end as any other start does. One with no end does not
+    /// say how long either, so it also ends where the pump next suspends or resumes, and leaves a suspension its time.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2607,11 +2607,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
-        var unknown = new List<(TempBasal Temp, long End)>();
+        var endedUnknown = new List<List<(TempBasal Temp, long End)>>();
+        var openUnknown = new List<(TempBasal Temp, long End)>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
             var own = new List<MillsInterval>(sorted.Count);
+            var ownUnknown = new List<(TempBasal Temp, long End)>();
             for (var i = 0; i < sorted.Count; i++)
             {
                 var tb = sorted[i];
@@ -2626,7 +2628,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
                 if (isUnknown)
                 {
-                    unknown.Add((tb, end));
+                    (tb.EndMills is null ? openUnknown : ownUnknown).Add((tb, end));
                     continue;
                 }
 
@@ -2634,6 +2636,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 own.Add(new MillsInterval(tb.StartMills, end));
             }
             covered = covered.Union(IntervalSet.Of(own));
+            endedUnknown.Add(ownUnknown);
+        }
+
+        foreach (var stream in endedUnknown.Where(s => s.Count > 0))
+        {
+            foreach (var (temp, end) in stream)
+                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(stream.Select(u => new MillsInterval(u.Temp.StartMills, u.End))));
         }
 
         foreach (var suspension in suspensions.Until(untilMills))
@@ -2643,7 +2653,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             covered = covered.Union(IntervalSet.Of(start, end));
         }
 
-        foreach (var (temp, end) in unknown)
+        foreach (var (temp, end) in openUnknown)
         {
             covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
             covered = covered.Union(IntervalSet.Of(temp.StartMills, end));
