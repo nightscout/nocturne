@@ -117,7 +117,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         await _treatmentFoodService.AddAsync(entry, ct);
-        HttpContext?.RequestServices?.GetService<V4TreatmentChanges>()?.FoodsWritten(id);
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);
@@ -152,7 +152,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (updated == null)
             return NotFound();
 
-        HttpContext?.RequestServices?.GetService<V4TreatmentChanges>()?.FoodsWritten(id);
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
         var updatedBreakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(updatedBreakdown);
     }
@@ -177,7 +177,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return NotFound();
 
         await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
-        HttpContext?.RequestServices?.GetService<V4TreatmentChanges>()?.FoodsWritten(id);
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);

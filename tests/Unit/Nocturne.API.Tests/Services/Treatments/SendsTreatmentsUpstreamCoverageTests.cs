@@ -11,7 +11,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
 
-namespace Nocturne.API.Tests.Controllers.V4;
+namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>A V4 controller handed what writes a treatment's records sends what it writes upstream.</summary>
 [Trait("Category", "Unit")]

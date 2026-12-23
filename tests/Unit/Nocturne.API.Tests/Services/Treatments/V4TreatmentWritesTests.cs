@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
@@ -60,9 +62,17 @@ public class V4TreatmentWritesTests
             _upstream.Object).SendAsync(changes);
     }
 
+    private static V4TreatmentChanges Collecting()
+    {
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance);
+        changes.Begin();
+        return changes;
+    }
+
     private V4TreatmentChanges Edited(double units)
     {
-        var changes = new V4TreatmentChanges { Collecting = true };
+        var changes = Collecting();
         changes.Regrouped(new Bolus { Id = _bolus.Id, Timestamp = At, Insulin = units, CorrelationId = _bolus.CorrelationId }, null);
         return changes;
     }
@@ -106,7 +116,7 @@ public class V4TreatmentWritesTests
     {
         var carbs = Carbs("phone");
         var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 6, CorrelationId = _bolus.CorrelationId };
-        var changes = new V4TreatmentChanges { Collecting = true };
+        var changes = Collecting();
         changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
         _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(anothers);
 

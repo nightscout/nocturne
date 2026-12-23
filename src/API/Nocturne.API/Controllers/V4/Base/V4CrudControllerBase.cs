@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -193,7 +194,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         {
             var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
             if (existing.CorrelationId != updated.CorrelationId)
-                HttpContext?.RequestServices?.GetService<V4TreatmentChanges>()?.Regrouped(updated, existing.CorrelationId);
+                HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
             await EnrichCommittedAsync([updated], ct);
             return Ok(updated);

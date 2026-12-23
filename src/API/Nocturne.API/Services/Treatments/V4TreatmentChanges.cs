@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -10,8 +13,19 @@ namespace Nocturne.API.Services.Treatments;
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>.
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
-internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
+/// <remarks>
+/// The send has a scope of its own, so an upstream that is slow or gone holds the answer for <see cref="AnswerWithin"/>
+/// at most and the send goes on after it. The scope reads as no one, since the caller is told nothing of what it reads
+/// and a member limited to the last day may write a dose dated before it. A send still going when the API stops is
+/// lost, as is any the upstream refused: the next edit of the treatment sends it, and a deleted one keeps its copy.
+/// </remarks>
+internal sealed class V4TreatmentChanges(
+    IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<V4TreatmentChanges> logger) : IRecordChangeSubscriber, IV4TreatmentWrites
 {
+    private const string AuditEndpoint = "write-back:v4";
+
+    private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
+
     /// <summary>A stored row of a treatment.</summary>
     /// <param name="Key">What upstream finds its own document by: its legacy id, else its uuid.</param>
     internal sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource, object Record);
@@ -27,17 +41,42 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
 
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
-    public bool Collecting { get; set; }
+    private bool _collecting;
 
-    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
 
-    /// <summary>
-    /// Says an edit moved <paramref name="moved"/> out of the group <paramref name="left"/>, whose meal is then another,
-    /// or into its first one. The correlation id alone is no change a repository reports.
-    /// </summary>
+    public void Begin() => _collecting = true;
+
+    public async Task EndAsync()
+    {
+        _collecting = false;
+        if (IsEmpty)
+            return;
+
+        var caller = tenant.Context;
+        Task sending;
+        using (ExecutionContext.SuppressFlow())
+            sending = Task.Run(() => SendAsync(caller));
+        await Task.WhenAny(sending, Task.Delay(AnswerWithin));
+    }
+
+    private async Task SendAsync(TenantContext? caller)
+    {
+        try
+        {
+            await using var scope = TenantJobScope.Open(scopes, caller, AuditEndpoint);
+            await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(this);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", Written.Count, Deleted.Count);
+        }
+    }
+
     public void Regrouped(IV4Record moved, Guid? left)
     {
-        if (!Collecting || RowOf(moved) is not { } row)
+        if (!_collecting || RowOf(moved) is not { } row)
             return;
 
         Written[row.Id] = row;
@@ -45,10 +84,9 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
             LeftGroups[(group, row.Id)] = 0;
     }
 
-    /// <summary>Says the foods of a carb intake were written, which no repository reports.</summary>
     public void FoodsWritten(Guid carbIntakeId)
     {
-        if (Collecting)
+        if (_collecting)
             CarbsWithFoods[carbIntakeId] = 0;
     }
 
@@ -56,7 +94,7 @@ internal sealed class V4TreatmentChanges : IRecordChangeSubscriber
 
     public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct)
     {
-        if (!Collecting)
+        if (!_collecting)
             return Task.CompletedTask;
 
         foreach (var change in batch.Changes.Where(c => c.Origin == WriteOrigin.Live))
