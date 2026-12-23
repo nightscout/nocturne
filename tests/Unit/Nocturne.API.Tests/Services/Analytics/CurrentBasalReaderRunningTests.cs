@@ -127,7 +127,7 @@ public class CurrentBasalReaderRunningTests
 
         running.IsUnknown.Should().BeFalse();
         running.Piece!.DeliveredRate().Should().Be(0);
-        running.Piece.ScheduledRate.Should().Be(0.8);
+        running.Piece!.ScheduledRate.Should().Be(0.8);
         running.Piece.RecordStartMills.Should().Be(Now.AddHours(-0.5).ToMills());
         (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().BeEmpty();
     }
@@ -191,6 +191,6 @@ public class CurrentBasalReaderRunningTests
 
         running.IsUnknown.Should().BeFalse();
         running.Piece!.DeliveredRate().Should().Be(0);
-        running.Piece.ScheduledRate.Should().BeNull();
+        running.Piece!.ScheduledRate.Should().BeNull();
     }
 }
