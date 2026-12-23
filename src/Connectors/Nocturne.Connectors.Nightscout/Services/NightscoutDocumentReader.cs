@@ -11,7 +11,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     taken through <see cref="Read"/>, page by page, so both callers read a document the same way. A number
 ///     or a boolean in a string is read as the value, a <c>null</c> number as zero or absent, an
 ///     <c>identifier</c> into <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>, and a treatment's
-///     insulin from <c>insulin</c> alone (<see cref="UpstreamIdentityJson.ReadOptions"/>).
+///     insulin from <c>insulin</c> alone (<see cref="UpstreamIdentityJson.ReadOptions"/>). A profile or a food
+///     write-back sent has the id of its record.
 /// </summary>
 /// <remarks>It holds every <c>_id</c> the read has served, so one reader serves one read of one collection.</remarks>
 public sealed class NightscoutDocumentReader<T>
@@ -32,6 +33,7 @@ public sealed class NightscoutDocumentReader<T>
     {
         var read = new List<T>(documents.Count);
         var unreadable = new List<UnreadableDocument>();
+        var sent = new HashSet<T>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < documents.Count; i++)
         {
             string? path = null;
@@ -43,6 +45,8 @@ public sealed class NightscoutDocumentReader<T>
                         TakeEditedReading(entry);
                     if (document is Treatment treatment)
                         treatment.UnreadDoses = UnreadDoseFields.Of(documents[i], treatment);
+                    if (TakeRecordId(document, documents[i]))
+                        sent.Add(document);
                     read.Add(document);
                     continue;
                 }
@@ -57,8 +61,45 @@ public sealed class NightscoutDocumentReader<T>
         }
 
         _copies.Read(read.Where(d => takes is null || takes(d)).OfType<ProcessableDocumentBase>());
+        if (sent.Count > 0)
+        {
+            var records = sent.Select(UpsertedId).ToHashSet(StringComparer.Ordinal);
+            read.RemoveAll(document => !sent.Contains(document) && records.Contains(LegacyIdCase.Stored(UpsertedId(document))));
+        }
+
         return new NightscoutDocumentPage<T>([.. read], unreadable);
     }
+
+    /// <summary>
+    ///     Gives a profile or a food write-back sent the id of its record
+    ///     (<see cref="UpstreamObjectId.RecordOf"/>), so it is read as that record and not as a second one.
+    /// </summary>
+    /// <returns>Whether it is one. The page then leaves out an older copy under the record's id itself.</returns>
+    private static bool TakeRecordId(T document, JsonElement source)
+    {
+        if (document is not (Profile or Food)
+            || UpstreamObjectId.RecordOf(UpsertedId(document), UpstreamText.Of(source, "identifier")) is not { } recordId)
+            return false;
+
+        if (document is Profile profile)
+        {
+            profile.Id = recordId;
+            profile.ExtensionData?.Remove("identifier");
+        }
+        else if (document is Food food)
+        {
+            food.Id = recordId;
+        }
+
+        return true;
+    }
+
+    private static string? UpsertedId(T document) => document switch
+    {
+        Profile profile => profile.Id,
+        Food food => food.Id,
+        _ => null,
+    };
 
     /// <summary>
     ///     Whether <paramref name="document"/> is the copy of its record that counts: false for one that names
