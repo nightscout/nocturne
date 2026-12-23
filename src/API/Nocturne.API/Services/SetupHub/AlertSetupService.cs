@@ -366,7 +366,7 @@ public class AlertSetupService(
     /// <summary>
     /// <paramref name="writes"/> as <paramref name="rule"/> takes them, null for a rule the save creates:
     /// a channel in <paramref name="stopped"/> keeps the stamps it stopped with, where the caller's would
-    /// start it again unasked. A channel that still sends for <paramref name="rule"/> is not stopped by
+    /// start it again unasked. A channel that has not stopped on <paramref name="rule"/> is not stopped there by
     /// a copy that stopped on another rule.
     /// </summary>
     private static List<AlertRuleChannelWrite> StoppedAsStored(
@@ -376,9 +376,9 @@ public class AlertSetupService(
         writes.Select(w =>
         {
             var key = ChannelDestinations.Key(w.ChannelType, w.Destination);
-            var stillSends = rule?.Channels.Any(c =>
+            var hasNotStopped = rule?.Channels.Any(c =>
                 ChannelDestinations.Key(c.ChannelType, c.Destination) == key && stopped[key].All(s => s.Id != c.Id)) == true;
-            return !stillSends && stopped[key].FirstOrDefault() is { } was
+            return !hasNotStopped && stopped[key].FirstOrDefault() is { } was
                 ? w with { AddedBySubjectId = was.AddedBySubjectId, StopsAt = was.StopsAt }
                 : w;
         }).ToList();

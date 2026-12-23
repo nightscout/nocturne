@@ -632,6 +632,20 @@ describe("ChannelsSection", () => {
       await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
     });
 
+    it("says in the channel menu how to link an account of each platform", async () => {
+      const channels = $state<ChannelDef[]>([]);
+      await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+      await page.getByRole("button", { name: "Add channel" }).click();
+
+      for (const step of [
+        "Discord not linked. Link it in your settings, under Chat accounts",
+        "Telegram not linked. Send /connect to the Nocturne bot in Telegram",
+        "WhatsApp not linked. Send /connect to the Nocturne WhatsApp number",
+      ]) {
+        await expect.element(page.getByTitle(step)).toBeInTheDocument();
+      }
+    });
+
     it("does not say that a platform is not linked before the API has answered", async () => {
       linkedCurrent = undefined;
       const channels = $state<ChannelDef[]>([
