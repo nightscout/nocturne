@@ -379,7 +379,7 @@ public class WriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, IT
     public async Task ARecentStatusWrittenBack_IsNotPublishedAgain()
     {
         var device = $"openaps://echo-{Guid.NewGuid():N}";
-        var legacyId = $"loop_status_{Guid.NewGuid():N}";
+        var legacyId = Guid.NewGuid().ToString();
         var at = DateTimeOffset.UtcNow.AddMinutes(-25).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new
         {

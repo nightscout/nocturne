@@ -17,7 +17,7 @@
   <div class="@container mt-4 pt-4 border-t">
     <div class="grid grid-cols-2 @lg:grid-cols-4 gap-4">
       <div class="text-center">
-        <div class="text-2xl font-bold text-glucose-in-range">
+        <div class="text-2xl font-bold text-glucose-in-range-text">
           {onePlacePercent(monthSummary?.inRangePercent ?? 0)}
         </div>
         <div class="text-sm text-muted-foreground">Avg TIR</div>

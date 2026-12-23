@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Legacy.Socket;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -205,7 +207,9 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
         var at = UniqueTime();
         await PostAsync(new
         {
-            created_at = Iso(at), mills = Mills(at), device = "medtronic-600://phone",
+            created_at = Iso(at),
+            mills = Mills(at),
+            device = "medtronic-600://phone",
             pump = new { clock = Iso(at), reservoir = 87.5 },
             uploader = new { battery = 63 },
             connect = new { sensorState = "OK" },
@@ -238,7 +242,9 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
         var times = Enumerable.Range(0, 4).Select(i => newest.AddMinutes(-i)).ToArray();
         await PostAsync(new
         {
-            created_at = Iso(times[0]), mills = Mills(times[0]), device = "openaps://rig",
+            created_at = Iso(times[0]),
+            mills = Mills(times[0]),
+            device = "openaps://rig",
             openaps = new { suggested = new { bg = 120, timestamp = Iso(times[0]) } },
         });
         await PostAsync(new { created_at = Iso(times[1]), mills = Mills(times[1]), device = "pump://rig", pump = new { clock = Iso(times[1]), reservoir = 50 } });
@@ -260,7 +266,9 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
         var uploaderAt = loopAt.AddMinutes(5);
         await PostAsync(new
         {
-            created_at = Iso(loopAt), mills = Mills(loopAt), device = "loop://iPhone",
+            created_at = Iso(loopAt),
+            mills = Mills(loopAt),
+            device = "loop://iPhone",
             loop = new { enacted = new { timestamp = Iso(loopAt), rate = 0.5, duration = 30 } },
         });
         await PostAsync(new { created_at = Iso(uploaderAt), mills = Mills(uploaderAt), device = "xDrip-DexcomG6", uploader = new { battery = 41 } });
@@ -316,7 +324,17 @@ public class DeviceStatusIntegrationTests : ApiIntegrationTestBase
     {
         var at = UniqueTime();
         var id = $"xdrip-{Guid.NewGuid():N}";
-        await PostAsync(new { _id = id, created_at = Iso(at), mills = Mills(at), device = "xDrip-DexcomG6", uploader = new { battery = 40 } });
+        var document = JsonSerializer.SerializeToNode(new
+        {
+            _id = id,
+            created_at = Iso(at),
+            mills = Mills(at),
+            device = "xDrip-DexcomG6",
+            uploader = new { battery = 40 },
+        })!.AsObject();
+        await WithTenantScopeAsync(async services =>
+            await services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "devicestatus")
+                .AddAsync(document, CancellationToken.None));
 
         (await AuthenticatedClient.GetFromJsonAsync<List<JsonElement>>($"/api/v1/devicestatus?find[_id]={id}"))
             .Should().ContainSingle().Which.GetProperty("created_at").GetString().Should().Be(Iso(at));

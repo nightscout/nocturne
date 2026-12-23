@@ -14,6 +14,7 @@
   } from "#lib/utils/formatting.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { glucoseTextColor } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { shownDirection } from "@nocturne/ui/glucose";
   import { chartSpanStateLabel } from "../chart-labels.svelte";
@@ -141,8 +142,8 @@
           <Badge variant="outline">Sensor error</Badge>
         {:else}
           <span
-            class="text-3xl font-bold text-(--glucose-color)"
-            style:--glucose-color={glucoseColor}
+            class="text-3xl font-bold text-(--glucose-text)"
+            style:--glucose-text={glucoseTextColor(glucoseColor)}
           >
             {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
@@ -153,8 +154,10 @@
             <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
             <Badge
               variant="outline"
-              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
-              style="--glucose-color: {glucoseColor}"
+              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-text)"
+              style="--glucose-color: {glucoseColor}; --glucose-text: {glucoseTextColor(
+                glucoseColor
+              )}"
             >
               {rangeStatus}
             </Badge>

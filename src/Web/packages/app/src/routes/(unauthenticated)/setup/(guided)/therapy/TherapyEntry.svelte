@@ -180,7 +180,7 @@
     description="The glucose range the settings aim for."
     unit={unitLabel}
     icon={Target}
-    iconClass="text-glucose-in-range"
+    iconClass="text-glucose-in-range-text"
     entries={targetRange}
     onchange={(entries) => (targetRange = entries)}
     range

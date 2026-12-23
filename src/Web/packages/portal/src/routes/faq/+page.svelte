@@ -18,15 +18,11 @@
                 },
                 {
                     question: "Is Nocturne free?",
-                    answer: "Nocturne is free and open source under the AGPL-3.0 license. You can self-host it, modify it, and contribute to it at no cost. A commercial license is also available for organisations that need to integrate Nocturne without the AGPL's source-disclosure requirements.",
+                    answer: "You can self-host Nocturne non-commercially at no cost.",
                 },
                 {
                     question: "Who is Nocturne for?",
                     answer: "Nocturne is for anyone who uses Nightscout or wants to self-host their diabetes data. Whether you're using a DIY closed loop system, want to share your glucose data with caregivers, or just want to track your data independently, Nocturne can help.",
-                },
-                {
-                    question: "How does the licensing work?",
-                    answer: "Nocturne is dual-licensed. For individuals and community self-hosters, it is available under the AGPL-3.0: free to use, modify, and self-host, with the requirement that any modifications you distribute are also open source. For organisations that need to integrate Nocturne into proprietary products or services without those source-disclosure obligations (clinics, device manufacturers, or diabetes management platforms, for example) a commercial license is available. This model lets us build a sustainable revenue stream with partnering organisations while fully protecting the rights of individual users and the broader diabetes community.",
                 },
             ],
         },
