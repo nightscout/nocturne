@@ -110,7 +110,7 @@
             : ["mkdir nocturne && cd nocturne", ...files.map((file) => `curl -LO ${RELEASE}${file}`)].join("\n"),
     );
     // @wc-ignore
-    const disableCommand = "sudo systemctl disable nocturne";
+    const disableCommand = "sudo systemctl disable --now nocturne";
     const findPostgres = (command: string) =>
         `postgres_container="$(${command} ps -aq nocturne-postgres-server)"\ntest -n "$postgres_container"`;
     // @wc-ignore
@@ -268,7 +268,7 @@
             {#if installScript}
                 <li>
                     On the old server, stop the installer from starting Nocturne when the server
-                    restarts:
+                    restarts, and from changing your DuckDNS record:
                     <CodeBlock code={disableCommand} class="mt-3" />
                 </li>
             {/if}
