@@ -163,4 +163,36 @@ public class PersonEditRacePostgresTests(PersonEditRacePostgresTests.Database da
         var row = (await person.GetByIdAsync(meal.Id))!;
         (row.Carbs, row.CorrelationId).Should().Be((45, sent));
     }
+
+    /// <summary>As <see cref="A_sync_an_edit_overtakes_keeps_the_edit_and_writes_the_rest"/>, for carbs written by their row with a meal.</summary>
+    [Fact]
+    public async Task A_meal_write_an_edit_of_its_carbs_overtakes_keeps_the_edit_and_writes_the_rest()
+    {
+        var tenant = Guid.NewGuid();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"race-{tenant:N}", "person-edit-race-test");
+        }
+
+        CarbIntakeRepository Carbs(IAuditContext actor) => new(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [], _ => { })),
+            Mock.Of<IDuplicateLinker>(), actor, NullLogger<CarbIntakeRepository>.Instance);
+        static CarbIntake SentCarbs(double carbs, double fat) => new()
+        {
+            Timestamp = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc),
+            DataSource = DataSources.GlookoConnector,
+            Carbs = carbs,
+            FatGrams = fat,
+        };
+        var stored = await Carbs(new TestAuditActor { IsSystem = true }).CreateAsync(SentCarbs(40, 4), WriteOrigin.Live);
+        var person = Carbs(new TestAuditActor { SubjectId = Guid.NewGuid(), AuthType = nameof(AuthType.SessionCookie) });
+        var connector = new InterruptedConnector(() => person.UpdateAsync(stored.Id, SentCarbs(30, 4), WriteOrigin.Live));
+
+        await Carbs(connector).UpdateMealHalvesAsync([(stored.Id, SentCarbs(50, 6))], WriteOrigin.Live);
+
+        connector.Interrupted.Should().BeTrue();
+        var row = (await person.GetByIdAsync(stored.Id))!;
+        (row.Carbs, row.FatGrams).Should().Be((30, 6));
+    }
 }
