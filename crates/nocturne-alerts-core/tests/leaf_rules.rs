@@ -2133,6 +2133,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         glucose_bucket,
         target_low,
         target_high,
+        target_range_holds_until,
         last_carb_at,
         last_bolus_at,
         last_fluid_at,
@@ -2199,6 +2200,10 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("glucose_bucket", glucose_bucket.is_some()),
         ("target_low", target_low.is_some()),
         ("target_high", target_high.is_some()),
+        (
+            "target_range_holds_until",
+            target_range_holds_until.is_some(),
+        ),
         ("last_carb_at", last_carb_at.is_some()),
         ("last_bolus_at", last_bolus_at.is_some()),
         ("last_fluid_at", last_fluid_at.is_some()),

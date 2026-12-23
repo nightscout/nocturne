@@ -15,6 +15,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import Settings from "@lucide/svelte/icons/settings";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import Copy from "@lucide/svelte/icons/copy";
   import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -34,6 +35,9 @@
   import { relativeAge } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { profileSourceName } from "#lib/utils/profile-manager.svelte.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { TherapySource, type ProfileOrigin } from "#lib/api/index.js";
+  import CopyProfileDialog from "#lib/components/profile/CopyProfileDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
@@ -50,11 +54,19 @@
   let defaultingProfile = $state<string | null>(null);
   let switchDialogOpen = $state(false);
   let switchProfileName = $state("");
+  let copyDialogOpen = $state(false);
+  let defaultError = $state<string | null>(null);
+
+  const granted = $derived(page.data.effectivePermissions ?? []);
+  const canWrite = $derived(satisfiesScope(granted, "therapy.readwrite"));
 
   async function handleMakeDefault(profileName: string) {
     defaultingProfile = profileName;
+    defaultError = null;
     try {
       await setDefaultProfile(profileName);
+    } catch (err) {
+      defaultError = describeSubmitError(err, "We could not change the default profile.");
     } finally {
       defaultingProfile = null;
     }
@@ -112,7 +124,7 @@
     return distinct((data?.therapySettings ?? []).map((ts) => String(ts.profileName ?? "Default")));
   }
 
-  // Helper to extract data from the summary for a given profile name
+  // The summary lists each kind newest first, so the first of a name is the version in force.
   function getTherapyForProfile(data: Summary, profileName: string) {
     return (data?.therapySettings ?? []).find((ts) => ts.profileName === profileName) ?? null;
   }
@@ -129,14 +141,20 @@
     return (data?.sensitivitySchedules ?? []).find((s) => s.profileName === profileName) ?? null;
   }
 
-  // Newest record wins: manual edits create new timestamped records (history-preserving),
-  // and reports/alerts also evaluate against the most recent schedule.
   function getTargetRangeForProfile(data: Summary, profileName: string) {
-    const matches = (data?.targetRangeSchedules ?? []).filter((t) => t.profileName === profileName);
-    if (matches.length === 0) return null;
-    return matches.reduce((newest, t) =>
-      new Date(t.timestamp ?? 0) > new Date(newest.timestamp ?? 0) ? t : newest
-    );
+    return (data?.targetRangeSchedules ?? []).find((t) => t.profileName === profileName) ?? null;
+  }
+
+  /** Who sends the profile: its own row names it, unless the version in force was entered here. */
+  function appOf(
+    origin: ProfileOrigin | undefined,
+    therapy: Parameters<typeof profileSourceName>[0]
+  ): string | null {
+    return origin?.valuesEnteredHere ? (origin.sourceName ?? null) : profileSourceName(therapy);
+  }
+
+  function getOrigin(data: Summary, profileName: string | null): ProfileOrigin | undefined {
+    return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
 </script>
 
@@ -194,6 +212,9 @@
   {@const targetRange = selectedProfileName
     ? getTargetRangeForProfile(data, selectedProfileName)
     : null}
+  {@const origin = getOrigin(data, selectedProfileName)}
+  {@const readOnly = origin !== undefined && !origin.isEditable}
+  {@const defaultOrigin = getOrigin(data, defaultProfileName)}
   <div class="@container container mx-auto max-w-4xl p-3 @md:p-6 space-y-6">
     <!-- Header -->
     <div class="flex flex-wrap items-start justify-between gap-2">
@@ -220,9 +241,14 @@
         variant="dashed"
         title="No profile found"
         headingLevel={3}
-        body="Profiles are typically uploaded from your diabetes management app (like AAPS, Loop, or xDrip+). They contain your basal rates, insulin sensitivity factors, and carb ratios."
+        body="A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
       >
         {#snippet action()}
+          {#if satisfiesScope(granted, "*")}
+            <Button href={resolve("/(unauthenticated)/setup/(guided)/therapy")}>
+              Enter a profile
+            </Button>
+          {/if}
           <Button variant="outline" href="/settings/connectors">
             <Settings class="h-4 w-4 mr-2" />
             Configure data sources
@@ -248,7 +274,7 @@
                 {@const profileTherapy = getTherapyForProfile(data, profileName)}
                 {@const isSelected = selectedProfileName === profileName}
                 {@const isDefault = profileName === defaultProfileName}
-                {@const isExternal = profileTherapy?.isExternallyManaged === true}
+                {@const isExternal = getOrigin(data, profileName)?.isEditable === false}
                 <a
                   href={resolve(`settings/profile?name=${encodeURIComponent(profileName)}`)}
                   data-sveltekit-reset="false"
@@ -303,7 +329,7 @@
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
-                          {profileSourceName(profileTherapy) ?? "External"}
+                          {appOf(getOrigin(data, profileName), profileTherapy) ?? "External"}
                         </Badge>
                       {/if}
                     </div>
@@ -321,6 +347,9 @@
                 </a>
               {/each}
             </div>
+            {#if defaultError}
+              <p class="mt-3 text-sm text-destructive" role="alert">{defaultError}</p>
+            {/if}
           </CardContent>
         </Card>
       {/if}
@@ -333,22 +362,51 @@
           isDefault || therapy.isDefault === true
         )}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
-        {@const relayedBy = profileSourceName(therapy)}
+        {@const relayedBy = appOf(origin, therapy)}
         {@const showEnteredBy =
           !!therapy.enteredBy && therapy.enteredBy.toLowerCase() !== sourceName?.toLowerCase()}
-        {#if therapy.isExternallyManaged}
-          <Alert.Root>
+        {#if readOnly}
+          <Alert.Root data-testid="profile-read-only">
             <Lock class="h-4 w-4" />
             <Alert.Title>
-              {#if relayedBy}
-                Managed by {relayedBy}
+              {#if origin?.source === TherapySource.Imported}
+                Imported from Nightscout
+              {:else if origin?.sourceName}
+                Managed by {origin.sourceName}
               {:else}
-                Managed by an external source
+                Managed by another app
               {/if}
             </Alert.Title>
             <Alert.Description>
-              This profile is read-only because it is synced from an external device or service.
-              Changes to therapy settings must be made on the source device.
+              <p>
+                {#if origin?.source === TherapySource.Imported}
+                  You cannot change an imported profile in Nocturne. If an app manages these
+                  settings, change them in the app. To change them here, copy the profile.
+                {:else if origin?.sourceName}
+                  You cannot change this profile in Nocturne. Change these settings in
+                  {origin.sourceName}. To enter your own values here, copy the profile.
+                {:else}
+                  You cannot change this profile in Nocturne. Change these settings in the app that
+                  sent them. To enter your own values here, copy the profile.
+                {/if}
+              </p>
+              {#if origin?.valuesEnteredHere}
+                <p data-testid="profile-values-entered-here">
+                  The values below are not the values of the app. They were entered in Nocturne.
+                  Nocturne calculates with them because the app sent a version with an earlier date.
+                </p>
+              {/if}
+              {#if canWrite}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="mt-2"
+                  onclick={() => (copyDialogOpen = true)}
+                >
+                  <Copy class="mr-2 h-4 w-4" />
+                  Copy to my own profile
+                </Button>
+              {/if}
             </Alert.Description>
           </Alert.Root>
         {/if}
@@ -363,7 +421,7 @@
                   {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
-                  {#if therapy.isExternallyManaged}
+                  {#if readOnly}
                     <Badge variant="outline">
                       <Lock class="h-3 w-3" />
                       Read-only
@@ -376,7 +434,7 @@
                     {#if showEnteredBy}
                       · Entered by {therapy.enteredBy}
                     {/if}
-                    {#if sourceName}
+                    {#if sourceName && readOnly && !origin?.valuesEnteredHere}
                       · Synced from {sourceName}
                     {/if}
                   </CardDescription>
@@ -447,7 +505,8 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
-          readOnly={!!therapy.isExternallyManaged}
+          versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
+          wrongUnitRules={data.wrongUnitRules}
         />
 
         <ConfirmDialog
@@ -465,7 +524,7 @@
             readings or treatments changes.
           {/snippet}
 
-          {#if therapy.isExternallyManaged}
+          {#if origin?.source === TherapySource.Synced}
             <Alert.Root>
               <RefreshCw class="h-4 w-4" />
               <Alert.Title>
@@ -503,6 +562,16 @@
             <p class="text-sm text-destructive">{deleteError}</p>
           {/if}
         </ConfirmDialog>
+
+        <CopyProfileDialog
+          bind:open={copyDialogOpen}
+          profileName={selectedProfileName}
+          {profileNames}
+          blockedBy={[origin, defaultOrigin].find((o) => o?.updatedRecently)}
+          oncopied={(name) =>
+            goto(resolve(`settings/profile?name=${encodeURIComponent(name)}`), { reset: false })
+          }
+        />
 
         <!-- Additional Therapy Metadata -->
         <Card variant="muted">

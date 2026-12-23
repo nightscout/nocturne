@@ -126,7 +126,11 @@ export type MetPoint = Omit<AlertMetPoint, "kind" | "curve" | "limitFact"> & {
 };
 
 /** What the person an alert goes to may change; all false when they are not known, as in a group. */
-export type AlertRecipient = Required<ChatAlertRecipient>;
+export type AlertRecipient = Required<Omit<ChatAlertRecipient, "profileSource" | "profileApp">> & {
+  /** Where the therapy profile in use comes from, a plain string as the payload's enum fields are. */
+  profileSource?: string;
+  profileApp?: string;
+};
 
 /**
  * The generated dispatch as the dispatch boundary hands it on: every field present, the channel

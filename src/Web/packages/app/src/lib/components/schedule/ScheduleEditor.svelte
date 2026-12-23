@@ -1,17 +1,14 @@
 <script lang="ts">
   import type { Icon } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
   import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import ScheduleView from "./ScheduleView.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    convertToDisplayUnits,
-    convertFromDisplayUnits,
-    timeStringToSeconds,
-  } from "#lib/utils/formatting.js";
+  import { convertToDisplayUnits, timeStringToSeconds } from "#lib/utils/formatting.js";
 
-  interface GlucoseEntry {
+  interface Entry {
     time?: string;
     timeAsSeconds?: number;
     low?: number;
@@ -25,14 +22,23 @@
     unit: string;
     icon: typeof Icon;
     iconClass?: string;
-    /** Low/high entries (target range) rather than one value per entry (ISF) */
-    range: boolean;
-    /** The stored entries, in mg/dL */
-    entries: GlucoseEntry[];
-    /** Show and save the stored numbers as they are, with no display-unit conversion */
-    raw?: boolean;
-    /** Called with the edited entries, in mg/dL */
-    save: (entries: GlucoseEntry[]) => Promise<void>;
+    /** Low/high entries (target range) rather than one value per entry */
+    range?: boolean;
+    /** The stored entries; glucose values are in mg/dL */
+    entries: Entry[];
+    /** The values are glucose values, shown and typed in the person's display units */
+    glucose?: boolean;
+    step: number;
+    /** Whether a value may be zero, as a basal rate can */
+    allowZero?: boolean;
+    /** Whether the schedule must start at midnight; not asked of one that is only corrected in place */
+    fromMidnight?: boolean;
+    /** A note under a value that looks wrong */
+    warning?: (value: number) => string | undefined;
+    /** Shown above the buttons */
+    note?: Snippet;
+    /** Called with the entries as typed: in display units when `glucose` is set */
+    save: (entries: Entry[]) => Promise<void>;
     cancel: () => void;
     saveErrorMessage: string;
   }
@@ -43,49 +49,50 @@
     unit,
     icon,
     iconClass,
-    range,
+    range = false,
     entries,
-    raw = false,
+    glucose = false,
+    step,
+    allowZero = false,
+    fromMidnight = true,
+    warning,
+    note,
     save,
     cancel,
     saveErrorMessage,
   }: Props = $props();
 
-  const displayUnits = $derived(glucoseUnits.current);
-  const fineSteps = $derived(raw || displayUnits === "mmol");
+  // mg/dL is shown as stored: rounding it here would change a value that nobody edited.
+  const toDisplay = (value: number | undefined) =>
+    value !== undefined && glucose && glucoseUnits.current === "mmol"
+      ? convertToDisplayUnits(value, "mmol")
+      : value;
 
-  const toDisplay = (value: number) => (raw ? value : convertToDisplayUnits(value, displayUnits));
-  const fromDisplay = (value: number) =>
-    raw ? value : convertFromDisplayUnits(value, displayUnits);
-
-  function initialDraft(): GlucoseEntry[] {
+  function initialDraft(): Entry[] {
     if (entries.length === 0) return [{ time: "00:00" }];
     return entries.map((e) =>
       range
-        ? {
-            time: e.time ?? "00:00",
-            low: toDisplay(e.low ?? 0),
-            high: toDisplay(e.high ?? 0),
-          }
-        : {
-            time: e.time ?? "00:00",
-            value: toDisplay(e.value ?? 0),
-          }
+        ? { time: e.time ?? "00:00", low: toDisplay(e.low), high: toDisplay(e.high) }
+        : { time: e.time ?? "00:00", value: toDisplay(e.value) }
     );
   }
 
-  let draft = $state<GlucoseEntry[]>(initialDraft());
+  let draft = $state<Entry[]>(initialDraft());
   let saving = $state(false);
   let saveError = $state<string | null>(null);
 
   const validationError = $derived.by(() => {
     if (draft.some((e) => !e.time)) return "Every time block needs a start time.";
+    if (fromMidnight && !draft.some((e) => timeStringToSeconds(e.time) === 0))
+      return "One time block must start at 00:00.";
     if (range) {
-      if (draft.some((e) => (e.low ?? 0) <= 0 || (e.high ?? 0) <= 0))
+      if (draft.some((e) => !((e.low ?? 0) > 0 && (e.high ?? 0) > 0)))
         return "Low and high targets must be greater than zero.";
-      if (draft.some((e) => (e.low ?? 0) >= (e.high ?? Infinity)))
-        return "Each low target must be below its high target.";
-    } else if (draft.some((e) => (e.value ?? 0) <= 0)) {
+      if (draft.some((e) => (e.low ?? 0) > (e.high ?? 0)))
+        return "Each low target must not be above its high target.";
+    } else if (allowZero) {
+      if (draft.some((e) => !((e.value ?? -1) >= 0))) return "Each value must be zero or more.";
+    } else if (draft.some((e) => !((e.value ?? 0) > 0))) {
       return "Each value must be greater than zero.";
     }
     if (new Set(draft.map((e) => e.time)).size !== draft.length)
@@ -98,22 +105,7 @@
     saving = true;
     saveError = null;
     try {
-      await save(
-        draft.map((e) =>
-          range
-            ? {
-                time: e.time,
-                timeAsSeconds: timeStringToSeconds(e.time),
-                low: fromDisplay(e.low ?? 0),
-                high: fromDisplay(e.high ?? 0),
-              }
-            : {
-                time: e.time,
-                timeAsSeconds: timeStringToSeconds(e.time),
-                value: fromDisplay(e.value ?? 0),
-              }
-        )
-      );
+      await save(draft.map((e) => ({ ...e, timeAsSeconds: timeStringToSeconds(e.time) })));
     } catch (err) {
       saveError = describeSubmitError(err, saveErrorMessage);
     } finally {
@@ -133,12 +125,14 @@
       entries={draft}
       onchange={(next) => (draft = next)}
       {range}
-      step={fineSteps ? 0.1 : 1}
-      min={fineSteps ? 0.1 : 1}
+      {step}
+      min={allowZero ? 0 : step}
+      {warning}
     />
     {#if validationError}
       <p class="text-sm text-destructive">{validationError}</p>
     {/if}
+    {@render note?.()}
     {#if saveError}
       <p class="text-sm text-destructive">{saveError}</p>
     {/if}

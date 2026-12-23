@@ -312,6 +312,8 @@ public class TwiistConnectorServiceTests
         store.Resumes.Should().Equal(at.AddMinutes(20));
         var positionOf = store.PositionReaders.Should().ContainSingle().Subject!;
         positionOf($"twiist_suspend_{at.AddMinutes(10).Ticks}").Should().NotBeNull();
+        var interval = store.Stored.Keys.Should().ContainSingle(key => key.Type == nameof(TempBasal)).Subject.Key;
+        positionOf(interval).Should().NotBeNull("a stored interval older than the blob is kept");
     }
 
     [Fact]

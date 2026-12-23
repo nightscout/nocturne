@@ -61,6 +61,8 @@ public class BolusHandlerDecompositionBatchTests
 
         result.CarbIntakes.Should().HaveCount(1);
         result.CarbIntakes[0].CorrelationId.Should().Be(batchId);
+        _processor.MapRecords(events, false).DecompositionBatches[0].Id
+            .Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]
