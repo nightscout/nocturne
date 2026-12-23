@@ -787,6 +787,7 @@ internal class TreatmentService : ITreatmentService
         if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
+        treatment.SettleEditedLength(fields);
         UploadedRest.DropOutdated(treatment, before, fields);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the

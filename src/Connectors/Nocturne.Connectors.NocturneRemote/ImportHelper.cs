@@ -64,7 +64,11 @@ public static class ImportHelper
                     tempBasal.ApsSnapshotId = null;
                     TempBasalUploadedFields.DisownDuration(tempBasal);
                     break;
-                // AAPS expects whole minutes on imports. Notes have no end time to derive them from.
+                // AAPS expects whole minutes on imports. Notes and carbs have no end time to derive them from.
+                case CarbIntake { AdditionalProperties: { } fields }
+                    when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
+                    fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);
+                    break;
                 case Note { IsAnnouncement: true, AdditionalProperties: { } fields }
                     when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
                     fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);

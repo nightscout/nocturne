@@ -1079,6 +1079,7 @@ internal static class LegacyTreatmentTables
                     Duration = UploadedDuration(metadata)
                         ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
                     DurationIsUploaded = UploadedDuration(metadata) is not null,
+                    DurationInMilliseconds = UploadedMilliseconds(metadata),
                     Reason = metadata.TryReadString("reason"),
                     ReasonDisplay = metadata.TryReadString("reasonDisplay"),
                     TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
@@ -1095,6 +1096,7 @@ internal static class LegacyTreatmentTables
                 EventType = TreatmentTypes.Exercise,
                 Duration = UploadedDuration(metadata) ?? DurationMinutes(s),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
             }),
         new(StateSpanCategory.TemporaryTarget,
             s => s.LegacyId != null
@@ -1105,6 +1107,7 @@ internal static class LegacyTreatmentTables
                 Duration = UploadedDuration(metadata)
                     ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
                 Reason = metadata.TryReadString("reason"),
@@ -1117,7 +1120,7 @@ internal static class LegacyTreatmentTables
                 EventType = TreatmentTypes.OpenApsOffline,
                 Duration = UploadedDuration(metadata),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                DurationInMilliseconds = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.DurationInMillisecondsKey),
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
                 OriginalDuration = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
                 Reason = metadata.TryReadString("reason"),
                 AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
@@ -1538,6 +1541,9 @@ internal static class LegacyTreatmentTables
     private static double? UploadedDuration(IDictionary<string, object>? metadata) =>
         (double?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UploadedDurationKey);
 
+    private static long? UploadedMilliseconds(IDictionary<string, object>? metadata) =>
+        (long?)metadata.TryReadDecimal(UploadedLength.ExactKey);
+
     private static double? DurationMinutes(StateSpanEntity span) =>
         span.EndTimestamp is { } end ? (end - span.StartTimestamp).TotalMinutes : null;
 
@@ -1821,6 +1827,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
+        UploadedLength.RestoreOfCarbs(treatment, carb.AdditionalProperties);
         UploadedRest.Restore(treatment, carb.AdditionalProperties);
         return treatment;
     }

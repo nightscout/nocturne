@@ -692,7 +692,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
         // With no duration it ends where it starts: an open span would run, in every later window, as
         // exercise that never stopped.
-        EndTimestamp = (treatment.Mills + (long)(Math.Max(treatment.Duration ?? 0, 0) * 60 * 1000)).ToUtcDateTime(),
+        EndTimestamp = (treatment.Mills + treatment.LengthInMilliseconds).ToUtcDateTime(),
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildExerciseMetadata(treatment)
@@ -713,7 +713,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
-        var isCancelled = treatment.Duration is null or 0
+        var length = treatment.LengthInMilliseconds;
+        var isCancelled = length == 0 || (treatment.HasSetDuration && treatment.Duration == 0)
             || string.Equals(treatment.EventType, TreatmentTypes.TemporaryTargetCancel, StringComparison.OrdinalIgnoreCase);
 
         return new StateSpan
@@ -723,9 +724,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 ? TemporaryTargetState.Cancelled.ToString()
                 : TemporaryTargetState.Active.ToString(),
             StartTimestamp = treatment.Mills.ToUtcDateTime(),
-            EndTimestamp = !isCancelled && treatment.Duration is > 0
-                ? (treatment.Mills + (long)(treatment.Duration.Value * 60 * 1000)).ToUtcDateTime()
-                : null,
+            EndTimestamp = isCancelled ? null : (treatment.Mills + length).ToUtcDateTime(),
             Source = treatment.DataSource,
             OriginalId = treatment.Id,
             Metadata = BuildTemporaryTargetMetadata(treatment)
@@ -807,9 +806,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>The length a temp basal was sent with, zero when it was sent with none; null when it cannot be read.</summary>
     private static long? SentTempBasalMills(Treatment treatment) =>
-        treatment.DurationInMilliseconds is null && treatment.DurationIsUnread
-            ? null
-            : Math.Max(treatment.DurationInMilliseconds ?? (long)((treatment.Duration ?? 0) * 60 * 1000), 0);
+        treatment.ExactDuration is null && treatment.DurationIsUnread ? null : treatment.LengthInMilliseconds;
 
     /// <summary>
     /// What a temp basal was sent to deliver. With no rate and no percent it is unknown, but for a cancel or a
@@ -1114,7 +1111,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.CarbIntake
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedRest.Keep(PreBolusSplit.AddMealId(
+            AdditionalProperties = UploadedLength.KeepOfCarbs(UploadedRest.Keep(PreBolusSplit.AddMealId(
                 UploadedEventType(
                     UploadedPumpFields.KeepWithPumpId(
                         UploadedAppFields.KeepAll(
@@ -1122,7 +1119,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                             treatment),
                         treatment),
                     treatment, keepEventType, TreatmentTypes.CarbCorrection),
-                treatment), treatment, []),
+                treatment), treatment, []), treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
             FatGrams = treatment.Fat,
@@ -1158,7 +1155,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
                         treatment),
                     treatment),
-                treatment, []),
+                treatment, UploadedRest.FingerstickFields),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
             GlucoseType = ParseGlucoseType(treatment.GlucoseType),
@@ -2009,10 +2006,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
 
-        metadata.KeepUploadedDuration(treatment);
-
-        if (treatment.DurationInMilliseconds is { } durationMs)
-            metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = durationMs;
+        metadata.KeepUploadedLength(treatment);
 
         AddServedTreatmentFields(metadata, treatment);
         AddInsulinContext(metadata, treatment);
@@ -2066,7 +2060,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!string.IsNullOrEmpty(treatment.DurationType))
             metadata["durationType"] = treatment.DurationType;
 
-        metadata.KeepUploadedDuration(treatment);
+        metadata.KeepUploadedLength(treatment);
 
         if (treatment.IsTrioExercise())
         {
@@ -2100,7 +2094,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        metadata.KeepUploadedDuration(treatment);
+        metadata.KeepUploadedLength(treatment);
 
         AddServedTreatmentFields(metadata, treatment);
 
@@ -2118,12 +2112,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
         };
 
-        metadata.KeepUploadedDuration(treatment);
+        metadata.KeepUploadedLength(treatment);
         if (treatment is { HasSetDuration: true, Duration: { } duration })
             metadata.TryAdd(StateSpanMetadataExtensions.UploadedDurationKey, Math.Round(duration));
-
-        if (treatment.DurationInMilliseconds is { } milliseconds)
-            metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = milliseconds;
 
         if (treatment.OriginalDuration is { } originalDuration)
             metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
@@ -2147,7 +2138,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             && !string.Equals(eventType, TreatmentTypes.TemporaryTarget, StringComparison.Ordinal))
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = eventType;
 
-        metadata.KeepUploadedDuration(treatment);
+        metadata.KeepUploadedLength(treatment);
 
         if (treatment.TargetTop.HasValue)
             metadata["targetTop"] = treatment.TargetTop.Value;

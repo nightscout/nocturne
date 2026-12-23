@@ -890,6 +890,38 @@ public class Treatment : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
 
+    /// <summary>
+    /// <see cref="DurationInMilliseconds"/> while it is the exact form of <see cref="Duration"/>, which AAPS cuts to
+    /// whole minutes. NIGHTSCOUT-COMPAT: Nightscout reads and edits <c>duration</c> alone, so milliseconds a minute or
+    /// more away from it are left over from before an edit, and the duration says how long the treatment is.
+    /// </summary>
+    [JsonIgnore]
+    public long? ExactDuration =>
+        DurationInMilliseconds is { } exact
+        && (DurationIsUnread || _duration is not { } minutes || Math.Abs(exact / 60_000.0 - minutes) < 1)
+            ? exact
+            : null;
+
+    /// <summary>How long the treatment lasts, never less than zero.</summary>
+    [JsonIgnore]
+    public long LengthInMilliseconds => Math.Max(ExactDuration ?? (long)((Duration ?? 0) * 60 * 1000), 0);
+
+    /// <summary>
+    /// Has the length follow an edit that names only one of the two fields that state it, <paramref name="named"/> being
+    /// the fields the edit names.
+    /// </summary>
+    public void SettleEditedLength(IReadOnlyCollection<string> named)
+    {
+        var exactly = named.Contains("durationInMilliseconds");
+        if (exactly == named.Contains("duration"))
+            return;
+
+        if (!exactly && !DurationIsUnread)
+            DurationInMilliseconds = null;
+        else if (exactly && DurationInMilliseconds is { } exact)
+            Duration = exact / 60_000.0;
+    }
+
     [JsonPropertyName("pumpId")]
     public long? PumpId { get; set; }
 
