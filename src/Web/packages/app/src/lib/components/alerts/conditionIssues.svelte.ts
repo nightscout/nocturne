@@ -31,7 +31,7 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: IssueText; fix: 
     lead: "The auto-resolve conditions of this rule cannot run as set.",
     oldFormat: {
       wrong: "The auto-resolve conditions of this rule were saved in an old format.",
-      fix: "Check them and save the rule again.",
+      fix: "Set them again and save the rule.",
     },
     fix: "Edit the auto-resolve conditions and save the rule.",
   },
@@ -39,7 +39,7 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: IssueText; fix: 
     lead: "The smart snooze conditions of this rule cannot run as set.",
     oldFormat: {
       wrong: "The smart snooze conditions of this rule were saved in an old format.",
-      fix: "Check them and save the rule again.",
+      fix: "Set them again and save the rule.",
     },
     fix: "Edit the smart snooze conditions and save the rule.",
   },
@@ -122,7 +122,7 @@ const ISSUE_MESSAGES: Record<string, string | IssueText> = {
   "invalid_field:minutes": "A time in a condition must be a whole number of minutes, 0 or more.",
   unsupported_schema: {
     wrong: "This rule's conditions were saved in an old format.",
-    fix: "Check the conditions and save the rule again.",
+    fix: "Set the conditions again and save the rule.",
   },
   "field_missing:child": "A NOT or “for at least” wrapper has nothing inside it.",
   field_missing: {

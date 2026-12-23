@@ -36,7 +36,7 @@ function reviewText(reason: string): ReviewText {
     default:
       return {
         wrong: "This rule was changed by an update.",
-        fix: "Check it and save it.",
+        fix: "Edit it and save it.",
       };
   }
 }

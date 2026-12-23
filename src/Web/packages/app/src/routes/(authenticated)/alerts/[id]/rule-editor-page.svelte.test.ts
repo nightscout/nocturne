@@ -481,6 +481,10 @@ describe("alert rule editor", () => {
 
       await expect.element(page.getByTestId("rule-review")).not.toBeInTheDocument();
       expect(update).toHaveBeenCalledOnce();
+      expect(update.mock.calls[0][0]).toMatchObject({
+        id: RULE_ID,
+        request: { name: "Nighttime low" },
+      });
       await expect.element(save()).toBeDisabled();
     });
 

@@ -39,7 +39,7 @@ describe("reviewReasonMessage", () => {
 
   it("still asks for a review for a reason it has no sentence for", () => {
     expect(reviewReasonMessage("constructor", true)).toBe(
-      "This rule was changed by an update. Check it and save it."
+      "This rule was changed by an update. Edit it and save it."
     );
   });
 

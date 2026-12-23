@@ -160,16 +160,16 @@ describe("conditionIssuesMessage", () => {
     );
   });
 
-  it("tells the person to save again a condition stored in an old format", () => {
+  it("tells the person to set again a condition stored in an old format", () => {
     expect(
       conditionIssuesMessage(rejected(400, [issue("unsupported_schema", "schema_version")]))
     ).toBe(
-      "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+      "This rule's conditions were saved in an old format. Set the conditions again and save the rule."
     );
     expect(
       storedConditionIssuesMessage([issue("unsupported_schema", "schema_version")], true)
     ).toBe(
-      "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+      "This rule's conditions were saved in an old format. Set the conditions again and save the rule."
     );
   });
 
@@ -381,7 +381,7 @@ describe("storedConditionIssuesMessage", () => {
         true
       )
     ).toBe(
-      "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
+      "The auto-resolve conditions of this rule were saved in an old format. Set them again and save the rule."
     );
     expect(
       storedConditionIssuesMessage(
@@ -396,7 +396,7 @@ describe("storedConditionIssuesMessage", () => {
         true
       )
     ).toBe(
-      "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
+      "The smart snooze conditions of this rule were saved in an old format. Set them again and save the rule."
     );
   });
 
