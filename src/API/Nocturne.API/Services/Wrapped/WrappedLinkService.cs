@@ -37,7 +37,7 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
 /// What a link of one kind would store, composed from the caller's story as a create composes it; or the problem
 /// code of the refusal.
 /// </summary>
-/// <param name="Composed">The caller's story as composed, before the strip: its zone and whether it is final.</param>
+/// <param name="Composed">The caller's story as composed, before the strip, with its zone.</param>
 /// <param name="Story">The stripped story: what a story link stores, and what a card is cut from.</param>
 /// <param name="Card">What a card link stores; null for a story link.</param>
 /// <param name="Payload">The JSON the link stores.</param>
@@ -224,7 +224,7 @@ public sealed class WrappedLinkService(
             Kind = key.Kind,
             Year = year,
             SlideKind = key.SlideKind,
-            Final = story.Final,
+            Final = true,
             FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
             Payload = composed.Payload,
             ReferralLink = referral,

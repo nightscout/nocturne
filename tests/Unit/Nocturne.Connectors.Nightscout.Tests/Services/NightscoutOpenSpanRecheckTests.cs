@@ -20,7 +20,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.Services;
 
 /// <summary>
 /// Each catch-up reads again, by id, the overrides and temporary targets the connector holds as open
-/// or indefinite, and publishes those the source has since given a duration as the crawl publishes.
+/// or indefinite, and publishes those the source has since given a duration as the crawl publishes. It reads
+/// the closed ones of the last days again too, and offers them to the recent publish, which writes a changed one.
 /// </summary>
 public class NightscoutOpenSpanRecheckTests
 {
@@ -975,6 +976,187 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    private const string ClosedPositionKey = "ClosedSpansRecheckedThrough";
+    private const int ClosedPerSync = NightscoutConnectorServiceBase<NightscoutConnectorConfiguration>.ClosedSpansPerSync;
+    private static readonly DateTimeOffset TwoDaysAgo = Now.AddDays(-2);
+
+    private static void Finite(JsonObject t)
+    {
+        t["eventType"] = "Temporary Override";
+        t["enteredBy"] = "Loop";
+        t["duration"] = 120;
+    }
+
+    private static StoredTreatmentKey ClosedSpan(string id, DateTimeOffset at) =>
+        new(id, at.UtcDateTime, End: at.AddHours(2).UtcDateTime);
+
+    private static List<string> SeedClosed(Harness harness, int count)
+    {
+        var ids = Enumerable.Range(0, count).Select(i => $"cccccccccccccccccccc{i:x4}").ToList();
+        for (var i = 0; i < count; i++)
+        {
+            harness.Upstream.Add(ids[i], TwoDaysAgo.AddMinutes(i), Finite);
+            harness.Closed.Add(ClosedSpan(ids[i], TwoDaysAgo.AddMinutes(i)));
+        }
+
+        return ids;
+    }
+
+    [Theory]
+    [InlineData("15.0.8")]
+    [InlineData("15.0.6")]
+    public async Task A_closed_override_shortened_upstream_is_offered_to_the_recent_publish(string version)
+    {
+        var harness = new Harness(version);
+        harness.Upstream.Add(Override1, TwoDaysAgo, Finite);
+        harness.Closed.Add(ClosedSpan(Override1, TwoDaysAgo));
+        harness.Upstream.Edit(Override1, t => t["duration"] = 30);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        var offered = harness.Republished.Should().ContainSingle().Subject;
+        offered.Id.Should().Be(Override1);
+        offered.Duration.Should().Be(30);
+        offered.DataSource.Should().Be(Harness.Source);
+        harness.Published.Should().BeEmpty("the crawl's publish would write it over an edit made in Nocturne");
+    }
+
+    /// <summary>A row still stored under the uploader's own id, which no find by _id reaches.</summary>
+    [Fact]
+    public async Task A_closed_override_is_found_by_the_id_its_uploader_gave_it()
+    {
+        const string clientId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, TwoDaysAgo, t => { Finite(t); t["id"] = clientId; });
+        harness.Closed.Add(ClosedSpan(clientId, TwoDaysAgo));
+
+        await harness.SyncAsync();
+
+        harness.Republished.Should().ContainSingle().Which.Id.Should().Be(Override1);
+    }
+
+    /// <summary>A sync asks for only a few by their client keys. The rest are asked for by the syncs after it.</summary>
+    [Fact]
+    public async Task Closed_overrides_stored_under_their_uploaders_ids_are_all_found_over_a_few_syncs()
+    {
+        var harness = new Harness("15.0.8");
+        for (var i = 0; i < 7; i++)
+        {
+            var clientId = $"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5{i}";
+            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", TwoDaysAgo.AddMinutes(i), t => { Finite(t); t["id"] = clientId; });
+            harness.Closed.Add(ClosedSpan(clientId, TwoDaysAgo.AddMinutes(i)));
+        }
+
+        int[] found = [3, 6, 7, 7];
+        foreach (var total in found)
+        {
+            await harness.SyncAsync();
+            harness.Republished.Should().HaveCount(total);
+        }
+    }
+
+    [Fact]
+    public async Task Closed_spans_past_one_sync_are_read_by_the_next_and_none_again_inside_the_period()
+    {
+        var harness = new Harness("15.0.8");
+        var ids = SeedClosed(harness, ClosedPerSync + 2);
+
+        await harness.SyncAsync();
+        harness.Republished.Select(t => t.Id).Should().BeEquivalentTo(ids.Take(ClosedPerSync));
+        harness.State.Vendor.Should().ContainKey(ClosedPositionKey);
+
+        await harness.SyncAsync();
+        harness.Republished.Select(t => t.Id).Should().BeEquivalentTo(ids);
+        harness.State.Vendor.Should().NotContainKey(ClosedPositionKey, "the newest were read, so the next sync starts over");
+
+        harness.Upstream.Reads.Clear();
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().BeEmpty();
+
+        harness.Clock.Advance(TimeSpan.FromHours(7));
+        harness.Republished.Clear();
+        await harness.SyncAsync();
+        await harness.SyncAsync();
+        harness.Republished.Select(t => t.Id).Should().BeEquivalentTo(ids);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_closed_spans_keeps_the_position_and_does_not_fail_the_sync()
+    {
+        var harness = new Harness("15.0.8");
+        var ids = SeedClosed(harness, ClosedPerSync + 1);
+        harness.State.Vendor[ClosedPositionKey] = System.Text.Json.JsonSerializer.SerializeToNode(harness.Closed[0])!;
+        harness.Upstream.IdReadAnswer = HttpStatusCode.BadGateway;
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Republished.Should().BeEmpty();
+        harness.State.Vendor[ClosedPositionKey]!["LegacyId"]!.GetValue<string>().Should().Be(ids[0]);
+
+        harness.Upstream.IdReadAnswer = null;
+        await harness.SyncAsync();
+        harness.Republished.Select(t => t.Id).Should().BeEquivalentTo(ids.Skip(1), "a failed read is not remembered as one");
+    }
+
+    [Fact]
+    public async Task A_closed_span_the_store_refuses_fails_the_sync_and_is_read_again()
+    {
+        var harness = new Harness("15.0.8") { RefuseRecent = true };
+        SeedClosed(harness, ClosedPerSync + 1);
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+        harness.RefuseRecent = false;
+        harness.Republished.Clear();
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.ClosedAsked.Should().Equal([null, null], "the position does not move past spans that were not stored");
+        harness.Republished.Should().HaveCount(ClosedPerSync);
+    }
+
+    [Fact]
+    public async Task A_closed_span_the_source_lost_is_kept()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Closed.Add(ClosedSpan(Override1, TwoDaysAgo));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+        harness.Republished.Should().BeEmpty();
+    }
+
+    /// <summary>The full reconcile reads the last 24 hours itself, and what is older than a week is left as stored.</summary>
+    [Theory]
+    [InlineData(-23, false)]
+    [InlineData(-25, true)]
+    [InlineData(-24 * 7 + 1, true)]
+    [InlineData(-24 * 7 - 1, false)]
+    public async Task Only_a_closed_span_past_the_reconcile_window_and_within_a_week_is_read(int hours, bool read)
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, Now.AddHours(hours), Finite);
+        harness.Closed.Add(ClosedSpan(Override1, Now.AddHours(hours)));
+
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Any(q => q.Contains(Override1)).Should().Be(read);
+    }
+
+    /// <summary>The copy that names the span by its identifier is not the span while the source also holds the span's own _id.</summary>
+    [Fact]
+    public async Task An_identifier_copy_of_a_closed_override_is_not_offered_beside_it()
+    {
+        const string copy = "eeeeeeeeeeeeeeeeeeeeeee5";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, TwoDaysAgo, t => { Finite(t); t["identifier"] = Override1; }, asObjectId: false);
+        harness.Upstream.Add(copy, TwoDaysAgo, t => { Finite(t); t["identifier"] = Override1; });
+        harness.Closed.Add(ClosedSpan(Override1, TwoDaysAgo));
+
+        await harness.SyncAsync();
+
+        harness.Republished.Should().ContainSingle().Which.Id.Should().Be(Override1);
+    }
+
     private sealed class Harness(string version)
     {
         public const string Source = "nightscout-connector";
@@ -990,6 +1172,14 @@ public class NightscoutOpenSpanRecheckTests
 
         /// <summary>The spans the store holds as open, oldest first.</summary>
         public List<StoredTreatmentKey> Open { get; } = [];
+
+        /// <summary>The spans the store holds with an end, oldest first.</summary>
+        public List<StoredTreatmentKey> Closed { get; } = [];
+
+        /// <summary>The position each query for closed spans started after.</summary>
+        public List<StoredTreatmentKey?> ClosedAsked { get; } = [];
+
+        public bool RefuseRecent { get; set; }
 
         /// <summary>The ids the store holds for this connector, each stored at <see cref="StoredAt"/>.</summary>
         public HashSet<string> Stored { get; set; } = [];
@@ -1027,12 +1217,21 @@ public class NightscoutOpenSpanRecheckTests
         private IReadOnlyList<StoredTreatmentKey> OpenAfter(StoredTreatmentKey? after, int limit)
         {
             Asked.Add(after);
-            return Open
+            return After(Open, after, limit);
+        }
+
+        private IReadOnlyList<StoredTreatmentKey> ClosedAfter(DateTime from, DateTime before, StoredTreatmentKey? after, int limit)
+        {
+            ClosedAsked.Add(after);
+            return After(Closed.Where(c => c.At >= from && c.At < before), after, limit);
+        }
+
+        private static List<StoredTreatmentKey> After(IEnumerable<StoredTreatmentKey> spans, StoredTreatmentKey? after, int limit) =>
+            spans
                 .Where(o => after is null || o.At > after.At
                             || (o.At == after.At && string.CompareOrdinal(o.LegacyId, after.LegacyId) > 0))
                 .Take(limit)
                 .ToList();
-        }
 
         private NightscoutConnectorService NewService()
         {
@@ -1044,6 +1243,11 @@ public class NightscoutOpenSpanRecheckTests
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(
                     Source, It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string _, StoredTreatmentKey? after, int limit, CancellationToken _) => OpenAfter(after, limit));
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(
+                    Source, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken _) =>
+                    ClosedAfter(from, before, after, limit));
             treatments
                 .Setup(p => p.PublishTreatmentsAsync(
                     It.IsAny<IEnumerable<Treatment>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -1058,7 +1262,7 @@ public class NightscoutOpenSpanRecheckTests
                 .Setup(p => p.PublishRecentTreatmentsAsync(
                     It.IsAny<IEnumerable<Treatment>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Treatment>, string, WriteOrigin, CancellationToken>((batch, _, _, _) => Republished.AddRange(batch))
-                .ReturnsAsync((IEnumerable<Treatment> batch, string _, WriteOrigin _, CancellationToken _) => batch.Count());
+                .ReturnsAsync((IEnumerable<Treatment> batch, string _, WriteOrigin _, CancellationToken _) => RefuseRecent ? null : batch.Count());
             treatments
                 .Setup(p => p.GetStoredTreatmentIdsAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

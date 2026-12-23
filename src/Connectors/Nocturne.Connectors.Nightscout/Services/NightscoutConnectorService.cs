@@ -236,7 +236,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     p => PublishInBatchesAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
-                RecordPublishOutcome(result, SyncDataType.Glucose, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.Glucose, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -266,9 +266,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
                 if (openEnded && outcome.Success)
                     outcome = outcome.Plus(await RecheckOpenSpansAsync(recent, config, cancellationToken));
+                if (openEnded && outcome.Success)
+                    outcome = outcome.Plus(await RecheckClosedSpansAsync(recent, config, cancellationToken));
 
                 foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
-                    RecordPublishOutcome(result, treatmentType, outcome.Count, outcome.Success);
+                    RecordPublishOutcome(result, treatmentType, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -308,29 +310,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 var deviceStatusFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("DeviceStatus", request.Resume.Point(ResumeFamily.DeviceStatus), cancellationToken));
 
-                var recent = openEnded && deviceStatusFrom is { } crawlFrom
-                    ? new RecentRecords<DeviceStatus>(crawlFrom - RecentReconcileWindow, Full: false,
-                        d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime)
-                    : null;
+                var (outcome, _) = await CrawlAndReconcileAsync(
+                    DeviceStatuses, deviceStatusFrom, request.To, openEnded,
+                    (from, to, window) => FetchReconciledPagesAsync(
+                        Floored(from), to, window, "devicestatus", d => d.CreatedAt, "FetchDeviceStatus",
+                        _ => { }, cancellationToken),
+                    p => PublishByRouteAsync(p, config, cancellationToken),
+                    config, cancellationToken);
 
-                var crawled = new CrawledPublish<DeviceStatus>(
-                    p => PublishByRouteAsync(p, config, cancellationToken), recent, deviceStatusFrom);
-                var outcome = await CrawlHoldingBackAsync(recent, crawled, () => CrawlAndPublishAsync(
-                    "DeviceStatus", deviceStatusFrom, request.To,
-                    (from, to) => FetchCreatedAtPagesAsync<DeviceStatus>(
-                        Floored(from), to, "devicestatus", d => d.CreatedAt, "FetchDeviceStatus", cancellationToken,
-                        served => TakeCrawled(served, "FetchDeviceStatus", recent),
-                        observe: page => recent?.Collect(page)),
-                    timeOf: d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime,
-                    publishAsync: crawled.PublishAsync,
-                    config.MaxCount,
-                    cancellationToken), config, cancellationToken);
-
-                if (recent is not null && outcome.Success)
-                    outcome = outcome.Plus(await PublishUncrawledAsync(
-                        recent, crawled.Held, deviceStatusFrom!.Value, config, cancellationToken));
-
-                RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -367,7 +355,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     p => PublishByRouteAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
-                RecordPublishOutcome(result, SyncDataType.Activity, outcome.Count, outcome.Success);
+                RecordPublishOutcome(result, SyncDataType.Activity, outcome);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -452,13 +440,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private static DateTime? EntryTime(Entry entry) =>
         entry.Mills > 0 ? entry.Mills.ToUtcDateTime() : null;
 
-    private static DateTime? OldestEntryTime(Entry[] page)
-    {
-        var oldestMs = page.Min(e => e.Mills);
-        return oldestMs > 0
-            ? oldestMs.ToUtcDateTime()
-            : null;
-    }
+    private static DateTime? OldestEntryTime(Entry[] page) => page.Select(EntryTime).Min();
 
     private static DateTimeOffset? ParseCreatedAt(string? createdAt) =>
         UploaderTimestamp.TryParse(createdAt, out var parsed) ? parsed : null;
@@ -909,13 +891,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     {
         private readonly HashSet<T> _held = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>How many of <see cref="Held"/> are on a page the crawl counts, which a refused one is not.</summary>
+        private int _heldOnTakenPages;
+
         /// <summary>
         ///     The records held back, as the crawl read them. A publish rewrites a record's id, which
         ///     <see cref="RecentRecords{T}.TakesFromCrawl"/> reads, so it is not asked again.
         /// </summary>
         public IReadOnlySet<T> Held => _held;
 
-        public Task<bool> PublishAsync(T[] page)
+        public async Task<bool> PublishAsync(T[] page)
         {
             var crawled = new List<T>(page.Length);
             foreach (var record in page)
@@ -926,11 +911,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     crawled.Add(record);
             }
 
-            return crawled.Count > 0 ? publishAsync([.. crawled]) : Task.FromResult(true);
+            if (crawled.Count > 0 && !await publishAsync([.. crawled]))
+                return false;
+
+            _heldOnTakenPages += page.Length - crawled.Count;
+            return true;
         }
 
         /// <summary><paramref name="outcome"/> counting only what the crawl handed to its publish.</summary>
-        public PagedCrawlOutcome Counted(PagedCrawlOutcome outcome) => outcome with { Count = outcome.Count - _held.Count };
+        public PagedCrawlOutcome Counted(PagedCrawlOutcome outcome) => outcome with { Count = outcome.Count - _heldOnTakenPages };
     }
 
     /// <summary>
@@ -976,63 +965,80 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     /// <summary>
-    ///     This catch-up's reconcile window for one family: <paramref name="fullWindow"/> once
-    ///     <see cref="FullReconcileEvery"/> has passed since the last full one recorded under
-    ///     <paramref name="stampKey"/>, otherwise <see cref="RecentReconcileWindow"/> below the crawl's
-    ///     resume point. A full window of a <paramref name="collection"/> a crawl has reached starts no later
+    ///     This catch-up's reconcile window for <paramref name="family"/>: its full one once
+    ///     <see cref="FullReconcileEvery"/> has passed since the last one recorded, otherwise, and for a family with
+    ///     no full one, <see cref="RecentReconcileWindow"/> below the crawl's
+    ///     resume point. A full window of a collection a crawl has reached starts no later
     ///     than the partial one would, down to <see cref="WideningLimit"/> below <paramref name="now"/>.
     /// </summary>
     private async Task<RecentRecords<T>> RecentRecordsForAsync<T>(
-        string collection, string stampKey, TimeSpan fullWindow, DateTime crawlFrom, DateTime now,
-        Func<T, DateTime?> timeOf, Func<T, IEnumerable<string?>> keysOf, CancellationToken cancellationToken)
+        ReconciledFamily<T> family, DateTime crawlFrom, DateTime now, CancellationToken cancellationToken)
         where T : ProcessableDocumentBase
     {
-        var reached = await HasReachMarkAsync(collection, cancellationToken);
-        var holdsCopies = reached && RecentWindowStart(crawlFrom) >= now - WideningLimit;
+        var reached = await HasReachMarkAsync(family.Name, cancellationToken);
+        var holdsCopies = family.HasCopies && reached && RecentWindowStart(crawlFrom) >= now - WideningLimit;
 
-        var lastFull = await ResumeStampAsync(stampKey, cancellationToken);
-        if (lastFull is { } last && last <= now && now - last < FullReconcileEvery)
-            return new RecentRecords<T>(RecentWindowStart(crawlFrom), Full: false, timeOf, keysOf)
+        if (family.Full is not { } full
+            || (await ResumeStampAsync(full.StampKey, cancellationToken) is { } last && last <= now && now - last < FullReconcileEvery))
+            return new RecentRecords<T>(RecentWindowStart(crawlFrom), Full: false, family.TimeOf, family.KeysOf)
             {
-                Copies = new(),
+                Copies = family.HasCopies ? new() : null,
                 HoldsCopies = holdsCopies,
             };
 
         // The window after a sync that held copies back reads no less below its resume point than a partial one, down to
         // WideningLimit (TakesFromCrawl). A first sync has no reach mark, so no window is widened for it.
-        var start = now - fullWindow;
+        var start = now - full.Window;
         if (reached)
             start = TimeBounds.Earlier(start, TimeBounds.Later(RecentWindowStart(crawlFrom), now - WideningLimit));
-        return new RecentRecords<T>(start, Full: true, timeOf, keysOf) { Copies = new(), HoldsCopies = holdsCopies };
+        return new RecentRecords<T>(start, Full: true, family.TimeOf, family.KeysOf)
+        {
+            Copies = family.HasCopies ? new() : null,
+            HoldsCopies = holdsCopies,
+        };
     }
+
+    /// <param name="StampKey">The resume-state key the last full reconcile time is kept under.</param>
+    /// <param name="Window">The window a full reconcile covers.</param>
+    private sealed record FullReconcile(string StampKey, TimeSpan Window);
 
     /// <summary>A collection a catch-up reconciles below its crawl, as <see cref="CrawlAndReconcileAsync{T}"/> does.</summary>
     /// <param name="Name">The crawled collection, as <see cref="BaseConnectorService{TConfig}.CrawlAndPublishAsync{T}"/> names it.</param>
-    /// <param name="StampKey">The resume-state key its last full reconcile time is kept under.</param>
-    /// <param name="FullWindow">The window a full reconcile covers.</param>
+    /// <param name="Full">Its hourly full reconcile, or null when it only reconciles what the crawl's read reaches.</param>
     /// <param name="TimeOf">The time the collection is read and crawled on.</param>
     /// <param name="KeysOf">The keys a stored row can be matched to a served record by.</param>
     /// <param name="GoneUpstream">How rows the source no longer holds are found and deleted.</param>
+    /// <param name="HasCopies">Whether its reads leave out <see cref="IdentifierCopies"/>.</param>
     private sealed record ReconciledFamily<T>(
         string Name,
-        string StampKey,
-        TimeSpan FullWindow,
+        FullReconcile? Full,
         Func<T, DateTime?> TimeOf,
         Func<T, IEnumerable<string?>> KeysOf,
-        Func<IConnectorPublisher, GoneUpstream> GoneUpstream)
+        Func<IConnectorPublisher, GoneUpstream> GoneUpstream,
+        bool HasCopies = true)
         where T : ProcessableDocumentBase;
 
     private ReconciledFamily<Entry> Entries => new(
-        "Glucose", EntriesFullReconcileKey, EntriesFullReconcileWindow, EntryTime, EntryKeys, EntriesGoneUpstream);
+        "Glucose", new(EntriesFullReconcileKey, EntriesFullReconcileWindow), EntryTime, EntryKeys, EntriesGoneUpstream);
 
     private ReconciledFamily<Treatment> Treatments => new(
-        "Treatments", TreatmentsFullReconcileKey, TreatmentsFullReconcileWindow, TreatmentTime, TreatmentKeys,
+        "Treatments", new(TreatmentsFullReconcileKey, TreatmentsFullReconcileWindow), TreatmentTime, TreatmentKeys,
         TreatmentsGoneUpstream);
 
     /// <summary>Activity reconciles over the window entries do (<see cref="EntriesFullReconcileWindow"/>).</summary>
     private ReconciledFamily<Activity> Activities => new(
-        "Activity", ActivityFullReconcileKey, EntriesFullReconcileWindow,
+        "Activity", new(ActivityFullReconcileKey, EntriesFullReconcileWindow),
         a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime, a => [a.Id, a.UpstreamIdentifier], ActivityGoneUpstream);
+
+    /// <summary>
+    ///     Device statuses have no full reconcile: each is large and one comes every few minutes, so a read further
+    ///     back than the crawl's own would download many of them again every hour. An API v3 client gives each an
+    ///     <c>identifier</c> of its own, so none is taken for a copy of another.
+    /// </summary>
+    private ReconciledFamily<DeviceStatus> DeviceStatuses => new(
+        "DeviceStatus", Full: null,
+        d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime, d => [d.Id, d.UpstreamIdentifier], DeviceStatusesGoneUpstream,
+        HasCopies: false);
 
     /// <summary>
     ///     Crawls one family from <paramref name="crawlFrom"/> and, on an open-ended run, reconciles the
@@ -1054,8 +1060,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     {
         var now = Clock.GetUtcNow().UtcDateTime;
         var recent = openEnded && crawlFrom is { } from
-            ? await RecentRecordsForAsync(
-                family.Name, family.StampKey, family.FullWindow, from, now, family.TimeOf, family.KeysOf, cancellationToken)
+            ? await RecentRecordsForAsync(family, from, now, cancellationToken)
             : null;
 
         var crawled = new CrawledPublish<T>(publishAsync, recent, crawlFrom);
@@ -1073,7 +1078,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var reconciled = await ReconcileRecentAsync(
             recent, crawlFrom!.Value, config, crawled.Held, family.GoneUpstream, cancellationToken);
         if (reconciled.Success && recent.Full)
-            await SetResumeStampAsync(family.StampKey, now, cancellationToken);
+            await SetResumeStampAsync(family.Full!.StampKey, now, cancellationToken);
         return (outcome.Plus(reconciled), recent);
     }
 
@@ -1102,7 +1107,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     uploader marks <c>isValid: false</c>. Those are published again, under the recent publish's
     ///     rule (<see cref="ITreatmentPublisher.PublishRecentTreatmentsAsync"/>,
     ///     <see cref="IGlucosePublisher.PublishRecentEntriesAsync"/>,
-    ///     <see cref="IMetadataPublisher.PublishRecentActivityAsync"/>). Nightscout's v1 API hard-deletes and
+    ///     <see cref="IMetadataPublisher.PublishRecentActivityAsync"/>,
+    ///     <see cref="IDevicePublisher.PublishRecentDeviceStatusAsync"/>). Nightscout's v1 API hard-deletes and
     ///     leaves no tombstone to page for. Stored rows the read did not return are therefore deleted
     ///     once the source confirms them gone (<see cref="DeleteGoneUpstreamAsync"/>), after which other documents
     ///     of the same doses are published again (<see cref="OtherDocuments"/>), and one it holds
@@ -1255,6 +1261,42 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
             (id, at, ct) => ActivityFoundAroundAsync(id, at, found, ct),
             (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct))
+        {
+            Found = found,
+        };
+    }
+
+    /// <remarks>
+    ///     Only an ObjectId can be asked for, as for <see cref="EntriesGoneUpstream"/>. The <c>identifier</c> is asked for
+    ///     near the stored time alone: it is not indexed, and this is the largest collection of a site.
+    /// </remarks>
+    private GoneUpstream DeviceStatusesGoneUpstream(IConnectorPublisher publisher)
+    {
+        const string collection = "devicestatus";
+        var found = new List<ProcessableDocumentBase>();
+        return new GoneUpstream(
+            collection,
+            (from, to, ct) => publisher.Device.GetStoredDeviceStatusIdsAsync(ConnectorSource, from, to, ct),
+            MongoObjectId.IsObjectIdAnyCase,
+            async (id, at, ct) =>
+                TakeFound(await FetchDocumentsAsync<DeviceStatus>(
+                    $"/api/v1/{collection}.json?count=1&find[_id]={Uri.EscapeDataString(id)}", "LookUpDeviceStatus", ct), found)
+                || TakeFound(await FetchDocumentsAsync<DeviceStatus>(
+                    BuildCreatedAtUrl(collection, at - LookupReach, at + LookupReach, 1)
+                    + $"&find[identifier]={Uri.EscapeDataString(id)}", "LookUpDeviceStatus", ct), found),
+            (ids, ct) => publisher.Device.DeleteDeviceStatusesAsync(ConnectorSource, ids, ct),
+            async (id, at, ct) =>
+            {
+                var unreadable = new UnreadableAround();
+                await foreach (var page in FetchCreatedAtPagesAsync<DeviceStatus>(
+                    at - ReconcileReadMargin, at + ReconcileReadMargin, collection, d => d.CreatedAt,
+                    "ConfirmDeviceStatusGone", ct, unreadable.Take))
+                    found.AddRange(page.Where(d => NamesInAnyCase(d, id)));
+
+                return found.Any(d => NamesInAnyCase(d, id)) || unreadable.MayHold(id);
+            },
+            (ids, held, ct) => FindAtAnyDateAsync<DeviceStatus>(ids, found, held, CutOff, ct,
+                (asked, limited) => FindByStringIdAsync<DeviceStatus>(collection, asked, limited, maxAttempts: 1)))
         {
             Found = found,
         };
@@ -1599,24 +1641,30 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private static string FindIn(string field, IEnumerable<string> values) =>
         string.Concat(values.Select((value, i) => $"&find[{field}][$in][{i}]={Uri.EscapeDataString(value)}"));
 
+    /// <summary>How far either side of a stored time the <c>created_at</c> of its document can be.</summary>
+    private static readonly TimeSpan LookupReach = BackwardTimePager.CreatedAtOffsetEnvelope + ReconcileReadMargin;
+
     private Task<Served<Treatment>> LookUpTreatmentAsync(DateTime at, string find, CancellationToken cancellationToken)
     {
-        var reach = BackwardTimePager.CreatedAtOffsetEnvelope + ReconcileReadMargin;
-        var url = BuildCreatedAtUrl("treatments", at - reach, at + reach) + find;
+        var url = BuildCreatedAtUrl("treatments", at - LookupReach, at + LookupReach) + find;
 
         return FetchDocumentsAsync<Treatment>(url, "LookUpTreatment", cancellationToken);
     }
 
     /// <summary>
     ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
-    ///     newest few. <c>null</c> when the site served none on any route it was asked.
+    ///     newest few. <c>null</c> when the site has no profile route.
     /// </summary>
     private async Task<IReadOnlyList<Profile>?> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
     {
         const string operation = "FetchProfiles";
         var documents = wholeHistory
-            ? await NightscoutProfileHistory.ReadAllAsync(FetchProfilePageAsync, cancellationToken)
-            : await FetchDataAsync<JsonElement[]>("/" + NightscoutProfileHistory.LatestPath, operation, cancellationToken);
+            ? await NightscoutProfileHistory.ReadAllAsync(
+                (path, ct) => path == NightscoutProfileHistory.UnpagedPath
+                    ? FetchCollectionAsync(path, operation, ct)
+                    : FetchProfilePageAsync(path, ct),
+                cancellationToken)
+            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken);
         var profiles = documents is null ? null : ReadPublished(documents, operation, new NightscoutDocumentReader<Profile>());
 
         _logger.LogInformation(
@@ -1628,7 +1676,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         return profiles;
     }
 
-    /// <summary>One page of profile documents, or <c>null</c> when the site has no such route or the read failed.</summary>
+    /// <summary>
+    ///     One page of profile documents, or <c>null</c> when the site has no such route or the read failed,
+    ///     which <see cref="NightscoutProfileHistory.ReadAllAsync"/> answers with the unpaged route.
+    /// </summary>
     private Task<JsonElement[]?> FetchProfilePageAsync(string path, CancellationToken cancellationToken) =>
         ExecuteWithRetryAsync<JsonElement[]?>(
             async () =>
@@ -1646,13 +1697,39 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             operationName: "FetchProfiles",
             cancellationToken: cancellationToken);
 
+    /// <summary>
+    ///     A collection read in one request, or <c>null</c> when the site has no such route: it answers 404.
+    ///     Any other failure throws (<see cref="BaseConnectorService{TConfig}.FetchFailed"/>).
+    /// </summary>
+    private async Task<JsonElement[]?> FetchCollectionAsync(
+        string path, string operation, CancellationToken cancellationToken)
+    {
+        var noRoute = false;
+        var documents = await ExecuteWithRetryAsync<JsonElement[]>(
+            async () =>
+            {
+                try
+                {
+                    return await FetchDataCoreAsync<JsonElement[]>("/" + path, cancellationToken) ?? [];
+                }
+                catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    noRoute = true;
+                    return [];
+                }
+            },
+            maxRetries: _currentConfig.MaxRetryAttempts,
+            operationName: operation,
+            cancellationToken: cancellationToken);
+
+        return documents is null ? throw FetchFailed(operation) : noRoute ? null : documents;
+    }
+
     private async Task<IEnumerable<Food>> FetchFoodAsync(CancellationToken cancellationToken)
     {
         const string operation = "FetchFood";
-        var documents = await FetchDataAsync<JsonElement[]>(
-            $"/api/v1/food.json?count={_currentConfig.MaxCount}",
-            operation,
-            cancellationToken);
+        var documents = await FetchCollectionAsync(
+            $"api/v1/food.json?count={_currentConfig.MaxCount}", operation, cancellationToken);
 
         if (documents == null || documents.Length == 0)
         {

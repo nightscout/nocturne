@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { randomUUID } from "#lib/utils/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -29,6 +30,9 @@
   let kind = $state<ReservoirReportKind>(ReservoirReportKind.Reading);
   let units = $state<number | undefined>(undefined);
   let observedAt = $state("");
+  /** The id of the report, kept so that a second try after a lost answer stores no second one. */
+  let recordId = randomUUID();
+  let attempted = false;
   const submission = useToastSubmission("Failed to record reservoir value");
 
   const kindLabels: Record<ReservoirReportKind, string> = {
@@ -47,6 +51,8 @@
     if (open) {
       kind = defaultKind;
       units = undefined;
+      recordId = randomUUID();
+      attempted = false;
       observedAt = formatDateTimeLocal(new Date());
     }
   });
@@ -54,7 +60,11 @@
   async function handleSubmit() {
     if (!units || units <= 0) return;
     await submission.run(async () => {
+      const isRepeat = attempted;
+      attempted = true;
       await createReservoirReport({
+        recordId,
+        isRepeat,
         units,
         kind,
         timestamp: observedAt ? new Date(observedAt).toISOString() : undefined,

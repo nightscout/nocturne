@@ -51,7 +51,6 @@ import ShareDialog from "./ShareDialog.svelte";
 
 const story: WrappedStory = {
   year: 2026,
-  final: false,
   unit: WrappedUnit.Mmol,
   hour12: false,
   rangeLowMgdl: 70,
