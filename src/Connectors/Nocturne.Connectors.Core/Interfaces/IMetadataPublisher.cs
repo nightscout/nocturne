@@ -96,11 +96,10 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The live state spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>,
-    /// whatever their source: the rows a publish of those ids writes over.
+    /// The live state spans stored under any of <paramref name="originalIds"/>, whatever their source and category:
+    /// the rows a publish of those ids writes over.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
-        StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default);
 

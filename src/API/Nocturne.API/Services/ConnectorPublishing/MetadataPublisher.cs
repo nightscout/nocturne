@@ -574,13 +574,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
 
-    /// <remarks>
-    /// The fold's keyed read with no ends and no times asked, so it reads no span the store ended where one
-    /// of the keyed spans starts.
-    /// </remarks>
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
-        StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
-        => _stateSpanService.GetStateSpansKeyedOrEndingAsync(category, originalIds, [], [], cancellationToken);
+        => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
 }

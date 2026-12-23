@@ -2275,7 +2275,7 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
-        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);

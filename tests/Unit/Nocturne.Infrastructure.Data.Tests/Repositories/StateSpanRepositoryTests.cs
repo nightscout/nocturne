@@ -1664,6 +1664,41 @@ public class StateSpanRepositoryTests : IDisposable
         rows["ov-a"].SupersededById.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("PUT /api/v4/state-spans/ov-b", nameof(StateSpanCategory.Exercise), true)]
+    [InlineData("POST /api/v1/treatments", nameof(StateSpanCategory.TemporaryTarget), false)]
+    public async Task RewriteFromUpstreamAsync_KeepsOnlyTheCategoryAPersonGaveTheSpan(
+        string endpoint, string category, bool keepsMetadata)
+    {
+        await SeedOverrideChainAsync();
+        _auditContext.Endpoint = endpoint;
+        var moved = Span(StateSpanCategory.Exercise, "Run", 10, "ov-b", endHour: 12);
+        moved.Metadata = new Dictionary<string, object> { ["note"] = "theirs" };
+        await _repository.UpdateStateSpanAsync("ov-b", moved, WriteOrigin.Live);
+        var sent = Span(StateSpanCategory.TemporaryTarget, "Active", 11, "ov-b", endHour: 13);
+        sent.Metadata = new Dictionary<string, object> { ["note"] = "upstream" };
+
+        await RewriteAsync([sent]);
+
+        var row = (await LiveRowsAsync())["ov-b"];
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((category, "Active", BatchDay.AddHours(11), (DateTime?)BatchDay.AddHours(13)));
+        row.MetadataJson.Should().Contain(keepsMetadata ? "theirs" : "upstream");
+    }
+
+    [Fact]
+    public async Task RewriteFromUpstreamAsync_ASpanAPersonOnlyRenamed_FollowsTheUpstreamType()
+    {
+        await SeedOverrideChainAsync();
+        _auditContext.Endpoint = "PUT /api/v4/state-spans/ov-b";
+        await _repository.UpdateStateSpanAsync(
+            "ov-b", Span(StateSpanCategory.Override, "Eating", 10, "ov-b", endHour: 12), WriteOrigin.Live);
+
+        await RewriteAsync([Span(StateSpanCategory.TemporaryTarget, "Active", 10, "ov-b", endHour: 12)]);
+
+        (await LiveRowsAsync())["ov-b"].Category.Should().Be(nameof(StateSpanCategory.TemporaryTarget));
+    }
+
     [Fact]
     public async Task RewriteFromUpstreamAsync_ASpanAnotherSourceStores_IsNotWritten()
     {
@@ -3876,18 +3911,51 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateStateSpansAsync_AMovedCategory_AnnouncesTheOldFormAsDeleted()
+    public async Task UpdateStateSpansAsync_ASpanAPersonMovedSinceTheFoldReadIt_StaysAsThePersonLeftIt()
     {
         var (repository, changes) = AnnouncingRepository();
-        var span = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-moved"), WriteOrigin.Live);
+        var read = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-moved"), WriteOrigin.Live);
+        await repository.UpdateStateSpanAsync("ov-moved", Span(StateSpanCategory.Illness, "Flu", 8, "ov-moved"), WriteOrigin.Live);
         changes.Announced.Clear();
-        span.Category = StateSpanCategory.TemporaryTarget;
+        read.EndTimestamp = BatchDay.AddHours(9);
 
-        await repository.UpdateStateSpansAsync([span], WriteOrigin.Live);
+        var updated = await repository.UpdateStateSpansAsync([read], WriteOrigin.Live);
 
-        var change = changes.Announced.Should().ContainSingle().Subject;
-        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
-        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.Override);
+        updated.Should().Equal([null]);
+        var row = (await RowsForAsync("ov-moved")).Single();
+        (row.Category, row.State, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.Illness), "Flu", null));
+        changes.Announced.SelectMany(c => c.Created.Concat(c.Updated).Concat(c.Deleted)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateStateSpansAsync_AKeyAnotherRowHoldsSinceTheFoldReadIt_LeavesThatRow()
+    {
+        var read = await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-key"), WriteOrigin.Live);
+        await _repository.UpdateStateSpanAsync("ov-key", Span(StateSpanCategory.Override, "Custom", 8, "ov-other-key"), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Eating", 12, "ov-key", endHour: 13), WriteOrigin.Live);
+        read.EndTimestamp = BatchDay.AddHours(9);
+
+        (await _repository.UpdateStateSpansAsync([read], WriteOrigin.Live)).Should().Equal([null]);
+
+        var row = (await RowsForAsync("ov-key")).Single();
+        (row.State, row.StartTimestamp, row.EndTimestamp).Should().Be(("Eating", BatchDay.AddHours(12), BatchDay.AddHours(13)));
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedAsync_ReadsTheRowOfEachKeyWhateverItsCategory()
+    {
+        await _repository.BulkUpsertAsync(
+        [
+            Span(StateSpanCategory.Exercise, "Run", 8, "k-run", endHour: 9),
+            Span(StateSpanCategory.Illness, "Flu", 10, "k-flu"),
+            Span(StateSpanCategory.Illness, "Flu", 11, "k-other"),
+        ], WriteOrigin.Live);
+        var hidden = await RowIdAsync("k-flu");
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+
+        var read = await _repository.GetStateSpansKeyedAsync(["k-run", "k-flu", "k-none"]);
+
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo("k-run", "k-flu");
     }
 
     [Fact]

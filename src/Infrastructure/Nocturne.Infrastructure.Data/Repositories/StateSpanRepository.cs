@@ -416,17 +416,17 @@ public class StateSpanRepository : IStateSpanRepository
         var settlement = new StateSpanSettlement(db, entities, superseders);
 
         var updated = new List<StateSpanEntity?>(stateSpans.Count);
-        var vacated = new List<StateSpan>();
         var mapped = new List<(StateSpanEntity Entity, StateSpan Sent)>();
         foreach (var stateSpan in stateSpans)
         {
             var entity = stateSpan.Id is { } id ? byOriginalId.GetValueOrDefault(LegacyIdCase.Stored(id)!) ?? byId.GetValueOrDefault(id) : null;
+            if (entity is not null && !IsStillAsRead(entity, stateSpan))
+                entity = null;
             updated.Add(entity);
             if (entity is null)
                 continue;
 
             mapped.Add((entity, stateSpan));
-            vacated.AddRange(VacatedBy(entity, stateSpan.Category));
             entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         }
 
@@ -439,11 +439,19 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
         await PublishCommittedAsync(
             ChangeOf(
-                origin, updated: [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], deleted: vacated,
-                neighbours: neighbours),
+                origin, updated: [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], neighbours: neighbours),
             committed);
         return committed;
     }
+
+    /// <summary>
+    /// Whether <paramref name="row"/> is still the row <paramref name="span"/> was read from, under the source and category
+    /// it had then. A key can pass to another row between the read and the write.
+    /// </summary>
+    private static bool IsStillAsRead(StateSpanEntity row, StateSpan span) =>
+        (span.RecordId is not { } read || read == row.Id)
+        && string.Equals(row.Source ?? "", span.Source ?? "", StringComparison.Ordinal)
+        && row.Category == span.Category.ToString();
 
     /// <inheritdoc />
     /// <remarks>
@@ -477,15 +485,23 @@ public class StateSpanRepository : IStateSpanRepository
                 .ToListAsync(ct);
             var superseders = await db.SupersedersAsync(rows, ct);
             var settlement = new StateSpanSettlement(db, rows, superseders);
+            var moved = await MovedByAPersonAsync(
+                db, [.. rows.Where(row => row.Category != sent[row.LegacyId!].Category.ToString()).Select(row => row.Id)], ct);
+            var writes = rows.ToDictionary(
+                row => row.Id,
+                row => moved.Contains(row.Id) ? TimesAndStateOf(row, sent[row.LegacyId!]) : sent[row.LegacyId!]);
             var vacated = new List<StateSpan>();
             foreach (var row in rows)
             {
-                vacated.AddRange(VacatedBy(row, sent[row.LegacyId!].Category));
-                row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]));
+                vacated.AddRange(VacatedBy(row, writes[row.Id].Category));
+                if (moved.Contains(row.Id))
+                    TakeTimesAndState(row, writes[row.Id]);
+                else
+                    row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, writes[row.Id]));
             }
 
             foreach (var row in rows)
-                settlement.Take(row, sent[row.LegacyId!], SpanEndBy.Upload);
+                settlement.Take(row, writes[row.Id], SpanEndBy.Upload);
 
             var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, ct);
             return (
@@ -522,6 +538,22 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         return [.. (await query.ToListAsync(cancellationToken)).DistinctBy(s => s.Id).Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return [];
+
+        var forms = LegacyIdCase.LookupForms(originalIds);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var rows = await db.StateSpans.AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <inheritdoc />
@@ -738,10 +770,7 @@ public class StateSpanRepository : IStateSpanRepository
 
                 vacated.AddRange(VacatedBy(governing, sent.Category));
                 if (write == KeyedWrite.TimesAndState)
-                {
-                    governing.State = sent.State ?? string.Empty;
-                    governing.StartTimestamp = sent.StartTimestamp;
-                }
+                    TakeTimesAndState(governing, sent);
                 else if (EditedUpstream(governing))
                     governing.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
                 else
@@ -963,6 +992,13 @@ public class StateSpanRepository : IStateSpanRepository
         written.StartTimestamp = span.StartTimestamp;
         written.EndTimestamp = span.EndTimestamp;
         return written;
+    }
+
+    /// <summary>Maps <paramref name="written"/>, from <see cref="TimesAndStateOf"/>, onto <paramref name="row"/>, all but its end.</summary>
+    private static void TakeTimesAndState(StateSpanEntity row, StateSpan written)
+    {
+        row.State = written.State ?? string.Empty;
+        row.StartTimestamp = written.StartTimestamp;
     }
 
     /// <summary>
@@ -1238,6 +1274,27 @@ public class StateSpanRepository : IStateSpanRepository
     /// </summary>
     private static readonly Expression<Func<MutationAuditLogEntity, bool>> IsEditByAPerson = a =>
         a.Action == "update" && (a.Endpoint == null || a.Endpoint.ToLower().Contains("/state-spans"));
+
+    /// <summary>
+    /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
+    /// treatment, so a category that differs from the one sent does not tell who set it.
+    /// </summary>
+    private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
+    {
+        if (spanIds.Length == 0)
+            return [];
+
+        var edits = await AuditRowsOf(db, spanIds).AsNoTracking()
+            .Where(IsEditByAPerson)
+            .Select(a => new { a.EntityId, a.ChangesJson })
+            .ToListAsync(ct);
+        return
+        [
+            .. edits.Where(a => a.ChangesJson is { } changes
+                    && (JsonNode.Parse(changes) as JsonObject)?.ContainsKey(nameof(StateSpanEntity.Category)) == true)
+                .Select(a => a.EntityId!.Value),
+        ];
+    }
 
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)

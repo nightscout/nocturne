@@ -119,8 +119,16 @@ public interface IStateSpanRepository
     /// Writes each of <paramref name="stateSpans"/> onto the live row carrying its id, with one save, and settles
     /// the spans around them by the succession rule.
     /// </summary>
-    /// <remarks>A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it.</remarks>
-    /// <returns>Per input span, the row it updated, or <c>null</c> where no live row carries its id.</returns>
+    /// <remarks>
+    /// A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it. A fold ends the
+    /// spans of other sources too, and hands back the source and category it read. A row that holds another by now was
+    /// changed since, by a person or as another record's, and is not written: the fold's times were worked out for what
+    /// it was.
+    /// </remarks>
+    /// <returns>
+    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id or that row is no longer the
+    /// span the caller read.
+    /// </returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
@@ -132,7 +140,8 @@ public interface IStateSpanRepository
     /// now stands, and settles the spans around it by the succession rule, in one transaction. A row
     /// that a superseder had ended stays ended at the first span that follows it while that span starts
     /// before the row's own end, if any; otherwise the row takes the span's own end. A span no such row
-    /// is stored under writes nothing.
+    /// is stored under writes nothing. A row a person moved to another category keeps it with its metadata, and
+    /// takes the start, end and state alone, as a publish over one does (<see cref="UpsertStateSpanAsync"/>).
     /// </summary>
     /// <returns>The original ids of the rows written.</returns>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
@@ -153,6 +162,14 @@ public interface IStateSpanRepository
         DateTime through,
         IReadOnlyCollection<string?> followingSources,
         int following,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live spans stored under any of <paramref name="originalIds"/>, whatever their category and source: the rows
+    /// a write of those ids lands on, so duplicate-flagged spans are included.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>
