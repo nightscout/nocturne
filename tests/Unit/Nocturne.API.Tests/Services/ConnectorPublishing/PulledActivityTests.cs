@@ -175,6 +175,24 @@ public class PulledActivityTests : IDisposable
         Writes().Should().ContainSingle();
     }
 
+    /// <summary>The recent path is what a catch-up hands an activity it found outside its window to.</summary>
+    [Fact]
+    public async Task APulledActivityTheSourceMovedByWeeks_KeepsItsRow_AndTakesItsNewTime()
+    {
+        await PullAsync(30);
+        var before = await StoredAsync();
+
+        var moved = Activity("act-1", 30, Source);
+        moved.CreatedAt = "2026-02-08T09:00:00.000Z";
+        (await _publisher.PublishRecentActivityAsync([moved], Source, WriteOrigin.Live)).Should().Be(1);
+
+        var after = await StoredAsync();
+        after.Id.Should().Be(before.Id);
+        after.StartTimestamp.Should().Be(new DateTime(2026, 2, 8, 9, 0, 0, DateTimeKind.Utc));
+        Minutes(after).Should().Be(30);
+        Writes().Should().BeEmpty();
+    }
+
     /// <summary>
     /// A Nightscout import stores an activity that names no source with none, whoever entered it, which the
     /// connector claims when it sends the activity, so the connector's edits and deletes reach it.
