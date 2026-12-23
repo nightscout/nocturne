@@ -204,7 +204,10 @@ Domain models use **mills-first** timestamps. `Entry.Mills` (Unix milliseconds) 
 Every sign-in a person makes (passkey, OIDC, TOTP code, invite, creation link, first-run setup)
 completes through `SignInCompletion` (`Services/Auth/SignInCompletion.cs`): admission, the
 second-factor gate, the session, last-login and the `Login` audit row, in that order.
-`ApplySignInAsync` turns its outcome into cookies. A first passkey (access request, member invite,
+`ApplySignInAsync` turns its outcome into cookies. An attempt names the factor its method
+proved; the session, and a device trusted by a code, are stored under the subject's row only while
+that factor, and the authenticator or trusted device beside it, are still held (`SignInProof`,
+`DeviceTrustBasis`). A first passkey (access request, member invite,
 creation link, first-run setup) is enrolled through `PasskeyEnrolment`, which stores it, runs the
 flow's join, signs in through `SignInCompletion`, makes the first recovery codes and has the cookies
 written, in that order; what it undoes follows from the `EnrolmentStanding` the join answers with,
