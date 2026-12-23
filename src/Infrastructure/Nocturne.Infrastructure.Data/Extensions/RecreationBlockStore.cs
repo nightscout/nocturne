@@ -183,7 +183,9 @@ public static class RecreationBlockStore
                 keys.Add((RecreationBlockKind.LegacyId, $"NULLIF({legacyId}, '')"));
             if (Column(nameof(IOriginalIdentified.OriginalId)) is { } originalId)
                 keys.Add((RecreationBlockKind.OriginalId, $"NULLIF({originalId}, '')"));
-            var dataSource = Column(nameof(ISourcedEntity.DataSource)) ?? Column("Source");
+            // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
+            var dataSource = (type.ClrType == typeof(SleepSessionEntity) ? null : Column(nameof(ISourcedEntity.DataSource)))
+                ?? Column("Source");
             if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
                 && dataSource is not null
                 && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)

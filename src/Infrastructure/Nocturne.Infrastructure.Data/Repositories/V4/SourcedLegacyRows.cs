@@ -90,21 +90,23 @@ internal static class SourcedLegacyRows
 
     /// <summary>
     /// Stamps <paramref name="source"/>'s rows under <paramref name="legacyIds"/> that carry no fingerprint
-    /// yet, each with the fingerprint at its id's index in <paramref name="fingerprints"/>, in one statement.
+    /// yet, or <paramref name="carrying"/> when given, each with the fingerprint at its id's index in <paramref name="fingerprints"/>, in one statement.
     /// </summary>
     public static Task StampUnfingerprintedAsync<T>(
-        this IQueryable<T> rows, string source, string[] legacyIds, string[] fingerprints, CancellationToken ct)
+        this IQueryable<T> rows, string source, string[] legacyIds, string[] fingerprints, CancellationToken ct,
+        string? carrying = null)
         where T : class, IV4TimeSeriesEntity, IUpstreamFingerprinted
-        => rows.StampUnfingerprintedAsync(Legacy<T>(), source, legacyIds, fingerprints, ct);
+        => rows.StampUnfingerprintedAsync(Legacy<T>(), source, legacyIds, fingerprints, ct, carrying);
 
-    /// <inheritdoc cref="StampUnfingerprintedAsync{T}(IQueryable{T}, string, string[], string[], CancellationToken)"/>
+    /// <inheritdoc cref="StampUnfingerprintedAsync{T}(IQueryable{T}, string, string[], string[], CancellationToken, string?)"/>
     public static Task StampUnfingerprintedAsync<T>(
-        this IQueryable<T> rows, SourcedKey<T> key, string source, string[] ids, string[] fingerprints, CancellationToken ct)
+        this IQueryable<T> rows, SourcedKey<T> key, string source, string[] ids, string[] fingerprints, CancellationToken ct,
+        string? carrying = null)
         where T : class, IUpstreamFingerprinted
     {
         var (asked, values) = key.Forms(ids, fingerprints);
         return rows.FromSource(key with { IsLegacyId = false }, source, asked)
-            .Where(e => e.UpstreamFingerprint == null)
+            .Where(e => e.UpstreamFingerprint == carrying)
             .ExecuteUpdateAsync(u => u.SetProperty(
                 e => e.UpstreamFingerprint, key.Over<T, string?>((_, k, _, _) => values[Array.IndexOf(asked, k!)])), ct);
     }

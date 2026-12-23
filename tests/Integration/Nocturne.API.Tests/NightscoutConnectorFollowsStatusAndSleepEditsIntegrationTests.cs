@@ -207,6 +207,35 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         (await PumpAsync(id))!.Reservoir.Should().Be(60);
     }
 
+    /// <summary>The edit adds a section, whose new row has no fingerprint beside the one of the row the connector wrote.</summary>
+    [Fact]
+    public async Task A_device_status_a_person_added_a_section_to_keeps_it_until_the_source_changes_it()
+    {
+        var id = await ImportStatusAsync();
+        _statuses.Edit(id, d => d.Remove("uploader"));
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        (await HasUploaderAsync(id)).Should().BeFalse();
+        var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", new
+        {
+            identifier = id,
+            device = _device,
+            app = "synthetic",
+            date = _at.ToUnixTimeMilliseconds(),
+            created_at = _at.UtcDateTime.ToString("o"),
+            pump = new { reservoir = 42 },
+            uploader = new { battery = 55 },
+        });
+        put.IsSuccessStatusCode.Should().BeTrue(await put.Content.ReadAsStringAsync());
+
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        (await PumpAsync(id))!.Reservoir.Should().Be(42);
+        (await HasUploaderAsync(id)).Should().BeTrue();
+
+        _statuses.Edit(id, d => d["pump"]!["reservoir"] = 60);
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        (await PumpAsync(id))!.Reservoir.Should().Be(60);
+    }
+
     #endregion
 
     #region Sleep sessions

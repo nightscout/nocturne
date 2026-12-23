@@ -15,6 +15,19 @@ namespace Nocturne.Core.Contracts.DeviceStatuses;
 public interface IDecomposedDeviceStatusKeys : IFingerprintedLegacyKeys
 {
     /// <summary>
+    /// What the snapshots of a status carry in place of a fingerprint while it is rewritten. A rewrite is several
+    /// commits, and one that stops between them must read as not done. No fingerprint equals it, so the
+    /// next read of the status writes it again.
+    /// </summary>
+    const string RewriteUnderWay = "rewrite under way";
+
+    /// <summary>
+    /// Gives <paramref name="source"/>'s snapshots under <paramref name="legacyId"/> that carry
+    /// <see cref="RewriteUnderWay"/> the <paramref name="fingerprint"/> of the document they were rewritten from.
+    /// </summary>
+    Task FinishRewriteAsync(string source, string legacyId, string fingerprint, CancellationToken ct = default);
+
+    /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live snapshots whose time falls in
     /// [<paramref name="from"/>, <paramref name="to"/>], each with that time.
     /// </summary>

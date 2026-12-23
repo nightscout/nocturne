@@ -26,7 +26,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     Reads again by id the overrides and temporary targets that have an end and start before the window a full
     ///     reconcile covers, so an uploader that changes the duration of one later is followed. Each is read once in
     ///     <see cref="LookUpAgainAfter"/>, and published under the recent publish's rule, which writes only what the
-    ///     source changed. One the source does not return is left as stored: this pass deletes nothing.
+    ///     source changed and deletes what it marked invalid. One the source does not return is left as stored.
     /// </summary>
     /// <param name="recent">What the crawl's read returned, whose records are published already.</param>
     /// <returns>How many treatments were written, and whether the publish succeeded.</returns>
@@ -53,7 +53,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         var written = 0;
         if (due.Count > 0)
         {
-            if (await ReadClosedSpansAsync(due, recent, cancellationToken) is not { } found)
+            if (await ReadClosedSpansAsync(due, recent, cancellationToken) is not (var found, var left))
                 return new PagedCrawlOutcome(0, true);
 
             var published = await PublishRecentAsync(found, config, cancellationToken);
@@ -61,7 +61,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 return published;
 
             written = published.Count;
-            foreach (var span in due)
+            foreach (var span in due.Except(left))
                 _lookups.Remember(LookupSource, span.LegacyId, now + LookUpAgainAfter);
         }
 
@@ -75,8 +75,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     The documents the source holds for <paramref name="due"/>, one per <c>_id</c>, less the copies that do not
     ///     apply (<see cref="IdentifierCopies"/>) and those with no time that can be read, which a publish would date now.
     /// </summary>
-    /// <returns>The documents, or null when a read failed.</returns>
-    private async Task<List<Treatment>?> ReadClosedSpansAsync(
+    /// <returns>
+    ///     The documents, and the spans left for a later sync, as only <see cref="FewMissing"/> are asked for by their
+    ///     client keys in one; or null when a read failed.
+    /// </returns>
+    private async Task<(List<Treatment> Found, IReadOnlyList<StoredTreatmentKey> Left)?> ReadClosedSpansAsync(
         IReadOnlyList<StoredTreatmentKey> due, RecentRecords<Treatment>? recent, CancellationToken cancellationToken)
     {
         var found = new List<Treatment>();
@@ -96,16 +99,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         bool Found(StoredTreatmentKey span) =>
             unreadable.Contains(span.LegacyId) || found.Any(t => Names(t, span.LegacyId));
 
+        List<StoredTreatmentKey> unresolved;
         try
         {
             await ReadOpenSpansAsync(due, Take, Found, cancellationToken);
 
-            var unresolved = due.Where(span => !Found(span)).ToList();
-            if (unresolved.Count <= FewMissing)
-            {
-                foreach (var span in unresolved)
-                    Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken));
-            }
+            unresolved = [.. due.Where(span => !Found(span))];
+            foreach (var span in unresolved.Take(FewMissing))
+                Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken));
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
@@ -122,6 +123,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             .DistinctBy(t => LegacyIdCase.Stored(t.Id))
             .ToList();
         named.ForEach(StampSource);
-        return named;
+        return (named, [.. unresolved.Skip(FewMissing)]);
     }
 }

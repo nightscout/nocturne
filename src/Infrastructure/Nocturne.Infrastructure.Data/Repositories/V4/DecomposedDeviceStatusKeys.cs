@@ -62,8 +62,17 @@ public sealed class DecomposedDeviceStatusKeys(INocturneDbContextFactory context
     }
 
     /// <inheritdoc />
-    public async Task StampUnfingerprintedAsync(
+    public Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
+        => StampAsync(source, fingerprints, carrying: null, ct);
+
+    /// <inheritdoc />
+    public Task FinishRewriteAsync(string source, string legacyId, string fingerprint, CancellationToken ct = default)
+        => StampAsync(
+            source, new Dictionary<string, string> { [legacyId] = fingerprint }, IDecomposedDeviceStatusKeys.RewriteUnderWay, ct);
+
+    private async Task StampAsync(
+        string source, IReadOnlyDictionary<string, string> fingerprints, string? carrying, CancellationToken ct)
     {
         if (fingerprints.Count == 0)
             return;
@@ -75,9 +84,9 @@ public sealed class DecomposedDeviceStatusKeys(INocturneDbContextFactory context
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await db.PlanForEachArrayAsync(ids.Length, ct);
-            await db.ApsSnapshots.StampUnfingerprintedAsync(source, ids, values, ct);
-            await db.PumpSnapshots.StampUnfingerprintedAsync(source, ids, values, ct);
-            await db.UploaderSnapshots.StampUnfingerprintedAsync(source, ids, values, ct);
+            await db.ApsSnapshots.StampUnfingerprintedAsync(source, ids, values, ct, carrying);
+            await db.PumpSnapshots.StampUnfingerprintedAsync(source, ids, values, ct, carrying);
+            await db.UploaderSnapshots.StampUnfingerprintedAsync(source, ids, values, ct, carrying);
             await transaction.CommitAsync(ct);
         });
     }

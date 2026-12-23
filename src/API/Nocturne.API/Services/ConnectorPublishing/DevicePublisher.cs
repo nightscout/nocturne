@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -151,7 +152,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             using (PushSystemAudit())
                 selected = await SelectByFingerprintAsync(
                     _statusKeys, source, candidates, new Dictionary<DeviceStatus, PulledCopy>(), [],
-                    DeviceStatusDecomposer.UpstreamFingerprint,
+                    FingerprintOf,
                     (status, held) => (status.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier))
                         && unheld.Add(status),
                     alwaysWrite: status => status.IsValid == false,
@@ -172,14 +173,27 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         return selected.Count;
     }
 
+    /// <summary>
+    /// Rewrites each status of <paramref name="changed"/>, stamped with its fingerprint once all of it is written
+    /// (<see cref="IDecomposedDeviceStatusKeys.RewriteUnderWay"/>).
+    /// </summary>
     private async Task<bool> RewriteAsync(
         IReadOnlyList<DeviceStatus> changed, string source, WriteOrigin origin, CancellationToken cancellationToken)
     {
         try
         {
-            using (PushSystemAudit())
-            using (UpstreamFingerprintScope.Open(FingerprintsOf(changed, source)))
-                await _deviceStatuses.RewriteFromUpstreamAsync(changed, origin, cancellationToken);
+            foreach (var status in changed)
+            {
+                var (id, fingerprint) = (status.Id!, FingerprintOf(status));
+                using (PushSystemAudit())
+                using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>
+                {
+                    [(source, id)] = IDecomposedDeviceStatusKeys.RewriteUnderWay,
+                }))
+                    await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                await _statusKeys.FinishRewriteAsync(source, id, fingerprint, cancellationToken);
+            }
+
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -189,9 +203,18 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         }
     }
 
-    private static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
+    private readonly ConditionalWeakTable<DeviceStatus, string> _fingerprints = new();
+
+    /// <summary>
+    /// The fingerprint of <paramref name="status"/> as it was first handed over: a write changes the document in place,
+    /// and a connector hands it over again when the page it was in was refused.
+    /// </summary>
+    private string FingerprintOf(DeviceStatus status) =>
+        _fingerprints.GetValue(status, DeviceStatusDecomposer.UpstreamFingerprint);
+
+    private Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
         IEnumerable<DeviceStatus> statuses, string source) =>
-        FingerprintsOf(statuses, source, _ => null, DeviceStatusDecomposer.UpstreamFingerprint);
+        FingerprintsOf(statuses, source, _ => null, FingerprintOf);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(

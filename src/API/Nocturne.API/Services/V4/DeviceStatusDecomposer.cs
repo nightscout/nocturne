@@ -122,6 +122,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var replaced = withdrawn
             .FirstOrDefault(s => IsSameKey(s.OriginalId, group.LegacyId) && IsAsSent(s, group.Aps?.OverrideJson));
 
+        // A section the edit adds has no fingerprint, which beside its siblings' would read as a change of the source.
+        using var restated = OpenRestatedScope([group.LegacyId]);
         BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
         var result = new DeviceStatusDecomposition { CorrelationId = status.CorrelationId };
         result.Begin([status.CorrelationId]);
@@ -158,7 +160,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream status as the source serves it, less
     /// <see cref="ServerFields"/>. The whole document is hashed, its fields in name order and without those that are
-    /// null, so a field that moves from the extension data to a property of its own keeps the fingerprint.
+    /// null, so most fields that move from the extension data to a property of their own keep the fingerprint. One that
+    /// then reads otherwise (<c>100.0</c> as <c>100</c>) writes the statuses of the window again once.
     /// </summary>
     internal static string UpstreamFingerprint(DeviceStatus ds)
     {

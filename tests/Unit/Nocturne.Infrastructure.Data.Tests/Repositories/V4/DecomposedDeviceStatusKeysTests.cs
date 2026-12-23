@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -126,6 +127,22 @@ public class DecomposedDeviceStatusKeysTests : IDisposable
         (await db.UploaderSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("new");
         await using var other = _db.CreateContext(_otherTenant);
         (await other.PumpSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal([(string?)null]);
+    }
+
+    [Fact]
+    public async Task AFinishedRewriteStampsOnlyTheSnapshotsItMarked()
+    {
+        const string underWay = IDecomposedDeviceStatusKeys.RewriteUnderWay;
+        await StoreAsync(_tenant,
+            Aps("id", fingerprint: underWay), Pump("id"), Uploader("id", fingerprint: "old"), Pump("other", fingerprint: underWay));
+
+        await Keys().FinishRewriteAsync(Connector, "id", "new");
+
+        await using var db = _db.CreateContext(_tenant);
+        (await db.ApsSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("new");
+        (await db.PumpSnapshots.ToDictionaryAsync(s => s.LegacyId!, s => s.UpstreamFingerprint))
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["id"] = null, ["other"] = underWay });
+        (await db.UploaderSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("old");
     }
 
     [Fact]

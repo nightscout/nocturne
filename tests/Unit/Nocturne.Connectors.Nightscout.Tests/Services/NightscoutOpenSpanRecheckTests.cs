@@ -992,6 +992,26 @@ public class NightscoutOpenSpanRecheckTests
         harness.Republished.Should().ContainSingle().Which.Id.Should().Be(Override1);
     }
 
+    /// <summary>A sync asks for only a few by their client keys. The rest are asked for by the syncs after it.</summary>
+    [Fact]
+    public async Task Closed_overrides_stored_under_their_uploaders_ids_are_all_found_over_a_few_syncs()
+    {
+        var harness = new Harness("15.0.8");
+        for (var i = 0; i < 7; i++)
+        {
+            var clientId = $"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5{i}";
+            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", TwoDaysAgo.AddMinutes(i), t => { Finite(t); t["id"] = clientId; });
+            harness.Closed.Add(ClosedSpan(clientId, TwoDaysAgo.AddMinutes(i)));
+        }
+
+        int[] found = [3, 6, 7, 7];
+        foreach (var total in found)
+        {
+            await harness.SyncAsync();
+            harness.Republished.Should().HaveCount(total);
+        }
+    }
+
     [Fact]
     public async Task Closed_spans_past_one_sync_are_read_by_the_next_and_none_again_inside_the_period()
     {

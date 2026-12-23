@@ -240,6 +240,35 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// A rewrite is several commits, so the snapshots carry the fingerprint only once all of it is written: one that
+    /// fails part-way is written again.
+    /// </summary>
+    [Fact]
+    public async Task A_rewritten_device_status_carries_its_fingerprint_only_once_the_rewrite_is_done()
+    {
+        var publisher = StatusPublisher(["ds"], ("ds", IDecomposedDeviceStatusKeys.RewriteUnderWay));
+        var fails = true;
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<DeviceStatus> statuses, WriteOrigin _, CancellationToken _) =>
+            {
+                statuses[0].Pump!.Clock = "changed by the write";
+                return fails ? Task.FromException(new DbUpdateException()) : Task.CompletedTask;
+            });
+        var status = Status("ds");
+
+        (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().BeNull();
+        _statusKeys.Verify(k => k.FinishRewriteAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        fails = false;
+        (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().Be(1);
+        _statusKeys.Verify(k => k.FinishRewriteAsync(
+            Source, "ds", FingerprintOf(Status("ds")), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_device_status_stored_without_a_fingerprint_is_stamped_and_not_written()
     {
