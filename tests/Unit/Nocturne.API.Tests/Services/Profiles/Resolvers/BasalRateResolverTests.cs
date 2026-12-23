@@ -216,8 +216,8 @@ public class BasalRateResolverTests : BasalRateResolverTestBase
             // Switch at noon
             var noonMills = MidnightMills + 43_200_000;
             SetupSpans(
-                new ProfileSpan("Morning", MidnightMills - 3_600_000, noonMills, null),
-                new ProfileSpan("Afternoon", noonMills, null, null));
+                new ProfileSpan("Morning",   MidnightMills - 3_600_000, noonMills, null),
+                new ProfileSpan("Afternoon", noonMills,                 null,      null));
 
             var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
 

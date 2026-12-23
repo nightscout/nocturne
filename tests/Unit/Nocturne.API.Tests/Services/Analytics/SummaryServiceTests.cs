@@ -251,8 +251,9 @@ public class SummaryServiceTests
             StoredRow("Day", true, 14, 1.4, Minutes(60)),
             StoredRow("Day", true, 12, 0.9, Minutes(-60)),
         ];
+        rows[0].LegacyId = "doc2:Day";
 
-        var summary = await SummaryJsonAsync(rows, null);
+        var summary = await SummaryJsonAsync(rows, "Day");
 
         summary["profile"]!.ToJsonString().Should().Contain("0.9").And.NotContain("1.4");
     }

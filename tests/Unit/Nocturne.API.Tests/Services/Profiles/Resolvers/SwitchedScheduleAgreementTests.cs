@@ -73,6 +73,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         var segments = await new BasalSegmentService(_active.Object, _basal.Object, _settings.Object, _patient, _versions)
             .GetSegmentsAsync(From, To).ToListAsync();
         var timeline = await Timeline().BuildAsync(From, To);
+        var lanes = await History().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
 
         var rates = new List<double?>();
         var sensitivities = new List<double?>();
@@ -87,6 +88,9 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
             ratios.Add(await carbRatio.GetCarbRatioAsync(t));
             timeline.SnapshotAt(t).FindSensitivityAt(t).Should().Be(sensitivities[^1]);
             timeline.SnapshotAt(t).CarbRatioAt(t).Should().Be(ratios[^1]);
+            lanes.Sensitivity.Single(s => s.StartMills <= t && t < s.EndMills).Value
+                .Should().BeApproximately(sensitivities[^1]!.Value, 1e-4);
+            lanes.CarbRatio.Single(s => s.StartMills <= t && t < s.EndMills).Value.Should().BeApproximately(ratios[^1]!.Value, 1e-4);
         }
 
         rates.Distinct().Should().BeEquivalentTo(ownSchedules ? new double?[] { 3, 2.25 } : [1.5, 0.75]);
@@ -128,6 +132,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         var versions = (await History().GetHistoryAsync(From, To)).Versions;
         var segments = await new BasalSegmentService(_active.Object, _basal.Object, _settings.Object, _patient, _versions)
             .GetSegmentsAsync(From, To).ToListAsync();
+        var reported = (await Reports().GetForRangeAsync(From, To)).Single();
 
         for (var t = From; t < To; t += Hour)
         {
@@ -144,6 +149,15 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
             var target = version.Targets.Last(e => e.TimeAsSeconds <= second);
             (target.Value, target.High!.Value).Should().Be(range.Value);
         }
+
+        // A report lists the entries as written, with the switch's percentage beside them: those of the version in
+        // force for most of the window, here the later one.
+        var at = To - Hour;
+        var local = ScheduleEntryTime.SecondsOfDay(at + timeshiftHours * Hour, TimeZoneHelper.GetTimeZoneInfoFromId("Asia/Tokyo"));
+        (reported.Basal.Last(e => e.TimeAsSeconds <= local).Value * reported.Percentage!.Value / 100)
+            .Should().BeApproximately((await basal.GetBasalRateAsync(at))!.Value, 1e-9);
+        reported.Targets.Last(e => e.TimeAsSeconds <= local).Low.Should().Be((await targets.FindBGTargetRangeAsync(at))!.Value.Low);
+        reported.BasalChanges.ChangeCount.Should().Be(ownSchedules ? 0 : 1);
 
         versions.Select(v => v.Timezone).Distinct().Should().Equal("Europe/Berlin", "Asia/Tokyo");
         versions.Should().HaveCount(ownSchedules ? 2 : 3);
@@ -175,9 +189,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         var timeline = await Timeline().BuildAsync(From, To);
         var history = await History().GetHistoryAsync(From, To);
         var lanes = await History().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
-        var reported = (await new ActiveProfileSchedulesService(
-            _active.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object, Mock.Of<ITargetRangeScheduleRepository>(),
-            _versions).GetForRangeAsync(From, To)).Single();
+        var reported = (await Reports().GetForRangeAsync(From, To)).Single();
 
         segments[0].UnitsPerHour.Should().Be(basal);
         timeline.SnapshotAt(From).FindSensitivityAt(From).Should().Be(sensitivity);
@@ -218,6 +230,9 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
     }
 
     private static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+
+    private ActiveProfileSchedulesService Reports() => new(
+        _active.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object, _targets.Object, _versions);
 
     private ProfileHistoryService History()
     {

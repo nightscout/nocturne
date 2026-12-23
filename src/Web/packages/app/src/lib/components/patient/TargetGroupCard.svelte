@@ -85,6 +85,17 @@
   }
 </script>
 
+{#snippet texts(group: DiabetesPopulation, targets: ClinicalTargets | undefined)}
+  <span class="text-sm font-medium">
+    {targetGroupLabel(group)}
+  </span>
+  {#if targets}
+    <span class="text-sm text-muted-foreground">
+      {targetGroupDescription(targets)}
+    </span>
+  {/if}
+{/snippet}
+
 <Card.Root id="target-group">
   <Card.Header>
     <div class="flex items-center gap-2">
@@ -98,17 +109,6 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
-    {#snippet texts(group: DiabetesPopulation, targets: ClinicalTargets | undefined)}
-      <span class="text-sm font-medium">
-        {targetGroupLabel(group)}
-      </span>
-      {#if targets}
-        <span class="text-sm text-muted-foreground">
-          {targetGroupDescription(targets)}
-        </span>
-      {/if}
-    {/snippet}
-
     {#if canWrite}
       <RadioGroup.Root
         class="grid gap-2 @3xl:grid-cols-2"

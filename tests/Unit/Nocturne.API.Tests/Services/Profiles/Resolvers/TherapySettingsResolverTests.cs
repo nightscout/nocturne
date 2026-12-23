@@ -43,18 +43,18 @@ public class TherapySettingsResolverTests : IDisposable
         string? timezone = "America/New_York",
         string? units = "mg/dL",
         bool isExternallyManaged = false) => new()
-        {
-            Id = Guid.NewGuid(),
-            ProfileName = "Default",
-            Dia = dia,
-            CarbsHr = carbsHr,
-            Timezone = timezone,
-            Units = units,
-            IsExternallyManaged = isExternallyManaged,
-        };
+    {
+        Id = Guid.NewGuid(),
+        ProfileName = "Default",
+        Dia = dia,
+        CarbsHr = carbsHr,
+        Timezone = timezone,
+        Units = units,
+        IsExternallyManaged = isExternallyManaged,
+    };
 
     [Fact]
-    public async Task GetTimezoneAt_ReadsThePatientRecordThroughTheCache()
+    public async Task GetTimezone_ReadsThePatientRecordThroughTheCache()
     {
         _patientRecordRepo.Setup(r => r.GetAsync(default)).ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
 
@@ -254,10 +254,10 @@ public class TherapySettingsResolverTests : IDisposable
     public async Task GetActionTime_AnActivationWithoutADia_FallsThroughToThePrimaryInsulin()
     {
         _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot
-        {
-            Dia = null,
-            CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
-        });
+            {
+                Dia = null,
+                CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
+            });
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { MakeSettings(dia: 6.0) });
         _insulinRepo.Setup(r => r.GetPrimaryBolusInsulinAsync(default))
@@ -422,10 +422,10 @@ public class TherapySettingsResolverTests : IDisposable
     public async Task GetCarbAbsorptionRate_AnActivationThatSetsNone_FallsThroughToTheStoredRate()
     {
         _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot
-        {
-            CarbsHr = null,
-            CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
-        });
+            {
+                CarbsHr = null,
+                CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
+            });
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { MakeSettings(carbsHr: 25) });
 

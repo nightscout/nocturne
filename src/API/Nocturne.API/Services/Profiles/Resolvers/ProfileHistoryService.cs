@@ -217,10 +217,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecords, ct);
         var spans = await _activeProfile.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
         var settings = await _versions.GetVersionsByProfileAsync(_therapySettings, spans, ct);
-        var basalVersions = await _versions.GetVersionsByProfileAsync(_basal, spans, ct);
-        var sensitivityVersions = await _versions.GetVersionsByProfileAsync(_sensitivity, spans, ct);
-        var carbRatioVersions = await _versions.GetVersionsByProfileAsync(_carbRatio, spans, ct);
-        var targetVersions = await _versions.GetVersionsByProfileAsync(_targetRange, spans, ct);
+        var stored = spans.Where(s => s.Schedules is null).ToList();
+        var basalVersions = await _versions.GetVersionsByProfileAsync(_basal, stored, ct);
+        var sensitivityVersions = await _versions.GetVersionsByProfileAsync(_sensitivity, stored, ct);
+        var carbRatioVersions = await _versions.GetVersionsByProfileAsync(_carbRatio, stored, ct);
+        var targetVersions = await _versions.GetVersionsByProfileAsync(_targetRange, stored, ct);
 
         var pieces = new List<Piece>();
         foreach (var span in spans)
@@ -264,7 +265,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         Func<TRecord, List<TEntry>> storedEntries,
         Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries)
         where TRecord : class, IV4Record =>
-        [.. ActiveSchedule.EntriesOver(span, toMs, versions[span.ProfileName], storedEntries, snapshotEntries)];
+        [.. ActiveSchedule.EntriesOver(span, toMs, versions.GetValueOrDefault(span.ProfileName) ?? [], storedEntries, snapshotEntries)];
 
     private static List<TEntry>? At<TEntry>(List<EntrySlice<TEntry>> slices, long mills) =>
         slices.LastOrDefault(s => s.StartMills <= mills).Entries;
