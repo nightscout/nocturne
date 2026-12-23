@@ -241,6 +241,14 @@ public interface IStateSpanRepository
     Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="keys"/>, the keys of pump suspensions (<see cref="PumpSuspensionSpanKeys"/>), whose
+    /// span a person corrected.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp: a fold decides what it writes from them and answers none.</remarks>
+    Task<CorrectedPumpSuspensions> GetCorrectedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
     /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>

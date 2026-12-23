@@ -76,6 +76,7 @@ internal sealed class PumpSuspensionFold
     private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
     private readonly IReadOnlyList<PumpTransition> _transitions;
     private readonly IReadOnlySet<PumpTransition.Suspend> _spanDeleted;
+    private readonly IReadOnlySet<PumpTransition.Resume> _priorCorrected;
     private readonly Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> _storedResumeOf;
     private readonly HashSet<StateSpan> _moved;
     private readonly HashSet<StateSpan> _vacated = new(ReferenceEqualityComparer.Instance);
@@ -85,6 +86,7 @@ internal sealed class PumpSuspensionFold
     private PumpSuspensionFold(
         SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
         IReadOnlyList<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> spanDeleted,
+        IReadOnlySet<PumpTransition.Resume> priorCorrected,
         Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> storedResumeOf, IEnumerable<StateSpan> moved)
     {
         _spans = spans;
@@ -93,6 +95,7 @@ internal sealed class PumpSuspensionFold
         _openerOf = openerOf;
         _transitions = transitions;
         _spanDeleted = spanDeleted;
+        _priorCorrected = priorCorrected;
         _storedResumeOf = storedResumeOf;
         _moved = new(moved, ReferenceEqualityComparer.Instance);
     }
@@ -144,6 +147,12 @@ internal sealed class PumpSuspensionFold
         var pumpModes = spans[StateSpanCategory.PumpMode];
         var unheld = transitions.OfType<PumpTransition.Suspend>().Where(s => KeyedTo(pumpModes, s) is null).ToList();
         var spanDeleted = MayEndAnother(pumpModes, unheld) ? await records.WithDeletedSpanAsync(unheld, ct) : null;
+        var repeating = transitions.OfType<PumpTransition.Resume>()
+            .Where(r => r.Prior is { } prior && KeyedTo(pumpModes, prior) is null)
+            .ToList();
+        var priorCorrected = repeating.Count == 0
+            ? new HashSet<PumpTransition.Resume>()
+            : await records.WithCorrectedPriorAsync(repeating, ct);
         var ended = pumpModes.Where(PumpModeSpanClock.EndedSuspension).ToList();
         var inside = transitions
             .Where(t => ended.Any(s => IsInside(t, s)))
@@ -151,7 +160,7 @@ internal sealed class PumpSuspensionFold
         if (inside.Count == 0)
             return new(
                 spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions,
-                spanDeleted ?? NoSuspends, records.StoredResumeOf, []);
+                spanDeleted ?? NoSuspends, priorCorrected, records.StoredResumeOf, []);
 
         var startingAtAnEnd = ended
             .Where(s => s.EndTimestamp > s.StartTimestamp && ended.Any(e => e.StartTimestamp < s.StartTimestamp
@@ -190,7 +199,7 @@ internal sealed class PumpSuspensionFold
         return new(
             spans, ends, openerOf,
             inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],
-            spanDeleted ?? inCuts.SpanDeleted, records.StoredResumeOf, inCuts.Moved.Concat(moved));
+            spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
     }
 
     private static bool IsInside(PumpTransition transition, StateSpan span) =>
@@ -383,8 +392,8 @@ internal sealed class PumpSuspensionFold
             return new(resume, ended, Unmatched: true);
 
         // The suspend before it opened no span, as when it was stored and never folded. The suspension it reports opens
-        // here, unless one with an end holds the resume, or its span is stored.
-        if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
+        // here, unless one with an end holds the resume, its span is stored, or a person corrected the suspension it repeats.
+        if (_priorCorrected.Contains(resume) || _ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition));

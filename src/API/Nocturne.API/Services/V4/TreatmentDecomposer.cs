@@ -3593,6 +3593,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return new([.. inside.Select(s => s.Suspend)], unheld.Where(s => KeyedIn(deleted, s)).ToHashSet(), moved);
         }
 
+        /// <remarks>None: a resume event names no prior.</remarks>
+        public Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
+            IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct) =>
+            Task.FromResult<IReadOnlySet<PumpTransition.Resume>>(new HashSet<PumpTransition.Resume>());
+
         public async Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
             IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct)
         {

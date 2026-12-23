@@ -113,6 +113,7 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         var old = Status(At(0), suspended: true);
         await SendAsync(Status(At(-5), suspended: false));
         await SendAsync(old);
+        await SendAsync(Status(At(5), suspended: true));
         await SendAsync(Status(At(10), suspended: false));
         await DeleteOnlySuspensionAsync();
 

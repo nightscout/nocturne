@@ -1792,6 +1792,30 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<CorrectedPumpSuspensions> GetCorrectedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        const string resume = nameof(DeviceEventType.PumpResume);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var held = await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.ReadPlannedForAsync(forms.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => forms.Contains(s.LegacyId!))
+                .WhereBlocksSpanRecreation()
+                .Where(s => s.DeletedAt != null
+                    || (s.EndTimestamp > s.StartTimestamp && s.SupersededById == null
+                        && !db.DeviceEvents.Any(e => e.EventType == resume && e.Timestamp == s.EndTimestamp)))
+                .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null })
+                .ToListAsync(token), lifted),
+            cancellationToken);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, cancellationToken);
+        return new(
+            held.Where(s => !s.Live).Select(s => s.Key).Concat(erased).Select(form => keyOf[form]).ToHashSet(StringComparer.Ordinal),
+            held.Where(s => s.Live).Select(s => keyOf[s.Key]).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)

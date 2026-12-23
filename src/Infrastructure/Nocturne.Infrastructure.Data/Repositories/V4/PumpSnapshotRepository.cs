@@ -174,6 +174,23 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> GetSuspendedRunAsync(
+        DateTime through, DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = StoredBy(ctx, storedBy);
+        return await ctx.WriteWithHistoryClampLiftedAsync(async token =>
+        {
+            var delivered = await snapshots.Where(e => e.Suspended == false && e.Timestamp < through)
+                .MaxAsync(e => (DateTime?)e.Timestamp, token);
+            var run = snapshots.Where(e => e.Suspended == true && e.Timestamp <= through);
+            if (delivered is { } after)
+                run = run.Where(e => e.Timestamp > after);
+            return await run.Select(e => e.Id).ToListAsync(token);
+        }, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PumpSnapshot>> GetByIdsPastClampAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
