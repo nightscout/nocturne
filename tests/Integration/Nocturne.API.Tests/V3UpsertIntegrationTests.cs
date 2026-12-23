@@ -478,4 +478,33 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
 
         (await OfThisDeviceAsync("treatments")).Should().BeEmpty();
     }
+
+    /// <summary>An app that got no answer sends the meal again, not knowing that a person deleted a part of it since.</summary>
+    [Theory]
+    [InlineData("nutrition/carbs", "carbs", 40)]
+    [InlineData("insulin/boluses", "insulin", 40)]
+    [InlineData("nutrition/carbs", "carbs", 45)]
+    [InlineData("insulin/boluses", "insulin", 45)]
+    public async Task A_meal_sent_again_does_not_bring_back_the_part_a_person_deleted(string records, string field, int carbs)
+    {
+        JsonObject Meal(int grams)
+        {
+            var meal = Document("treatments", amount: 4);
+            (meal["eventType"], meal["carbs"]) = ("Meal Bolus", grams);
+            return meal;
+        }
+
+        async Task<string[]> IdsAsync() =>
+            [.. JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{records}?limit=1000"))!["data"]!.AsArray()
+                .Where(record => (string?)record!["device"] == _device).Select(record => record!["id"]!.GetValue<string>())];
+
+        await CreateAsync("treatments", Meal(40));
+        var part = (await IdsAsync()).Should().ContainSingle().Subject;
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/{records}/{part}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await SendAsync(HttpMethod.Post, "treatments", Meal(carbs));
+
+        (await IdsAsync()).Should().BeEmpty();
+        (await OfThisDeviceAsync("treatments")).Should().OnlyContain(served => served![field] == null);
+    }
 }
