@@ -416,7 +416,7 @@ public class TotpControllerLoginGateTests
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Be(TotpController.NotAMember);
+            .Which.Detail.Should().Be("not_a_member");
 
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
