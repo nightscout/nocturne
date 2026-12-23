@@ -50,7 +50,7 @@ public class PredictionAsOfTests
         public Run(params Entry[] readings)
         {
             if (readings.Length == 0)
-                readings = [new Entry { Mgdl = 150, Mills = AsOfMills }];
+                readings = [new Entry { Mgdl = 150, Mills = AsOfMills }, new Entry { Mgdl = 150, Mills = AsOfMills - 5 * Minute }];
 
             double? At(double value, long time, string? profile)
             {
@@ -127,12 +127,6 @@ public class PredictionAsOfTests
 
         internal override string? OrefVersion() => "test";
 
-        internal override OrefModels.GlucoseStatus? CalculateGlucoseStatus(IEnumerable<OrefModels.GlucoseReading> readings)
-        {
-            Readings = readings.ToList();
-            return new OrefModels.GlucoseStatus { Glucose = 150 };
-        }
-
         internal override OrefModels.IobData? CalculateIob(
             OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
@@ -144,6 +138,7 @@ public class PredictionAsOfTests
             OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> glucose,
             List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
+            Readings = glucose;
             TimesGiven.Add(("cob", now));
             return new OrefModels.CobResult();
         }

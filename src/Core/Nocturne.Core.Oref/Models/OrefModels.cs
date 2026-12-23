@@ -234,10 +234,6 @@ public class DetermineBasalResult
     [JsonPropertyName("iob")]
     public double Iob { get; set; }
 
-    /// <summary>Eventual BG prediction (mg/dL)</summary>
-    [JsonPropertyName("eventualBg")]
-    public double EventualBg { get; set; }
-
     /// <summary>SMB amount to deliver (units)</summary>
     [JsonPropertyName("units")]
     public double? Units { get; set; }
@@ -349,11 +345,7 @@ public class OrefTreatment
 
 public class CobResult
 {
-    /// <summary>Carbs on board (g)</summary>
-    [JsonPropertyName("cob")]
-    public double Cob { get; set; }
-
-    /// <summary>Time carbs will be absorbed</summary>
-    [JsonPropertyName("carbAbsorptionTime")]
-    public double? CarbAbsorptionTime { get; set; }
+    /// <summary>Carbs on board (g); null, not 0, when the answer does not carry it.</summary>
+    [JsonPropertyName("mealCob")]
+    public double? Cob { get; set; }
 }

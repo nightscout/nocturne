@@ -56,4 +56,11 @@ public class OrefProfileSerializationTests
         document.RootElement.TryGetProperty("insulinPeakTime", out _).Should().BeFalse();
         document.RootElement.GetProperty("useCustomPeakTime").GetBoolean().Should().BeFalse();
     }
+
+    [Fact]
+    public void OrefsCob_IsReadFromTheKeyItAnswersIn()
+    {
+        JsonSerializer.Deserialize<CobResult>("""{"mealCob":23.2,"carbsAbsorbed":36.8}""", ServiceOptions)!.Cob.Should().Be(23.2);
+        JsonSerializer.Deserialize<CobResult>("""{"carbsAbsorbed":36.8}""", ServiceOptions)!.Cob.Should().BeNull();
+    }
 }
