@@ -7,6 +7,7 @@ export const BasalDeliveryOrigin = {
   Algorithm: "Algorithm",
   Scheduled: "Scheduled",
   Manual: "Manual",
+  ExtendedBolus: "ExtendedBolus",
   Suspended: "Suspended",
   Inferred: "Inferred",
   /** No rate is known: a gap in the basal series, not a delivery. */
@@ -205,6 +206,7 @@ export const CHART_COLORS = [
   "insulin-bolus",
   "insulin-basal",
   "insulin-temp-basal",
+  "insulin-extended-bolus",
   "insulin-scheduled-basal",
   "insulin-basal-unknown",
   "carbs",

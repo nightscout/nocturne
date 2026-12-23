@@ -6,7 +6,11 @@ import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
-import { getApiBaseUrl, createServerApiClient } from "#lib/server/api-client-factory.js";
+import {
+  getApiBaseUrl,
+  createServerApiClient,
+  type ServerHttpClientOptions,
+} from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/api/api-outage.js";
@@ -20,6 +24,7 @@ import {
   type HandleServerError,
   type ServerInit,
 } from "@sveltejs/kit/hooks";
+import type { SessionInfo } from "@nocturne/api-client";
 import type { AuthUser } from "./app.d";
 import { AUTH_COOKIE_NAMES, readPendingIdentityLink } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "#lib/server/api-proxy-headers.js";
@@ -65,6 +70,49 @@ await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 // Turn off SSL validation during development for self-signed certs
 if (dev) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+}
+
+/**
+ * How long the access token must still live once a page's session check is done. A page can send
+ * reads after its response is made, when a rotation's cookies no longer reach the browser and the
+ * token family would go on without it. The API judges the token as a read starts, so this has to
+ * cover the time to the last start, not to the last answer. It stays well under the API's 60 second
+ * rotation grace: a browser that never gets the renewed cookies first presents the old refresh
+ * token when its access token ends, and that has to fall inside the grace.
+ */
+const PAGE_TOKEN_LIFE_MS = 20_000;
+
+/** Whether the request's reads may still run after its response is made: only a document streams. */
+function mayOutliveResponse(event: Parameters<Handle>[0]["event"]): boolean {
+  return (
+    event.request.method === "GET" &&
+    !event.isRemoteRequest &&
+    !event.isDataRequest &&
+    !isProxiedApiPath(event.url.pathname) &&
+    !event.locals.mintedSession
+  );
+}
+
+function endsDuringPage(session: SessionInfo): boolean {
+  if (!session.isAuthenticated || session.isPlatformAccessGrant || !session.expiresAt) return false;
+  return new Date(session.expiresAt).getTime() - Date.now() < PAGE_TOKEN_LIFE_MS;
+}
+
+/**
+ * Has the API rotate the session now, by presenting the refresh token alone. Null when it does not:
+ * the access token the page came with is still good.
+ */
+async function renewSession(
+  apiBaseUrl: string,
+  options: ServerHttpClientOptions
+): Promise<SessionInfo | null> {
+  try {
+    const renewed = await createServerApiClient(apiBaseUrl, fetch, options).oidc.getSession();
+    return renewed.isAuthenticated ? renewed : null;
+  } catch (error) {
+    console.error("Failed to renew the session ahead of a page:", error);
+    return null;
+  }
 }
 
 /** Auth handler - extracts session from cookies and validates with API */
@@ -130,7 +178,14 @@ const authHandle: Handle = async ({ event, resolve }) => {
       forwardedHost,
       authExtraHeaders["X-Forwarded-Proto"],
     ]);
-    const session = await getCachedSession(
+    const sessionClient: ServerHttpClientOptions = {
+      refreshToken,
+      platformAccessToken,
+      extraHeaders: authExtraHeaders,
+      responseCookies: event.cookies,
+      rawSetCookies: event.locals.rawSetCookies,
+    };
+    let session = await getCachedSession(
       sessionKey,
       async () => {
         let cacheable = true;
@@ -141,16 +196,15 @@ const authHandle: Handle = async ({ event, resolve }) => {
         };
         const apiClient = createServerApiClient(apiBaseUrl, observingFetch, {
           accessToken,
-          refreshToken,
-          platformAccessToken,
-          extraHeaders: authExtraHeaders,
-          responseCookies: event.cookies,
-          rawSetCookies: event.locals.rawSetCookies,
+          ...sessionClient,
         });
         return { session: await apiClient.oidc.getSession(), cacheable };
       },
       { fresh: mayWrite }
     );
+    if (refreshToken && mayOutliveResponse(event) && endsDuringPage(session)) {
+      session = (await renewSession(apiBaseUrl, sessionClient)) ?? session;
+    }
 
     if (session?.isAuthenticated && session.subjectId) {
       const user: AuthUser = {

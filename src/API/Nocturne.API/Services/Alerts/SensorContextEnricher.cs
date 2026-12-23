@@ -252,6 +252,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
                 if (bucketReading is { } latestValue)
                     enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+                // Replay hands on the instant of the tick before while it is still ahead.
+                if (enriched.TargetRangeHoldsUntil is not { } until || until <= now)
+                {
+                    enriched = enriched with
+                    {
+                        TargetRangeHoldsUntil = await _deps.TargetRanges.BGTargetHoldsUntilAsync(now, ct),
+                    };
+                }
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
