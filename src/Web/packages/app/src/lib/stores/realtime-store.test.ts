@@ -40,6 +40,12 @@ vi.mock("./alert-notifications.svelte", () => ({
   closeAlertNotification: vi.fn(),
 }));
 
+const clearAlarm = vi.hoisted(() => vi.fn<() => boolean>());
+vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/alarm-state.svelte.js")>()),
+  clear: clearAlarm,
+}));
+
 import { toast } from "svelte-sonner";
 import {
   READ_LISTS,
@@ -90,6 +96,7 @@ interface StoreInternals {
       connect?: (info: ConnectionInfo) => void;
       disconnect?: (reason: string) => void;
       connect_error?: (error: Error) => void;
+      clear_alarm?: () => void;
       syncProgress?: (event: SyncProgressEvent) => void;
       trackerUpdate?: (event: TrackerUpdateEvent) => void;
       trackerDefinitionUpdate?: (event: TrackerDefinitionUpdateEvent) => void;
@@ -105,6 +112,7 @@ type TestStore = StoreInternals &
     RealtimeStore,
     | "connectionUnavailable"
     | "trackerHistoryRevision"
+    | "trackerActiveRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
@@ -275,6 +283,20 @@ describe("RealtimeStore connection presentation", () => {
 
     expect(store.connectionUnavailable).toBe(true);
     expect(toast.warning).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it.each([
+    ["an alarm it showed", true, 1],
+    ["no alarm it showed, since another may still sound", false, 0],
+  ])("answers an all-clear of %s", (_case, held, toasts) => {
+    const store = makeStore();
+    clearAlarm.mockReturnValue(held);
+
+    store.websocketClient.eventHandlers.clear_alarm?.();
+
+    expect(clearAlarm).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledTimes(toasts);
     store.destroy();
   });
 
@@ -1555,6 +1577,52 @@ describe("RealtimeStore tracker updates", () => {
       store.destroy();
     }
   );
+
+  it("applies a correction to a running instance and leaves the history", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
+
+    const corrected = trackerInstance("site", { definitionId: "left", definitionName: "Left" });
+    emit(store, { action: TrackerRealtimeAction.Update, instance: corrected });
+
+    expect(store.trackerInstances).toEqual([corrected, trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(1);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.destroy();
+  });
+
+  it("re-reads only the history when a completed instance is corrected", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("sensor")];
+
+    emit(store, {
+      action: TrackerRealtimeAction.Update,
+      instance: trackerInstance("site", { isActive: false, completedAt: "2026-09-21T10:00:00Z" }),
+    });
+
+    expect(store.trackerInstances).toEqual([trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(0);
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
+
+  it.each([
+    TrackerRealtimeAction.Create,
+    TrackerRealtimeAction.Reopen,
+    TrackerRealtimeAction.Ack,
+    TrackerRealtimeAction.Complete,
+    TrackerRealtimeAction.Delete,
+  ])("bumps the active revision on %s", (action) => {
+    const store = makeStore();
+
+    emit(store, { action, instance: trackerInstance("site") });
+
+    expect(store.trackerActiveRevision).toBe(1);
+
+    store.destroy();
+  });
 });
 
 describe("RealtimeStore tracker definition updates", () => {
