@@ -149,6 +149,7 @@ for (const [name, { pages }] of Object.entries(features)) {
   for (const { route } of pages) {
     const path = route.replace(/\{(\w+)\}/g, (_, key) => params[key]);
     await page.goto(`${seeded.url}${path}`, { waitUntil: "networkidle", timeout: 180_000 });
+    await recording.readDocument();
     await scrollThrough(page, 20, 180_000);
   }
   // Back to the top, where the film starts, before acting.

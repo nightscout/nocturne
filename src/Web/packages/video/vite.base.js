@@ -91,6 +91,9 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
       outDir: `${out}vendor`,
       emptyOutDir: true,
       cssCodeSplit: false,
+      // One file holds the modules layerchart imports on demand too, and without this a static import
+      // of one (its Spline) can run before the module has: "... is not a constructor", and no charts.
+      rolldownOptions: { output: { strictExecutionOrder: true } },
       lib: {
         entry: here("src/tour/index.js"),
         name: "NocturneTour",

@@ -56,6 +56,28 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
   await page.route(isRemote, record);
   return {
     phases,
+    /**
+     * Records the answers the server wrote into the document it rendered. The page hydrates from
+     * them and sends no request for those queries. Call it after each navigation.
+     */
+    async readDocument() {
+      const inlined = await page.evaluate(() => {
+        const name = Object.keys(globalThis).find((key) => key.startsWith("__sveltekit_"));
+        return globalThis[name]?.data?.q ?? {};
+      });
+      const { asked, answers } = phases[current];
+      for (const [key, entry] of Object.entries(inlined)) {
+        const [, fn, payload = ""] = key.split("/");
+        if (entry.e) {
+          console.warn(`${label}: the server failed ${fn}; not recorded`);
+          continue;
+        }
+        asked[fn] ??= [];
+        if (!asked[fn].includes(payload)) asked[fn].unshift(payload);
+        answers[fn] ??= {};
+        answers[fn][payload] ??= transform(stringify(entry.v));
+      }
+    },
     setPhase(k) {
       phases[k] = { asked: {}, answers: {} };
       current = k;
