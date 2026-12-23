@@ -391,19 +391,4 @@ public class RefreshTokenService : IRefreshTokenService
 
         await _repository.UpdateLastUsedAsync(tokenHash);
     }
-
-    /// <inheritdoc />
-    public async Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null)
-    {
-        var cutoffDate = olderThan ?? DateTime.UtcNow.AddDays(-30);
-
-        var count = await _repository.PruneExpiredAsync(cutoffDate);
-
-        if (count > 0)
-        {
-            _logger.LogInformation("Pruned {Count} expired/old refresh tokens", count);
-        }
-
-        return count;
-    }
 }
