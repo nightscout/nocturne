@@ -92,6 +92,7 @@ public class GlookoUnknownDoseTests
     [InlineData("null", "6.0", "1.5", 0, 0)]
     [InlineData("0.30000000000000004", "6.0", "0.3", 1, 0)]
     [InlineData("1.00", "1.01", "1.00", 1, 0)]
+    [InlineData("0.08", "6.0", "0.075", 1, 0)]
     public void The_graph_value_counts_for_the_one_amount_it_agrees_with(
         string y, string programmed, string delivered, int graphIsDelivered, int graphIsProgrammed)
     {
