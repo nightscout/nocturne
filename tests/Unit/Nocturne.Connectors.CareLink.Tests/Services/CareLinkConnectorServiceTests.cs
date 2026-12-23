@@ -300,8 +300,7 @@ public class CareLinkConnectorServiceTests
         first.Errors.Should().Contain("DeviceEvents publish failed");
         second.Errors.Should().Contain("DeviceEvents publish failed",
             "an alarm that was never published is offered again");
-        second.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(1,
-            "the second cycle must attempt the same alarm again");
+        second.ItemsSynced.Should().Contain(SyncDataType.DeviceEvents, 0, "a batch that was not saved counts as none");
     }
 
     /// <summary>
@@ -316,14 +315,13 @@ public class CareLinkConnectorServiceTests
     {
         var config = AlarmOnlyConfiguration();
         config.SyncDeviceEvents = syncDeviceEvents;
-        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config);
+        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config, withPublisher: true);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(expectedCount);
-        result.Errors.Contains("DeviceEvents publish failed").Should().Be(expectedCount > 0,
-            "a switched-off type is never handed to the publisher, so it cannot fail");
+        fixture.PublishedSystemEvents.Should().HaveCount(expectedCount);
     }
 
     /// <summary>
