@@ -24,6 +24,7 @@
     reviewSuggestions as reviewCompressionLows,
     triggerDetection as triggerCompressionLowDetection,
   } from "#lib/api/generated/compressionLows.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
@@ -55,7 +56,11 @@
     permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE);
 
   const suggestionsQuery = $derived(getCompressionLowSuggestions({}));
-  const suggestionsResource = contextResource(() => suggestionsQuery, {
+  const readSuggestions = documentAnswers().over(
+    "getCompressionLowSuggestions",
+    getCompressionLowSuggestions
+  );
+  const suggestionsResource = contextResource(() => readSuggestions({}), {
     errorTitle: "Error loading compression low history",
   });
 

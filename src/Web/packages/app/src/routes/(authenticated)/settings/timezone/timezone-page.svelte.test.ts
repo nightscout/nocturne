@@ -6,7 +6,12 @@ import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
 
 const state = vi.hoisted(() => ({
   connectors: [] as { connectorId: string; displayName: string; leavesDataBefore?: string }[],
-  outcomes: [] as { connectorId: string; outcome: RecorrectOutcomeKind; unreadBefore?: string }[],
+  outcomes: [] as {
+    connectorId: string;
+    outcome: RecorrectOutcomeKind;
+    unreadBefore?: string;
+    unreadable?: number;
+  }[],
   recorrect: vi.fn(),
   query: undefined as unknown,
 }));
@@ -144,6 +149,41 @@ describe("timezone history page", () => {
         )
         .toBeInTheDocument();
       expect(page.getByText("MyFitnessPal: re-imported.").elements()).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    {
+      outcome: RecorrectOutcomeKind.Resynced,
+      unreadable: 1,
+      text: "MyFitnessPal: re-imported. Nocturne could not read 1 record. If Nocturne already has a copy of it, the time of that copy did not change.",
+    },
+    {
+      outcome: RecorrectOutcomeKind.CutShort,
+      unreadable: 3,
+      text: "MyFitnessPal: the re-import did not reach all the stored entries. It corrected only the entries changed most recently. Nocturne could not read 3 records. If Nocturne already has a copy of a record, the time of that copy did not change.",
+    },
+    {
+      outcome: RecorrectOutcomeKind.Resynced,
+      unreadable: 0,
+      text: "MyFitnessPal: re-imported.",
+    },
+    {
+      outcome: RecorrectOutcomeKind.Failed,
+      unreadable: 3,
+      text: "MyFitnessPal: re-import failed.",
+    },
+  ])(
+    "says how many records could not be read ($outcome, $unreadable)",
+    async ({ outcome, unreadable, text }) => {
+      state.connectors = [{ connectorId: "myfitnesspal", displayName: "MyFitnessPal" }];
+      state.outcomes = [{ connectorId: "myfitnesspal", outcome, unreadable }];
+      await render(Page);
+      await page.getByRole("button", { name: "Re-import data" }).click();
+      await page.getByRole("button", { name: "Re-import", exact: true }).click();
+      await expect
+        .element(page.getByRole("listitem").filter({ hasText: "MyFitnessPal:" }))
+        .toHaveTextContent(text);
     }
   );
 

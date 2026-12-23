@@ -9,6 +9,8 @@ export const BasalDeliveryOrigin = {
   Manual: "Manual",
   Suspended: "Suspended",
   Inferred: "Inferred",
+  /** No rate is known: a gap in the basal series, not a delivery. */
+  Unknown: "Unknown",
 } as const;
 export type BasalDeliveryOrigin = (typeof BasalDeliveryOrigin)[keyof typeof BasalDeliveryOrigin];
 
@@ -204,6 +206,7 @@ export const CHART_COLORS = [
   "insulin-basal",
   "insulin-temp-basal",
   "insulin-scheduled-basal",
+  "insulin-basal-unknown",
   "carbs",
   "pump-mode-automatic",
   "pump-mode-limited",

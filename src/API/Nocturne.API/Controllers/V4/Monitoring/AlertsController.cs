@@ -751,6 +751,10 @@ public class AlertTimelineEntryResponse
     /// <inheritdoc cref="AlertTimelineEntry.SnoozedUntil"/>
     public DateTime? SnoozedUntil { get; set; }
 
+    /// <summary>For a <c>superseded</c> entry, the name the rule that silenced the alarm had then, or null
+    /// when it was gone; null for any other entry.</summary>
+    public string? SupersededBy { get; set; }
+
     internal static List<AlertTimelineEntryResponse> From(IEnumerable<AlertTimelineEntry> entries) =>
         entries.Select(e => new AlertTimelineEntryResponse
         {
@@ -759,6 +763,7 @@ public class AlertTimelineEntryResponse
             ActorKind = e.ActorKind,
             ActorName = e.ActorName,
             SnoozedUntil = e.SnoozedUntil,
+            SupersededBy = e.SupersededBy,
         }).ToList();
 }
 

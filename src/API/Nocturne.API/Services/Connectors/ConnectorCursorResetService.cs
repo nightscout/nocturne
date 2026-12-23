@@ -1,9 +1,12 @@
 using System.Globalization;
+using Nocturne.API.Models;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -38,8 +41,14 @@ public interface IConnectorCursorResetService
         string connectorName, DateTime? from, List<SyncDataType>? dataTypes, CancellationToken ct);
 
     /// <summary>
-    /// Lists the connectors configured for <paramref name="tenantId"/> with their last-sync and
-    /// health state, so an admin can see the data gap before/after a reset.
+    /// The names of the connectors configured for <paramref name="tenantId"/>, for a reset of each.
+    /// </summary>
+    /// <returns>The target, or null when the tenant does not exist.</returns>
+    Task<TenantConnectorNames?> ListConnectorNamesAsync(Guid tenantId, CancellationToken ct);
+
+    /// <summary>
+    /// Lists the connectors configured for <paramref name="tenantId"/> with their last sync and
+    /// status, so an admin can see the data gap before/after a reset.
     /// </summary>
     /// <param name="tenantId">The target tenant.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -47,15 +56,20 @@ public interface IConnectorCursorResetService
     Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenantId, CancellationToken ct);
 }
 
-/// <summary>Sync/health summary for a single configured connector.</summary>
+/// <summary>A tenant and the names of the connectors it has configured.</summary>
+public record TenantConnectorNames(Guid TenantId, string TenantSlug, IReadOnlyList<string> ConnectorNames);
+
+/// <summary>Sync summary for a single configured connector.</summary>
 /// <param name="ConnectorName">The connector name (e.g. <c>nightscout</c>).</param>
-/// <param name="IsHealthy">Whether the connector last reported healthy.</param>
+/// <param name="Status">
+/// The connector's status, as the tenant sees it (<see cref="ConnectorStatusDto.Status"/>).
+/// </param>
 /// <param name="LastSuccessfulSync">When the connector last completed a successful sync.</param>
 /// <param name="LastSyncAttempt">When the connector last attempted a sync.</param>
 /// <param name="LastErrorReason">Why the most recent sync failed, if it did.</param>
 public record TenantConnectorSummary(
     string ConnectorName,
-    bool IsHealthy,
+    ConnectionStatus Status,
     DateTime? LastSuccessfulSync,
     DateTime? LastSyncAttempt,
     ConnectorSyncReason? LastErrorReason);
@@ -76,6 +90,7 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
     private readonly ITenantRepository _tenants;
     private readonly IConnectorSyncService _syncService;
     private readonly ITenantAccessor _tenantAccessor;
+    private readonly IServiceProvider _scope;
     private readonly TimeProvider _time;
     private readonly ILogger<ConnectorCursorResetService> _logger;
 
@@ -85,6 +100,7 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
         ITenantRepository tenants,
         IConnectorSyncService syncService,
         ITenantAccessor tenantAccessor,
+        IServiceProvider scope,
         TimeProvider timeProvider,
         ILogger<ConnectorCursorResetService> logger)
     {
@@ -92,6 +108,7 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
         _tenants = tenants;
         _syncService = syncService;
         _tenantAccessor = tenantAccessor;
+        _scope = scope;
         _time = timeProvider;
         _logger = logger;
     }
@@ -121,18 +138,40 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
     }
 
     /// <inheritdoc />
-    public async Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenantId, CancellationToken ct)
+    public async Task<TenantConnectorNames?> ListConnectorNamesAsync(Guid tenantId, CancellationToken ct)
     {
         var tenant = await _tenants.GetAsync(tenantId, ct);
-
         if (tenant is null)
             return null;
 
         // The job service asks before it has opened the target tenant's scope.
-        var connectors = (await _configurations.ListForTenantAsync(tenantId, ct))
+        var configurations = await _configurations.ListForTenantAsync(tenantId, ct);
+        return new TenantConnectorNames(
+            tenant.Id, tenant.Slug, configurations.Select(c => c.ConnectorName).ToList());
+    }
+
+    /// <inheritdoc />
+    public async Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenantId, CancellationToken ct)
+    {
+        var tenant = await _tenants.GetAsync(tenantId, ct);
+        if (tenant is null)
+            return null;
+
+        var configurations = await _configurations.ListForTenantAsync(tenantId, ct);
+
+        // The status is read in a scope of the target tenant, whom a platform admin may see.
+        var target = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
+        await using var scope = TenantJobScope.OpenFor(
+            _scope, TenantReader.Of(_scope).ForTenant(target), "service:connector-admin");
+        var statuses = (await scope.ServiceProvider.GetRequiredService<IConnectorHealthService>()
+                .GetConnectorStatusesAsync(ct))
+            .ToDictionary(s => s.Id, s => s.Status, StringComparer.OrdinalIgnoreCase);
+
+        var connectors = configurations
             .Select(c => new TenantConnectorSummary(
                 c.ConnectorName,
-                c.IsHealthy,
+                // A connector this build no longer has does not sync.
+                statuses.GetValueOrDefault(c.ConnectorName, ConnectionStatus.Disabled),
                 c.LastSuccessfulSync,
                 c.LastSyncAttempt,
                 c.LastErrorReason))

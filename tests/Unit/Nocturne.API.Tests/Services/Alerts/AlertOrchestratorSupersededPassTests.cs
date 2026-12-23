@@ -115,6 +115,19 @@ public sealed class AlertOrchestratorSupersededPassTests
     }
 
     [Fact]
+    public async Task A_pass_with_a_fact_it_could_not_read_decides_its_rules_and_is_not_complete()
+    {
+        _firstDeliveryReleased.SetResult();
+        var context = CanonicalAlertEvaluator.ContextFor(Reading(0, 60), default) with { SleepSessionUnknown = true };
+
+        var outcome = await Orchestrator().EvaluateRulesAsync(
+            [First, Second], new HashSet<Guid> { First.Id, Second.Id }, context, _decisions.BeginRead().Sequence, CancellationToken.None);
+
+        outcome.Should().Be(AlertPassOutcome.Failed, "the sweep then evaluates the reading again");
+        _evaluated.Select(e => e.Rule).Should().BeEquivalentTo([First.Id, Second.Id]);
+    }
+
+    [Fact]
     public async Task An_older_pass_skips_only_the_rules_a_newer_reading_decided_and_goes_on()
     {
         var orchestrator = Orchestrator();

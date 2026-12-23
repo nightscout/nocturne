@@ -195,7 +195,7 @@ public sealed class NetInsulinAboveSchedule
     /// Delivered basal from a step series in which each point holds until the next, as
     /// <c>IBasalSeriesBuilder</c> builds it from temp basals with schedule-filled gaps. A recorded
     /// point holds only within <see cref="BasalEvidence.Recorded"/> and a schedule-filled one only
-    /// within <see cref="BasalEvidence.Inferable"/>; everywhere else delivery is absent.
+    /// within <see cref="BasalEvidence.Inferable"/>; everywhere else, and at a point with no rate, delivery is absent.
     /// </summary>
     /// <remarks>
     /// A fill that straddles <paramref name="end"/> relies on <c>IBasalSeriesBuilder</c> clamping
@@ -217,9 +217,11 @@ public sealed class NetInsulinAboveSchedule
                 continue;
 
             var point = points[i];
+            if (point.Rate is not { } rate)
+                continue;
             void Add(long pieceStart, long pieceEnd) =>
                 evidence.Unknown.ForEachGap(pieceStart, pieceEnd, (knownStart, knownEnd) =>
-                    result.Add(new DeliveredBasalSegment(knownStart, knownEnd, point.Rate, point.Origin)));
+                    result.Add(new DeliveredBasalSegment(knownStart, knownEnd, rate, point.Origin)));
 
             (point.Origin == BasalDeliveryOrigin.Inferred ? evidence.Inferable : evidence.Recorded)
                 .ForEachOverlap(start, stop, Add);

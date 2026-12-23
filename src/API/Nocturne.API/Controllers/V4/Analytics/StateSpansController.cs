@@ -59,9 +59,13 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Query all state spans with optional filtering. Returns only categories the caller may read:
     /// asking for one it may not read is refused, and omitting the category returns every one it may
-    /// read. The response is never cached.
+    /// read, and names the rest in `omittedCategories`. The response is never cached.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// No span of a category in `omittedCategories` means "not permitted to know", not "not active". Show
+    /// it as unknown.
+    /// </para>
     /// <para>
     /// Narrowed to the categories the caller may read (<see cref="StateSpanReadScopeGuard"/>):
     /// asking for one it may not read is refused, and leaving the category out reads every one it
@@ -77,9 +81,10 @@ public class StateSpansController : ControllerBase
     [HttpGet]
     [ScopeDecidedBy(typeof(StateSpanReadScopeGuard))]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(StateSpanPage), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<PaginatedResponse<StateSpan>>> GetStateSpans(
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<StateSpanPage>> GetStateSpans(
         [FromQuery] StateSpanCategory? category = null,
         [FromQuery] string? state = null,
         [FromQuery] DateTime? from = null,
@@ -108,7 +113,12 @@ public class StateSpansController : ControllerBase
             categories, state, from, to, source, active, limit, offset, descending, cancellationToken);
         var total = await _stateSpanService.CountStateSpansInCategoriesAsync(
             categories, state, from, to, source, active, cancellationToken);
-        return Ok(new PaginatedResponse<StateSpan> { Data = data, Pagination = new PaginationInfo(limit, offset, total) });
+        return Ok(new StateSpanPage
+        {
+            Data = data,
+            Pagination = new PaginationInfo(limit, offset, total),
+            OmittedCategories = category is null ? [.. Enum.GetValues<StateSpanCategory>().Except(categories)] : [],
+        });
     }
 
     /// <summary>
@@ -592,6 +602,16 @@ public class CreateStateSpanRequest
     public string? Source { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }
     public string? OriginalId { get; set; }
+}
+
+/// <summary>A page of <see cref="StateSpan"/>s, with the categories the caller may not read.</summary>
+public class StateSpanPage : PaginatedResponse<StateSpan>
+{
+    /// <summary>
+    /// The categories left out of this page and its total because the caller may not read them. No span of
+    /// one of them does not mean that none is active. Empty when nothing was left out.
+    /// </summary>
+    public IReadOnlyList<StateSpanCategory> OmittedCategories { get; set; } = [];
 }
 
 public class UpdateStateSpanRequest

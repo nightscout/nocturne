@@ -269,6 +269,22 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_ReadsTheNewestStatusOfThePumpItself()
+    {
+        var reported = new PumpSnapshot { Id = Guid.NewGuid() };
+        _mockPumpSnapshotRepo
+            .Setup(r => r.GetLatestFromPumpAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(EndTime).UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reported);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
+            CancellationToken.None);
+
+        result.LatestPumpSnapshot.Should().BeSameAs(reported);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ReadsPumpModeLoopSuspensionOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext

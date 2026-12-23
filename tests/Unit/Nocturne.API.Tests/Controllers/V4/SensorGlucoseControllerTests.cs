@@ -354,7 +354,7 @@ public class SensorGlucoseControllerTests
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         persisted.Should().NotBeNull();
-        persisted!.PatientDeviceId.Should().BeNull();
+        persisted!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -468,7 +468,7 @@ public class SensorGlucoseControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         updated.Should().NotBeNull();
-        updated!.PatientDeviceId.Should().BeNull();
+        updated!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -506,7 +506,7 @@ public class SensorGlucoseControllerTests
 
         persisted.Should().NotBeNull();
         persisted!.Should().SatisfyRespectively(
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             attributed => attributed.PatientDeviceId.Should().Be(stamped));
     }
 

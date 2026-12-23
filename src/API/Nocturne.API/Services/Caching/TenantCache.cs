@@ -43,11 +43,11 @@ public sealed class TenantCache(
 
     public Task RemoveFamilyAsync(string family, CancellationToken ct = default) =>
         tenantAccessor.Context is { } tenant
-            ? distributed.RemoveByPatternAsync($"{tenant.TenantId:D}:*:*:{family}:*", ct)
+            ? flights.RemoveByPatternAsync(distributed, $"{tenant.TenantId:D}:*:*:{family}:*", ct)
             : Task.CompletedTask;
 
     public Task RemoveTenantAsync(Guid tenantId, CancellationToken ct = default) =>
-        distributed.RemoveByPatternAsync($"{tenantId:D}:*", ct);
+        flights.RemoveByPatternAsync(distributed, $"{tenantId:D}:*", ct);
 
     public bool TryGetLocal<T>(string key, out T? value)
     {
