@@ -84,6 +84,22 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
+    /// The first snapshot that says the pump is suspended dated from <paramref name="from"/> on and, when given, before
+    /// <paramref name="before"/>.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
+    Task<PumpSnapshot?> GetFirstSuspendedAsync(DateTime from, DateTime? before, CancellationToken ct = default);
+
+    /// <summary>
+    /// The dates and ids of the snapshots that say the pump is suspended dated through <paramref name="through"/> and after the
+    /// newest before it that says the pump delivers. Given <paramref name="storedBy"/>, only the snapshots the server
+    /// stored by then are read.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<(DateTime At, Guid Id)>> GetSuspendedRunAsync(
+        DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
     /// As <see cref="IV4Repository{T}.GetByIdsAsync"/>, with those the caller's history clamp hides: a fold decides
     /// what it writes from them and answers none.
     /// </summary>

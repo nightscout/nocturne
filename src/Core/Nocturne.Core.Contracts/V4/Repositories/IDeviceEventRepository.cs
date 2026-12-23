@@ -227,4 +227,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime since,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// <paramref name="ids"/> with the other copies of the same events deduplication linked them to, deleted ones
+    /// included: those a delete or a restore of one takes with it.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
