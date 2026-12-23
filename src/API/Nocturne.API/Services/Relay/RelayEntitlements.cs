@@ -171,6 +171,10 @@ public class RelayEntitlements(
     /// Fetches the relay's keys, unless a fetch ended less than <see cref="KeySetRefetch"/> ago, or
     /// <see cref="KeySetRetry"/> when it failed. One its caller cancelled holds nothing back.
     /// </summary>
+    /// <remarks>
+    /// An answer with no usable key is a failed fetch: taken as the key set, it would have every relay
+    /// token refused. So the relay withdraws a key by publishing another in its place.
+    /// </remarks>
     private async Task RefetchKeysAsync(CancellationToken ct)
     {
         await _keyLock.WaitAsync(ct);
@@ -182,8 +186,12 @@ public class RelayEntitlements(
             var fetched = false;
             try
             {
-                _keys = await client.GetKeySetAsync(ct);
-                fetched = true;
+                var keys = await client.GetKeySetAsync(ct);
+                fetched = keys.Count > 0;
+                if (fetched)
+                    _keys = keys;
+                else
+                    logger.LogWarning("The relay answered with no usable signing keys; keeping the {Count} held", _keys.Count);
             }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
             {

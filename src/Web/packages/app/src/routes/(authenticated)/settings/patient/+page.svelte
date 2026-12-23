@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { invalidate } from "$app/navigation";
+  import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { FormActions } from "#lib/forms/index.js";
   import HeartPulse from "@lucide/svelte/icons/heart-pulse";
@@ -37,6 +39,9 @@
   function handleState(state: ClinicalState) {
     clinicalState = state;
   }
+
+  /** The shell holds the patient's time zone for the report pages. */
+  const rereadShell = () => void invalidate(SHELL_DATA_KEY);
 </script>
 
 <svelte:head>
@@ -64,7 +69,7 @@
       <Card.Description>Basic information about your diabetes management</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
-      <PatientClinicalForm onstate={handleState} />
+      <PatientClinicalForm onstate={handleState} onsaved={rereadShell} />
     </Card.Content>
     <Card.Footer class="border-t pt-6">
       <FormActions

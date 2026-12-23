@@ -54,9 +54,11 @@ public class DndSuppressionGateTests
         DndSuppressionGate.Covers(DndScope.Highs, RuleScopeClass.Undirected).Should().BeFalse();
     }
 
-    [Fact]
-    public void Lows_window_suppresses_a_low_rule() =>
-        DndSuppressionGate.IsSuppressed(Rule(RuleScopeClass.Low), Scopes(DndScope.Lows)).Should().BeTrue();
+    [Theory]
+    [InlineData(DndScope.Lows, RuleScopeClass.Low)]
+    [InlineData(DndScope.Highs, RuleScopeClass.High)]
+    public void A_directed_window_suppresses_a_rule_of_its_direction(DndScope scope, RuleScopeClass cls) =>
+        DndSuppressionGate.SuppressingScope(Rule(cls), Scopes(scope)).Should().Be(scope);
 
     [Fact]
     public void Lows_window_does_not_suppress_a_high_rule() =>
@@ -119,4 +121,11 @@ public class DndSuppressionGateTests
     public void SuppressingScope_is_null_when_not_covered() =>
         DndSuppressionGate.SuppressingScope(Rule(RuleScopeClass.High), Scopes(DndScope.Lows))
             .Should().BeNull();
+
+    [Theory]
+    [InlineData(DndScope.Lows, "dnd:lows")]
+    [InlineData(DndScope.Highs, "dnd:highs")]
+    [InlineData(DndScope.All, "dnd:all")]
+    public void The_recorded_reason_names_the_scope_that_muted(DndScope scope, string reason) =>
+        DndSuppressionGate.SuppressionReason(scope).Should().Be(reason);
 }

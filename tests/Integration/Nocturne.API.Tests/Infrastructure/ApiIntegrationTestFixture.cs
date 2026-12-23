@@ -18,6 +18,7 @@ using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Seeding;
@@ -537,6 +538,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                 SecretEncryptionSwitch.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);
+                RemoveConnectorRealtime(services);
                 AlertEvaluations.Install(services);
             });
         });
@@ -564,6 +566,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));
+
+    /// <summary>
+    /// Takes <see cref="ConnectorRealtimeSupervisor"/> out of a test host. It connects to the source of every tenant
+    /// whose connector is on, and its requests would count among those a write-back test records.
+    /// </summary>
+    internal static void RemoveConnectorRealtime(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ConnectorRealtimeSupervisor)));
 
     private static int FreeLoopbackPort()
     {

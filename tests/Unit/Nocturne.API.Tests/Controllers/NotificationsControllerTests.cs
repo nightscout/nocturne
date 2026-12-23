@@ -47,11 +47,11 @@ public class NotificationsControllerTests
         Assert.StartsWith("text/plain", content.ContentType);
     }
 
-    private void SetupAck(bool success = true) =>
+    private void SetupAck(bool success = true, bool stillSounds = false) =>
         _mockAckHandler
             .Setup(h => h.AckAsync(
-                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new NotificationAckResponse { Success = success, Message = "ack result" });
+                It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NotificationAckResponse { Success = success, StillSounds = stillSounds, Message = "ack result" });
 
     [Fact]
     public async Task AckNotification_WithQueryParameters_AcksThroughTheAlarmAckHandler()
@@ -68,14 +68,14 @@ public class NotificationsControllerTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public async Task AckNotification_WithoutGroup_AcksTheDefaultGroup(string? group)
+    public async Task AckNotification_WithoutGroup_LeavesTheGroupToTheAlarmAckHandler(string? group)
     {
         SetupAck();
 
         await _controller.AckNotification(1, group, null, CancellationToken.None);
 
         _mockAckHandler.Verify(
-            h => h.AckAsync(1, "default", It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()), Times.Once);
+            h => h.AckAsync(1, group, It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -121,6 +121,16 @@ public class NotificationsControllerTests
         var result = await _controller.AckNotification(1, "default", null, CancellationToken.None);
 
         AssertPlainText(result, 200, "OK");
+    }
+
+    [Fact]
+    public async Task AckNotification_WhenAnAlarmStillSounds_IsNotAnsweredOk()
+    {
+        SetupAck(success: false, stillSounds: true);
+
+        var result = await _controller.AckNotification(2, null, null, CancellationToken.None);
+
+        AssertPlainText(result, 409, "ack result");
     }
 
     [Fact]

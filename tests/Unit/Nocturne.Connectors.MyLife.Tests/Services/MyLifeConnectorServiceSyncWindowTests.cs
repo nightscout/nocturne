@@ -361,6 +361,63 @@ public class MyLifeConnectorServiceSyncWindowTests
         store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(grams);
     }
 
+    /// <summary>The reading after the bolus makes the bolus an earlier event than the last of its month.</summary>
+    [Fact]
+    public async Task SyncDataAsync_AnEntryThatRepeatsTheCarbsOfABolusBeforeTheLastEventOfTheMonth_IsNotStored()
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":40}"),
+            EventAt(MyLifeEventType.Glucose, monthStart.AddSeconds(-10), "120"),
+            EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(20), "40"));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(40);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task SyncDataAsync_JoinsACarbEntryToABolus_OnlyWhenTheSettingSaysSo(bool joinCarbs, int minutes)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(BolusAt(at), EventAt(MyLifeEventType.CarbCorrection, at.AddMinutes(1), "30"));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] }, joinCarbs);
+
+        fixture.CarbIntakes.Should().ContainSingle().Which.Timestamp.Should().Be(at.AddMinutes(minutes));
+    }
+
+    /// <summary>The source answers with the whole month, so the start of the window is kept here.</summary>
+    [Fact]
+    public async Task SyncDataAsync_StoresFromTheFirstInstantOfTheWindow()
+    {
+        var from = new DateTime(2026, 3, 15, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.Glucose, from.AddMilliseconds(-1), "110"),
+            EventAt(MyLifeEventType.Glucose, from, "120"),
+            BolusAt(from.AddMilliseconds(-1)),
+            BolusAt(from));
+
+        await fixture.RunAsync(new SyncRequest { From = from, DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses], To = from.AddDays(20) });
+
+        fixture.Readings.Select(r => (r.Timestamp, r.Mgdl)).Should().Equal((from, 120d));
+        fixture.Boluses.Select(b => b.Timestamp).Should().Equal(from);
+    }
+
+    [Fact]
+    public async Task ScheduledRun_WhenGlucoseIsBehindTreatments_StoresTheReadingsBetweenThePoints()
+    {
+        var between = new DateTime(2026, 4, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            between.AddDays(-1), between.AddDays(30), null, null, EventAt(MyLifeEventType.Glucose, between, "120"));
+
+        await fixture.RunScheduledAsync();
+
+        fixture.Readings.Should().ContainSingle().Which.Timestamp.Should().Be(between);
+    }
+
     [Fact]
     public async Task SyncDataAsync_ACarbEntryOfTheMonthBefore_IsNotStoredAgainWithABolus()
     {
@@ -671,6 +728,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public List<List<TempBasal>> TempBasalBatches { get; } = [];
 
+        public List<SensorGlucose> Readings { get; } = [];
+
         public Mock<IMetadataPublisher> Metadata { get; } = new();
 
         public Fixture(params MyLifeEvent[] events)
@@ -722,6 +781,13 @@ public class MyLifeConnectorServiceSyncWindowTests
                 .Setup(p => p.GetLatestEntryTimestampAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(glucoseWatermark);
+            glucose
+                .Setup(p => p.PublishSensorGlucoseAsync(
+                    It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
+                    (records, _, _, _) => Readings.AddRange(records))
+                .ReturnsAsync(true);
 
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -740,15 +806,16 @@ public class MyLifeConnectorServiceSyncWindowTests
                 Logger);
         }
 
-        private static MyLifeConnectorConfiguration Config() => new()
+        private static MyLifeConnectorConfiguration Config(bool joinCarbs = true) => new()
         {
+            EnableMealCarbConsolidation = joinCarbs,
             Username = "user@example.com",
             Password = "secret",
             PatientId = "patient-1",
         };
 
-        public Task<SyncResult> RunAsync(SyncRequest request) =>
-            _service.SyncDataAsync(request, Config(), CancellationToken.None);
+        public Task<SyncResult> RunAsync(SyncRequest request, bool joinCarbs = true) =>
+            _service.SyncDataAsync(request, Config(joinCarbs), CancellationToken.None);
 
         public Task<SyncResult> RunScheduledAsync() => _service.SyncDataAsync(Config(), CancellationToken.None);
     }

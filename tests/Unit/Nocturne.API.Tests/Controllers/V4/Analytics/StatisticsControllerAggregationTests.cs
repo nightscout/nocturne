@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -139,6 +141,29 @@ public partial class StatisticsControllerTests
         empty.Entries.Should().BeEmpty();
         month.Summary!.DayCount.Should().Be(1);
         month.Summary.TotalReadings.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead, true)]
+    [InlineData(Scope.ReportsRead, false)]
+    public async Task GetPunchCardData_TellsOnlyAGlucoseReaderThatADaysReadingsAreExcluded(string scope, bool told)
+    {
+        var day = new DateOnly(2026, 3, 2);
+        var noon = new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc);
+        SetupGlucose([]);
+        MockStateSpans.Hold(_stateSpanRepoMock, new StateSpan
+        {
+            Category = StateSpanCategory.DataExclusion, StartTimestamp = noon.AddHours(-1), EndTimestamp = noon.AddHours(1),
+        });
+        _glucoseRepoMock
+            .Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([noon]);
+        var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
+        controller.HttpContext.Items["GrantedScopes"] = new HashSet<string> { scope };
+
+        var card = (PunchCardResponse)((OkObjectResult)(await controller.GetPunchCardData(day, day)).Result!).Value!;
+
+        card.Months.Single().Days.Single().HasOnlyExcludedReadings.Should().Be(told);
     }
 
     [Fact]

@@ -128,8 +128,9 @@
             code until they set it up again. Trusted devices are removed.
         </li>
         <li>
-            The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through
-            such a provider fails until its client secret is entered again.
+            The client secrets of sign-in providers (OIDC) that Nocturne stores. Nobody can sign in
+            with such a provider until its client secret is entered again. The sign-in page does not
+            show it. If no administrator can sign in another way, your site is in recovery mode.
         </li>
         <li>
             The identity of this server to other servers that link to it. Each of those servers must
@@ -240,7 +241,8 @@
         <li>
             <strong class="text-foreground">Sign-in providers.</strong> A platform administrator
             enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to
-            Settings, Administration, Identity providers, and edit each provider.
+            Settings, Administration, Identity providers. The list shows which providers need their
+            secret. Edit each of them.
         </li>
         <li>
             <strong class="text-foreground">Share links.</strong> To see a share link again, make a
