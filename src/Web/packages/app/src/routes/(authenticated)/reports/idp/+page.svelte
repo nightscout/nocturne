@@ -49,11 +49,25 @@
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 14 days is the standard IDP report period
   const reportsParams = requireDateParamsContext(14);
+
+  const sent = documentAnswers();
+  const reads = {
+    sensorGlucose: sent.over("getSensorGlucose", getSensorGlucose),
+    hourlyInsulinDelivery: sent.over("getHourlyInsulinDelivery", getHourlyInsulinDelivery),
+    insulinDeliveryStatistics: sent.over(
+      "getInsulinDeliveryStatistics",
+      getInsulinDeliveryStatistics
+    ),
+    activeSchedules: sent.over("getActiveSchedules", getActiveSchedules),
+    rangeAnalytics: sent.over("getRangeAnalytics", getRangeAnalytics),
+    aidSystemMetrics: sent.over("getAidSystemMetrics", getAidSystemMetrics),
+  };
 
   // Create resource with automatic layout registration; `date` carries the
   // selected range, so the page has one day count rather than two.
@@ -64,24 +78,24 @@
         ({ startDate, endDate }) => {
           // The page shows how many readings the window holds, not the readings, so one row and
           // the total stand in for them.
-          const readings = getSensorGlucose({
+          const readings = reads.sensorGlucose({
             from: startDate,
             to: endDate,
             limit: 1,
             offset: 0,
             includeTotal: true,
           });
-          const hourlyDelivery = getHourlyInsulinDelivery({ startDate, endDate });
-          const insulinDeliveryStats = getInsulinDeliveryStatistics({ startDate, endDate });
+          const hourlyDelivery = reads.hourlyInsulinDelivery({ startDate, endDate });
+          const insulinDeliveryStats = reads.insulinDeliveryStatistics({ startDate, endDate });
           // Therapy settings need therapy.read; without it the report renders with no basal
           // schedule rather than not at all.
           const activeSchedules = refusedAs(
-            getActiveSchedules({ from: startDate, to: endDate }),
+            reads.activeSchedules({ from: startDate, to: endDate }),
             []
           );
-          const rangeAnalytics = getRangeAnalytics({ startDate, endDate });
-          const aidSystemMetrics = getAidSystemMetrics({ startDate, endDate });
-          const reads = [
+          const rangeAnalytics = reads.rangeAnalytics({ startDate, endDate });
+          const aidSystemMetrics = reads.aidSystemMetrics({ startDate, endDate });
+          const figures = [
             readings,
             hourlyDelivery,
             insulinDeliveryStats,
@@ -89,7 +103,7 @@
             rangeAnalytics,
             aidSystemMetrics,
           ];
-          return allOf(reads, () => ({
+          return allOf(figures, () => ({
             readings: readings.current,
             hourlyDelivery: hourlyDelivery.current,
             insulinDeliveryStats: insulinDeliveryStats.current,
@@ -98,7 +112,7 @@
             aidSystemMetrics: aidSystemMetrics.current,
           }));
         },
-        { defaultDays: 14 }
+        { defaultDays: 14, sent }
       ),
     {
       errorTitle: "Error loading IDP report",
