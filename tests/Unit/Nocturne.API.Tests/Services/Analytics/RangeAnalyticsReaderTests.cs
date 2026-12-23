@@ -52,6 +52,7 @@ public class RangeAnalyticsReaderTests
             _stateSpans.Object,
             _schedule.Object,
             statistics,
+            new CategoryReadContext(),
             TimeProvider.System);
         _reader = new RangeAnalyticsReader(
             _glucose.Object,
@@ -289,7 +290,10 @@ public class RangeAnalyticsReaderTests
         unfilled.Should().BeEquivalentTo(filled, options => options
             .Excluding(s => s.ScheduledBasal)
             .Excluding(s => s.AdditionalBasal)
-            .Excluding(s => s.ScheduledBasalPerDay));
+            .Excluding(s => s.ScheduledBasalPerDay)
+            .Excluding(s => s.BasalScheduleMissingHours));
+        filled.BasalScheduleMissingHours.Should().BePositive();
+        unfilled.BasalScheduleMissingHours.Should().Be(0, "a schedule that was not read is not known to be missing");
         unfilled.TotalBasal.Should().Be(2);
         unfilled.IsBasalEstimated.Should().BeTrue();
     }

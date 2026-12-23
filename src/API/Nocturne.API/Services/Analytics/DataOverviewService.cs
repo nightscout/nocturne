@@ -1197,8 +1197,9 @@ public class DataOverviewService : IDataOverviewService
         foreach (var day in dayMap.Values)
         {
             var date = DateOnly.ParseExact(day.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            day.IsBasalEstimated = basal?.IsEstimatedWithin(
-                LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz)) ?? true;
+            var (start, end) = (LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz));
+            day.IsBasalEstimated = basal?.IsEstimatedWithin(start, end) ?? true;
+            day.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(start, end) ?? 0;
         }
     }
 

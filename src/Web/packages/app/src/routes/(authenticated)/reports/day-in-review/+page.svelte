@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { timeDay } from "d3-time";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { distinct } from "#lib/utils/collections.js";
@@ -400,6 +401,7 @@
               onBolusClick={openBolusDialog}
             />
           {/key}
+          <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
           <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
             <div>
               <div class="text-muted-foreground">Total carbs</div>
