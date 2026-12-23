@@ -50,7 +50,8 @@ public static class UntoldGroups
 
     /// <summary>
     /// Whether the live write under way is the one to tell of the group <paramref name="canonicalId"/>. After one that
-    /// tells v1 and v3 clients no other write is; one that tells v4 clients alone leaves the group to the others. Called under the tenant's link lock (<see cref="LinkedRecordTypes.UnderWriteLockAsync{T}"/>).
+    /// tells v1 and v3 clients no other write is; one that tells v4 clients alone leaves the group to the others.
+    /// Called under the tenant's link lock (<see cref="LinkedRecordTypes.UnderWriteLockAsync{T}"/>).
     /// </summary>
     internal static bool Claim(Guid canonicalId)
     {

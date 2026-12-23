@@ -1707,8 +1707,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Announces the rows <see cref="DeleteReplacedAsync"/> took, as the writer reads them, and those reads show in
-    /// their place. Nothing reacts to it: the records written over the rows are what the domain follows. The write has
-    /// committed, so a cancelled request still announces it, and a read that fails announces nothing.
+    /// their place once the records written over them are linked. Nothing reacts to it: those records are what the
+    /// domain follows. The write has committed, so a read that fails is logged.
     /// </summary>
     private async Task AnnounceReplacedAsync(
         NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin)
@@ -1725,7 +1725,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 ids.Length, token => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token),
                 CancellationToken.None);
             shown = await LoadAsync(
-                ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], CancellationToken.None);
+                ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], CancellationToken.None,
+                ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

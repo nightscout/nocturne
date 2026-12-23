@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
@@ -538,6 +539,28 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
         await HoldsWhatV4ReadsShowAsync();
         await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>The copy a replaced row leaves leads its group only until the record that replaces the row is linked.</summary>
+    [Fact]
+    public async Task A_copy_of_a_replaced_row_that_the_new_row_hides_is_not_shown_to_v4_clients()
+    {
+        var replaced = Dose("Correction Bolus", Pump);
+        var key = replaced.Id!;
+        await UploadAsync(replaced);
+        await UploadAsync(Dose("Correction Bolus", Relay));
+        await HoldsWhatV4ReadsShowAsync();
+        var boluses = new BolusRepository(
+            _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<BolusRepository>.Instance,
+            new SubscribersPublisher(new SignalRRecordChangeSubscriber(_broadcast)));
+
+        await boluses.BulkUpsertReplacingAsync(
+            [new Bolus { LegacyId = "taken-over", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = OtherPump }],
+            [new ReplacedRecords([key], "test", WithCopies: false, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await ShownRowsAsync()).Should().ContainSingle();
+        await HoldsWhatV4ReadsShowAsync();
     }
 
     /// <summary>The split-off carbs take the row of the meal's carbs over, so their own write deletes it.</summary>
