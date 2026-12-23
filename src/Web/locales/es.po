@@ -453,6 +453,7 @@ msgstr "Última actualización: 21 de febrero de 2026"
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 #: src/lib/components/members/TeamStaffList.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
@@ -3146,6 +3147,7 @@ msgstr "Sincronización completada"
 #: src/lib/components/entries/FoodBreakdown.svelte
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/meals/MealsTable.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/lib/components/treatments/CarbBreakdownBar.svelte
@@ -3496,6 +3498,7 @@ msgstr "Últimas 24 horas"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/people/PersonEntries.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
@@ -4144,6 +4147,7 @@ msgstr "Tentempié"
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
@@ -4993,7 +4997,7 @@ msgstr "Añadiendo..."
 msgid "Current"
 msgstr "Actual"
 
-#. 0: aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm
+#. 0: aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #, python-brace-format
 msgid "AID: {0}"
@@ -7685,8 +7689,9 @@ msgstr "IG"
 #~ msgid "Edit the details of this {0} record."
 #~ msgstr "Edita los datos de este registro de {0}."
 
-#~ msgid "Both"
-#~ msgstr "Ambos"
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Both"
+msgstr "Ambos"
 
 #~ msgid "Add New Insulin"
 #~ msgstr "Añadir nueva insulina"
@@ -8066,6 +8071,7 @@ msgid "{0} minor"
 msgstr "{0} menores"
 
 #: src/lib/components/admin/JobsTabContent.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/ChartOptions.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/trackers/TrackerEventIntegrationFields.svelte
@@ -11512,6 +11518,7 @@ msgstr "No hay análisis de glucosa disponible"
 msgid "Automated insulin delivery system metrics"
 msgstr "Métricas del sistema automatizado de administración de insulina"
 
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/reports/AidSystemUseCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
@@ -32463,6 +32470,7 @@ msgstr "Selecciona el sensor y la bomba que están en uso."
 msgid "Sensor and pump"
 msgstr "Sensor y bomba"
 
+#: src/lib/components/patient/labels.svelte.ts
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "Insulin pump"
 msgstr "Bomba de insulina"
@@ -67595,4 +67603,104 @@ msgstr ""
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "You can see this alert but you cannot change it. Changing it needs the alerts.readwrite permission."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so your change was not saved."
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Type 1"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Type 2"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Gestational"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Female"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Male"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Glucose meter"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Insulin pen"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Smart pen"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Uploader"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Rapid acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Short acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Intermediate acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Long acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Ultra long acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Premixed"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humalog, NovoRapid, Fiasp"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humulin R, Actrapid"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humulin N, Insulatard"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Lantus, Levemir"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Tresiba, Toujeo"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: NovoMix 30, Humalog Mix"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for meal and correction boluses"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for background insulin coverage"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for both basal and bolus"
 msgstr ""
