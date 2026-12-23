@@ -163,7 +163,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
         var gone = Guid.CreateVersion7();
         var rule = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(gone), enabled: false);
 
-        ShouldNameTheMissingRule((await controller.ToggleRule(rule, CancellationToken.None)).Result);
+        ShouldNameTheMissingRule((await controller.SetRuleEnabled(rule, new() { Enabled = true }, CancellationToken.None)).Result);
         ShouldNameTheMissingRule((await controller.UpdateRule(
             rule, Request(AlertConditionType.AlertState, Reads(gone)), CancellationToken.None)).Result);
         (await EnabledAsync(tenant, rule)).Should().BeFalse();
@@ -174,7 +174,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             .Result.Should().BeOfType<OkObjectResult>();
         (await EnabledAsync(tenant, on)).Should().BeFalse();
         var toggled = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(gone));
-        (await controller.ToggleRule(toggled, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await controller.SetRuleEnabled(toggled, new() { Enabled = false }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
         (await EnabledAsync(tenant, toggled)).Should().BeFalse();
     }
 
@@ -204,7 +204,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
         var target = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, enabled: false);
         var rule = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(target), enabled: false);
 
-        (await controller.ToggleRule(rule, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await controller.SetRuleEnabled(rule, new() { Enabled = true }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
         (await controller.UpdateRule(
             rule, Request(AlertConditionType.AlertState, Reads(target)), CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
 
@@ -288,22 +288,29 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
         var result = await AfterAsync(
             tenant,
             rules => rules.DeleteAsync(target, default),
-            () => controller.ToggleRule(reader, CancellationToken.None));
+            () => controller.SetRuleEnabled(reader, new() { Enabled = true }, CancellationToken.None));
 
         ShouldNameTheMissingRule(result.Result);
         (await EnabledAsync(tenant, reader)).Should().BeFalse();
     }
 
     [NativeTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_toggle_whose_commit_lands_but_reports_failure_is_not_flipped_back(bool enabled)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_switch_whose_commit_lands_but_reports_failure_leaves_the_state_asked_for(bool enabled, bool byToggle)
     {
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
         var (controller, tenant) = await CreateAsync(fault);
         var rule = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, enabled);
 
-        (await controller.ToggleRule(rule, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+#pragma warning disable CS0618
+        var answer = byToggle
+            ? await controller.ToggleRule(rule, CancellationToken.None)
+            : await controller.SetRuleEnabled(rule, new() { Enabled = !enabled }, CancellationToken.None);
+#pragma warning restore CS0618
+        answer.Result.Should().BeOfType<OkObjectResult>();
 
         fault.Fired.Should().BeTrue();
         (await EnabledAsync(tenant, rule)).Should().Be(!enabled);

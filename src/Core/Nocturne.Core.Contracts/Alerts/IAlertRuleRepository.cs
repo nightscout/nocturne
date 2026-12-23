@@ -66,9 +66,10 @@ public interface IAlertRuleRepository
     Task<bool> RestampChannelAsync(Guid ruleId, Guid channelId, Guid addedBySubjectId, DateTime? stopsAt, CancellationToken ct);
 
     /// <summary>
-    /// Flips the rule's enablement and stamps it updated. Returns the enablement before the flip.
+    /// Turns the rule on or off and stamps it updated. A rule already in that state is not written.
+    /// Returns the enablement before the call, null when the rule is not of the tenant.
     /// </summary>
-    Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct);
+    Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct);
 
     /// <summary>Deletes the rule; its channels go with it.</summary>
     Task<bool> DeleteAsync(Guid ruleId, CancellationToken ct);

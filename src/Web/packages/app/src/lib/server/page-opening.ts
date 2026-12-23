@@ -1,11 +1,14 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { RouteId } from "$app/types";
 import { isRefusal } from "#lib/forms/submit-error.js";
-import { DiabetesPopulation, SleepSource } from "#lib/api/index.js";
+import { DiabetesPopulation, SleepSource, type DataOverviewYearsResponse } from "#lib/api/index.js";
 import { getActogramRange } from "#lib/api/actogram.remote.js";
+import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getBatteryReportData } from "#lib/api/battery.remote.js";
+import { getSuggestions as getCompressionLowSuggestions } from "#lib/api/generated/compressionLows.generated.remote.js";
 import {
   getAvailableYears,
+  getEHbA1cTimeline,
   getYearSummary,
 } from "#lib/api/generated/dataOverviews.generated.remote.js";
 import {
@@ -17,8 +20,16 @@ import {
   getRecurringEvents,
   getSettingsEvidence,
 } from "#lib/api/generated/loopAnalysis.generated.remote.js";
+import { getAll as getLabResults } from "#lib/api/generated/labHbA1cs.generated.remote.js";
+import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
+import { getRejectedUploads } from "#lib/api/generated/rejectedUploads.generated.remote.js";
+import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
+import { getSingleNightByDate } from "#lib/api/generated/sleepReports.generated.remote.js";
 import {
+  getAidSystemMetrics,
+  getHourlyInsulinDelivery,
   getHourlyPatterns,
+  getInsulinDeliveryStatistics,
   getRangeAnalytics,
   getWeekdayAverages,
 } from "#lib/api/generated/statistics.generated.remote.js";
@@ -27,15 +38,19 @@ import {
   getBasalAnalysisReport,
   getDailyBasalBolusReport,
   getDataQualityReport,
+  getErroneousReadingsReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReadingCount,
   getReportDays,
   getReportRange,
+  getReportsToday,
   getSiteChangeImpactReport,
   getSleepTrends,
 } from "#lib/api/reports.remote.js";
+import { getDayInReviewData } from "#routes/(authenticated)/reports/day-in-review/data.remote.js";
 import { getTreatmentsData } from "#routes/(authenticated)/reports/treatments/data.remote.js";
+import { chartWindow } from "#lib/components/dashboard/glucose-chart/engine/chart-window.js";
 import {
   eventResponseQuery,
   readEventResponse,
@@ -51,7 +66,13 @@ import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
 import { withinLimit } from "#lib/server/document-limit.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
-import { resolveDayRange, type DayRangeStrings } from "#lib/utils/date-range.js";
+import {
+  dayPart,
+  isDayString,
+  resolveDayRange,
+  type DayRangeStrings,
+} from "#lib/utils/date-range.js";
+import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
 
 /** Records a read under the key the page looks it up by. */
 type Send = <A extends object, T>(name: string, query: (arg: A) => PromiseLike<T>, arg: A) => void;
@@ -69,8 +90,14 @@ interface ReportReads {
     send: Send,
     input: DateRangeInput,
     days: DayRangeStrings,
-    search: URLSearchParams
+    search: URLSearchParams,
+    timeZone: string
   ) => void;
+  /**
+   * How the page asks for the range: with the name of its default window, or by its two days alone.
+   * Without it, the range is asked for as it was picked.
+   */
+  rangeBy?: "default" | "days";
   /** The reads over the instants the range spans. */
   window?: (send: Send, window: ReportWindow) => void;
 }
@@ -84,6 +111,34 @@ const RANGE_SUMMARY: ReportReads = {
 const ACTOGRAM: ReportReads = {
   defaultDays: 14,
   range: (send, _, days) => send("getActogramRange", getActogramRange, days),
+};
+
+/** The reads of the reports that cover no picked range. */
+const REPORTS_WITHOUT_RANGE: Partial<
+  Record<RouteId, (send: Send, params: { date?: string }) => void>
+> = {
+  "/(authenticated)/reports/year-overview": (send) => {
+    send("getAvailableYears", () => getAvailableYears(), {});
+    send("getYearSummary", getYearSummary, { year: new Date().getFullYear() });
+  },
+  "/(authenticated)/reports/comparison": (send) =>
+    send("getReportsToday", () => getReportsToday(), {}),
+  "/(authenticated)/reports/ehba1c": (send) => {
+    const years = Promise.resolve(getAvailableYears());
+    send("getAvailableYears", () => years, {});
+    send("getLabResults", () => getLabResults(), {});
+    send("getEHbA1cTimelines", () => years.then(readTimelines), {});
+  },
+  "/(authenticated)/reports/sleep/[date]": (send, { date = "" }) =>
+    send("getSingleNightByDate", () => getSingleNightByDate(date), { date }),
+  "/(authenticated)/reports/data-quality": (send) => {
+    send("getCompressionLowSuggestions", getCompressionLowSuggestions, {});
+    send("getRejectedUploads", getRejectedUploads, { limit: 1 });
+  },
+  "/(authenticated)/reports/data-quality/compression-lows": (send) =>
+    send("getCompressionLowSuggestions", getCompressionLowSuggestions, {}),
+  "/(authenticated)/reports/data-quality/rejected-uploads": (send) =>
+    send("getRejectedUploads", getRejectedUploads, { limit: 25, offset: 0 }),
 };
 
 type LoopAnalysisQuery = ReturnType<typeof dailyProfileQuery>;
@@ -124,6 +179,34 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
         ...window,
         population: DiabetesPopulation.Type1Adult,
       }),
+  },
+  "/(authenticated)/reports/idp": {
+    defaultDays: 14,
+    rangeBy: "default",
+    window: (send, window) => {
+      const between = { from: window.startDate, to: window.endDate };
+      send("getSensorGlucose", getSensorGlucose, {
+        ...between,
+        limit: 1,
+        offset: 0,
+        includeTotal: true,
+      });
+      send("getHourlyInsulinDelivery", getHourlyInsulinDelivery, window);
+      send("getInsulinDeliveryStatistics", getInsulinDeliveryStatistics, window);
+      send("getActiveSchedules", getActiveSchedules, between);
+      send("getRangeAnalytics", getRangeAnalytics, window);
+      send("getAidSystemMetrics", getAidSystemMetrics, window);
+    },
+  },
+  "/(authenticated)/reports/readings": {
+    defaultDays: 7,
+    rangeBy: "days",
+    window: (send, { startDate, endDate }) =>
+      send(
+        "getChartData",
+        getChartData,
+        chartWindow({ from: new Date(startDate), to: new Date(endDate) })
+      ),
   },
   "/(authenticated)/reports/hourly-stats": {
     defaultDays: 14,
@@ -171,6 +254,24 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
     range: (send, _, days) =>
       send("getBatteryReportData", getBatteryReportData, { ...days, cycleLimit: 50 }),
   },
+  "/(authenticated)/reports/day-in-review": {
+    defaultDays: 1,
+    range: (send, _, { to: today }, search, timeZone) => {
+      const asked = search.get("date");
+      const date = isDayString(asked) ? dayPart(asked) : today;
+      const { start, end } = getLocalDayBoundariesUtc(date, timeZone);
+      send("getDayInReviewData", () => getDayInReviewData(date), { date });
+      send("getChartData", getChartData, chartWindow({ from: start, to: end }));
+    },
+  },
+  "/(authenticated)/reports/data-quality/cgm-comparison": {
+    defaultDays: 14,
+    window: (send, window) => send("getRangeAnalytics", getRangeAnalytics, window),
+  },
+  "/(authenticated)/reports/data-quality/erroneous-readings": {
+    defaultDays: 14,
+    range: (send, input) => send("getErroneousReadingsReport", getErroneousReadingsReport, input),
+  },
   "/(authenticated)/reports/data-quality/sensor-integrity": {
     defaultDays: 14,
     range: (send, input) => send("getDataQualityReport", getDataQualityReport, input),
@@ -210,7 +311,8 @@ export async function startPageOpening(
   locals: Pick<App.Locals, "isAuthenticated" | "isShareHost" | "effectivePermissions">,
   routeId: RouteId | null,
   search: URLSearchParams,
-  isDataRequest: boolean
+  isDataRequest: boolean,
+  params: { date?: string } = {}
 ): Promise<PageOpening | null> {
   if (isDataRequest || !routeId || !(locals.isAuthenticated || locals.isShareHost)) return null;
 
@@ -219,9 +321,9 @@ export async function startPageOpening(
     opened.push({ key: openingKey(name, arg), answer: orNull(query(arg)) });
   };
   const servedAt = Date.now();
-  if (routeId === "/(authenticated)/reports/year-overview") {
-    send("getAvailableYears", () => getAvailableYears(), {});
-    send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
+  const readWithoutRange = REPORTS_WITHOUT_RANGE[routeId];
+  if (readWithoutRange) {
+    readWithoutRange(send, params);
   } else {
     const report = REPORTS[routeId];
     if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
@@ -236,16 +338,29 @@ export async function startPageOpening(
   };
 }
 
+/** The timeline of each year with data, or of this year when none has any. */
+function readTimelines({ years }: DataOverviewYearsResponse) {
+  return Promise.all(
+    (years?.length ? years : [new Date().getFullYear()]).map((year) => getEHbA1cTimeline({ year }))
+  );
+}
+
 /** Whether every read of the report has started. */
 async function openReport(report: ReportReads, search: URLSearchParams, send: Send) {
-  const timeZone = await orNull(getPatientTimeZone());
-  const input = pickedRange(search, report.defaultDays, timeZone ?? "UTC");
-  const days = resolveDayRange(input, report.defaultDays, timeZone ?? "UTC");
-  report.range?.(send, input, days, search);
+  const timeZone = (await orNull(getPatientTimeZone())) ?? "UTC";
+  const input = pickedRange(search, report.defaultDays, timeZone);
+  const days = resolveDayRange(input, report.defaultDays, timeZone);
+  report.range?.(send, input, days, search, timeZone);
   if (!report.window) return true;
 
-  send("getReportRange", getReportRange, input);
-  const range = await orNull(getReportRange(input));
+  const asked =
+    report.rangeBy === "days"
+      ? days
+      : report.rangeBy === "default"
+        ? { ...input, defaultDays: report.defaultDays }
+        : input;
+  send("getReportRange", getReportRange, asked);
+  const range = await orNull(getReportRange(asked));
   if (range) report.window(send, { startDate: range.startDate, endDate: range.endDate });
   return true;
 }

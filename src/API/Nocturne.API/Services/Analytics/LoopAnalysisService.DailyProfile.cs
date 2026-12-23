@@ -100,7 +100,8 @@ internal sealed partial class LoopAnalysisService
             HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
-                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.Mills)
+                common.Boluses.Where(b => b.Insulin > 0)
+                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => s.Mills))
                     .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
             TargetAt = await TargetRangesAsync(
                 common.Profiles, ActiveTemporaryTargets(common.Spans, to), to, ct),

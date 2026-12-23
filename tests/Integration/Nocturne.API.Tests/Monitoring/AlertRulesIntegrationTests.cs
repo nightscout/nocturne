@@ -290,6 +290,24 @@ public class AlertRulesIntegrationTests : ApiIntegrationTestBase
         toggled2.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetAlertRuleEnabled_Twice_LeavesTheStateAskedFor(bool enabled)
+    {
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var created = await client.PostAsJsonAsync("/api/v4/alert-rules", CreateValidAlertRulePayload());
+        var ruleId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+
+        for (var call = 0; call < 2; call++)
+        {
+            var response = await client.PutAsJsonAsync($"/api/v4/alert-rules/{ruleId}/enabled", new { enabled });
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isEnabled").GetBoolean().Should().Be(enabled);
+        }
+    }
+
     [Fact]
     public async Task AlertRule_TenantIsolated()
     {

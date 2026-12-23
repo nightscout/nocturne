@@ -1,5 +1,4 @@
 import { resolve } from "$app/paths";
-import { MissingTherapySetting as ChartMissingTherapySetting } from "@nocturne/charts/core";
 import type { MissingTherapySetting, TherapyCalculation } from "#lib/api/index.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import type { PillInfoItem } from "#lib/types/status-pills.js";
@@ -207,14 +206,6 @@ export function missingSettingInfo(
     if (!managed && view) return { label, value: view.text, href: view.href };
     return { label, value: managed ?? fix?.help ?? "" };
   });
-}
-
-/** The settings missing from either window, in the server's order. */
-export function missingInEither(
-  a: readonly ChartMissingTherapySetting[],
-  b: readonly ChartMissingTherapySetting[]
-): ChartMissingTherapySetting[] {
-  return Object.values(ChartMissingTherapySetting).filter((s) => a.includes(s) || b.includes(s));
 }
 
 /** The name of a place that shows a calculation a missing setting turns off. */

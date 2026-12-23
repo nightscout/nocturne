@@ -124,6 +124,9 @@
     get scheduledBasalData() {
       return [];
     },
+    get basalGaps() {
+      return [];
+    },
     get displayTempBasalSpans() {
       return tempBasalSpans;
     },

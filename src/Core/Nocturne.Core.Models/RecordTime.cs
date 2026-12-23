@@ -10,4 +10,11 @@ public static class RecordTime
     /// <summary><paramref name="value"/> truncated to the millisecond, keeping its <see cref="DateTime.Kind"/>.</summary>
     public static DateTime AtMillisecond(DateTime value) =>
         value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMillisecond));
+
+    /// <summary>
+    /// An uploaded time as the store keeps a record time, so it compares exactly with the times read back; null
+    /// when it does not parse.
+    /// </summary>
+    public static DateTime? ParseUploaded(string? timestamp) =>
+        UploaderTimestamp.ParseUtcDateTime(timestamp) is { } parsed ? AtMillisecond(parsed) : null;
 }

@@ -53,6 +53,9 @@ public interface ICarbIntakeRepository
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
+    Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/>, optionally scoped to a data source.
     /// </summary>

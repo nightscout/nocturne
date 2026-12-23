@@ -10,6 +10,12 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 public static class PatientDeviceIds
 {
+    /// <summary>
+    /// Written as <see cref="IPatientDeviceLinked.PatientDeviceId"/>, states that a record came from no
+    /// registered device.
+    /// </summary>
+    public static readonly Guid None = Guid.Empty;
+
     private const ulong RandBMask = 0x3FFF_FFFF_FFFF_FFFF;
 
     private static readonly Lock Gate = new();

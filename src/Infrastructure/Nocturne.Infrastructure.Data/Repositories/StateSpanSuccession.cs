@@ -24,6 +24,7 @@ internal static class StateSpanSuccession
         nameof(StateSpanCategory.TemporaryTarget),
         nameof(StateSpanCategory.PumpMode),
         nameof(StateSpanCategory.Motion),
+        nameof(StateSpanCategory.LoopSuspension),
     };
 
     /// <summary>Stored spans read per open span, the nearest first, as its successor candidates.</summary>

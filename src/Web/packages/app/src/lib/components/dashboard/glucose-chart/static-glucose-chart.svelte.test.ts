@@ -141,6 +141,64 @@ describe("@nocturne/charts GlucoseChart", () => {
     await expect.poll(() => highestTick(container)).toBe(250);
   });
 
+  it.each(["default", "nightscout"] as const)(
+    "hatches a basal gap and draws no rate across it (%s)",
+    async (variant) => {
+      const MINUTE = 60 * 1000;
+      const { container } = await render(GlucoseChart, {
+        data: transformChartData({
+          maxBasalRate: 2,
+          maxIob: 0,
+          minIob: 0,
+          maxCob: 0,
+          glucoseData,
+          basalSeries: [
+            { timestamp: start, rate: 1, origin: "Inferred" },
+            { timestamp: start + 20 * MINUTE, origin: "Unknown" },
+            { timestamp: start + 30 * MINUTE, rate: 2, origin: "Inferred" },
+            { timestamp: start + 40 * MINUTE, origin: "Unknown" },
+          ],
+        }),
+        xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+        glucoseUnits: "mg/dl",
+        labels: glucoseChartLabels(),
+        format: { locale: "en-US", hour12: true },
+        padding: { left: 0, right: 0, top: 0, bottom: 0 },
+        heightClass: "h-[400px] w-[600px]",
+        variant,
+      });
+
+      const spans = (selector: string) =>
+        [...container.querySelectorAll(selector)].map((r) => [
+          Math.round(Number(r.getAttribute("x"))),
+          Math.round(Number(r.getAttribute("width"))),
+        ]);
+      await expect
+        .poll(() => spans("[data-testid='basal-gap']"))
+        .toEqual([
+          [200, 100],
+          [400, 200],
+        ]);
+      expect(spans("rect[fill='var(--insulin-basal)']")).toEqual([
+        [0, 200],
+        [300, 100],
+      ]);
+    }
+  );
+
+  it("keys a basal gap in the legend only while the window has one", async () => {
+    const point = { timestamp: start, rate: 1 };
+    const gap = { timestamp: start + HOUR / 2, origin: "Unknown" as const };
+
+    const { unmount } = await drawn({ maxBasalRate: 1, basalSeries: [point, gap] });
+    await expect.element(page.getByText("No basal schedule")).toBeVisible();
+    await unmount();
+
+    await drawn({ maxBasalRate: 1, basalSeries: [point] });
+    await expect.element(page.getByText("In range")).toBeVisible();
+    await expect.element(page.getByText("No basal schedule")).not.toBeInTheDocument();
+  });
+
   it("raises the axis for a brush over an older peak, and lowers it again", async () => {
     const at = (minutes: number) => new Date(start + minutes * 60 * 1000);
     const props = {

@@ -115,11 +115,11 @@ public class AlertRulesControllerReviewReasonTests
     }
 
     [Fact]
-    public async Task A_toggle_keeps_the_review_reason()
+    public async Task Turning_a_rule_off_keeps_the_review_reason()
     {
         var (controller, db) = Create();
 
-        await controller.ToggleRule(RuleId, CancellationToken.None);
+        await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
 
         (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == RuleId)).ReviewReason
             .Should().Be(AlertRuleReviewReasons.LegacyConditionConverted);

@@ -76,6 +76,10 @@ public sealed record RustTrackerResponse : IRustResponseEnvelope
 
     /// <summary>The full post-state, to persist whatever the transition, even <c>none</c>.</summary>
     public RustTrackerState? Tracker { get; init; }
+
+    /// <summary>The open rule that silenced the opening; present exactly when the transition is silent.</summary>
+    [JsonPropertyName("superseded_by")]
+    public Guid? SupersededBy { get; init; }
 }
 
 /// <summary>The transition a tracker call made.</summary>
@@ -211,6 +215,10 @@ public sealed class RustTrackerActResponse : IRustResponseEnvelope
 
     /// <summary>The full post-state; its lifecycle fields are what the host stores.</summary>
     public RustTrackerState? Tracker { get; init; }
+
+    /// <summary>The open rule that silences the excursion now; present after an action that read a supersession and found one.</summary>
+    [JsonPropertyName("superseded_by")]
+    public Guid? SupersededBy { get; init; }
 }
 
 /// <summary>What a lifecycle action did.</summary>

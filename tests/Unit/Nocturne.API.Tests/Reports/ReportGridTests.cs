@@ -42,6 +42,26 @@ public class ReportGridTests
         folded[1]["bolus"].Should().BeNull("no bolus in the slot is no value, never zero");
     }
 
+    [Theory]
+    [InlineData(10, "yes")]
+    [InlineData(20, "yes")]
+    [InlineData(21, null)]
+    public void A_slot_starts_a_run_only_after_a_gap_of_a_step_or_more(int step, string? starts)
+    {
+        const long minute = 60_000;
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(5 * minute, ("g", 1.0)),
+            Row(25 * minute, ("g", 2.0), (ReportField.StartsRunField, "yes")),
+            Row(26 * minute, ("g", 2.0)),
+        ];
+
+        var folded = ReportGrid.FoldRows(
+            rows, "time", [Field("g", ReportAggregate.Mean)], null, [ReportField.StartsRunField], ReportXKind.Time, step, 0, Hour);
+
+        folded.Select(r => r[ReportField.StartsRunField]).Should().Equal(new object?[] { null, starts });
+    }
+
     [Fact]
     public void A_step_field_holds_its_value_into_the_slots_after_it_with_none()
     {
@@ -56,6 +76,24 @@ public class ReportGridTests
         keys.Should().HaveCount(5);
         series[0].Should().Equal(0.8, 0.8, 0.8, 1.2, 1.2);
         series[1].Should().Equal(0.8, null, null, 1.2, null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_field_whose_empty_rows_end_it_is_not_held_past_one(bool nullEnds)
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+            [Row(0, ("rate", 0.8)), Row(Hour, ("rate", 0.9)), Row(Hour + 1, ("rate", null)), Row(3 * Hour, ("rate", null)), Row(3 * Hour + 1, ("rate", 1.2))];
+        var rate = Field("rate", ReportAggregate.Last, step: true) with { NullEnds = nullEnds };
+
+        var folded = ReportGrid.FoldRows(rows, "time", [rate], null, [], ReportXKind.Time, 60, 0, 5 * Hour);
+        var (_, series) = ReportGrid.Align(ReportXKind.Time, 60, 0, 5 * Hour,
+            [new GridSeries(ReportGrid.Values(rows, "time", rate, ReportXKind.Time, 60, 0, 5 * Hour), Carry: true, NullEnds: nullEnds)]);
+
+        folded.Select(r => r["rate"]).Should().Equal(0.8, nullEnds ? null : 0.9, 1.2);
+        double? held = nullEnds ? null : 0.9;
+        series[0].Should().Equal(0.8, held, held, 1.2, 1.2);
     }
 
     [Fact]

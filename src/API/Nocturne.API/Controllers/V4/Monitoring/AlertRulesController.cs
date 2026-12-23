@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -293,7 +294,8 @@ public class AlertRulesController : ControllerBase
         {
             var rules = new AlertRuleRepository(unit, _time);
             await rules.LockRelationsAsync(token);
-            if (await _referenceService.CheckSupersedesAsync(null, request.Supersedes ?? [], token) is { } badSupersedes)
+            if (await _referenceService.CheckSupersedesAsync(
+                    null, request.Severity ?? AlertRuleSeverity.Warning, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
             if (request.IsEnabled
                 && await RejectMissingTargetsAsync(null, request.ConditionType, conditionParamsJson, token) is { } missingTarget)
@@ -420,8 +422,7 @@ public class AlertRulesController : ControllerBase
             await rules.LockRelationsAsync(token);
             if (await _referenceService.DetectCycleAsync(id, RuleTrees.AlertStateTargets(leaves).ToList(), token))
                 return this.BadRequestProblem("Cyclical alert_state reference detected.");
-            if (request.Supersedes is { } supersedes
-                && await _referenceService.CheckSupersedesAsync(id, supersedes, token) is { } badSupersedes)
+            if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
             if (request.IsEnabled
                 && await RejectMissingTargetsAsync(id, request.ConditionType, conditionParamsJson, token) is { } missingTarget)
@@ -500,50 +501,33 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
-    /// Toggle an alert rule enabled/disabled. A rule is not turned on with channels that
-    /// <see cref="RelayChannelRequirements.Refuses"/>, or while its body reads a rule that is gone.
+    /// Turn an alert rule on or off. A rule already in the state asked for is not written again. Every
+    /// "off" closes the alert the rule has open, so a repeat finishes a close that failed. A rule is not
+    /// turned on with channels that <see cref="RelayChannelRequirements.Refuses"/>, or while its body reads
+    /// a rule that is gone.
     /// </summary>
-    [HttpPatch("{id:guid}/toggle")]
+    [HttpPut("{id:guid}/enabled")]
     [RequireScope(Scope.AlertsReadWrite)]
     [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<AlertRuleResponse>> ToggleRule(Guid id, CancellationToken ct)
-    {
-        if (await _alerts.GetRuleAsync(id, ct) is { IsEnabled: false } off
-            && await RejectRelayOnlyUrgentLowAsync(
-                off.Rule.Severity, off.Rule.ScopeClass, off.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
-            return relayOnly;
+    public Task<ActionResult<AlertRuleResponse>> SetRuleEnabled(
+        Guid id, [FromBody] SetAlertRuleEnabledRequest request, CancellationToken ct) =>
+        SetEnabledAsync(id, _ => request.Enabled, ct);
 
-        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var wasEnabled = false;
-        var refused = await unit.CommitAsync<ActionResult?>(async token =>
-        {
-            var rules = new AlertRuleRepository(unit, _time);
-            await rules.LockRelationsAsync(token);
-            if (await _alerts.GetRuleAsync(id, token) is { IsEnabled: false } stored
-                && await RejectMissingTargetsAsync(id, stored.Rule.ConditionType, stored.Rule.ConditionParams, token) is { } missingTarget)
-                return missingTarget;
-            if (await rules.ToggleEnabledAsync(id, token) is not { } was)
-                return NotFound();
-
-            wasEnabled = was;
-            await _rearm.SaveAndClearAsync(unit, id, token);
-            return null;
-        },
-        // A flip run again after a commit that landed would undo it.
-        verifySucceeded: async (refusal, token) =>
-            refusal is not null || (await _alerts.GetRuleAsync(id, token))?.IsEnabled == !wasEnabled,
-        ct: ct);
-        if (refused is not null)
-            return refused;
-        _rearm.Committed();
-        if (wasEnabled)
-            await _retirement.CloseAsync([id], unit.Context.TenantId, CancellationToken.None);
-
-        return Ok(await ReadBackAsync(id, ct));
-    }
+    /// <summary>
+    /// Toggle an alert rule enabled/disabled. Deprecated: a repeated call undoes the first, so send the
+    /// state with <c>PUT /api/v4/alert-rules/{id}/enabled</c> instead.
+    /// </summary>
+    [HttpPatch("{id:guid}/toggle")]
+    [Obsolete("Use SetRuleEnabled, which says the state to set.")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<AlertRuleResponse>> ToggleRule(Guid id, CancellationToken ct) =>
+        SetEnabledAsync(id, rule => !rule.IsEnabled, ct);
 
     /// <summary>
     /// Keep a channel that stops when the access of the member who added it ends: the caller
@@ -651,6 +635,49 @@ public class AlertRulesController : ControllerBase
     }
 
     #region Helpers
+
+    private async Task<ActionResult<AlertRuleResponse>> SetEnabledAsync(
+        Guid id, Func<AlertRuleRecord, bool> target, CancellationToken ct)
+    {
+        if (await _alerts.GetRuleAsync(id, ct) is not { } rule)
+            return NotFound();
+
+        var enabled = target(rule);
+        if (enabled && rule.IsEnabled)
+            return Ok(await ToResponseAsync(rule, ct));
+
+        if (enabled
+            && await RejectRelayOnlyUrgentLowAsync(
+                rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
+            return relayOnly;
+
+        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
+
+        var refused = await unit.CommitAsync<ActionResult?>(async token =>
+        {
+            var rules = new AlertRuleRepository(unit, _time);
+            await rules.LockRelationsAsync(token);
+            if (enabled
+                && await _alerts.GetRuleAsync(id, token) is { IsEnabled: false } off
+                && await RejectMissingTargetsAsync(id, off.Rule.ConditionType, off.Rule.ConditionParams, token) is { } missingTarget)
+                return missingTarget;
+            if (await rules.SetEnabledAsync(id, enabled, token) is not { } wasEnabled)
+                return NotFound();
+
+            if (wasEnabled != enabled)
+                await _rearm.SaveAndClearAsync(unit, id, token);
+            return null;
+        }, ct: ct);
+        if (refused is not null)
+            return refused;
+        _rearm.Committed();
+
+        // Also when the rule was off already: the close of the request that turned it off can have failed.
+        if (!enabled)
+            await _retirement.CloseAsync([id], unit.Context.TenantId, CancellationToken.None);
+
+        return Ok(await ReadBackAsync(id, ct));
+    }
 
     /// <inheritdoc cref="AlertRuleChannelWriter.ResolveAndValidateAsync"/>
     /// <returns>A 400 problem on the first offender, or null when all are valid.</returns>
@@ -831,38 +858,39 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> lowCoveringRuleIds,
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation) => new()
-        {
-            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-            Id = record.Rule.Id,
-            Name = record.Rule.Name,
-            Description = record.Description,
-            ConditionType = record.Rule.ConditionType,
-            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-            IsEnabled = record.IsEnabled,
-            EnabledAt = record.Rule.EnabledAt,
-            SortOrder = record.Rule.SortOrder,
-            Severity = record.Rule.Severity,
-            AllowThroughDnd = record.Rule.AllowThroughDnd,
-            ScopeClass = record.Rule.ScopeClass,
-            ManagedBy = record.ManagedBy,
-            ReviewReasons = [.. record.ShownReviewReasons],
-            ConditionIssues = [.. conditionIssues ?? []],
-            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-            AutoResolveParams = record.Rule.AutoResolveParams is null
+    {
+        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+        Id = record.Rule.Id,
+        Name = record.Rule.Name,
+        Description = record.Description,
+        ConditionType = record.Rule.ConditionType,
+        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+        IsEnabled = record.IsEnabled,
+        EnabledAt = record.Rule.EnabledAt,
+        SortOrder = record.Rule.SortOrder,
+        Severity = record.Rule.Severity,
+        AllowThroughDnd = record.Rule.AllowThroughDnd,
+        ScopeClass = record.Rule.ScopeClass,
+        ManagedBy = record.ManagedBy,
+        ReviewReasons = [.. record.ShownReviewReasons],
+        ConditionIssues = [.. conditionIssues ?? []],
+        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+        AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-            OnUnknown = record.Rule.OnUnknown,
-            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-            Renotify = record.Rule.Renotify,
-            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-            Channels = record.Channels
+        OnUnknown = record.Rule.OnUnknown,
+        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+        Renotify = record.Rule.Renotify,
+        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+        Channels = record.Channels
             .Select(AlertRuleResponses.Channel)
             .ToList(),
-            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-            CannotSupersede = [.. tenantRuleIds.Where(id =>
+        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+        CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-        };
+        SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
+    };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
@@ -1150,6 +1178,9 @@ public class AlertRuleResponse
     /// <summary>The tenant's rules this rule cannot supersede: itself, and each rule that supersedes it
     /// directly or through other rules, since that would close a cycle.</summary>
     public List<Guid> CannotSupersede { get; set; } = [];
+    /// <summary>The severities a rule may have to supersede this one: a rule never supersedes a more
+    /// severe rule.</summary>
+    public List<AlertRuleSeverity> SupersededBySeverities { get; set; } = [];
 }
 
 public class CreateAlertRuleRequest
@@ -1180,6 +1211,14 @@ public class CreateAlertRuleRequest
     /// <summary>The <see cref="AlertPreset.Id"/> the rule is made from, so that it is linked with
     /// the rules of the presets it supersedes or is superseded by.</summary>
     public string? Preset { get; set; }
+}
+
+public class SetAlertRuleEnabledRequest
+{
+    /// <summary>Whether the rule is on. Required, so that a body without it turns nothing off.</summary>
+    [Required]
+    [JsonRequired]
+    public bool Enabled { get; set; }
 }
 
 public class UpdateAlertRuleRequest

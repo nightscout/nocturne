@@ -55,9 +55,9 @@ public class MyFitnessPalConnectorConfiguration : BaseConnectorConfiguration
 
     /// <inheritdoc />
     /// <remarks>
-    /// Only with no offset of its own (<see cref="MyFitnessPalClock.NeedsTenantZone"/>) and with food, its one
-    /// data type, turned on. Over the whole diary, so it reaches every stored entry.
+    /// Only with no offset of its own (<see cref="MyFitnessPalClock.NeedsTenantZone"/>). Over the whole diary, so it
+    /// reaches every stored entry.
     /// </remarks>
     public override DateTime? TimelineReadFrom(DateTime now) =>
-        SyncFood && MyFitnessPalClock.NeedsTenantZone(TimezoneOffset) ? MyFitnessPalConstants.DiaryStart : null;
+        MyFitnessPalClock.NeedsTenantZone(TimezoneOffset) ? MyFitnessPalConstants.DiaryStart : null;
 }

@@ -618,6 +618,7 @@
               bind:supersedes={editor.supersedes}
               rules={otherRules}
               channels={editor.channels}
+              severity={editor.severity}
               blocked={ruleQuery.current?.cannotSupersede ?? []}
             />
           </CardContent>

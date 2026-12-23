@@ -166,7 +166,7 @@ public class GlookoConnectorService
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             _logger.LogWarning("Rate limited (422) fetching from {Url}", absoluteUrl);
-            throw new HttpRequestException("422 UnprocessableEntity - Rate limited");
+            throw new SourceFetchException("422 UnprocessableEntity - Rate limited", ConnectorSyncReason.RateLimited);
         }
 
         // 403 on a patient-scoped endpoint (e.g. {"code":"data_cant_view"}) means the cached
@@ -437,6 +437,7 @@ public class GlookoConnectorService
                     result.Success = true;
                     result.Reason = null;
                     result.Message = SyncSucceededMessage;
+                    NoteRequestFailure(null);
 
                     _logger.LogInformation(
                         "[{ConnectorSource}] Re-authenticated; retrying sync with patient code {Code}",
@@ -461,11 +462,10 @@ public class GlookoConnectorService
             var refused = TrackIfRefused(ex, "The batch sync");
             if (!refused)
                 _logger.LogError(ex, "Error during Glooko batch sync");
-            result.Success = false;
-            result.Message = refused ? ex.Message : "Sync failed with exception";
-            result.Errors.Add(ex.Message);
+            RecordError(result, ex, ex.Message);
             if (ex is TimeZoneFailureException failure)
                 result.Reason = failure.Reason;
+            result.Message = refused ? ex.Message : "Sync failed with exception";
             return result;
         }
     }
@@ -669,10 +669,11 @@ public class GlookoConnectorService
                 _logger.LogWarning(
                     "[{ConnectorSource}] Chunk {Chunk}/{Total} ({From:yyyy-MM-dd} to {To:yyyy-MM-dd}) failed, stopping sync",
                     ConnectorSource, i + 1, chunks.Count, chunkFrom, chunkTo);
-                result.Success = false;
-                result.Reason ??= ConnectorSyncReason.FetchFailed;
+                RecordFetchFailure(
+                    result,
+                    $"Chunk {i + 1}/{chunks.Count} failed ({chunkFrom:yyyy-MM-dd} to {chunkTo:yyyy-MM-dd})",
+                    RequestFailure);
                 result.Message = "A chunk failed to fetch";
-                result.Errors.Add($"Chunk {i + 1}/{chunks.Count} failed ({chunkFrom:yyyy-MM-dd} to {chunkTo:yyyy-MM-dd})");
                 return;
             }
 
@@ -699,7 +700,8 @@ public class GlookoConnectorService
                     var (ownerKnown, bareKeyOwner) = await ProfileBareKeyOwnerAsync(
                         context.ProfileMapper.FirstMappedPump(deviceSettings), cancellationToken);
                     if (!ownerKnown)
-                        RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
+                        RecordFetchFailure(
+                            result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
                     else
                         await PublishRecordTypeAsync(result, activeTypes,
                             context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner),
@@ -716,7 +718,7 @@ public class GlookoConnectorService
                                               && ConnectorFaults.IsSourceFailure(profileEx, cancellationToken))
             {
                 _logger.LogWarning(profileEx, "[{ConnectorSource}] Failed to fetch/publish profile data", ConnectorSource);
-                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
+                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, reason: FetchReasonOf(profileEx));
             }
         }
     }
@@ -786,13 +788,8 @@ public class GlookoConnectorService
         landed &= await MoveLeftOutAsync(result, activeTypes, SyncDataType.CarbIntake, leftOutCarbs,
             (treatments, rows) => treatments.RedateCarbIntakesAsync(rows, ConnectorSource, cancellationToken));
 
-        if (activeTypes.Contains(SyncDataType.Boluses)
-            && GlookoV4TreatmentMapper.BolusesWithoutDose(batchData) is > 0 and var withoutDose)
-        {
-            result.DosesUnreadable += withoutDose;
-            _logger.LogWarning(
-                "[{ConnectorSource}] Left out {Count} boluses with no delivered amount", ConnectorSource, withoutDose);
-        }
+        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
+            GlookoV4TreatmentMapper.BolusesWithoutDose(batchData), "boluses");
 
         if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
             CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(batchData));
@@ -1088,6 +1085,10 @@ public class GlookoConnectorService
 
         // Pen injections: gkInsulinBasal → BasalInjection, gkInsulinBolus → Bolus.
         var (manualBasalInjections, manualBoluses) = context.V4TreatmentMapper.MapV3ManualInsulin(v3Data);
+        CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
+            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBasal), "pen basals");
+        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
+            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBolus), "pen boluses");
         var tempBasals = context.TempBasalMapper.TransformV3ToTempBasals(v3Data);
         var missingBasalSeries = MissingBasalSeries(v3Data);
         var leftOutBoluses = MovesRows ? context.V4TreatmentMapper.LeftOutRows(v3Data) : [];
@@ -1197,6 +1198,17 @@ public class GlookoConnectorService
                 + $"({s.WithProgrammed} of them with programmedUnits, {s.TookGraphValue} read from y), "
                 + $"{s.Unknown} left out, y agrees with only deliveredUnits in {s.GraphIsDelivered} "
                 + $"and with only programmedUnits in {s.GraphIsProgrammed}")));
+    }
+
+    private void CountUnknownDoses(
+        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, int count, string doses)
+    {
+        if (count == 0 || !activeTypes.Contains(type))
+            return;
+
+        result.DosesUnreadable += count;
+        _logger.LogWarning(
+            "[{ConnectorSource}] Left out {Count} {Doses} with no known amount", ConnectorSource, count, doses);
     }
 
     private void CountFoodsWithoutCarbs(SyncResult result, int count)
@@ -1379,7 +1391,7 @@ public class GlookoConnectorService
 
                 context.FailedFeeds.Add(endpoint);
                 foreach (var type in types)
-                    RecordFetchFailure(result, type, activeTypes);
+                    RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
             }
         }
 
@@ -1445,6 +1457,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ex is GlookoDataForbiddenException || ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch V2 foods for metadata enrichment", ConnectorSource);
+            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
     }
@@ -1697,6 +1710,10 @@ public class GlookoConnectorService
                 batchStart);
 
             var (penBasals, penBoluses) = context.V4TreatmentMapper.MapSsv2InjectionInsulin(injectionBasals, injectionBoluses);
+            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
+                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBasals), "pen basals");
+            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
+                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBoluses), "pen boluses");
 
             await MoveStoredInsulinAsync(
                 context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [], penBoluses, penBasals,
@@ -1729,6 +1746,9 @@ public class GlookoConnectorService
                 batchStart);
 
             var (eventBasals, eventBoluses) = context.V4TreatmentMapper.MapSsv2InsulinEvents(insulinEvents);
+            var unknownEvents = GlookoV4TreatmentMapper.DosesWithoutAmount(insulinEvents);
+            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections, unknownEvents.Basals, "logged basals");
+            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses, unknownEvents.Boluses, "logged boluses");
 
             await MoveStoredInsulinAsync(
                 context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [], eventBoluses, eventBasals,
@@ -1757,6 +1777,8 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
             var extendedBoluses = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
+            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
+                GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
             await CommitSsv2CursorsAsync(context,
                 Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
                     await PublishInsulinAsync(context,
@@ -2004,7 +2026,8 @@ public class GlookoConnectorService
                 context.SettingsProfileMapper.MappedPump(settings), cancellationToken);
             var profileLanded = false;
             if (!ownerKnown)
-                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
+                RecordFetchFailure(
+                    result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
@@ -2110,7 +2133,7 @@ public class GlookoConnectorService
             context.PendingSsv2Cursors.Remove(resource);
             context.FailedFeeds.Add(resource);
             foreach (var type in dataTypes)
-                RecordFetchFailure(result, type, activeTypes);
+                RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
             return [];
         }
     }
@@ -2353,9 +2376,12 @@ public class GlookoConnectorService
         return zones;
     }
 
+    private static ConnectorSyncReason FetchReasonOf(Exception ex) =>
+        ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.FetchFailed;
+
     /// <summary>A failure to find the zone of Glooko's times that a person can correct.</summary>
     private sealed class TimeZoneFailureException(ConnectorSyncReason reason, string message, Exception? inner = null)
-        : InvalidOperationException(message, inner)
+        : InvalidOperationException(message, inner), INamesSyncReason
     {
         public ConnectorSyncReason Reason { get; } = reason;
     }
@@ -2600,6 +2626,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 graph data");
+            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
     }
@@ -2633,6 +2660,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 device settings");
+            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
     }
@@ -2676,6 +2704,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 histories");
+            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
     }

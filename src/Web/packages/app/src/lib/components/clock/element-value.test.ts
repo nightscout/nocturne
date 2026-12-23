@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   BasalDeliveryOrigin,
+  SensorRangeSide,
   type ClockElement,
   type ClockFaceData,
   type ClockSettings,
@@ -267,6 +268,19 @@ describe("ELEMENT_GROUPS", () => {
       "chart",
     ]) {
       expect(offered).toContain(type);
+    }
+  });
+
+  it("shows LOW or HIGH without a unit for a reading past the sensor's range", () => {
+    const sg = el({ type: "sg", showUnits: true });
+
+    for (const [side, word] of [
+      [SensorRangeSide.Below, "LOW"],
+      [SensorRangeSide.Above, "HIGH"],
+    ] as const) {
+      expect(
+        renderClockElementValue(sg, mgdl12, { ...glucose, outsideSensorRange: side }, now)
+      ).toBe(word);
     }
   });
 });

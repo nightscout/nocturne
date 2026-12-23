@@ -117,9 +117,14 @@
     loadError !== null && connectionsQuery?.error !== dismissedLoadError
   );
 
+  /**
+   * A quiet connector still syncs, so it stays in the list; a quiet app or token is one nobody uses
+   * now.
+   */
   function isNotInUse(connection: Connection): boolean {
     return (
-      connection.status === ConnectionStatus.Quiet ||
+      (connection.status === ConnectionStatus.Quiet &&
+        connection.kind !== ConnectionKind.Connector) ||
       connection.status === ConnectionStatus.Disabled ||
       connection.status === ConnectionStatus.Revoked
     );
@@ -381,7 +386,8 @@
       manualSyncRefusals = refusals;
       manualSyncResults = results;
 
-      if (Object.values(results).some((r) => r.success)) {
+      const storedAny = (r: SyncResult) => Object.values(r.itemsSynced ?? {}).some((n) => n);
+      if (Object.values(results).some((r) => r.success || storedAny(r))) {
         await refreshAll();
       }
     } finally {

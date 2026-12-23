@@ -6,6 +6,7 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -38,12 +39,18 @@ public class SensorGlucoseController(
     IGlucoseProcessingResolver glucoseResolver,
     IPatientDeviceRepository patientDevices,
     IPatientDeviceStamper deviceStamper,
-    TimeProvider time)
+    TimeProvider time,
+    IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<SensorGlucose, UpsertSensorGlucoseRequest, UpsertSensorGlucoseRequest, ISensorGlucoseRepository>(repo)
 {
     /// <inheritdoc/>
     /// <remarks>CGM readings are glucose data; the legacy equivalent is a v1 entry.</remarks>
     public override string WriteScope => Scope.GlucoseReadWrite;
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the copy write-back sent of it too, as the v1 delete of the entry does.</remarks>
+    protected override Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        upstreamDeletion.AroundAsync(id, () => base.DeleteRecordAsync(id, ct), ct);
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Sensor glucose", "readings");
@@ -156,6 +163,7 @@ public class SensorGlucoseController(
         Rssi = request.Rssi,
         Quality = request.Quality,
         SensorStatus = request.SensorStatus,
+        OutsideSensorRange = request.OutsideSensorRange,
     }.WithHeaderFrom(request);
 
     protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
@@ -171,10 +179,12 @@ public class SensorGlucoseController(
         Rssi = request.Rssi,
         Quality = request.Quality,
         SensorStatus = request.SensorStatus,
+        OutsideSensorRange = request.OutsideSensorRange,
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        AdditionalProperties = SensorGlucoseWireFields.Settled(existing.AdditionalProperties, request.Quality, request.SensorStatus),
+        AdditionalProperties = SensorGlucoseWireFields.Settled(
+            existing.AdditionalProperties, request.Quality, request.SensorStatus, request.OutsideSensorRange),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>

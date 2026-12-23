@@ -33,7 +33,7 @@
     isToggling: boolean;
     isDeleting: boolean;
     isTesting: boolean;
-    onToggleEnabled: () => void;
+    onSetEnabled: (enabled: boolean) => void;
     /** Opens the rule, which a viewer who cannot change it can still read. */
     onOpen: () => void;
     onDelete: () => void;
@@ -50,7 +50,7 @@
     isToggling,
     isDeleting,
     isTesting,
-    onToggleEnabled,
+    onSetEnabled,
     onOpen,
     onDelete,
     onTestFire,
@@ -79,11 +79,11 @@
   let confirmingDisable = $state(false);
 
   // The switch stays where the server last put it until the change is confirmed.
-  function requestToggle(): void {
-    if (endsLowCover(rule) && rule.isEnabled) {
+  function requestEnabled(enabled: boolean): void {
+    if (endsLowCover(rule) && !enabled) {
       confirmingDisable = true;
     } else {
-      onToggleEnabled();
+      onSetEnabled(enabled);
     }
   }
 
@@ -208,7 +208,7 @@
   <div class="flex items-center gap-1 shrink-0">
     {#if canManage}
       <Switch
-        bind:checked={() => rule.isEnabled ?? false, requestToggle}
+        bind:checked={() => rule.isEnabled ?? false, requestEnabled}
         disabled={isToggling}
         aria-label="Enable rule"
       />
@@ -218,7 +218,7 @@
         confirmLabel="Disable"
         destructive
         busy={isToggling}
-        onConfirm={onToggleEnabled}
+        onConfirm={() => onSetEnabled(false)}
       >
         {#snippet description()}
           {lastLowCoverMessage()}

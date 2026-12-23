@@ -3,6 +3,7 @@
   the legend. Everything it shows comes in as props; what a click opens is the host's.
 -->
 <script lang="ts">
+  import { relativeAge } from "@nocturne/ui/relative-time";
   import type { ComponentProps, Snippet } from "svelte";
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
   import ChartLegend from "./ChartLegend.svelte";
@@ -148,6 +149,12 @@
   });
   const covered = $derived(placeholder !== undefined && step < LAST_STEP);
 
+  const pumpModeAge = $derived(
+    view.pumpModeLastKnownMills !== null
+      ? relativeAge(view.pumpModeLastKnownMills, format.locale, { now: view.nowMinute })
+      : undefined
+  );
+
   const hasUnreportedBasal = $derived(
     legend.basal &&
       (view.staleBasalData != null ||
@@ -282,12 +289,14 @@
     pumpModeSpans={view.displayPumpModeSpans}
     scheduledTrackerMarkers={view.displayTrackerMarkers}
     currentPumpMode={view.currentPumpMode}
+    currentPumpModeAge={pumpModeAge}
     uniquePumpModes={view.uniquePumpModes}
     expandedPumpModes={legend.expandedPumpModes}
     hasBgChecks={view.bgCheckMarkers.length > 0}
     hasInvalidReadings={view.invalidGlucoseData.length > 0}
     hasExcludedTime={view.displayDataExclusionSpans.length > 0}
     {hasUnreportedBasal}
+    hasBasalGap={legend.basal && view.basalGaps.length > 0}
     hasScheduledBasal={legend.basal && view.hasScheduledBasal}
     onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
   />

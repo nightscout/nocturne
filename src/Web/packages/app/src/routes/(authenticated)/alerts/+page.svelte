@@ -14,7 +14,7 @@
     getRules,
     getSettingOptions,
     deleteRule,
-    toggleRule,
+    setRuleEnabled,
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import {
@@ -86,10 +86,10 @@
   let disablingDnd = $state(false);
 
   // ---- Mutations ----
-  async function handleToggleRule(ruleId: string): Promise<void> {
+  async function handleSetEnabled(ruleId: string, enabled: boolean): Promise<void> {
     togglingRuleId = ruleId;
     try {
-      await toggleRule(ruleId);
+      await setRuleEnabled({ id: ruleId, request: { enabled } });
     } catch (err) {
       toast.error(conditionIssuesMessage(err) ?? mutationError(err));
     } finally {
@@ -418,7 +418,7 @@
                 isToggling={togglingRuleId === rule.id}
                 isDeleting={deletingRuleId === rule.id}
                 isTesting={testingRuleIds.includes(rule.id ?? "")}
-                onToggleEnabled={() => handleToggleRule(rule.id ?? "")}
+                onSetEnabled={(enabled) => handleSetEnabled(rule.id ?? "", enabled)}
                 onOpen={() => openRule(rule)}
                 onDelete={() => handleDeleteRule(rule.id ?? "")}
                 onTestFire={() => handleTestFire(rule)}
