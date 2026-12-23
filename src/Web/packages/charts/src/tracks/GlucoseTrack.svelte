@@ -122,7 +122,7 @@
   // Only show points when density is reasonable (less than 0.5 points per pixel)
   const pointDensity = $derived(glucoseData.length / chartCtx.width);
   const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
-  // A run of one reading has no line or area, so it stays a point wherever points are hidden.
+  // A run too short for a line keeps a point wherever points are hidden.
   const pointData = $derived(
     effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : []
   );
