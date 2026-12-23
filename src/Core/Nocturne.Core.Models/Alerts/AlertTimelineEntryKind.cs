@@ -44,6 +44,10 @@ public enum AlertTimelineEntryKind
     [EnumMember(Value = "supersession_ended"), JsonStringEnumMemberName("supersession_ended")]
     SupersessionEnded,
 
+    /// <inheritdoc cref="AlertExcursionEventKind.SupersederUnheard"/>
+    [EnumMember(Value = "superseder_unheard"), JsonStringEnumMemberName("superseder_unheard")]
+    SupersederUnheard,
+
     /// <summary>Someone recorded that they saw it (a receipt). It changes nothing about the alarm.</summary>
     [EnumMember(Value = "seen"), JsonStringEnumMemberName("seen")]
     Seen,

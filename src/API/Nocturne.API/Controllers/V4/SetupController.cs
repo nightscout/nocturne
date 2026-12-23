@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Models.OAuth;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -341,7 +342,8 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// OIDC callback for setup owner creation. Called by the OIDC provider after authentication.
-    /// Links the identity, ends setup, signs the owner in, and redirects to /setup.
+    /// Links the identity, ends setup, signs the owner in, and redirects to /setup, with the reason in
+    /// <c>reason</c> when no session was opened (<see cref="SetupSignInFailure"/>, <see cref="SignInRefusal"/>).
     /// </summary>
     [HttpGet("oidc/callback")]
     [AllowAnonymous]
@@ -361,13 +363,13 @@ public partial class SetupController : ControllerBase
             // The provider's description can name the account, so only its error code is logged.
             _logger.LogWarning("Setup OIDC provider returned error: {Error}", LogText.Quote(error));
             ClearOidcStateCookie();
-            return Redirect($"/setup?error={Uri.EscapeDataString(error)}");
+            return RedirectToSetup(SetupSignInFailure.SignInFailed);
         }
 
         if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
         {
             ClearOidcStateCookie();
-            return Redirect("/setup?error=missing_parameters");
+            return RedirectToSetup(SetupSignInFailure.SignInFailed);
         }
 
         // The sibling setup endpoints all gate on this; without it the callback is the one
@@ -377,14 +379,17 @@ public partial class SetupController : ControllerBase
         if (setupClosed != null)
         {
             ClearOidcStateCookie();
-            return Redirect("/setup?error=setup_already_complete");
+            // With no tenant, setup is open at its first step, so it is not already complete.
+            var noTenant = (await _tenants.ListNonDemoAsync(1, ct)).Count == 0;
+            return RedirectToSetup(
+                noTenant ? SetupSignInFailure.SignInFailed : SetupSignInFailure.SetupAlreadyComplete);
         }
 
         var expectedState = Request.Cookies[_oidcOptions.Cookie.StateCookieName];
         ClearOidcStateCookie();
 
         if (string.IsNullOrEmpty(expectedState))
-            return Redirect("/setup?error=missing_state");
+            return RedirectToSetup(SetupSignInFailure.SignInFailed);
 
         var result = await _oidcAuthService.HandleSetupCallbackAsync(
             code, state, expectedState, tenant!.Id, providerUser);
@@ -392,7 +397,9 @@ public partial class SetupController : ControllerBase
         if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
             _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error);
-            return Redirect($"/setup?error={Uri.EscapeDataString(result.Error ?? "unknown")}");
+            return RedirectToSetup(result.Error == SetupSignInFailure.SetupAlreadyComplete.ToWireString()
+                ? SetupSignInFailure.SetupAlreadyComplete
+                : SetupSignInFailure.SignInFailed);
         }
 
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
@@ -404,14 +411,21 @@ public partial class SetupController : ControllerBase
         return outcome switch
         {
             SignInOutcome.SignedIn => Redirect(result.ReturnUrl ?? "/setup"),
-            SignInOutcome.SecondFactorRequired => Redirect("/setup?error=setup_already_complete"),
-            SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved } => Redirect("/setup?error=callback_failed"),
-            SignInOutcome.Refused => Redirect("/setup?error=not_a_member"),
+            SignInOutcome.SecondFactorRequired => RedirectToSetup(SetupSignInFailure.SetupAlreadyComplete),
+            SignInOutcome.Refused refused => RedirectToSetup(refused.Reason.ToWireString()),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
     }
 
     #region Private Helpers
+
+    private RedirectResult RedirectToSetup(SetupSignInFailure failure) => RedirectToSetup(failure.ToWireString());
+
+    /// <summary>
+    /// Returns a person whose provider sign-in did not open a session to setup, which words
+    /// <paramref name="reason"/>. The reason is a name of ours, never the provider's text.
+    /// </summary>
+    private RedirectResult RedirectToSetup(string reason) => Redirect($"/setup?reason={reason}");
 
     /// <summary>
     /// The operator's username-validation webhook's verdict, or <see langword="null"/> when no
@@ -622,7 +636,7 @@ public partial class SetupController : ControllerBase
     }
 
     private ObjectResult SetupAlreadyComplete() =>
-        this.ProblemWithCode("setup_already_complete", "Setup is already complete.", StatusCodes.Status409Conflict, "Conflict");
+        this.ProblemWithCode(SetupSignInFailure.SetupAlreadyComplete.ToWireString(), "Setup is already complete.", StatusCodes.Status409Conflict, "Conflict");
 
     private ObjectResult NoTenantExists() =>
         this.ProblemWithCode("no_tenant_exists", "No tenant exists yet. Create one first.", StatusCodes.Status409Conflict, "Conflict");

@@ -45,6 +45,28 @@ public class MyLifeManualProgramRateTests
     public void ARateIsOfTheProgramUntilTheProgramEnds(double at, TempBasalOrigin expected) =>
         OriginAt(at, Rate("0.8", -60), Percentage(50, 0, 60), Rate("0.4", 0), Rate("0.6", at)).Should().Be(expected);
 
+    /// <summary>Two rates of a pump can lie 0.01 U/h apart, so a near one is another rate.</summary>
+    [Fact]
+    public void ARateNearTheScheduleDoesNotShowThatThePersonStoppedAPercentage() =>
+        OriginAt(20, Rate("0.80", -60), Percentage(50, 0, 60), Rate("0.40", 0), Rate("0.81", 20))
+            .Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void ARateNearTheRateOfAProgramShowsThatThePersonStoppedIt() =>
+        OriginAt(20, Rate("0.31", -60), Absolute("0.30", 0, 60), Rate("0.31", 20)).Should().Be(TempBasalOrigin.Scheduled);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheRateAtTheStartOfAProgramIsManualInEitherOrder(bool programFirst)
+    {
+        MyLifeEvent[] events = [Absolute("1.2", 0, 60), Rate("1.2", 0)];
+        if (!programFirst)
+            Array.Reverse(events);
+
+        MyLifeStateSpanMapper.MapTempBasals(events).Should().OnlyContain(t => t.Origin == TempBasalOrigin.Manual);
+    }
+
     [Fact]
     public void ARateOfAProgramWithNoEarlierRateIsManual() =>
         OriginAt(20, Percentage(50, 0, 60), Rate("0.6", 20)).Should().Be(TempBasalOrigin.Manual);

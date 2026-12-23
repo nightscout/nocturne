@@ -92,7 +92,7 @@ jobs:
       REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
       VERSION: ${{ needs.package.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: browser-extension-${{ needs.package.outputs.version }}
       - uses: actions/setup-node@v5
@@ -118,7 +118,7 @@ jobs:
       WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
       VERSION: ${{ needs.package.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: browser-extension-${{ needs.package.outputs.version }}
       - uses: actions/setup-node@v5

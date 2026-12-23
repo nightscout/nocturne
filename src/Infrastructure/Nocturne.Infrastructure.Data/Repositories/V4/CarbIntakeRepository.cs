@@ -110,7 +110,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent)));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
-            V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+            ctx.CutToStored(ctx.Entry(entity));
             var answer = hidden.Contains(entity) ? AsSent(ToEntity(sent), entity) : ToDomain(entity);
             (hidden.Contains(entity) || !NocturneDbContext.WritesNothing(ctx.Entry(entity)) ? updated : unchanged).Add(answer);
             if (!HasMaterialChange(ctx, entity))
