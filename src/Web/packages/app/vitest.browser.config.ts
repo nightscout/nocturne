@@ -59,6 +59,10 @@ export default defineConfig({
       ...(Number.isInteger(browserApiPort) ? { api: { port: browserApiPort } } : {}),
     },
     alias: {
+      // The bot publishes built output; reading the source needs no build.
+      "@nocturne/bot/platform-names": fileURLToPath(
+        new URL("../bot/src/platforms/display-names.ts", import.meta.url)
+      ),
       // Before `$app/env`, which would otherwise match them as a prefix.
       "$app/env/private": fileURLToPath(
         new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)

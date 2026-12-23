@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -54,6 +55,7 @@ public sealed class NativeProfileSwitches
     private readonly ICarbRatioScheduleRepository _carbRatio;
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targets;
+    private readonly IProfileOrigins _origins;
     private readonly IAuditContext _audit;
     private readonly TimeProvider _time;
 
@@ -67,6 +69,7 @@ public sealed class NativeProfileSwitches
         ICarbRatioScheduleRepository carbRatio,
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targets,
+        IProfileOrigins origins,
         IAuditContext audit,
         TimeProvider time)
     {
@@ -79,6 +82,7 @@ public sealed class NativeProfileSwitches
         _carbRatio = carbRatio;
         _sensitivity = sensitivity;
         _targets = targets;
+        _origins = origins;
         _audit = audit;
         _time = time;
     }
@@ -168,17 +172,8 @@ public sealed class NativeProfileSwitches
     private async Task<ProfileInUse> ProfileInUseAsync(DateTime now, CancellationToken ct)
     {
         var name = await _profiles.GetProfileNameAsync(now.ToMills(), ct);
-        // Before a profile's first version the resolvers read its newest, so this does too.
-        var settings = await _therapySettings.GetActiveAtAsync(name, now, ct)
-            ?? (await _therapySettings.GetByProfileNameAsync(name, ct)).MaxBy(s => s.Timestamp);
-
-        return new ProfileInUse
-        {
-            Name = name,
-            IsExternallyManaged = settings?.IsExternallyManaged ?? false,
-            DataSource = settings?.DataSource,
-            EnteredBy = settings?.EnteredBy,
-        };
+        var origin = await _origins.OfAsync(name, ct);
+        return new ProfileInUse { Name = name, Source = origin.Source, SourceName = origin.SourceName };
     }
 
     private async Task<NativeProfileSwitchResult> RecordAsync(

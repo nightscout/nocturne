@@ -38,6 +38,8 @@ function asRecipient(value: unknown): AlertRecipient {
     canSetTherapy: field(source, "canSetTherapy") === true,
     canChangeRule: field(source, "canChangeRule") === true,
     hasFullAccess: field(source, "hasFullAccess") === true,
+    profileSource: asString(field(source, "profileSource")),
+    profileApp: asString(field(source, "profileApp")),
   };
 }
 
