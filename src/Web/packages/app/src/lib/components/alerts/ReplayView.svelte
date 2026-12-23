@@ -49,8 +49,8 @@
     seriesFromRules?: boolean;
     /** Every rule starts expanded, with no switch to leave it out. */
     fixedRules?: boolean;
-    /** Makes the chart's time label a link. */
-    onTimeClick?: (time: Date | undefined) => void;
+    /** The address the chart's time label links to. */
+    timeHref?: (time: Date | undefined) => string;
   }
 
   let {
@@ -62,7 +62,7 @@
     onSelectionChange,
     seriesFromRules = false,
     fixedRules = false,
-    onTimeClick,
+    timeHref,
   }: Props = $props();
 
   // The rule under edit substitutes its in-memory tree so the sidebar reflects
@@ -288,7 +288,7 @@
             {legend}
             {onSelectionChange}
             overlay={{ firedMarkers, currentDate, highlightRuleId: editingRuleId }}
-            tooltip={{ tooltipExtras: replayTooltipExtras, onTimeClick }}
+            tooltip={{ tooltipExtras: replayTooltipExtras, timeHref }}
           />
         {/key}
       </div>

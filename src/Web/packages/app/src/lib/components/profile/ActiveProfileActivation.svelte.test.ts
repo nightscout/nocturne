@@ -2,6 +2,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { page as pageState } from "$app/state";
 
 let status_current: unknown;
 let renew_args: unknown[];
@@ -48,6 +49,7 @@ const reported = {
 
 describe("ActiveProfileActivation", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     renew_args = [];
     end_args = [];
   });
@@ -110,5 +112,23 @@ describe("ActiveProfileActivation", () => {
       .element(page.getByText("No switch is active. The default profile applies."))
       .toBeVisible();
     expect(page.getByRole("button", { name: "End switch" }).elements()).toHaveLength(0);
+  });
+
+  it("shows a reader with therapy.read the switch and offers no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    status_current = {
+      active: recorded,
+      recorded,
+      recordedSwitchesApply: true,
+      recordedProfileChanged: true,
+    };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
+    await expect.element(page.getByText("110%")).toBeVisible();
+    await expect
+      .element(page.getByText(/Rhys has changed since this switch was recorded/))
+      .toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 });

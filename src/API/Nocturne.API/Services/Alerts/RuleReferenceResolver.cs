@@ -21,6 +21,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <c>AlertReferenceService</c>; here a self-reference counts as evaluable, and the engine's
 /// <c>alert_state</c> leaf reads it from the active-alert snapshot.
 ///
+/// A rule turned off can be turned on again, so a rule that reads one is dropped silently. A rule
+/// that is gone never comes back, so one that reads it is reported (<see cref="MissingTargets"/>).
+///
 /// The auto-resolve and smart-snooze trees only end an alert or hold it back, so they do not drop the
 /// rule. One that reads a deleted rule is not used: the alert is never resolved by it, and the snooze
 /// ends (<see cref="ReadsDeletedRule"/>, <see cref="MissingAuxiliaryTargets"/>).
@@ -59,6 +62,22 @@ public static class RuleReferenceResolver
         return keep;
     }
 
+    /// <summary>
+    /// The <c>alert_state</c> leaves of a rule's body that name no rule in <paramref name="tenantRules"/>,
+    /// every rule of the tenant, enabled or not, as issues of the body
+    /// (docs/alerts/engine-semantics.md §1.4). The engine reads one tree at a time and cannot find them.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<RustValidationIssue> MissingTargets(
+        Guid? ruleId, AlertConditionType type, string conditionParams, IReadOnlySet<Guid> tenantRules) =>
+        [.. RuleTrees.Leaves(type, conditionParams)
+            .Where(leaf => RuleTrees.AlertStateTargets([leaf]).Any(target => target != ruleId && !tenantRules.Contains(target)))
+            .Select(leaf => new RustValidationIssue(
+                AlertRuleConditionValidator.ConditionScope, leaf.Path, MissingTargetReason, "alert_id"))];
+
+    /// <summary>The reason code of a <see cref="MissingTargets"/> or <see cref="MissingAuxiliaryTargets"/> issue.</summary>
+    internal const string MissingTargetReason = "not_found";
+
     /// <summary>Whether an <c>alert_state</c> leaf among <paramref name="leaves"/> names a rule in <paramref name="deleted"/>.</summary>
     internal static bool ReadsDeletedRule(IEnumerable<ConditionLeaf> leaves, IReadOnlySet<Guid> deleted) =>
         deleted.Count > 0 && RuleTrees.AlertStateTargets(leaves).Any(deleted.Contains);
@@ -84,7 +103,7 @@ public static class RuleReferenceResolver
         IEnumerable<RustValidationIssue> Missing(string scope, IEnumerable<ConditionLeaf> leaves) =>
             leaves
                 .Where(leaf => RuleTrees.AlertStateTargets([leaf]).Any(isDeleted))
-                .Select(leaf => new RustValidationIssue(scope, leaf.Path, "not_found", "alert_id"));
+                .Select(leaf => new RustValidationIssue(scope, leaf.Path, MissingTargetReason, "alert_id"));
     }
 
     /// <summary>

@@ -76,7 +76,7 @@
             >
                 <span class="truncate">{r.short}</span>
                 {#if i === idx}
-                    <Check class="size-3 text-glucose-in-range shrink-0" />
+                    <Check class="size-3 text-glucose-in-range-text shrink-0" />
                 {/if}
             </div>
         {/each}
