@@ -414,15 +414,16 @@ internal class TreatmentService : ITreatmentService
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
+        ServedReshape reshaped;
         if (linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0))
         {
-            await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked, besideStored);
+            reshaped = await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked, besideStored);
         }
         else
         {
             var changes = await ServedChangesAsync(
                 stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], linked, unshown);
-            await AnnounceServedAsync(changes, deleted, linked, besideStored);
+            reshaped = await AnnounceServedAsync(changes, deleted, linked, besideStored);
         }
 
         foreach (var treatment in deleted)
@@ -432,6 +433,9 @@ internal class TreatmentService : ITreatmentService
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads)
             await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+        if (stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
+                && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id))))
+            await SendMealsLeftUpstreamAsync(reshaped, distinct.Select(t => t.Id).ToHashSet());
     }
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
@@ -747,12 +751,18 @@ internal class TreatmentService : ITreatmentService
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var reshaped = await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, inserted);
         await _events.OnUpdatedAsync(written, ct);
-        // A dose added to carbs that another bolus was served with takes them out of the document upstream holds of that meal.
         if (written.RecordId is { } lead && inserted?.Contains(lead) == true)
-        {
-            foreach (var left in reshaped.Changes.Where(change => !change.Created && change.Served.Id != written.Id))
-                await _events.OnUpdatedAsync(left.Served, ct);
-        }
+            await SendMealsLeftUpstreamAsync(reshaped, new HashSet<string?> { written.Id });
+    }
+
+    /// <summary>
+    /// Sends upstream the meals a dose that carbs of theirs were sent with changed. Upstream holds such a meal as one
+    /// document, and the carbs, which are in the document of the dose now, would count twice.
+    /// </summary>
+    private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, IReadOnlySet<string?> written)
+    {
+        foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
+            await _events.OnUpdatedAsync(left.Served, CancellationToken.None);
     }
 
     /// <summary>

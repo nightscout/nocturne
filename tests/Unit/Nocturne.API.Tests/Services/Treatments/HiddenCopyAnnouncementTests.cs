@@ -452,6 +452,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("others edited", 24, 60, 15)]
     [InlineData("others patched", 24, 60, 15)]
     [InlineData("others edited", 24, 5, 30)]
+    [InlineData("meal sent again", 24, 10, 50)]
+    [InlineData("meal sent again", 24, 30, 50)]
+    [InlineData("meal patched", 24, 30, 50)]
     public async Task An_amount_that_changes_which_carbs_are_the_meals_leaves_clients_what_reads_serve(
         string write, double sent, double changed, double others)
     {
@@ -564,6 +567,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("take back")]
     [InlineData("delete")]
     [InlineData("insulin")]
+    [InlineData("less insulin")]
+    [InlineData("insulin sent again")]
     public async Task A_write_that_names_the_carbs_of_a_meal_leaves_clients_what_reads_serve(string write)
     {
         var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
@@ -590,16 +595,185 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             case "delete":
                 await _service.DeleteTreatmentAsync(carbs);
                 break;
-            default:
+            case "insulin sent again":
                 sent.Insulin = 3;
+                await UploadAsync(sent);
+                break;
+            default:
+                sent.Insulin = write == "insulin" ? 3 : 1;
                 await _service.UpdateTreatmentAsync(carbs, sent);
                 break;
         }
 
         await HoldsWhatReadsServeAsync();
-        HoldsOnce(write == "insulin" ? 5.35 : 2.35, write is "edit" or "socket" or "insulin" ? 40 : 0);
+        HoldsOnce(2.35 + (sent.Insulin ?? 0), write is "take back" or "delete" ? 0 : 40);
         await HistoryLeavesWhatReadsServeAsync(before, since);
-        _writeBack.Should().Contain(write == "take back" ? ("delete", bolus) : ("update", bolus), "upstream holds the meal as one document");
+        if (write == "take back")
+            _writeBack.Should().Equal([("delete", bolus)], "a take-back is not sent upstream");
+        else
+            _writeBack.Should().Contain(("update", bolus), "upstream holds the meal as one document");
+    }
+
+    private async Task WriteCarbsByAsync(string write, string id)
+    {
+        var sent = Resent(Dose("Carb Correction", Relay), id, 20);
+        switch (write)
+        {
+            case "edit":
+                await _service.UpdateTreatmentAsync(id, sent);
+                break;
+            case "send again":
+                await UploadAsync(sent);
+                break;
+            case "patch":
+                await _service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 20 }));
+                break;
+            case "take back":
+                await _service.UpdateTreatmentAsync(id, Invalid(sent, id));
+                break;
+            case "send invalid":
+                await _service.CreateTreatmentsAsync([Invalid(sent, id)]);
+                break;
+            default:
+                await _service.DeleteTreatmentAsync(id);
+                break;
+        }
+    }
+
+    public static TheoryData<string> CarbWrites => ["edit", "send again", "patch", "take back", "send invalid", "delete"];
+
+    /// <summary>
+    /// Clients hold the carbs as a treatment of their own, though they were sent with the bolus, whose legacy id they have.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_meal_carbs_served_apart_leaves_the_bolus_they_were_sent_with(string write)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var before = await ServedAsync();
+        var since = Now();
+        var stays = write is "edit" or "send again" or "patch";
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(Guid.Parse(apart)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, stays ? 70 : 50);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        if (stays)
+        {
+            await UploadAsync(Resent(Meal(Pump), key));
+            HoldsOnce(2.35, 74);
+        }
+    }
+
+    /// <summary>The carbs of the meal are shown for those of the other source, whose app never sent the bolus.</summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_carbs_a_meal_took_over_leaves_its_bolus(string write)
+    {
+        foreach (var byServedId in new[] { false, true })
+        {
+            var at = At + (byServedId ? 6 : 0) * 3_600_000L;
+            var carbs = Dose("Carb Correction", Relay, at);
+            var key = carbs.Id!;
+            var served = await UploadAsync(carbs);
+            await UploadAsync(Dose("Meal Bolus", Pump, at));
+            await ReloadAsync();
+
+            await WriteCarbsByAsync(write, byServedId ? MongoObjectId.FromGuid(Guid.Parse(served)) : key);
+
+            await using var db = await _contexts.CreateAsync();
+            (await db.Boluses.AsNoTracking().CountAsync(b => b.Insulin == 2.35)).Should().Be(byServedId ? 2 : 1, "{0} {1}", write, byServedId);
+            (await ServedAsync()).Sum(t => t.Insulin ?? 0).Should().BeApproximately(byServedId ? 4.7 : 2.35, 1e-9);
+        }
+    }
+
+    [Fact]
+    public async Task Carbs_sent_again_are_answered_with_an_id_that_names_them_alone()
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+
+        var answered = await UploadAsync(Resent(Dose("Carb Correction", OtherPump), MongoObjectId.FromGuid(carbs), 40));
+
+        answered.Should().Be(carbs.ToString());
+        await HoldsWhatReadsServeAsync();
+        await _service.DeleteTreatmentAsync(answered);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 0);
+    }
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("send again")]
+    [InlineData("patch")]
+    public async Task Carbs_at_another_time_than_their_bolus_stay_on_the_meal_clients_hold(string write)
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.Timestamp, DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime.AddMinutes(15)));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var id = MongoObjectId.FromGuid(carbs);
+        var sent = Resent(Dose("Carb Correction", OtherPump, At + 900_000), id, 40);
+        if (write == "edit")
+            await _service.UpdateTreatmentAsync(id, sent);
+        else if (write == "patch")
+            await _service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 40 }));
+        else
+            await UploadAsync(sent);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 40);
+    }
+
+    /// <summary>Clients hold the carbs under the id of the copy that was stored first.</summary>
+    [Fact]
+    public async Task Carbs_served_under_the_id_of_a_copy_leave_history_when_a_bolus_joins_them()
+    {
+        await UploadAsync(Dose("Carb Correction", Relay));
+        await UploadAsync(Dose("Carb Correction", Pump));
+        var before = await ServedAsync();
+        var since = Now();
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var shown = await db.CarbIntakes.AsNoTracking().SingleAsync(c => !c.IsDuplicate);
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = shown.CorrelationId, Insulin = 1, Timestamp = shown.Timestamp,
+            });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    [Fact]
+    public async Task Carbs_deleted_with_a_dose_of_their_own_are_taken_out_of_the_meal_upstream()
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+        var sent = Resent(Dose("Carb Correction", OtherPump), "entered-beside", 40);
+        sent.Insulin = 1;
+        await _service.UpdateTreatmentAsync("entered-beside", sent);
+        Forget();
+
+        await _service.DeleteTreatmentAsync("entered-beside");
+
+        await HoldsWhatReadsServeAsync(bolus);
+        _writeBack.Should().Contain(("update", bolus));
     }
 
     [Theory]

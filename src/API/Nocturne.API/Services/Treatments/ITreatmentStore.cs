@@ -192,10 +192,17 @@ internal abstract record StoredTreatment(Treatment Created)
     internal sealed record Served(Treatment Created, Guid RecordId) : StoredTreatment(Created);
 
     /// <summary>
-    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> is the id reads serve the treatment
-    /// under, and it starts at <paramref name="Mills"/>.
+    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> names the treatment, which starts at
+    /// <paramref name="Mills"/>.
     /// </summary>
-    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created);
+    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created)
+    {
+        /// <summary>
+        /// The id a read of <see cref="Mills"/> alone serves the treatment under, or <c>null</c> when that read lacks a
+        /// part of it that has another time.
+        /// </summary>
+        public string? ServedId { get; init; } = Created.Id;
+    }
 
     /// <summary><paramref name="Created"/> keeps the id it was sent with, which a read resolves.</summary>
     internal sealed record Unnamed(Treatment Created) : StoredTreatment(Created);

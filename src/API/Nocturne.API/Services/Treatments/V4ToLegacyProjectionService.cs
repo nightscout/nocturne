@@ -458,7 +458,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         {
             if (heldAs.TryGetValue(treatment.Id!, out var records))
             {
-                if (records != (treatment.RecordId, carbs) || unfilled.Contains(treatment.RecordId) || unfilled.Contains(carbs))
+                if (records != (treatment.RecordId, carbs) || IsResized(treatment.RecordId) || IsResized(carbs) || unfilled.Contains(treatment.RecordId) || unfilled.Contains(carbs))
                     changes.Add(new ServedChange(treatment, Created: false));
             }
             else if (treatment.RecordId is not { } lead || !joined.Contains(lead))
@@ -466,6 +466,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 changes.Add(new ServedChange(treatment, Created: true));
             }
         }
+
+        bool IsResized(Guid? id) => id is { } row && resized.ContainsKey(row);
 
         var served = after.Select(t => t.Served.Id!).ToHashSet();
         List<Treatment> removed = [.. held.Select(t => t.Served).Where(t => !served.Contains(t.Id!)).DistinctBy(t => t.Id)];
@@ -960,16 +962,18 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private static List<Treatment> TombstonesOfMealCarbs(IReadOnlyList<FetchedRecord> rows, IReadOnlyList<Treatment> treatments)
     {
         var carbs = LegacyTreatmentTables.MealsOf(rows).Select(m => m.Carbs.Record.Id).ToHashSet();
-        if (carbs.Count == 0)
-            return [];
-
         var ids = treatments.Select(t => t.Id).ToHashSet();
-        return
-        [
-            .. LegacyTreatmentTables.Assemble([.. rows.Where(r => carbs.Contains(r.Id)).Select(r => r with { Deleted = true })], CarbFoodIndex.Empty)
-                .Where(t => !ids.Contains(t.Id))
-                .Select(t => BareTombstone(t, TreatmentTypes.CarbCorrection)),
-        ];
+        var tombstones = new List<Treatment>();
+        foreach (var row in rows.Where(r => carbs.Contains(r.Id)))
+        {
+            var tombstone = BareTombstone(
+                LegacyTreatmentTables.Assemble([row with { Deleted = true }], CarbFoodIndex.Empty)[0], TreatmentTypes.CarbCorrection);
+            tombstone.Id = row.ServedAs ?? tombstone.Id;
+            if (!ids.Contains(tombstone.Id))
+                tombstones.Add(tombstone);
+        }
+
+        return tombstones;
     }
 
     /// <summary>
