@@ -850,7 +850,11 @@ public class StateSpanRepositoryTests : IDisposable
     private static StateSpan ExerciseWithNoDuration(string id, DateTime start, string? source, string notes = "edited") =>
         Nocturne.Infrastructure.Data.Mappers.ActivityStateSpanMapper.ToStateSpan(new Activity
         {
-            Id = id, Type = "exercise", Mills = start.ToMills(), DataSource = source, Notes = notes,
+            Id = id,
+            Type = "exercise",
+            Mills = start.ToMills(),
+            DataSource = source,
+            Notes = notes,
         });
 
     private async Task<DateTime> RunningExerciseAsync(string id, string? source)

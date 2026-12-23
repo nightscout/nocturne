@@ -190,7 +190,7 @@ it clones the nearest checkpoint at or below it and migrates the rest (at most 2
 checkpoints are template databases every 25 migrations, each built once per process on first use by
 cloning the one before it and migrating forward; the fully migrated template is built apart from
 them. A migration name not in the chain throws. The chain starts at the squashed baseline (see
-"Migration baseline" in `CLAUDE.md`), so a test can seed no earlier than it.
+`scripts/squash-migrations.cs`), so a test can seed no earlier than it.
 
 **`ApiIntegrationTestFixture`** runs the API with `WebApplicationFactory` on a real Kestrel port
 (so HttpClient and SignalR connect over sockets) as Development, against its own `SharedPostgres`
@@ -340,18 +340,33 @@ On main a run that has started always finishes, and a newer push replaces the ru
 burst of merges some main commits therefore get no run. A pull request's coverage is compared with
 the nearest earlier main commit that has a report, and the report names it.
 
-`tests.yml`, `video.yml`, which bundles the films, and `codeql.yml`, which scans the code, run
-nothing for a push to a draft. `gh pr ready` starts them, and from then on every push starts them
-again. Before a merge, wait for six checks by name: `tests-passed`, `video-build (report)`,
+`tests.yml`, `video.yml`, which bundles the films, and `codeql.yml`, which scans the code, run only
+their `changes` job on a draft. `gh pr ready` starts the rest, and from then on every push starts
+them again. Before a merge, wait for six checks by name: `tests-passed`, `video-build (report)`,
 `video-build (feature)`, `CodeQL (actions)`, `CodeQL (csharp)` and `CodeQL (javascript-typescript)`.
-`tests-passed` does not include the other five. A commit pushed to a draft has none of the six, only
-skipped checks with other names, so "no check failed" does not mean that it was tested.
+`tests-passed` does not include the other five. A commit pushed to a draft has none of the six, so a
+green run or "no check failed" does not mean that it was tested.
 
 Going back to draft cancels the three and turns `tests-passed` red. The next `gh pr ready` starts
-new runs, and the red check stays until the new one replaces it at the end of the run: do not run it
-again. GitHub can start the runs of two events seconds apart in the wrong order, so leave some
-seconds between `gh pr ready`, `gh pr ready --undo` and a push. When a ready pull request has no run
-in progress and a check is red or missing, go back to draft and make it ready again.
+new runs, and the red check stays until the new one replaces it at the end of the run. When a ready
+pull request has no run in progress and one of the six is red from the draft or missing, go back to draft and make it
+ready again. That can happen to a pull request from a fork, and after a merge conflict. Do the same
+after you change the base branch by hand: no run starts by itself, and the old checks did not see
+the new difference. Do not run the red `tests-passed` of a draft again: it stays red, and it cancels
+the run that would replace it.
+
+Auto-merge waits only for the checks a ruleset for main requires; without one it merges at once.
+With it, `gh pr merge <number> --auto --squash --match-head-commit <sha>` merges when they are
+green. The head is compared only when the command runs: when someone with write access pushes later,
+auto-merge stays on and merges the new commit once its own checks are green. A Claude cloud session
+cannot turn it on, since GitHub has it only in GraphQL. There, `gh api -X PUT
+repos/nightscout/nocturne/pulls/<number>/merge -f merge_method=squash -f sha=<sha>` merges at once,
+and GitHub answers 405 until the required checks are green.
+
+Two workflows change main without a pull request, and both change translations only:
+`sync-translations.yml` and `translator-merge.yml`. They write each required check on their own
+commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Once a check is
+required, GitHub refuses every other direct push to main of a commit without it.
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with

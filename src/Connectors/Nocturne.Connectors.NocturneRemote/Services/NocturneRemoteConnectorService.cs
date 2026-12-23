@@ -156,6 +156,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         return new SyncResult
         {
             Success = false,
+            Reason = ConnectorSyncReason.SourceUnreachable,
             Message = unanswered,
             Errors = { unanswered },
         };
@@ -608,7 +609,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             if (last == cursor)
                 throw FetchFailed(
                     NocturneRemoteConstants.HeartRate,
-                    $"more readings share one time than the page size of {config.MaxCount}");
+                    $"more readings share one time than the page size of {config.MaxCount}",
+                    ConnectorSyncReason.FetchFailed);
 
             cursor = last;
             var heldAtCursor = window.Where(r => r.Timestamp == cursor).Select(r => r.Id).ToHashSet();
@@ -831,7 +833,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             // An envelope that parses supplies an empty page rather than a null one, so this is a
             // remote answering with the envelope and no page in it.
             if (page.Data == null)
-                throw FetchFailed(endpoint, "response carried no page");
+                throw FetchFailed(endpoint, "response carried no page", ConnectorSyncReason.AnswerUnreadable);
 
             var items = page.Data.ToArray();
             if (items.Length == 0)
@@ -841,7 +843,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
                 var stepTo = oldest is { } served ? EndOfMillisecond(served) : (DateTime?)null;
                 if (stepTo is null || stepTo >= to)
-                    throw FetchFailed(endpoint, $"the remote serves no further than {reachable} records of a window and its window did not advance");
+                    throw FetchFailed(endpoint, $"the remote serves no further than {reachable} records of a window and its window did not advance", ConnectorSyncReason.FetchFailed);
 
                 to = stepTo;
                 stepped = true;
@@ -851,7 +853,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             }
 
             if (stepped && timeOf is not null && items.Any(i => timeOf(i) > to))
-                throw FetchFailed(endpoint, $"the remote ignores the window, so records past the first {reachable} cannot be reached");
+                throw FetchFailed(endpoint, $"the remote ignores the window, so records past the first {reachable} cannot be reached", ConnectorSyncReason.FetchFailed);
 
             yield return items;
 

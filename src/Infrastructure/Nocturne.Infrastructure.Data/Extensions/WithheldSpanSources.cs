@@ -26,7 +26,7 @@ public static class WithheldSpanSources
     {
         var now = db.Clock.GetUtcNow().UtcDateTime;
         return HistoryClamp.Shows(end, now)
-            && (HistoryClamp.Shows(span.EndTimestamp, now) ? span.ReopenedIntoWindow : db.HistoryClamped);
+            && (HistoryClamp.Shows(span.EndTimestamp, now) ? span.ReopenedIntoWindow : db.HistoryClamped || ClampedWriteScope.IsOpen);
     }
 
     /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>

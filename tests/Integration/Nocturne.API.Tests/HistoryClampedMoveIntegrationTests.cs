@@ -212,8 +212,10 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
     /// then reads it, but not its source: not from a read, and not by adding a dose under its id, which would take the
     /// key of the record it joins.
     /// </summary>
-    [Fact]
-    public async Task A_hidden_span_that_a_delete_brings_into_the_window_is_read_without_its_source()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_hidden_span_that_a_delete_or_a_retype_brings_into_the_window_is_read_without_its_source(bool retype)
     {
         var at = DaysAgo(3);
         var (hidden, superseder, source) = (NewId(), NewId(), $"stored-{NewId()}");
@@ -227,7 +229,10 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
 
-        (await clamped.DeleteAsync($"/api/v4/state-spans/{superseder}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        if (retype)
+            await PostAsync(clamped, "/api/v1/treatments", new[] { new { _id = superseder, eventType = "Note", notes = "re-typed", created_at = Iso(DateTime.UtcNow.AddHours(-1)) } });
+        else
+            (await clamped.DeleteAsync($"/api/v4/state-spans/{superseder}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await clamped.GetStringAsync($"/api/v4/state-spans/{hidden}")).Should().Contain(hidden).And.NotContain(source);
         await ReadsNoneAsync();

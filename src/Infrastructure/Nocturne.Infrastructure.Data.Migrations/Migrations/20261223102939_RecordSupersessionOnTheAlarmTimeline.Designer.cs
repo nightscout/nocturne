@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223113935_MarkSpansReopenedIntoTheWindow")]
-    partial class MarkSpansReopenedIntoTheWindow
+    [Migration("20261223102939_RecordSupersessionOnTheAlarmTimeline")]
+    partial class RecordSupersessionOnTheAlarmTimeline
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -413,6 +413,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
+
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -6470,10 +6475,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
-
-                    b.Property<bool>("ReopenedIntoWindow")
-                        .HasColumnType("boolean")
-                        .HasColumnName("reopened_into_window");
 
                     b.Property<string>("Source")
                         .HasMaxLength(50)

@@ -51,12 +51,19 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = older, Category = "TemporaryTarget", State = "older",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-3), SupersededById = supersessor,
+                Id = older,
+                Category = "TemporaryTarget",
+                State = "older",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-3),
+                SupersededById = supersessor,
             },
             new StateSpanEntity
             {
-                Id = supersessor, Category = "TemporaryTarget", State = "open", StartTimestamp = now.AddDays(-3),
+                Id = supersessor,
+                Category = "TemporaryTarget",
+                State = "open",
+                StartTimestamp = now.AddDays(-3),
             });
 
         await DeleteAsClampedMemberAsync(supersessor);
@@ -103,19 +110,29 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = older, Category = "Override", State = "Custom",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-3), SupersededById = supersessor,
+                Id = older,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-3),
+                SupersededById = supersessor,
                 MetadataJson = Metadata(StateSpanMetadataExtensions.TreatmentsCollection, "reason", "P Party"),
             },
             new StateSpanEntity
             {
-                Id = supersessor, Category = "Override", State = "Custom", StartTimestamp = now.AddDays(-3),
+                Id = supersessor,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-3),
                 MetadataJson = Metadata(StateSpanMetadataExtensions.TreatmentsCollection, "reason", "N Night"),
             },
             new StateSpanEntity
             {
-                Id = snapshot, Category = "Override", State = "Custom",
-                StartTimestamp = now.AddDays(-2), EndTimestamp = now.AddDays(-1.5),
+                Id = snapshot,
+                Category = "Override",
+                State = "Custom",
+                StartTimestamp = now.AddDays(-2),
+                EndTimestamp = now.AddDays(-1.5),
                 MetadataJson = Metadata(StateSpanMetadataExtensions.DeviceStatusCollection, "name", "Night"),
             });
 
@@ -140,18 +157,28 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(
             new StateSpanEntity
             {
-                Id = later, Category = "TemporaryTarget", State = "later",
-                StartTimestamp = now.AddDays(-2), EndTimestamp = now.AddDays(-1.9),
+                Id = later,
+                Category = "TemporaryTarget",
+                State = "later",
+                StartTimestamp = now.AddDays(-2),
+                EndTimestamp = now.AddDays(-1.9),
             },
             new StateSpanEntity
             {
-                Id = older, Category = "TemporaryTarget", State = "older",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-2), SupersededById = later,
+                Id = older,
+                Category = "TemporaryTarget",
+                State = "older",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-2),
+                SupersededById = later,
             },
             new StateSpanEntity
             {
-                Id = restored, Category = "TemporaryTarget", State = "restored",
-                StartTimestamp = now.AddDays(-3), DeletedAt = now.AddHours(-1),
+                Id = restored,
+                Category = "TemporaryTarget",
+                State = "restored",
+                StartTimestamp = now.AddDays(-3),
+                DeletedAt = now.AddHours(-1),
             });
 
         var announced = new List<StateSpan>();
@@ -1199,14 +1226,24 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
 
     private static StateSpanEntity Legacy(Guid id, string legacyId, DateTime start, DateTime? end, Guid? supersededBy) => new()
     {
-        Id = id, LegacyId = legacyId, Source = "connector", Category = "TemporaryTarget", State = "Custom",
-        StartTimestamp = start, EndTimestamp = end, SupersededById = supersededBy,
+        Id = id,
+        LegacyId = legacyId,
+        Source = "connector",
+        Category = "TemporaryTarget",
+        State = "Custom",
+        StartTimestamp = start,
+        EndTimestamp = end,
+        SupersededById = supersededBy,
     };
 
     private static StateSpan Sent(string originalId, DateTime start, DateTime? end) => new()
     {
-        OriginalId = originalId, Source = "connector", Category = StateSpanCategory.TemporaryTarget, State = "Custom",
-        StartTimestamp = start, EndTimestamp = end,
+        OriginalId = originalId,
+        Source = "connector",
+        Category = StateSpanCategory.TemporaryTarget,
+        State = "Custom",
+        StartTimestamp = start,
+        EndTimestamp = end,
     };
 
     private static string Metadata(string collection, string nameKey, string name) =>

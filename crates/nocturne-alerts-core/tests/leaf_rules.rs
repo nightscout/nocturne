@@ -1339,9 +1339,11 @@ fn for_minutes(c: &Case) -> Option<i64> {
 }
 
 /// The leaf is true while the span's presence equals `is_active`; on the active side a
-/// `for_minutes` also needs the span to have lasted that long.
-fn active_for(c: &Case, started: Option<i64>) -> Verdict {
+/// `for_minutes` also needs the span to have lasted that long. An absent span the host could not
+/// read is unknown on both sides; the flag beside a span changes nothing.
+fn active_for(c: &Case, started: Option<i64>, unread: bool) -> Verdict {
     match started {
+        None if unread => unknown("unread"),
         Some(at) if is_active(c) => match for_minutes(c) {
             None => verdict(true, "present"),
             Some(m) => match held(passed(at), m) {
@@ -1358,15 +1360,27 @@ fn pump_suspended_model(c: &Case) -> Verdict {
     if !flag(&c.ctx, "has_ever_pump_snapshot") {
         return unknown("unguarded");
     }
-    active_for(c, started_ago(&c.ctx, "active_pump_suspension"))
+    active_for(
+        c,
+        started_ago(&c.ctx, "active_pump_suspension"),
+        flag(&c.ctx, "active_pump_suspension_unknown"),
+    )
 }
 
 fn override_model(c: &Case) -> Verdict {
-    active_for(c, started_ago(&c.ctx, "active_override"))
+    active_for(
+        c,
+        started_ago(&c.ctx, "active_override"),
+        flag(&c.ctx, "active_override_unknown"),
+    )
 }
 
 fn do_not_disturb_model(c: &Case) -> Verdict {
-    active_for(c, started_ago(&c.ctx, "active_do_not_disturb"))
+    active_for(
+        c,
+        started_ago(&c.ctx, "active_do_not_disturb"),
+        flag(&c.ctx, "active_do_not_disturb_unknown"),
+    )
 }
 
 family!(
@@ -1381,12 +1395,13 @@ family!(
         "false:present, wanted absent",
         "true:absent",
         "false:absent",
+        "unknown:unread",
         "unknown:unguarded"
     ]
 );
 
 family!(
-    override_active_matches_the_override_with_no_guard,
+    override_active_matches_the_override_and_is_unknown_when_it_was_not_read,
     ConditionKind::OverrideActive,
     leaf(active_payload()),
     override_model,
@@ -1396,12 +1411,13 @@ family!(
         "false:lasting",
         "false:present, wanted absent",
         "true:absent",
-        "false:absent"
+        "false:absent",
+        "unknown:unread"
     ]
 );
 
 family!(
-    do_not_disturb_matches_the_snapshot_with_no_guard,
+    do_not_disturb_matches_the_snapshot_and_is_unknown_when_it_was_not_read,
     ConditionKind::DoNotDisturb,
     leaf(active_payload()),
     do_not_disturb_model,
@@ -1411,7 +1427,8 @@ family!(
         "false:lasting",
         "false:present, wanted absent",
         "true:absent",
-        "false:absent"
+        "false:absent",
+        "unknown:unread"
     ]
 );
 
@@ -1480,7 +1497,8 @@ family!(
 
 /// §3 table over the set of active modes: none, one of the named mode (whatever else is
 /// active), only other known modes, or none of the named mode with one the crate has no member
-/// for (unknown wherever the answer depends on the mode).
+/// for (unknown wherever the answer depends on the mode). With the named mode absent and the
+/// modes not read, unknown whatever else is active.
 fn pump_state_model(c: &Case) -> Verdict {
     let wanted = c.payload["mode"].as_str().unwrap();
     let active = is_active(c);
@@ -1528,6 +1546,9 @@ fn pump_state_model(c: &Case) -> Verdict {
                 ),
             },
         };
+    }
+    if flag(&c.ctx, "active_pump_modes_unknown") {
+        return unknown("unread");
     }
     if let Some(earliest_start) = entries
         .iter()
@@ -1633,12 +1654,13 @@ family!(
         "false:other",
         "unknown:unrecognised",
         "unknown:unrecognised beside others",
-        "false:unrecognised, not yet"
+        "false:unrecognised, not yet",
+        "unknown:unread"
     ]
 );
 
-fn recognised_spans(ctx: &Value) -> Vec<(String, Option<String>)> {
-    field(ctx, "active_state_spans")
+fn recognised_spans(ctx: &Value, named: &str) -> Vec<(String, Option<String>)> {
+    field(ctx, named)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -1665,7 +1687,15 @@ fn state_span_model(c: &Case) -> Verdict {
                 && field(s, "state").map(|v| v.as_str().unwrap().to_owned()) == state
         })
         .map(|s| ago_of_instant(&s["started_at"]));
-    active_for(c, started)
+    let unread = field(&c.ctx, "active_state_spans_unknown")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|s| {
+            s["category"] == category.as_str()
+                && field(s, "state").is_none_or(|v| v.as_str() == state.as_deref())
+        });
+    active_for(c, started, unread)
 }
 
 fn state_span_case() -> BoxedStrategy<Case> {
@@ -1689,7 +1719,10 @@ fn state_span_case() -> BoxedStrategy<Case> {
     )
         .prop_map(
             |(ctx, random, from_context, is_active, for_minutes, index)| {
-                let present = recognised_spans(&ctx);
+                let present: Vec<_> = ["active_state_spans", "active_state_spans_unknown"]
+                    .into_iter()
+                    .flat_map(|named| recognised_spans(&ctx, named))
+                    .collect();
                 let (category, state) = if from_context && !present.is_empty() {
                     present[index.index(present.len())].clone()
                 } else {
@@ -1718,7 +1751,8 @@ family!(
         "false:lasting",
         "false:present, wanted absent",
         "true:absent",
-        "false:absent"
+        "false:absent",
+        "unknown:unread"
     ]
 );
 
@@ -1898,11 +1932,14 @@ family!(
 );
 
 fn sleep_model(c: &Case) -> Verdict {
+    if flag(&c.ctx, "sleep_session_unknown") && !flag(&c.ctx, "sleep_session_active") {
+        return unknown("unread");
+    }
     verdict(flag(&c.ctx, "sleep_session_active") == is_active(c), "flag")
 }
 
 family!(
-    sleep_session_active_is_true_while_the_flag_equals_is_active,
+    sleep_session_active_is_true_while_the_flag_equals_is_active_and_unknown_when_not_read,
     ConditionKind::SleepSessionActive,
     leaf(
         any::<bool>()
@@ -1910,7 +1947,7 @@ family!(
             .boxed()
     ),
     sleep_model,
-    ["true:flag", "false:flag"]
+    ["true:flag", "false:flag", "unknown:unread"]
 );
 
 // ---------------------------------------------------------------------------
@@ -2083,9 +2120,12 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         transmitter_resistance,
         transmitter_days,
         active_override,
+        active_override_unknown,
         active_pump_suspension,
+        active_pump_suspension_unknown,
         sensitivity_ratio,
         active_do_not_disturb,
+        active_do_not_disturb_unknown,
         has_ever_aps_cycled,
         has_ever_pump_snapshot,
         has_ever_uploader_snapshot,
@@ -2098,9 +2138,12 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         last_fluid_at,
         tenant_time_zone_id,
         active_pump_modes,
+        active_pump_modes_unknown,
         active_state_spans,
+        active_state_spans_unknown,
         active_trackers,
         sleep_session_active,
+        sleep_session_unknown,
         sensor_state,
     } = ctx;
     vec![
@@ -2137,9 +2180,18 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("transmitter_resistance", transmitter_resistance.is_some()),
         ("transmitter_days", transmitter_days.is_some()),
         ("active_override", active_override.is_some()),
+        ("active_override_unknown", *active_override_unknown),
         ("active_pump_suspension", active_pump_suspension.is_some()),
+        (
+            "active_pump_suspension_unknown",
+            *active_pump_suspension_unknown,
+        ),
         ("sensitivity_ratio", sensitivity_ratio.is_some()),
         ("active_do_not_disturb", active_do_not_disturb.is_some()),
+        (
+            "active_do_not_disturb_unknown",
+            *active_do_not_disturb_unknown,
+        ),
         ("has_ever_aps_cycled", *has_ever_aps_cycled),
         ("has_ever_pump_snapshot", *has_ever_pump_snapshot),
         ("has_ever_uploader_snapshot", *has_ever_uploader_snapshot),
@@ -2152,9 +2204,15 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("last_fluid_at", last_fluid_at.is_some()),
         ("tenant_time_zone_id", tenant_time_zone_id.is_some()),
         ("active_pump_modes", !active_pump_modes.is_empty()),
+        ("active_pump_modes_unknown", *active_pump_modes_unknown),
         ("active_state_spans", !active_state_spans.is_empty()),
+        (
+            "active_state_spans_unknown",
+            !active_state_spans_unknown.is_empty(),
+        ),
         ("active_trackers", !active_trackers.is_empty()),
         ("sleep_session_active", *sleep_session_active),
+        ("sleep_session_unknown", *sleep_session_unknown),
         ("sensor_state", sensor_state.is_some()),
     ]
 }
