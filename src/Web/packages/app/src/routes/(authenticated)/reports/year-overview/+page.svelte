@@ -17,12 +17,15 @@
   import YearHeatmap from "#lib/components/reports/year-overview/YearHeatmap.svelte";
   import VisibleChart from "#lib/components/reports/year-overview/VisibleChart.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import type { PageProps } from "./$types";
   import type {
     DailySummaryDay,
+    DataOverviewYearsResponse,
     GlycemicThresholds,
     GriTimelinePeriod,
     TimeZoneUnavailableReason,
     YearOverviewColorPreferences,
+    YearSummaryResponse,
   } from "@nocturne/api-client";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import { glucoseUnits, yearOverviewColors } from "#lib/stores/appearance-store.svelte.js";
@@ -47,6 +50,28 @@
   } from "#lib/components/reports/print/report-print.svelte.js";
   import type { TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
+
+  let { data }: Pick<PageProps, "data"> = $props();
+
+  /** The reads the server sent with the page. Each is taken once: a later read asks again. */
+  let opening = untrack(() => data.opening);
+  let openingYears = opening?.years;
+
+  async function readYears(): Promise<DataOverviewYearsResponse> {
+    const sent = openingYears;
+    openingYears = undefined;
+    return (await sent) ?? (await fresh(getAvailableYears()));
+  }
+
+  async function readSummary(year: number, sources: string[]): Promise<YearSummaryResponse> {
+    if (opening?.year === year && sources.length === 0) {
+      const sent = opening.summary;
+      opening = null;
+      const summary = await sent;
+      if (summary) return summary;
+    }
+    return fresh(getYearSummary({ year, dataSources: sources.length ? sources : undefined }));
+  }
 
   // =========================================================================
   // State
@@ -347,7 +372,7 @@
     metadataLoading = true;
     metadataRequest = (async () => {
       try {
-        const result = await fresh(getAvailableYears());
+        const result = await readYears();
         if (disposed) return;
         availableYears = result.years ?? [];
         availableDataSources = result.availableDataSources ?? [];
@@ -368,13 +393,7 @@
   let disposed = false;
   const yearLoader = new YearLoader(
     {
-      summary: (year, sources) =>
-        fresh(
-          getYearSummary({
-            year,
-            dataSources: sources.length ? sources : undefined,
-          })
-        ),
+      summary: readSummary,
     },
     {
       daily: (year, result) => {

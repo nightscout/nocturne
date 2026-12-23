@@ -197,4 +197,54 @@ describe("year overview page loading", () => {
     expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024, 2023]);
     await expect.element(page.getByTestId("year-2023")).toHaveTextContent('"totalCarbs":45');
   });
+
+  describe("with the reads the server sent", () => {
+    const years = { years: [2024, 2025], availableDataSources: ["vendor-a"] };
+    const summary = {
+      dailySummary: { days: [{ date: "2025-02-02", totalCarbs: 45 }] },
+      griTimeline: { periods: [] },
+    };
+    beforeEach(() => {
+      requests.daily.mockResolvedValue({ days: [{ date: "2025-03-03" }] });
+      requests.gri.mockResolvedValue({ periods: [] });
+    });
+
+    it("shows them without asking for them", async () => {
+      render(Harness, {
+        props: {
+          opening: { year: 2025, years: Promise.resolve(years), summary: Promise.resolve(summary) },
+        },
+      });
+
+      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-02-02");
+      await expect
+        .element(page.getByRole("button", { name: "All data sources" }))
+        .not.toBeDisabled();
+      expect(requests.metadata).not.toHaveBeenCalled();
+      expect(requests.daily).not.toHaveBeenCalled();
+    });
+
+    it("asks for the ones the server could not read", async () => {
+      render(Harness, {
+        props: {
+          opening: { year: 2025, years: Promise.resolve(null), summary: Promise.resolve(null) },
+        },
+      });
+
+      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      expect(requests.metadata).toHaveBeenCalledOnce();
+      expect(requests.daily).toHaveBeenCalledOnce();
+    });
+
+    it("asks for its own year when the server's is another", async () => {
+      render(Harness, {
+        props: {
+          opening: { year: 2026, years: Promise.resolve(years), summary: Promise.resolve(summary) },
+        },
+      });
+
+      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      expect(requests.daily.mock.calls[0][0].year).toBe(2025);
+    });
+  });
 });
