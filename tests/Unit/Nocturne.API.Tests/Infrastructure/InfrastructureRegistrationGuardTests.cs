@@ -101,7 +101,7 @@ public class InfrastructureRegistrationGuardTests
     }
 
     [Theory]
-    [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<IBodyWeightRepository, BodyWeightRepository>(); }", "BodyWeightRepository")]
+    [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<ITrackerConsumableLock, TrackerRepository>(); }", "TrackerRepository")]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<IDuplicateLinker, Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateLinker>(); }", "DuplicateLinker")]
     [InlineData("class C { void M(IServiceCollection s) => s.AddSingleton<DeduplicationAdmin>(); }", "DeduplicationAdmin")]
     [InlineData("class C { void M(IServiceCollection s) => s.TryAddTransient<IDeduplicationAdmin, DeduplicationAdmin>(); }", "DeduplicationAdmin")]
@@ -146,7 +146,7 @@ public class InfrastructureRegistrationGuardTests
     [InlineData("class C { void M() => new List<DuplicateLinker>().Add(null!); }")]
     [InlineData("class C { void M(List<DuplicateLinker> l) => l.Add(new(null!, null!)); }")]
     [InlineData("using Linker = HostLinker; class C { void M(IServiceCollection s) => s.AddScoped<IDuplicateLinker, Linker>(); }")]
-    [InlineData("class C { static IBodyWeightRepository Make(IServiceProvider sp) => null!; void M(IServiceCollection s) => s.AddScoped<IBodyWeightRepository>(Make); }")]
+    [InlineData("class C { static ITrackerConsumableLock Make(IServiceProvider sp) => null!; void M(IServiceCollection s) => s.AddScoped<ITrackerConsumableLock>(Make); }")]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<IDuplicateLinker>(sp => { TenantJobScope.Open(sp, null, \"job\"); return new HostLinker(); }); }")]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<IDuplicateLinker>(sp => (IDuplicateLinker)sp.GetRequiredService(typeof(TenantJobScope))); }")]
     [InlineData("class C { void M(IServiceCollection s, Type implementation) => s.AddScoped(typeof(IDuplicateLinker), implementation); }")]

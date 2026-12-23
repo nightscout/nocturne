@@ -66,7 +66,7 @@ public class WriteBackHealthInfo
 }
 
 /// <summary>
-/// Recommendation on whether it is safe to disconnect the legacy Nightscout write-back proxy.
+/// Recommendation on whether it is safe to disconnect the legacy Nightscout site.
 /// </summary>
 public class DisconnectRecommendation
 {
@@ -76,7 +76,7 @@ public class DisconnectRecommendation
     public string Status { get; set; } = "not-ready";
 
     /// <summary>
-    /// Reasons the proxy cannot yet be safely disconnected.
+    /// Reasons the site cannot yet be safely disconnected.
     /// Empty when <see cref="Status"/> is <c>"safe"</c>.
     /// </summary>
     public List<DisconnectBlocker> Blockers { get; set; } = [];
