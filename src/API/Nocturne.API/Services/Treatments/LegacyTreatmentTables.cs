@@ -1243,6 +1243,14 @@ internal static class LegacyTreatmentTables
         return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
     }
 
+    /// <summary>The spans with an end that <see cref="OpenStateSpansFromSource"/> leaves out.</summary>
+    internal static IQueryable<StateSpanEntity> ClosedStateSpansFromSource(
+        NocturneDbContext context, string source, DateTime now)
+    {
+        var open = OpenStateSpansFromSource(context, source, now).Select(s => s.Id);
+        return ServedStateSpansFromSource(context, source).Where(s => s.EndTimestamp != null && !open.Contains(s.Id));
+    }
+
     internal const string TrioExerciseJson = $$"""{"{{UploadedEventTypeKey}}":"{{TreatmentTypes.Exercise}}"}""";
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";

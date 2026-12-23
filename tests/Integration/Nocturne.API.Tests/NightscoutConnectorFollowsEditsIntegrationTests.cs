@@ -866,6 +866,113 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _state.Vendor.Should().NotContainKey("OpenSpansRecheckedThrough", "the newest were read");
     }
 
+    private static void Target(JsonObject t)
+    {
+        t["eventType"] = "Temporary Target";
+        t["enteredBy"] = "AndroidAPS";
+        t["targetTop"] = 140;
+        t["targetBottom"] = 140;
+        t["units"] = "mg/dl";
+        t["duration"] = 120;
+    }
+
+    private static void FiniteOverride(JsonObject t)
+    {
+        t["eventType"] = "Temporary Override";
+        t["enteredBy"] = "Loop";
+        t["duration"] = 120;
+    }
+
+    private string AddClosed(bool target, DateTimeOffset at)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, at, target ? Target : FiniteOverride);
+        return id;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_closed_span_of_days_ago_is_served_with_the_duration_the_source_gave_it_later(bool target)
+    {
+        var id = AddClosed(target, _started);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(120, 0.001);
+
+        _upstream.Edit(id, t => t["duration"] = 30);
+        await CatchUpAsync();
+
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(30, 0.001);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>The first target runs past the start of the second, which ended it. Lengthened upstream, it still ends there.</summary>
+    [Fact]
+    public async Task A_closed_target_lengthened_upstream_still_ends_where_the_next_one_starts()
+    {
+        var id = AddClosed(target: true, _started);
+        AddClosed(target: true, _started.AddHours(1));
+        AddRecentCarbs();
+        await ImportAsync();
+        var before = await StoredSpanAsync(id);
+
+        _upstream.Edit(id, t => t["duration"] = 300);
+        await CatchUpAsync();
+
+        var after = await StoredSpanAsync(id);
+        after.End.Should().Be(before.End).And.Be(after.Start.AddHours(1));
+        after.Fingerprint.Should().NotBe(before.Fingerprint, "the edit was taken");
+    }
+
+    [Fact]
+    public async Task A_closed_span_the_source_marked_invalid_later_is_no_longer_served()
+    {
+        var id = AddClosed(target: true, _started);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        _upstream.Edit(id, t => t["isValid"] = false);
+        await CatchUpAsync();
+
+        (await ServedAtStartAsync()).Should().BeEmpty();
+    }
+
+    private async Task<(DateTime Start, DateTime? End, string? Fingerprint)> StoredSpanAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.StateSpans.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(s => s.TenantId == Fixture.TenantId && s.LegacyId == id);
+        return (row.StartTimestamp, row.EndTimestamp, row.UpstreamFingerprint);
+    }
+
+    /// <summary>A span is paged by one of the two queries: the closed one only with an end, in the window asked for.</summary>
+    [Fact]
+    public async Task The_store_pages_a_span_as_open_or_as_closed_and_not_as_both()
+    {
+        var open = AddOverride();
+        var target = AddClosed(target: true, _started.AddHours(1));
+        var finite = AddClosed(target: false, _started.AddHours(5));
+        var running = MongoObjectId.NewObjectId();
+        _upstream.Add(running, _started.AddHours(9), Indefinite);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        await using var scope = OpenScope();
+        var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+        async Task<List<StoredTreatmentKey>> ClosedAsync(DateTimeOffset from, DateTimeOffset before, StoredTreatmentKey? after = null) =>
+            [.. await treatments.GetClosedSpanTreatmentsAsync(
+                "nightscout-connector", from.UtcDateTime, before.UtcDateTime, after, 10, CancellationToken.None)];
+
+        (await treatments.GetOpenSpanTreatmentsAsync("nightscout-connector", null, 10, CancellationToken.None))
+            .Select(s => s.LegacyId).Should().Equal(open, running);
+        var closed = await ClosedAsync(_started, _started.AddHours(10));
+        closed.Select(s => s.LegacyId).Should().Equal(target, finite);
+        (await ClosedAsync(_started, _started.AddHours(10), closed[0])).Select(s => s.LegacyId).Should().Equal(finite);
+        (await ClosedAsync(_started, _started.AddHours(4))).Select(s => s.LegacyId).Should().Equal(target);
+        (await ClosedAsync(_started.AddHours(4), _started.AddHours(10))).Select(s => s.LegacyId).Should().Equal(finite);
+    }
+
     [Fact]
     public async Task The_store_says_which_open_spans_have_no_end_yet()
     {
