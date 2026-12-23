@@ -100,9 +100,8 @@ public sealed class MyLifeContext
                 .ThenBy(bolus => bolus.Time).ThenBy(bolus => bolus.Key, StringComparer.Ordinal),
         ];
 
-        var live = boluses.Where(bolus => !bolus.Event.Deleted).ToList();
         var taken = new HashSet<string>();
-        foreach (var bolus in live.Where(bolus => enabled || !bolus.NamesCarbs))
+        foreach (var bolus in boluses.Where(bolus => !bolus.Event.Deleted && (enabled || !bolus.NamesCarbs)))
         {
             var beside = Beside(bolus).Where(entry => !taken.Contains(entry.Key));
             if (!bolus.NamesCarbs)
@@ -126,8 +125,7 @@ public sealed class MyLifeContext
             }
         }
 
-        var liveKeys = live.Select(bolus => bolus.Key).ToHashSet();
-        foreach (var bolus in boluses.Where(bolus => bolus.Event.Deleted && !liveKeys.Contains(bolus.Key)))
+        foreach (var bolus in boluses.Where(bolus => bolus.Event.Deleted))
         {
             foreach (var entry in Beside(bolus))
                 AddHolder(entry, bolus);

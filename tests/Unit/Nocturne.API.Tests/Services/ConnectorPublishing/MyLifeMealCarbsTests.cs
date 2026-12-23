@@ -132,6 +132,18 @@ public sealed class MyLifeMealCarbsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, 25)]
+    [InlineData(false, 30)]
+    public async Task Of_two_amounts_for_one_meal_the_one_read_first_stays(bool entryFirst, double expected)
+    {
+        MyLifeEvent entry = Carbs(0, 25), bolus = Bolus(1, InsulinAndCarbs);
+        await SyncAsync(entryFirst ? entry : bolus);
+        await SyncAsync(entryFirst ? bolus : entry);
+
+        (await CarbsAsync()).Should().Equal(expected);
+    }
+
+    [Theory]
     [InlineData(Insulin)]
     [InlineData(InsulinAndCarbs)]
     public async Task What_a_person_changed_stays_when_the_bolus_is_read(string bolus)
@@ -283,9 +295,12 @@ public sealed class MyLifeMealCarbsTests : IDisposable
         await SyncAsync(Bolus(0, Insulin), Carbs(0.5, 30), Carbs(1, 20), copy);
         var stored = await _store.Context.CarbIntakes.AsNoTracking().Select(c => c.Id).OrderBy(id => id).ToListAsync();
 
+        var bolus = (await _store.Context.Boluses.AsNoTracking().SingleAsync()).Id;
+
         await SyncAsync();
 
         (await CarbsAsync()).Should().Equal(20, 30);
+        (await _store.Context.Boluses.AsNoTracking().SingleAsync()).Id.Should().Be(bolus);
         (await _store.Context.CarbIntakes.AsNoTracking().Select(c => c.Id).OrderBy(id => id).ToListAsync()).Should().Equal(stored);
     }
 }

@@ -131,9 +131,9 @@ public class MyLifeConnectorService(
 
             // A rate or a temp basal program from before the window can still run in it, and says what the basal
             // events in it are. The source answers in months, so this reads one more only on the first day of one.
-            // The other half of a meal can be on the other side of either end, and so can an event beside that half.
+            // The other half of a meal can be on the other side of either end.
             var needCarbs = activeTypes.Contains(SyncDataType.CarbIntake);
-            var mealWindow = needCarbs ? TimeSpan.FromMilliseconds(2 * MyLifeTimeConstants.CarbSuppressionWindowMs) : TimeSpan.Zero;
+            var mealWindow = needCarbs ? TimeSpan.FromMilliseconds(MyLifeTimeConstants.CarbSuppressionWindowMs) : TimeSpan.Zero;
             var overallSince = TimeBounds.Earlier(
                 glucoseSince, treatmentSince - (needStateSpans ? TempBasal.MaxDuration : mealWindow));
             var until = (request.To ?? Clock.GetUtcNow().UtcDateTime) + mealWindow;

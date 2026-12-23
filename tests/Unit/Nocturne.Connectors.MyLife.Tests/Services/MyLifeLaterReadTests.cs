@@ -123,6 +123,7 @@ public class MyLifeLaterReadTests
         ];
         await SyncAsync(events);
         var stored = CarbRows();
+        var groups = Rows<CarbIntake>().ToDictionary(c => c.LegacyId!, c => c.CorrelationId);
         _source.Reverse();
 
         await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
@@ -130,6 +131,7 @@ public class MyLifeLaterReadTests
         stored.Should().Equal(
             (Nine, 30), (Nine.AddSeconds(60), 20), (Nine.AddMinutes(10), 10), (Nine.AddMinutes(11), 15));
         CarbRows().Should().Equal(stored);
+        Rows<CarbIntake>().ToDictionary(c => c.LegacyId!, c => c.CorrelationId).Should().Equal(groups);
     }
 
     [Fact]
