@@ -757,6 +757,107 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             new CarriedRow(Cut0.AddMinutes(90), Cut0.AddMinutes(100), Cut0.AddMinutes(122), "site change", "left"));
     }
 
+    /// <summary>
+    /// The carry of a window finds the span of a record under each form its key takes: a snapshot's suspension and loop
+    /// mode, and a treatment's under its id as it is, and under a uuid the event holds in upper case and the span in
+    /// lower case, or the reverse. The span of a record dated before the window is left as it is.
+    /// </summary>
+    [Fact]
+    public async Task The_carry_of_a_window_finds_a_span_under_every_form_of_its_key()
+    {
+        var tenant = await NewTenantAsync();
+        var (upperEvent, upperSpan) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        DateTime At(int minutes) => Cut0.AddMinutes(minutes);
+        await StoreStatusesAsync(tenant, Status("before", At(-60), suspended: true));
+        await StoreStatusesAsync(tenant, Status("inside", At(0), suspended: true));
+        var plain = PumpEvent("plain", "Pump Suspend", At(40));
+        await StoreTreatmentsAsync(tenant, plain);
+        await StoreTreatmentsAsync(tenant, PumpEvent("event", "Pump Suspend", At(60)));
+        await StoreTreatmentsAsync(tenant, PumpEvent("span", "Pump Suspend", At(80)));
+        await SetLegacyIdAsync("event", upperEvent.ToUpperInvariant());
+        await SetLegacyIdAsync("span", upperSpan);
+
+        List<Guid> snapshots;
+        await using (var conn = await OpenPostgresAsync())
+        {
+            foreach (var table in new[] { "pump_snapshots", "device_events" })
+            {
+                await conn.ExecuteAsync(
+                    $"UPDATE {table} SET sys_created_at = timestamp + interval '30 seconds' WHERE tenant_id = @tenant",
+                    ("tenant", tenant.TenantId));
+            }
+
+            snapshots = await conn.QueryAsync(
+                "SELECT id FROM pump_snapshots WHERE tenant_id = @tenant ORDER BY timestamp", r => r.GetGuid(0),
+                ("tenant", tenant.TenantId));
+            await conn.ExecuteAsync("DELETE FROM state_spans WHERE tenant_id = @tenant", ("tenant", tenant.TenantId));
+        }
+
+        snapshots.Should().HaveCount(2);
+        (string Key, string State, int Minutes)[] spans =
+        [
+            (PumpSuspensionSpanKeys.OfStatus(snapshots[0]), Suspended, -60),
+            (PumpSuspensionSpanKeys.OfStatus(snapshots[1]), Suspended, 0),
+            (PumpModeSpanKeys.Of(snapshots[1]), nameof(PumpModeState.Manual), 20),
+            (PumpSuspensionSpanKeys.OfTreatment(plain.Id!), Suspended, 40),
+            (PumpSuspensionSpanKeys.OfTreatment(upperEvent), Suspended, 60),
+            (PumpSuspensionSpanKeys.OfTreatment(upperSpan), Suspended, 80),
+        ];
+        await StoreSpansAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (await conn.ExecuteAsync(
+                $"UPDATE state_spans SET metadata = {NoteAndSide}, deleted_at = now() WHERE tenant_id = @tenant",
+                ("tenant", tenant.TenantId))).Should().Be(spans.Length);
+        }
+
+        await StoreSpansAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (await conn.ExecuteAsync(
+                "UPDATE state_spans SET original_id = @upper WHERE tenant_id = @tenant AND original_id = @key AND deleted_at IS NULL",
+                ("tenant", tenant.TenantId), ("key", PumpSuspensionSpanKeys.OfTreatment(upperSpan)),
+                ("upper", PumpSuspensionSpanKeys.TreatmentPrefix + upperSpan.ToUpperInvariant()))).Should().Be(1);
+        }
+
+        var outside = (await CarriedAsync(tenant))[0];
+        outside.Note.Should().BeNull();
+
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
+        {
+            (await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().CarryPumpModeSpansFromAsync(
+                At(-30), WriteOrigin.Backfill, PumpFoldSpans.SuspensionsAndLoopModes)).Should().Be(5);
+        }
+
+        CarriedRow Carried(int minutes, int arrivedWith) => new(
+            At(minutes), At(minutes + 1), At(arrivedWith).AddSeconds(30), "site change", "left");
+        (await CarriedAsync(tenant)).Should().Equal(
+            outside, Carried(0, 0), Carried(20, 0), Carried(40, 40), Carried(60, 60), Carried(80, 80));
+
+        async Task SetLegacyIdAsync(string prefix, string legacyId)
+        {
+            await using var conn = await OpenPostgresAsync();
+            (await conn.ExecuteAsync(
+                "UPDATE device_events SET legacy_id = @id WHERE tenant_id = @tenant AND legacy_id LIKE @prefix",
+                ("id", legacyId), ("tenant", tenant.TenantId), ("prefix", prefix + "%"))).Should().Be(1);
+        }
+
+        async Task StoreSpansAsync()
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
+            await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().BulkUpsertAsync(
+                spans.Select(s => new StateSpan
+                {
+                    Category = StateSpanCategory.PumpMode,
+                    State = s.State,
+                    StartTimestamp = At(s.Minutes),
+                    EndTimestamp = At(s.Minutes + 1),
+                    Source = "test",
+                    OriginalId = s.Key,
+                }), WriteOrigin.Backfill);
+        }
+    }
+
     private DateTime Cut0 => _now.AddHours(-4);
 
     private JobCursor CutWindow => new(Page: PumpModeSpanRefold.WholeMinutes(Cut0.AddMinutes(-90)));

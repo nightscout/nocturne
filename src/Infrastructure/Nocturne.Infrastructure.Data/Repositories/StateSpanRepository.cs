@@ -1568,6 +1568,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// The keys of the <see cref="KeyedToRecordsFrom"/> spans dated later than their record arrived, each with that
     /// arrival. One join for each form a key takes, so that each compares two columns.
     /// </summary>
+    /// <remarks>
+    /// Two events that hold one uuid in two cases, which the legacy id backfill job resolves, both match its span, and
+    /// the earlier arrival is taken even when the later event opened the span.
+    /// </remarks>
     private static async Task<Dictionary<string, DateTime>> UncarriedFromAsync(
         NocturneDbContext db, DateTime from, PumpFoldSpans which, CancellationToken ct)
     {
