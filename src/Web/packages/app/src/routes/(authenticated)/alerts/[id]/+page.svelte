@@ -557,6 +557,7 @@
               severity={editor.severity}
               condition={editor.condition}
               {ruleId}
+              busy={saving}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
