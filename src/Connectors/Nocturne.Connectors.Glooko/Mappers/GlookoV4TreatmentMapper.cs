@@ -470,11 +470,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 var externalFoodId = food.ExternalId ?? food.Guid ?? string.Empty;
 
-                var servingQty = food.ServingQuantity ?? 1;
-                var numServings = food.NumberOfServings ?? 1;
-                var portions = servingQty * numServings;
-                if (portions <= 0) portions = 1;
-
                 results.Add(new GlookoFoodEntryImport(
                     new ConnectorFoodEntryImport
                     {
@@ -487,7 +482,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         Protein = (food.Protein ?? 0).ToDecimal(),
                         Fat = (food.Fat ?? 0).ToDecimal(),
                         Energy = ToKilojoules(food.Calories),
-                        Servings = portions.ToDecimal(),
+                        Servings = PortionsEaten(food.NumberOfServings),
                         ServingDescription = BuildServingDescription(food),
                         Food = BuildFoodImport(food, externalFoodId, carbValue),
                     },
@@ -523,6 +518,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             Unit = food.ServingUnit,
         };
     }
+
+    /// <summary>
+    /// How many portions of the catalog food were eaten. One portion is a whole serving, of the serving quantity
+    /// (<see cref="ConnectorFoodImport.Portion"/>), and not one unit of it.
+    /// </summary>
+    private static decimal PortionsEaten(double? numberOfServings) =>
+        numberOfServings is > 0 and var servings ? servings.ToDecimal() : 1;
 
     private static decimal ToKilojoules(double? kilocalories) =>
         ((kilocalories ?? 0) * NutritionConstants.KilojoulesPerKilocalorie).ToDecimal();
@@ -855,11 +857,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         // fall back to food name when V2 data is unavailable
                         var externalFoodId = v2Match?.ExternalId ?? food.ExternalId ?? food.Name ?? string.Empty;
 
-                        var servingQty = food.ServingQuantity ?? 1;
-                        var numServings = food.NumberOfServings ?? 1;
-                        var portions = servingQty * numServings;
-                        if (portions <= 0) portions = 1;
-
                         results.Add(new GlookoFoodEntryImport(
                             new ConnectorFoodEntryImport
                             {
@@ -872,7 +869,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 Protein = (food.Protein ?? 0).ToDecimal(),
                                 Fat = (food.Fat ?? 0).ToDecimal(),
                                 Energy = ToKilojoules(food.Calories),
-                                Servings = portions.ToDecimal(),
+                                Servings = PortionsEaten(food.NumberOfServings),
                                 ServingDescription = BuildV3ServingDescription(food),
                                 Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
                             },
