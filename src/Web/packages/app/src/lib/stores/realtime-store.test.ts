@@ -108,7 +108,7 @@ type TestStore = StoreInternals &
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
-    | "lastPumpSyncMills"
+    | "pumpValuesMills"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -462,6 +462,18 @@ describe("RealtimeStore reservoir freshness", () => {
     expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
     expect(store.currentReservoir).toBe(42);
 
+    store.destroy();
+  });
+
+  it("refreshes the reservoir and its time after a pump snapshot written natively", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, pumpValuesMills: 1_000 });
+    const store = makeStore();
+
+    store.handleCreate({ colName: "care", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.currentReservoir).toBe(42);
+    expect(store.pumpValuesMills).toBe(1_000);
     store.destroy();
   });
 
@@ -3811,15 +3823,15 @@ describe("RealtimeStore starting reads", () => {
         api.getCurrentTherapyState.mockResolvedValue({
           reservoir: 42,
           linkBatteryVoltage: 3.1,
-          pumpSnapshotMills: 2_000,
-          lastPumpSyncMills: 1_000,
+          pumpValuesMills: 1_000,
+          pumpLastReportedMills: 2_000,
           thresholds,
         });
         const store = await start();
 
         expect(store.currentReservoir).toBe(42);
         expect(store.currentLinkBatteryVoltage).toBe(3.1);
-        expect(store.lastPumpSyncMills).toBe(1_000);
+        expect(store.pumpValuesMills).toBe(1_000);
         expect(store.chartThresholds).toEqual(thresholds);
         store.destroy();
       });

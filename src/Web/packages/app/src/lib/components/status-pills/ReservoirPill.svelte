@@ -4,13 +4,13 @@
   interface ReservoirPillProps {
     /** Insulin remaining in the pump reservoir, in units. */
     reservoir: number;
-    /** When the pump last reported, null when that is not known. */
-    lastSyncMills: number | null;
+    /** When the value was true, null when that is not known. */
+    atMills: number | null;
   }
 
-  let { reservoir, lastSyncMills }: ReservoirPillProps = $props();
+  let { reservoir, atMills }: ReservoirPillProps = $props();
 
   const display = $derived(`${reservoir.toFixed(1)} U`);
 </script>
 
-<PumpValuePill value={display} label="Reservoir level" {lastSyncMills} />
+<PumpValuePill value={display} label="Reservoir level" {atMills} />

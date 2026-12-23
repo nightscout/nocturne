@@ -968,8 +968,8 @@ public partial class AnalyticsReadScopeGuardTests
     {
         CurrentPumpMode = PumpModeState.Manual,
         PumpModeStartMills = 1_000,
-        PumpSnapshotMills = 3_000,
-        LastPumpSyncMills = 2_000,
+        PumpValuesMills = 3_000,
+        PumpLastReportedMills = 2_000,
         SensitivityPercent = 90,
         Reservoir = 42,
         PumpBatteryPercent = 80,
@@ -985,8 +985,8 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.CurrentPumpMode.Should().Be(PumpModeState.Manual);
         data.PumpModeStartMills.Should().Be(1_000);
-        data.PumpSnapshotMills.Should().Be(3_000);
-        data.LastPumpSyncMills.Should().Be(2_000);
+        data.PumpValuesMills.Should().Be(3_000);
+        data.PumpLastReportedMills.Should().Be(2_000);
         data.Reservoir.Should().Be(42);
         data.PumpBatteryPercent.Should().Be(80);
         data.PumpBatteryVoltage.Should().Be(1.4);
@@ -1002,8 +1002,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
         data.PumpModeStartMills.Should().BeNull();
-        data.PumpSnapshotMills.Should().BeNull();
-        data.LastPumpSyncMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
@@ -1116,8 +1116,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
         data.PumpModeStartMills.Should().BeNull();
-        data.PumpSnapshotMills.Should().BeNull();
-        data.LastPumpSyncMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         stateSpans.Verify(s => s.GetStateSpansAsync(
             It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),

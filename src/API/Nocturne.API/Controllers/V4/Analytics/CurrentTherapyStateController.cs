@@ -5,6 +5,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -50,9 +51,9 @@ public class CurrentTherapyStateController : ControllerBase
     /// age: a client must show how old they are, or stop showing them as current.
     /// </summary>
     /// <remarks>
-    /// Nothing here ends when the pump or its uploader stops reporting. `lastPumpSyncMills` is the time the
-    /// mode, the reservoir and the batteries were last known to be true, and it does not move until the pump
-    /// reports again. The server applies no age limit of its own.
+    /// Nothing here ends when the pump or its uploader stops reporting. `pumpValuesMills` dates the
+    /// reservoir and the batteries, and `pumpLastReportedMills` dates the mode. Neither moves until there is
+    /// new data. The server applies no age limit of its own.
     /// </remarks>
     [HttpGet]
     [RequireScope(Scope.GlucoseRead, Scope.DevicesRead, Scope.TherapyRead)]
@@ -80,8 +81,8 @@ public class CurrentTherapyStateController : ControllerBase
                 PumpBatteryPercent = latestPump?.BatteryPercent,
                 PumpBatteryVoltage = latestPump?.BatteryVoltage,
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
-                PumpSnapshotMills = latestPump?.Mills,
-                LastPumpSyncMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
+                PumpValuesMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
+                PumpLastReportedMills = await PumpLastReportedAsync(latestPump, pumpModeStart, cancellationToken),
                 Thresholds = thresholds,
             },
             grantedScopes));
@@ -105,6 +106,20 @@ public class CurrentTherapyStateController : ControllerBase
         return PumpModeLines.ModeOf(latest?.State) is { } mode ? (mode, latest!.StartMills) : (null, null);
     }
 
+    private async Task<long?> PumpLastReportedAsync(
+        Nocturne.Core.Models.V4.PumpSnapshot? latest, long? modeStart, CancellationToken cancellationToken)
+    {
+        var reported = latest?.DataSource == DataSources.ManualEntry
+            ? await _pumpSnapshotRepository.GetLatestFromPumpAsync(cancellationToken)
+            : latest;
+        long? contact = reported is null ? null : ChartDataService.PumpContactMills(reported);
+
+        // A mode dated ahead of the clock says nothing about when the pump reported.
+        return modeStart > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() || contact > modeStart
+            ? contact
+            : modeStart ?? contact;
+    }
+
     /// <summary>
     /// The key AndroidAPS's Medtronic driver puts an OrangeLink's battery voltage under, in the
     /// pump status's <c>extended</c> block, which a pump snapshot keeps among its additional
@@ -126,7 +141,7 @@ public class CurrentTherapyStateResponse
     /// open-ended <see cref="StateSpanCategory.PumpMode"/> span, leaving out a suspension that has ended,
     /// at the pump's first later delivery or at the 24 h cap. Null when no pump-mode span is currently open.
     /// Any other mode has no such limit, so this can be the mode of a pump that stopped reporting long ago:
-    /// show it with the age of <see cref="LastPumpSyncMills"/>.
+    /// show it with the age of <see cref="PumpLastReportedMills"/>.
     /// </summary>
     public PumpModeState? CurrentPumpMode { get; set; }
 
@@ -169,19 +184,19 @@ public class CurrentTherapyStateResponse
     public double? LinkBatteryVoltage { get; set; }
 
     /// <summary>
-    /// The time of the pump snapshot that the reservoir and battery values came from, in Unix
-    /// milliseconds. An uploader that cannot reach the pump keeps sending snapshots of its last values, so
-    /// this can be newer than the values: judge their age by <see cref="LastPumpSyncMills"/>. Null when
-    /// there is no snapshot.
+    /// When the reservoir and battery values were true, in Unix milliseconds: the pump clock of the
+    /// snapshot they came from, or the snapshot's own time when it has none. An uploader that cannot reach
+    /// the pump keeps sending its last values, and they do not become newer. For a reservoir level that a
+    /// person typed in, the time they gave. Null when there is no snapshot.
     /// </summary>
-    public long? PumpSnapshotMills { get; set; }
+    public long? PumpValuesMills { get; set; }
 
     /// <summary>
-    /// When the pump last reported, in Unix milliseconds: the pump clock of the most recent pump
-    /// snapshot, or the snapshot's own time when it has no pump clock. The mode, reservoir and battery
-    /// values are as old as this. Null when there is no snapshot, and the age of a mode is then not known.
+    /// When the pump last reported, in Unix milliseconds: the newer of its last snapshot and the start of
+    /// <see cref="CurrentPumpMode"/>. A reservoir level that a person typed in does not count. Null when the
+    /// pump never reported.
     /// </summary>
-    public long? LastPumpSyncMills { get; set; }
+    public long? PumpLastReportedMills { get; set; }
 
     /// <summary>
     /// The glucose colouring band and the personal target in force now, as the chart data

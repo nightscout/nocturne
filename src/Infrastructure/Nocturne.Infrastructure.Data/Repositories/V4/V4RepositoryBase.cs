@@ -1824,7 +1824,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// lose them.
     /// </summary>
     /// <remarks>
-    /// A re-send that resolved no device keeps the row's link (<see cref="SettleDeviceLink"/>). A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
+    /// A re-send that resolved no device keeps the row's link (<see cref="SettleDeviceLink"/>).
+    /// A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
     /// A row keeps its sync key unless the match claims it (<see cref="StoredDataSourceExtensions"/>), and a
     /// claimed row keeps it too when another row holds the new one (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
     /// </remarks>

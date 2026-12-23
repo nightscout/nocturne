@@ -165,12 +165,12 @@
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
       <ReservoirPill
         reservoir={realtimeStore.currentReservoir}
-        lastSyncMills={realtimeStore.lastPumpSyncMills}
+        atMills={realtimeStore.pumpValuesMills}
       />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
       <LinkBatteryPill
         voltage={realtimeStore.currentLinkBatteryVoltage}
-        lastSyncMills={realtimeStore.lastPumpSyncMills}
+        atMills={realtimeStore.pumpValuesMills}
       />
     {:else if item === RailItemId.Trackers}
       <TrackerPillBar

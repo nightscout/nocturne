@@ -536,8 +536,8 @@ internal static class CurrentTherapyStateReadScopeGuard
         {
             data.CurrentPumpMode = null;
             data.PumpModeStartMills = null;
-            data.PumpSnapshotMills = null;
-            data.LastPumpSyncMills = null;
+            data.PumpValuesMills = null;
+            data.PumpLastReportedMills = null;
             data.Reservoir = null;
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;

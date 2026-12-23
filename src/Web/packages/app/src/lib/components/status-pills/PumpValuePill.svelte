@@ -7,24 +7,24 @@
   import StatusPill from "./StatusPill.svelte";
 
   interface PumpValuePillProps {
-    /** The value the pump last reported, with its unit. */
+    /** The last known value of the pump, with its unit. */
     value: string;
     label: string;
-    /** When the pump last reported, null when that is not known. */
-    lastSyncMills: number | null;
+    /** When the value was true, null when that is not known. */
+    atMills: number | null;
   }
 
-  let { value, label, lastSyncMills }: PumpValuePillProps = $props();
+  let { value, label, atMills }: PumpValuePillProps = $props();
 
   const now = new Now();
   const at = $derived(serverTime(now.current));
-  const isStale = $derived(lastSyncMills === null || at - lastSyncMills > PUMP_SYNC_STALE_MS);
-  const age = $derived(relativeAge(lastSyncMills, { now: at, fallback: "age unknown" }));
+  const isStale = $derived(atMills === null || at - atMills > PUMP_SYNC_STALE_MS);
+  const age = $derived(relativeAge(atMills, { now: at, fallback: "age unknown" }));
 
   const info = $derived.by((): PillInfoItem[] => [
     {
-      label: "Last pump sync",
-      value: lastSyncMills === null ? "Unknown" : `${formatMediumDateTime(lastSyncMills)} · ${age}`,
+      label: "Last report",
+      value: atMills === null ? "Unknown" : `${formatMediumDateTime(atMills)} · ${age}`,
     },
   ]);
 </script>
