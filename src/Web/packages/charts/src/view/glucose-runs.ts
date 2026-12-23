@@ -103,9 +103,11 @@ function extremesPerPixel<T extends RunPoint>(
   msPerPixel: number
 ): T[] {
   const pixels = group(dots, (dot) => Math.floor(dot.time.getTime() / msPerPixel));
+  // d3 takes a function without exactly one parameter for a comparator.
+  const value = (dot: T) => valueOf(dot);
   return [...pixels.values()].flatMap((pixel) => {
-    const lowest = least(pixel, valueOf);
-    const highest = greatest(pixel, valueOf);
+    const lowest = least(pixel, value);
+    const highest = greatest(pixel, value);
     return pixel.filter((dot) => dot === lowest || dot === highest);
   });
 }

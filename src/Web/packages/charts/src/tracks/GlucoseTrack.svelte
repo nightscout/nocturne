@@ -106,10 +106,13 @@
 
   const glucoseData = $derived(ctx.view.glucoseData);
   const bisectTime = bisector((d: GlucosePoint) => d.time);
+  // Numbers, because a mark that is given new data makes the chart build a new x scale: data that
+  // depended on the scale itself, and not on the values of its domain, would never settle.
+  const domainStart = $derived(Number(chartCtx.xScale.domain()[0]));
+  const domainEnd = $derived(Number(chartCtx.xScale.domain()[1]));
   function inWindow(series: GlucosePoint[], marginMs = 0): GlucosePoint[] {
-    const [from, to] = chartCtx.xScale.domain();
-    const first = new Date(Number(from) - marginMs);
-    const last = new Date(Number(to) + marginMs);
+    const first = new Date(domainStart - marginMs);
+    const last = new Date(domainEnd + marginMs);
     const start = Math.max(0, bisectTime.left(series, first) - 2);
     return series.slice(start, bisectTime.right(series, last) + 2);
   }
@@ -124,14 +127,20 @@
   // Only show points when density is reasonable (less than 0.5 points per pixel)
   const pointDensity = $derived(glucoseData.length / chartCtx.width);
   const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
+  let drawnLoneRuns: GlucosePoint[] = [];
   // A run too short for a line keeps its points wherever points are hidden.
   const loneRuns = $derived.by(() => {
-    const [from, to] = chartCtx.xScale.domain();
-    const dots = dotScale(from, to, chartCtx.width, pointRadius);
+    const dots = dotScale(domainStart, domainEnd, chartCtx.width, pointRadius);
     // Two dot widths past each edge, a run that the slice cuts and that reaches the plot is still
     // longer than a dot is wide.
     const marginMs = 4 * dots.radius * dots.msPerPixel;
-    return loneRunPoints(inWindow(glucoseData, marginMs), (d) => d.sgv, dots);
+    const found = loneRunPoints(inWindow(glucoseData, marginMs), (d) => d.sgv, dots);
+    // The same array for the same readings, so a pan does not register the points with the chart
+    // again on each frame.
+    const unchanged =
+      found.length === drawnLoneRuns.length && found.every((d, i) => d === drawnLoneRuns[i]);
+    if (!unchanged) drawnLoneRuns = found;
+    return drawnLoneRuns;
   });
   const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
 

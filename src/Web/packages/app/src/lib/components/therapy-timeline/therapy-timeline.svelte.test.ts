@@ -445,25 +445,22 @@ describe("therapy timeline stage", () => {
     };
 
     it("stops the loop's sensitivity before the gap, and reads it only where it is drawn", async () => {
-      const screen = renderPoints(
-        [cycle(1), cycle(1.2), cycle(1.4), cycle(5, true), cycle(5.2)],
-        null
-      );
+      const screen = renderPoints([cycle(1), cycle(1.5), cycle(2), cycle(5, true), cycle(6)], null);
       const readout = screen.getByTestId("timeline-readout");
 
       await expect
         .poll(() => stretches(screen.container, LOOP))
         .toEqual([
-          [1, 1.4],
-          [5, 5.2],
+          [1, 2],
+          [5, 6],
         ]);
 
-      pointAt(screen.container, 1.3);
+      pointAt(screen.container, 1.8);
       await expect.element(readout).toHaveTextContent("from the loop");
       // Six minutes after the last cycle before the gap.
-      pointAt(screen.container, 1.5);
+      pointAt(screen.container, 2.1);
       await expect.element(readout).not.toHaveTextContent("from the loop");
-      pointAt(screen.container, 5.1);
+      pointAt(screen.container, 5.5);
       await expect.element(readout).toHaveTextContent("from the loop");
     });
 
