@@ -89,6 +89,7 @@ public class MetadataPublisherTests
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
@@ -127,6 +128,19 @@ public class MetadataPublisherTests
                 It.IsAny<IEnumerable<string>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task FindMissingConnectorFoodEntriesAsync_AStoreFailure_IsNullAndNotAnEmptyAnswer()
+    {
+        _mockConnectorFoodEntryService
+            .Setup(s => s.FindMissingAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<System.Data.Common.DbException>());
+
+        (await CreatePublisher().FindMissingConnectorFoodEntriesAsync(
+            [], DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow, "myfitnesspal-connector")).Should().BeNull();
     }
 
     [Fact]

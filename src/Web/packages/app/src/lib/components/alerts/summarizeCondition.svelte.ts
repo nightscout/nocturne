@@ -6,6 +6,7 @@ import {
   type PredictedCondition,
 } from "./types";
 import {
+  AlertLimitFact,
   AlertWeekday,
   AlertWindowExtreme,
   PumpModeState,
@@ -354,8 +355,12 @@ function withMargin(
 function limitPhrase(p: GlucoseLimitPayload): string {
   const reference = p.value_from;
   if (!reference?.fact) return `${bgText(p.value ?? 0)} ${bgLabel()}`;
-  const fact = limitFactWords(reference.fact);
-  const offset = reference.offset ?? 0;
+  return factLimitPhrase(reference.fact, reference.offset ?? 0);
+}
+
+/** A limit that is a fact with an offset to it: "target low minus 10 mg/dL". */
+export function factLimitPhrase(named: AlertLimitFact, offset: number): string {
+  const fact = limitFactWords(named);
   if (offset > 0) return `${fact} plus ${bgText(offset)} ${bgLabel()}`;
   if (offset < 0) return `${fact} minus ${bgText(-offset)} ${bgLabel()}`;
   return fact;
@@ -483,6 +488,8 @@ function stateSpanChip(
       return isActive ? "Temporary target active" : "Temporary target not active";
     case StateSpanCategory.Motion:
       return isActive ? "Motion active" : "Motion not active";
+    case StateSpanCategory.LoopSuspension:
+      return isActive ? "Loop suspended" : "Loop not suspended";
     default:
       return isActive ? "State active" : "State not active";
   }

@@ -1,12 +1,13 @@
 name: Sync Translations
 
-# Pushes the extracted catalogues straight to main. Once a ruleset requires the merge queue, that
-# push needs the MAIN_DEPLOY_KEY secret, a deploy key with write access that the ruleset lets
-# bypass it: GitHub accepts no bypass for GITHUB_TOKEN. The secret belongs to the `main-push`
-# environment, which only main may use, so that a workflow on another branch cannot read the key.
-# Without the secret the push uses GITHUB_TOKEN.
+# Writes the extracted catalogues straight to main (.github/scripts/land-commit.cjs says how that
+# passes main's required checks). Once a ruleset requires the merge queue, that needs the
+# MAIN_DEPLOY_KEY secret, a deploy key with write access that the ruleset lets bypass it: GitHub
+# accepts no bypass for GITHUB_TOKEN. The secret belongs to the `main-push` environment, which only
+# main may use, so that a workflow on another branch cannot read the key. Without the secret the
+# commit is landed with GITHUB_TOKEN.
 #
-# A direct push makes the queue rebuild and test again every group that waits, so nothing is pushed
+# A direct push makes the queue rebuild and test again every group that waits, so nothing is landed
 # while the queue holds one. A later merge that changes a string, or a daily run that finds the
 # queue empty, syncs instead.
 
@@ -31,20 +32,25 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Runs the install scripts of npm packages, so it holds neither the deploy key nor a write token.
+  # Runs the install scripts of npm packages, so it holds neither the deploy key nor a token that can write.
   extract:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
-      base: ${{ steps.result.outputs.base }}
-      changed: ${{ steps.result.outputs.changed }}
+      base: ${{ steps.changed.outputs.base }}
+      changed: ${{ steps.changed.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           ref: main
           persist-credentials: false
+
+      - name: Read the commit
+        id: base
+        run: echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node and pnpm
         uses: ./.github/actions/setup-pnpm
@@ -55,25 +61,31 @@ jobs:
         working-directory: src/Web
         run: pnpm run translations:sync
 
-      - name: Look for changed catalogues
-        id: result
+      - name: Collect the changed catalogues
+        id: changed
+        env:
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           set -euo pipefail
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if [ -n "$(git status --porcelain -- 'src/Web/locales/*.po')" ]; then
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/catalogues"
+          git add -- 'src/Web/locales/*.po'
+          git diff --cached --name-only -z -- 'src/Web/locales/*.po' | xargs -0r cp -t "$RUNNER_TEMP/catalogues"
+          if [ -n "$(ls "$RUNNER_TEMP/catalogues")" ]; then
+            ls "$RUNNER_TEMP/catalogues"
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No translation changes on $(git rev-parse --short HEAD)."
+            echo "No translation changes on $BASE."
           fi
 
       - uses: actions/upload-artifact@v6
-        if: steps.result.outputs.changed == 'true'
+        if: steps.changed.outputs.changed == 'true'
         with:
           name: catalogues
-          path: src/Web/locales/*.po
+          path: ${{ runner.temp }}/catalogues/
           retention-days: 1
 
-  push:
+  land:
     needs: extract
     if: needs.extract.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -84,47 +96,61 @@ jobs:
     permissions:
       actions: write
       contents: write
+      statuses: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: main
-          ssh-key: ${{ secrets.MAIN_DEPLOY_KEY }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
 
       - uses: actions/download-artifact@v5
         with:
           name: catalogues
-          path: src/Web/locales
+          path: ${{ runner.temp }}/catalogues
 
-      # The catalogues are extracted from the source, so when main moved since then a new run extracts
-      # them again. Pushing these could undo another commit's change to a catalogue.
-      - name: Push translation changes
+      - name: Write the catalogues to main
+        uses: actions/github-script@v8
         env:
           BASE: ${{ needs.extract.outputs.base }}
-          COMMIT_AUTHOR: "${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>"
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          run_again() {
-            echo "::notice::main moved during the run; a new run extracts the catalogues again."
-            gh workflow run sync-translations.yml --ref main
-            exit 0
-          }
+          MAIN_DEPLOY_KEY: ${{ secrets.MAIN_DEPLOY_KEY }}
+        with:
+          script: |
+            const fs = require("fs");
+            const path = require("path");
+            const { landCommit } = require("./.github/scripts/land-commit.cjs");
+            const { pushWithDeployKey } = require("./.github/scripts/push-with-deploy-key.cjs");
+            const key = process.env.MAIN_DEPLOY_KEY;
+            delete process.env.MAIN_DEPLOY_KEY;
+            const { owner, repo } = context.repo;
 
-          queued=$(git ls-remote --heads origin 'refs/heads/gh-readonly-queue/main/*' | wc -l)
-          if [ "$queued" -gt 0 ]; then
-            echo "::notice::The merge queue is testing $queued groups, which a push to main would restart. A later run syncs the catalogues."
-            exit 0
-          fi
-          [ "$(git rev-parse HEAD)" = "$BASE" ] || run_again
+            const queued = await github.paginate(github.rest.git.listMatchingRefs, { owner, repo, ref: "heads/gh-readonly-queue/main/", per_page: 100 });
+            if (queued.length > 0) {
+              return core.notice(`The merge queue is testing ${queued.length} groups, which a push to main would restart. A later run syncs the catalogues.`);
+            }
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- 'src/Web/locales/*.po'
-          git commit --author "$COMMIT_AUTHOR" -m "chore: sync translations [skip ci]"
-          if ! git push origin HEAD:main; then
-            main=$(git ls-remote origin refs/heads/main | cut -f1)
-            [ "$main" = "$BASE" ] || run_again
-            echo "::error::GitHub refused the push although main has not moved. Check MAIN_DEPLOY_KEY in the main-push environment and the ruleset's bypass list."
-            exit 1
-          fi
+            const dir = path.join(process.env.RUNNER_TEMP, "catalogues");
+            const names = fs.readdirSync(dir);
+            const unexpected = names.filter((name) => !/^[A-Za-z-]+\.po$/.test(name));
+            if (unexpected.length > 0) return core.setFailed(`not a catalogue: ${unexpected.join(", ")}`);
+
+            const actor = process.env.GITHUB_ACTOR;
+            const { raced } = await landCommit({
+              github,
+              core,
+              owner,
+              repo,
+              branch: "main",
+              parentSha: process.env.BASE,
+              files: names.map((name) => ({ path: `src/Web/locales/${name}`, content: fs.readFileSync(path.join(dir, name)) })),
+              message: "chore: sync translations [skip ci]",
+              author: { name: actor, email: `${process.env.GITHUB_ACTOR_ID}+${actor}@users.noreply.github.com` },
+              reason: "only the extracted translation catalogues changed",
+              moveBranch: key ? (move) => pushWithDeployKey({ ...move, key }) : undefined,
+            });
+            // The catalogues are extracted from the source, so a new run extracts them from the new main.
+            // Landing these could undo another commit's change to a catalogue.
+            if (raced) {
+              core.notice("main moved during the run; a new run extracts the catalogues again.");
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "sync-translations.yml", ref: "main" });
+            }

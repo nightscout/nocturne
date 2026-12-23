@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.SetupHub;
+
 namespace Nocturne.Core.Models.Alerts;
 
 /// <summary>
@@ -44,4 +46,14 @@ public record ChatAlertRecipient
 
     /// <summary>Whether they hold full access, which the guided setup pages need.</summary>
     public bool HasFullAccess { get; init; }
+
+    /// <summary>
+    /// On an <see cref="AlertPayloadKind.ForecastOff"/> notice for a setting only the therapy profile holds, to
+    /// someone who can set therapy: where the profile in use comes from, and so where that setting is set. Null
+    /// otherwise, and when it could not be read.
+    /// </summary>
+    public TherapySource? ProfileSource { get; init; }
+
+    /// <summary>The app that sent the profile <see cref="ProfileSource"/> is about, when it says.</summary>
+    public string? ProfileApp { get; init; }
 }

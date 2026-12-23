@@ -14,10 +14,10 @@ on:
 
 # A pull request's new push cancels its previous run. On main a run that has started always
 # finishes, since in a burst of merges cancelling would let none finish, and a newer push replaces
-# the one that waits. The weekly run has its own group, so no push replaces it. A draft's group is
-# explained in tests.yml.
+# the one that waits. The weekly run has its own group, so no push replaces it. tests.yml
+# explains the runs of a draft.
 concurrency:
-  group: codeql-${{ github.event_name }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  group: codeql-${{ github.event_name }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -32,21 +32,34 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ !github.event.pull_request.draft }}
     permissions:
+      actions: write
+      contents: read
       pull-requests: read
     outputs:
+      skip: ${{ steps.run.outputs.skip }}
       csharp: ${{ steps.filter.outputs.csharp == 'true' || github.event_name == 'push' || github.event_name == 'schedule' }}
       javascript-typescript: ${{ steps.filter.outputs.javascript-typescript == 'true' || github.event_name == 'push' || github.event_name == 'schedule' }}
       actions: ${{ steps.filter.outputs.actions == 'true' || github.event_name == 'push' || github.event_name == 'schedule' }}
     steps:
+      - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.run.outputs.skip != 'true'
         with:
           filters: |
             shared: &shared
               - '.github/workflows/codeql.yml'
+              - '.github/scripts/pull-request-run.sh'
             csharp:
               - *shared
               - '**/*.cs'
@@ -79,6 +92,7 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     needs: changes
+    if: needs.changes.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       security-events: write

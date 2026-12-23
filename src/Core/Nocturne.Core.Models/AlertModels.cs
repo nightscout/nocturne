@@ -190,10 +190,20 @@ public record SensorContext
     public OverrideSnapshot? ActiveOverride { get; init; }
 
     /// <summary>
+    /// With no <see cref="ActiveOverride"/>, whether that is because the read failed, rather than because
+    /// none runs. The engine reads the first as unknown and the second as an answer
+    /// (docs/alerts/engine-semantics.md §4, unread facts).
+    /// </summary>
+    public bool ActiveOverrideUnknown { get; init; }
+
+    /// <summary>
     /// Currently active pump-suspension projection, or null when not suspended OR when the
     /// latest pump snapshot is itself stale (preventing latched suspension on offline uploaders).
     /// </summary>
     public PumpSuspensionSnapshot? ActivePumpSuspension { get; init; }
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActivePumpSuspension"/>.</summary>
+    public bool ActivePumpSuspensionUnknown { get; init; }
 
     /// <summary>Latest non-null APS sensitivity ratio (autosens), when available.</summary>
     [ReplayFact("sensitivity_ratio", Scope.DevicesRead, decimals: 2)]
@@ -204,9 +214,17 @@ public record SensorContext
     /// <c>do_not_disturb</c> condition leaf and the tenant-wide notion of DND. Re-sourced by
     /// the enricher from the active <c>scope=all</c> DND window and scheduled DND (ADR 0004 D5):
     /// <c>lows</c>/<c>highs</c> windows feed <see cref="ActiveDndScopes"/> only and never trip
-    /// this. Non-null exactly when <see cref="ActiveDndScopes"/> contains <see cref="DndScope.All"/>.
+    /// this. Non-null exactly when <see cref="ActiveDndScopes"/> contains <see cref="DndScope.All"/>,
+    /// unless <see cref="ActiveDoNotDisturbUnknown"/>.
     /// </summary>
     public DoNotDisturbSnapshot? ActiveDoNotDisturb { get; init; }
+
+    /// <summary>
+    /// As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActiveDoNotDisturb"/>: the schedule was read in
+    /// a guessed time zone. It concerns the condition leaf only; <see cref="ActiveDndScopes"/> still gates
+    /// delivery by the guess.
+    /// </summary>
+    public bool ActiveDoNotDisturbUnknown { get; init; }
 
     /// <summary>
     /// The set of DND scopes active as of this context's evaluation instant (resolved on read
@@ -259,6 +277,13 @@ public record SensorContext
     /// <summary>The high end of the range <see cref="TargetLow"/> is the low end of.</summary>
     public decimal? TargetHigh { get; init; }
 
+    /// <summary>
+    /// The first instant at which the target range <see cref="GlucoseBucket"/>, <see cref="TargetLow"/>
+    /// and <see cref="TargetHigh"/> are read from can be another with no write: a schedule boundary, or
+    /// the end of a temporary profile switch. The range holds until then. Null when the range was not read.
+    /// </summary>
+    public DateTime? TargetRangeHoldsUntil { get; init; }
+
     /// <summary>Timestamp of the latest carb-bearing treatment, or null when none observed.</summary>
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastCarbAt { get; init; }
@@ -285,6 +310,9 @@ public record SensorContext
     /// </summary>
     public IReadOnlyList<PumpModeSnapshot> ActivePumpModes { get; init; } = [];
 
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActivePumpModes"/>.</summary>
+    public bool ActivePumpModesUnknown { get; init; }
+
     /// <summary>
     /// Active state-span snapshots keyed by <c>(Category, State)</c>. Populated by the
     /// enricher for every <c>(category, state)</c> pair referenced by the rules being
@@ -294,11 +322,29 @@ public record SensorContext
         = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>();
 
     /// <summary>
+    /// The <c>(Category, State)</c> keys of <see cref="ActiveStateSpans"/> whose read failed. A null
+    /// <c>State</c> covers every state of its category.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> ActiveStateSpansUnknown { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.
     /// </summary>
     public bool SleepSessionActive { get; init; }
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="SleepSessionActive"/>.</summary>
+    public bool SleepSessionUnknown { get; init; }
+
+    /// <summary>
+    /// Whether a span, a sleep session or Do Not Disturb could not be read, so a rule that reads it is decided
+    /// without it and is worth deciding again. It is not sent to the engine.
+    /// </summary>
+    public bool HasUnreadFacts =>
+        ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
+        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every
@@ -1084,10 +1130,10 @@ public record AlertPayload
     public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
-    /// On an excursion its evaluation opened, what each true <c>predicted</c>,
-    /// <c>eventual_glucose</c> and <c>carbs_required</c> condition of the rule met its comparison
-    /// with: the forecast curve and point, or the loop's value. Absent when there is none, and on a
-    /// dispatch the sweep finishes for an evaluation that did not, which has no evaluation to read.
+    /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
+    /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
+    /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
+    /// instance stores it. Absent when there is none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Alerts.AlertMetPoint>? MetBy { get; init; }

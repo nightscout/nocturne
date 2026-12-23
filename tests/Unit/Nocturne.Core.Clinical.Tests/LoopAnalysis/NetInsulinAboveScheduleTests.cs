@@ -123,6 +123,24 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void AGapPoint_IsNoDelivery_ThoughTheTimeIsInferable()
+    {
+        var (_, evidence) = NetInsulinAboveSchedule.ClipTempBasals([Temp(0, 10, 2.0), Temp(50, 10, 2.0)], PumpSuspensions.None, T0Mills + Hour);
+
+        var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(
+            [
+                Point(0, 2.0, BasalDeliveryOrigin.Algorithm), Point(10, 1.0, BasalDeliveryOrigin.Inferred),
+                Point(20, null, BasalDeliveryOrigin.Unknown), Point(50, 2.0, BasalDeliveryOrigin.Algorithm),
+            ],
+            T0Mills + Hour, evidence);
+
+        delivered.Should().Equal(
+            new DeliveredBasalSegment(T0Mills, T0Mills + 10 * Minute, 2.0, BasalDeliveryOrigin.Algorithm),
+            new DeliveredBasalSegment(T0Mills + 10 * Minute, T0Mills + 20 * Minute, 1.0, BasalDeliveryOrigin.Inferred),
+            new DeliveredBasalSegment(T0Mills + 50 * Minute, T0Mills + Hour, 2.0, BasalDeliveryOrigin.Algorithm));
+    }
+
+    [Fact]
     public void Boluses_AreSplitByWhoGaveThem()
     {
         var net = new NetInsulinAboveSchedule([], [],
@@ -152,6 +170,17 @@ public class NetInsulinAboveScheduleTests
         net.Suspend.Should().Be(-0.25);
         net.Inferred.Should().Be(0);
         net.NetLoopCorrection.Should().Be(0);
+    }
+
+    [Fact]
+    public void AnInferredRateBelowTheBaseline_IsNegative()
+    {
+        var net = new NetInsulinAboveSchedule(
+                [new(T0Mills, T0Mills + 30 * Minute, 0.4, BasalDeliveryOrigin.Inferred)], [new(T0Mills, T0Mills + Hour, 1.0)], [])
+            .Over(T0Mills, T0Mills + Hour);
+
+        net.Inferred.Should().BeApproximately(-0.3, 1e-9);
+        net.Total.Should().BeApproximately(-0.3, 1e-9);
     }
 
     [Fact]
@@ -256,6 +285,6 @@ public class NetInsulinAboveScheduleTests
             new RateSegment(T0Mills + 40 * Minute, T0Mills + Hour, 1.0));
     }
 
-    private static BasalPoint Point(int minute, double rate, BasalDeliveryOrigin origin) =>
+    private static BasalPoint Point(int minute, double? rate, BasalDeliveryOrigin origin) =>
         new() { Timestamp = T0Mills + minute * Minute, Rate = rate, Origin = origin };
 }

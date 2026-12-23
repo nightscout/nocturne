@@ -276,6 +276,14 @@ public class Entry : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SensorStatus { get; set; }
 
+    /// <summary>
+    /// The <see cref="V4.SensorGlucose.OutsideSensorRange"/> of an <c>sgv</c>. Not a Nightscout field; an
+    /// <c>sgv</c> carries it like any other key.
+    /// </summary>
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? OutsideSensorRange { get; set; }
+
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
 

@@ -58,4 +58,14 @@ public static class GlucoseGaps
             GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length),
             shortestLimit);
     }
+
+    /// <summary>
+    /// For each reading <paramref name="runs"/> marks, whether it still starts a run once the series is thinned to
+    /// buckets of <paramref name="bucketMills"/>: the gap before it is at least as long as a bucket. Such a reading is
+    /// the first of its bucket, so the bucket's point starts a run when its first reading does. A shorter gap is no
+    /// break between points a bucket apart, wherever the bucket's edge falls in it.
+    /// </summary>
+    public static bool[] StartsAcrossBuckets(IList<SensorGlucose> sortedTrusted, GlucoseRuns runs, long bucketMills) =>
+        [.. runs.Starts.Select((starts, i) =>
+            starts && i > 0 && sortedTrusted[i].Mills - sortedTrusted[i - 1].Mills >= bucketMills)];
 }

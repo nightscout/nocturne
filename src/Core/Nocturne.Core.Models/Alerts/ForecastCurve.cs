@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -60,3 +61,32 @@ public sealed record AlertMetPoint(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Limit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlertLimitFact? LimitFact = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? LimitOffset = null);
+
+/// <summary>The JSON a list of <see cref="AlertMetPoint"/> is stored and sent in a notification as: camel case, enums by wire name.</summary>
+public static class AlertMetPoints
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The points as a JSON array, or null when there is none.</summary>
+    public static JsonElement? ToJson(IReadOnlyList<AlertMetPoint>? points) =>
+        points is { Count: > 0 } ? JsonSerializer.SerializeToElement(points, Options) : null;
+
+    /// <summary>
+    /// The points <paramref name="stored"/> holds. Empty for null and for one this build cannot read,
+    /// such as a condition type a newer one stored: what met an alert is told beside it, and never keeps
+    /// the alert from being sent or listed.
+    /// </summary>
+    public static IReadOnlyList<AlertMetPoint> Read(string? stored)
+    {
+        if (stored is null)
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<AlertMetPoint>>(stored, Options) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+}

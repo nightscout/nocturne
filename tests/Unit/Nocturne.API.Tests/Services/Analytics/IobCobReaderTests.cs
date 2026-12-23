@@ -51,6 +51,11 @@ public class IobCobReaderTests
                     .Take(limit)
                     .ToList()
                     .AsEnumerable());
+        _boluses
+            .Setup(r => r.GetExtendedRunningAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) => _storedBoluses
+                .Where(b => b.Timestamp < at && b.Timestamp.AddMinutes(b.Duration ?? 0) > at)
+                .ToList());
         _tempBasals
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
@@ -148,6 +153,30 @@ public class IobCobReaderTests
         current.Cob.Source.Should().Be("OpenAPS");
         current.HasIob.Should().BeTrue();
         current.HasCob.Should().BeTrue();
+    }
+
+    /// <summary>Started ten hours ago, before the eight hours of boluses read, and given until two hours ago.</summary>
+    [Fact]
+    public async Task AnExtendedBolusStillRunningWhenTheReadStarts_CountsInTheTotalAndInTheSeries()
+    {
+        var now = NowMills;
+        _storedBoluses.Add(new Bolus
+        {
+            Timestamp = now.ToUtcDateTime().AddHours(-10),
+            Insulin = 8,
+            BolusType = Nocturne.Core.Models.V4.BolusType.Square,
+            Duration = 480,
+        });
+        _storedBoluses.Add(new Bolus { Timestamp = now.ToUtcDateTime().AddHours(-10), Insulin = 5 });
+        var reader = NewReader();
+
+        var total = await reader.ReadTotalAsync(now, live: false);
+        var series = await reader.ReadSeriesAsync(new IobCobSeriesWindow(now, now, 60_000), now, readCarbs: false);
+
+        total.Inputs.Boluses.Should().ContainSingle();
+        total.HasIob.Should().BeTrue();
+        total.Iob.Iob.Should().BeGreaterThan(0.1);
+        series.Ticks.Single().Iob.Should().Be(total.Iob.Iob);
     }
 
     [Fact]

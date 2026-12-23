@@ -122,6 +122,14 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public double? Percent { get; set; }
 
     /// <summary>
+    /// The percentage a temp basal was set to on the pump, where the pump and not the percentage says what was
+    /// delivered. It has the scale of <see cref="Percent"/> (-50 is half, -100 is no delivery) but no reader works
+    /// a rate out of it, because what the pump takes it of is not known: <see cref="Rate"/> is the rate the pump
+    /// reported, or null when it reported none.
+    /// </summary>
+    public double? ReportedPercent { get; set; }
+
+    /// <summary>
     /// Whether Nocturne resolved <see cref="Rate"/> from <see cref="Percent"/> against the schedule,
     /// rather than the uploader sending it. A resolved rate is not served back as the upload's
     /// <c>rate</c>, and is resolved again when the percent changes.

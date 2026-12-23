@@ -62,10 +62,13 @@ public class PunchCardDay
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for this day's <see cref="TotalBasal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 
-    /// <summary>Sorted glucose readings for the day (mills + mg/dL only) for the profile-line view.</summary>
+    /// <summary>Sorted glucose readings for the day for the profile-line view.</summary>
     public List<PunchCardEntry> Entries { get; set; } = new();
 }
 
@@ -74,6 +77,9 @@ public class PunchCardEntry
 {
     public long Mills { get; set; }
     public double Mgdl { get; set; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>Month-level summary aggregated across the days that had data.</summary>

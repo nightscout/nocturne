@@ -11,6 +11,7 @@
 // installed copy by the web-static job), so the checks see what the app will see.
 
 const PO = require("./vendor/pofile/po.js");
+const { landCommit } = require("./land-commit.cjs");
 
 const MARKER = "<!-- nocturne-translator-merge -->";
 const CLA_CONTEXT = "license/cla";
@@ -311,23 +312,15 @@ async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mer
   const problem = catalogProblems(current, readCatalog(nextText));
   if (problem) return { refused: refusal(path, problem) };
 
-  const { data: blob } = await github.rest.git.createBlob({
-    owner,
-    repo,
-    content: Buffer.from(nextText, "utf8").toString("base64"),
-    encoding: "base64",
-  });
-  const { data: mainCommit } = await github.rest.git.getCommit({ owner, repo, commit_sha: mainSha });
-  const { data: tree } = await github.rest.git.createTree({
-    owner,
-    repo,
-    base_tree: mainCommit.tree.sha,
-    tree: [{ path, mode: "100644", type: "blob", sha: blob.sha }],
-  });
   const login = pr.user.login;
-  const { data: commit } = await github.rest.git.createCommit({
+  const { landed } = await landCommit({
+    github,
+    core,
     owner,
     repo,
+    branch: defaultBranch,
+    parentSha: mainSha,
+    files: [{ path, content: nextText }],
     message: [
       `${pr.title.replace(SKIP_CI, "").trim()} (#${pr.number})`,
       "",
@@ -335,19 +328,10 @@ async function landOnce({ github, owner, repo, defaultBranch, path, headSha, mer
       "",
       `Co-authored-by: ${login} <${pr.user.id}+${login}@users.noreply.github.com>`,
     ].join("\n"),
-    tree: tree.sha,
-    parents: [mainSha],
+    reason: `only ${path} changed, and #${pr.number} passed the tests`,
+    moveBranch,
   });
-  try {
-    if (moveBranch) await moveBranch({ owner, repo, branch: defaultBranch, sha: commit.sha });
-    else await github.rest.git.updateRef({ owner, repo, ref: `heads/${defaultBranch}`, sha: commit.sha, force: false });
-  } catch (error) {
-    const { data: now } = await github.rest.git.getRef({ owner, repo, ref: `heads/${defaultBranch}` });
-    if (now.object.sha === mainSha) throw error;
-    core.info(`${defaultBranch} moved while landing: ${error.message}`);
-    return { raced: true };
-  }
-  return { landed: commit.sha, dropped, skipped };
+  return landed ? { landed, dropped, skipped } : { raced: true };
 }
 
 async function landIfEligible({ github, context, core, pr, allowlist, headSha, moveBranch }) {
@@ -421,11 +405,16 @@ async function landIfEligible({ github, context, core, pr, allowlist, headSha, m
 /**
  * Finds the open pull requests into the default branch whose head is the commit and repository
  * Tests passed on, and lands those an allowlisted translator opened. Returns whether anything
- * landed. `moveBranch({ owner, repo, branch, sha })` moves the default branch to the commit without
- * force; without it the API does, with the workflow's token.
+ * landed. A run on a draft succeeds without any test, so the run must hold a passed `tests-passed`.
+ * `moveBranch` is landCommit's.
  */
-async function run({ github, context, core, allowlist, headSha, headRepository, moveBranch }) {
+async function run({ github, context, core, allowlist, headSha, headRepository, runId, moveBranch }) {
   const { owner, repo } = context.repo;
+  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, per_page: 100 });
+  if (!jobs.some((job) => job.name === "tests-passed" && job.conclusion === "success")) {
+    core.info(`run ${runId} did not run the tests`);
+    return false;
+  }
   const defaultBranch = context.payload.repository.default_branch;
   const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", base: defaultBranch, per_page: 100 });
   const prs = open.filter((pr) => pr.head.sha === headSha && pr.head.repo?.full_name === headRepository);

@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
+import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./MealsWidgetHarness.test.svelte";
 
 describe("MealsWidget", () => {
@@ -73,6 +73,24 @@ describe("MealsWidget", () => {
       await expect.element(page.getByText("30g", { exact: true })).toBeVisible();
       expect(page.getByText(NOTICE).elements()).toHaveLength(0);
     });
+  });
+
+  it("shows the empty state only once the first read lands with no meal", async () => {
+    let store!: RealtimeStore;
+    await render(Harness, {
+      onstore: (s) => {
+        store = s;
+        awaitFirstReads(s);
+      },
+    });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No recent meals").elements()).toHaveLength(0);
+
+    store.isReady = true;
+
+    await expect.element(page.getByText("No recent meals")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
   });
 
   it("shows the empty state when the carbs loaded with none", async () => {

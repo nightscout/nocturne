@@ -2,6 +2,7 @@ using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -130,6 +131,7 @@ public class AlertsController : ControllerBase
             .ToDictionaryAsync(s => s.AlertRuleId, AlertHold.Of, ct);
 
         var namesAcknowledger = NamesMembers();
+        var scopes = HttpContext.GetGrantedScopes();
         var receipts = await AlertReceiptService.ReadAsync(
             db, excursions.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
         var now = _time.GetUtcNow().UtcDateTime;
@@ -144,8 +146,12 @@ public class AlertsController : ControllerBase
             StartedAt = e.StartedAt,
             AcknowledgedAt = e.AcknowledgedAt,
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
+            AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
+            AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
             MutedByCaller = mutedByCaller.Contains(e.Id),
             AcknowledgesForEveryone = acknowledgesForEveryone,
+            MetBy = AlertMetByReadScopeGuard.Redact(
+                AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy), scopes),
             Receipts = AlertReceiptResponse.From(receipts[e.Id]),
             HysteresisStartedAt = e.HysteresisStartedAt,
             SnoozedUntil = e.Instances
@@ -174,6 +180,8 @@ public class AlertsController : ControllerBase
     /// Get paginated history of resolved excursions. Test fires are excluded
     /// by default; pass <paramref name="includeTest"/> = true to include them. An oversized
     /// <c>pageSize</c> or <c>page</c> is clamped to the largest allowed value rather than rejected.
+    /// With <paramref name="from"/> or <paramref name="to"/>, only the excursions that started at or after
+    /// the one and before the other, which the counts and the pages then cover.
     /// </summary>
     /// <remarks>
     /// <paramref name="pageSize"/> is capped at <see cref="V4ReadLimits.MaxOrdinalPageSize"/> and
@@ -190,6 +198,8 @@ public class AlertsController : ControllerBase
         [FromQuery] int pageSize = 20,
         [FromQuery] Guid? alertRuleId = null,
         [FromQuery] bool includeTest = false,
+        [FromQuery] DateTimeOffset? from = null,
+        [FromQuery] DateTimeOffset? to = null,
         CancellationToken ct = default)
     {
         pageSize = V4ReadLimits.ClampPageSize(pageSize);
@@ -201,14 +211,20 @@ public class AlertsController : ControllerBase
         // a short future EndedAt (AlertDeliveryService.TestFireAsync) so they read as live in
         // the active-intents snapshot; they join history once that window lapses.
         var now = _time.GetUtcNow().UtcDateTime;
-        var query = db.AlertExcursions
+        var started = db.AlertExcursions
             .AsNoTracking()
             .Include(e => e.AlertRule)
-            .OfCondition(includeTest)
-            .Where(e => e.EndedAt != null && e.EndedAt <= now);
+            .OfCondition(includeTest);
 
         if (alertRuleId.HasValue)
-            query = query.Where(e => e.AlertRuleId == alertRuleId.Value);
+            started = started.Where(e => e.AlertRuleId == alertRuleId.Value);
+        if (from is { } start)
+            started = started.Where(e => e.StartedAt >= start.UtcDateTime);
+        if (to is { } end)
+            started = started.Where(e => e.StartedAt < end.UtcDateTime);
+
+        var startedCount = await started.CountAsync(ct);
+        var query = started.Where(e => e.EndedAt != null && e.EndedAt <= now);
 
         var ordered = query.OrderByDescending(e => e.EndedAt);
 
@@ -228,16 +244,24 @@ public class AlertsController : ControllerBase
                 EndedAt = e.EndedAt!.Value,
                 e.AcknowledgedAt,
                 e.AcknowledgedBy,
+                e.AcknowledgedApp,
+                e.AcknowledgementGivenAt,
                 IsTest = e.Instances.Any(i => i.IsTest) && !e.Instances.Any(i => !i.IsTest),
                 ResolutionReason = e.Instances
                     .Where(i => i.ResolutionReason != null)
                     .OrderBy(i => i.TriggeredAt)
                     .Select(i => i.ResolutionReason)
                     .FirstOrDefault(),
+                MetBy = e.Instances
+                    .Where(i => i.MetBy != null)
+                    .OrderBy(i => i.TriggeredAt)
+                    .Select(i => i.MetBy)
+                    .FirstOrDefault(),
             })
             .ToListAsync(ct);
 
         var namesAcknowledger = NamesMembers();
+        var scopes = HttpContext.GetGrantedScopes();
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
@@ -247,6 +271,7 @@ public class AlertsController : ControllerBase
             Page = page,
             PageSize = pageSize,
             TotalCount = totalCount,
+            StartedCount = startedCount,
             TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
             Items = items.Select(e => new HistoryExcursionResponse
             {
@@ -259,8 +284,11 @@ public class AlertsController : ControllerBase
                 EndedAt = e.EndedAt,
                 AcknowledgedAt = e.AcknowledgedAt,
                 AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
+                AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
+                AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
                 IsTest = e.IsTest,
                 ResolutionReason = e.ResolutionReason,
+                MetBy = AlertMetByReadScopeGuard.Redact(AlertMetPoints.Read(e.MetBy), scopes),
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
                 Timeline = AlertTimelineEntryResponse.From(timelines[e.Id]),
                 Fallbacks = fallbacks[e.Id].ToList(),
@@ -373,7 +401,8 @@ public class AlertsController : ControllerBase
         await _acknowledgementService.AcknowledgeAllAsync(
             tenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
-            ct);
+            ct,
+            request.Origin());
 
         // As for one excursion: acknowledging every alarm is also seeing each of them.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
@@ -431,7 +460,8 @@ public class AlertsController : ControllerBase
             User.ResolveAcknowledger(request.AcknowledgedBy),
             HttpContext.GetAlertAcknowledgementAuthority(),
             broadcast: true,
-            ct);
+            ct,
+            request.Origin());
 
         // Acknowledging is also seeing it, so the receipts list everyone who did either.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
@@ -584,6 +614,18 @@ public class ActiveExcursionResponse
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedBy { get; set; }
 
+    /// <summary>The app that sent the acknowledgement. Null when it did not name itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement. <see cref="AcknowledgedAt"/> is when the server received
+    /// it, which is later when it was given offline. Null when the client did not say, or said a time in
+    /// the future or before the alert opened.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; set; }
+
     /// <summary>
     /// True when the caller muted this excursion for themselves. It is still unacknowledged for
     /// everyone else.
@@ -616,6 +658,13 @@ public class ActiveExcursionResponse
     /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
     /// </summary>
     public DateTime? SilencedAt { get; set; }
+
+    /// <summary>
+    /// What each true forecast and loop condition of the rule, and each true glucose condition whose limit
+    /// names a fact, met its comparison with when the alert started. Null when there is none, or the caller
+    /// cannot read those values.
+    /// </summary>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
 
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 
@@ -669,6 +718,10 @@ public class AlertHistoryResponse
     public int Page { get; set; }
     public int PageSize { get; set; }
     public int TotalCount { get; set; }
+
+    /// <summary>How many alerts started in the range, those still open included, which the items and <see cref="TotalCount"/> leave out.</summary>
+    public int StartedCount { get; set; }
+
     public int TotalPages { get; set; }
     public List<HistoryExcursionResponse> Items { get; set; } = [];
 }
@@ -691,6 +744,14 @@ public class HistoryExcursionResponse
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedBy { get; set; }
 
+    /// <inheritdoc cref="ActiveExcursionResponse.AcknowledgedApp"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; set; }
+
+    /// <inheritdoc cref="ActiveExcursionResponse.AcknowledgementGivenAt"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; set; }
+
     /// <summary>True when every instance of this excursion was a test fire.</summary>
     public bool IsTest { get; set; }
 
@@ -700,6 +761,9 @@ public class HistoryExcursionResponse
     /// data had been missing for 24 hours); null when none was recorded.
     /// </summary>
     public string? ResolutionReason { get; set; }
+
+    /// <inheritdoc cref="ActiveExcursionResponse.MetBy"/>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
 
     /// <inheritdoc cref="ActiveExcursionResponse.Receipts"/>
     public List<AlertReceiptResponse> Receipts { get; set; } = [];
@@ -751,6 +815,10 @@ public class AlertTimelineEntryResponse
     /// <inheritdoc cref="AlertTimelineEntry.SnoozedUntil"/>
     public DateTime? SnoozedUntil { get; set; }
 
+    /// <summary>For a <c>superseded</c> entry, the name the rule that silenced the alarm had then, or null
+    /// when it was gone; null for any other entry.</summary>
+    public string? SupersededBy { get; set; }
+
     internal static List<AlertTimelineEntryResponse> From(IEnumerable<AlertTimelineEntry> entries) =>
         entries.Select(e => new AlertTimelineEntryResponse
         {
@@ -759,12 +827,31 @@ public class AlertTimelineEntryResponse
             ActorKind = e.ActorKind,
             ActorName = e.ActorName,
             SnoozedUntil = e.SnoozedUntil,
+            SupersededBy = e.SupersededBy,
         }).ToList();
 }
 
 public class AcknowledgeRequest
 {
+    /// <summary>
+    /// Who acknowledged. Used only when the credential names no person: the server otherwise records the
+    /// signed-in member.
+    /// </summary>
     public string? AcknowledgedBy { get; set; }
+
+    /// <summary>
+    /// The name of the app that sends the acknowledgement. It is kept beside the person, so that another
+    /// app can tell an answer it must follow from one it must not.
+    /// </summary>
+    public string? App { get; set; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. A
+    /// time in the future, or before the alert opened, is not kept. The acknowledgement still applies.
+    /// </summary>
+    public DateTimeOffset? GivenAt { get; set; }
+
+    internal AcknowledgementOrigin Origin() => new(App, GivenAt?.UtcDateTime);
 }
 
 public class AcknowledgeExcursionResponse

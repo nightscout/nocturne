@@ -108,6 +108,7 @@ type TestStore = StoreInternals &
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
+    | "pumpValuesMills"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -137,6 +138,8 @@ type TestStore = StoreInternals &
     | "readFailed"
     | "grantedScopes"
     | "lacksRowsSince"
+    | "readsLiveData"
+    | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
   >;
@@ -461,6 +464,18 @@ describe("RealtimeStore reservoir freshness", () => {
     expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
     expect(store.currentReservoir).toBe(42);
 
+    store.destroy();
+  });
+
+  it("refreshes the reservoir and its time after a pump snapshot written natively", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, pumpValuesMills: 1_000 });
+    const store = makeStore();
+
+    store.handleCreate({ colName: "care", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.currentReservoir).toBe(42);
+    expect(store.pumpValuesMills).toBe(1_000);
     store.destroy();
   });
 
@@ -975,7 +990,7 @@ describe("RealtimeStore native record broadcasts", () => {
     }
   );
 
-  it("bumps both revisions for a write of the page's own and for a loop snapshot", () => {
+  it("bumps both revisions for a write of the page's own and for a loop or pump snapshot", () => {
     const store = makeStore();
 
     store.noteTreatmentWrite();
@@ -983,6 +998,9 @@ describe("RealtimeStore native record broadcasts", () => {
 
     store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1" } });
     expect([store.treatmentRevision, store.statusRevision]).toEqual([2, 2]);
+
+    store.handleCreate({ colName: "device", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([3, 3]);
     store.destroy();
   });
 
@@ -2858,6 +2876,38 @@ describe("RealtimeStore starting reads", () => {
     store.destroy();
   });
 
+  it("waits for each list's first read until it lands, and for none where the store never starts", async () => {
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
+    const { store } = connectingStore();
+    const early = ["glucose", "therapyState"] as const;
+    const late = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "trackers",
+      "notifications",
+    ] as const;
+    const awaited = () => [...early, ...late].filter((list) => store.awaitsFirstRead(list));
+
+    expect(awaited()).toEqual([]);
+    store.readsLiveData = () => true;
+    expect(awaited()).toEqual([...early, ...late]);
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(awaited()).toEqual(late);
+    expect(store.awaitsFirstRead("glucose", "boluses")).toBe(true);
+
+    definitions.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    expect(awaited()).toEqual([]);
+    store.destroy();
+  });
+
   it("applies the current reading in an earlier task than the rest when everything lands at once", async () => {
     const { store, connect } = connectingStore();
 
@@ -3806,16 +3856,19 @@ describe("RealtimeStore starting reads", () => {
         store.destroy();
       });
 
-      it("holds the reservoir, the link battery and the thresholds it read", async () => {
+      it("holds the reservoir, the link battery, their time and the thresholds it read", async () => {
         api.getCurrentTherapyState.mockResolvedValue({
           reservoir: 42,
           linkBatteryVoltage: 3.1,
+          pumpValuesMills: 1_000,
+          pumpLastReportedMills: 2_000,
           thresholds,
         });
         const store = await start();
 
         expect(store.currentReservoir).toBe(42);
         expect(store.currentLinkBatteryVoltage).toBe(3.1);
+        expect(store.pumpValuesMills).toBe(1_000);
         expect(store.chartThresholds).toEqual(thresholds);
         store.destroy();
       });

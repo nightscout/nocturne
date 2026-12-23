@@ -139,6 +139,7 @@ public class TrackersControllerStartTests
                     Definition = definition,
                     CreatedBy = userId,
                     StartedAt = startedAt ?? Now,
+                    RecordedAt = Now,
                     ScheduledAt = scheduledAt,
                 });
         return definition;
@@ -198,6 +199,25 @@ public class TrackersControllerStartTests
         _repository.Verify(r => r.StartInstanceAsync(
             definition.Id, MemberId, It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StartInstance_EnteredAfterTheFact_AnswersAndBroadcastsWhenItWasRecorded()
+    {
+        var definition = ArrangeDefinition(TrackerMode.Duration);
+        TrackerInstanceDto? sent = null;
+        _broadcast
+            .Setup(b => b.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Create, It.IsAny<TrackerInstanceDto>()))
+            .Callback((TrackerRealtimeAction _, TrackerInstanceDto dto) => sent = dto)
+            .Returns(Task.CompletedTask);
+
+        var result = await CreateController().StartInstance(
+            new StartTrackerInstanceRequest { DefinitionId = definition.Id, StartedAt = Now.AddDays(-2) });
+
+        var answered = result.Result.Should().BeOfType<CreatedAtActionResult>()
+            .Which.Value.Should().BeOfType<TrackerInstanceDto>().Subject;
+        (answered.StartedAt, answered.RecordedAt).Should().Be((Now.AddDays(-2), Now));
+        sent!.RecordedAt.Should().Be(Now);
     }
 
     private Run ArrangeAdminStartedRun()

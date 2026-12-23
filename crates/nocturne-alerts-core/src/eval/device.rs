@@ -4,7 +4,8 @@
 
 use chrono::{DateTime, Utc};
 
-use super::elapsed::{ClockLeaf, active_for, minutes, whole_minutes};
+use super::elapsed::{ClockLeaf, minutes, whole_minutes};
+use super::spans::active_unless_unread;
 use super::{Env, Held, unknown_by};
 use crate::clock_anomaly::ClockAnchor;
 use crate::context::{SensorContext, TrackerReference};
@@ -110,15 +111,17 @@ pub(super) fn loop_stale(
     }
 }
 
-/// Guarded by `has_ever_pump_snapshot`: unknown until a pump has reported.
+/// Guarded by `has_ever_pump_snapshot`: unknown until a pump has reported,
+/// and with no suspension that the host could read.
 pub(super) fn pump_suspended(p: &ActiveForPayload, ctx: &SensorContext) -> ClockLeaf {
     if !ctx.has_ever_pump_snapshot {
         return ClockLeaf::Unknown(F::Pump, R::Absent);
     }
-    active_for(
-        p.is_active,
-        p.for_minutes,
-        ctx.active_pump_suspension.map(|s| s.started_at),
+    active_unless_unread(
+        p,
+        ctx.active_pump_suspension,
+        ctx.active_pump_suspension_unknown,
+        F::StateSpans,
         ClockAnchor::ActivePumpSuspension,
     )
 }

@@ -47,6 +47,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IDecomposedActivityKeys _activityKeys;
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
+    private readonly IBasalScheduleRepository _basalSchedules;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -66,6 +67,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IDecomposedActivityKeys activityKeys,
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
+        IBasalScheduleRepository basalSchedules,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -74,6 +76,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
+        _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -145,6 +148,19 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
+        string source,
+        IReadOnlyCollection<string> profileNames,
+        CancellationToken cancellationToken = default)
+    {
+        var stored = new List<BasalSchedule>();
+        foreach (var name in profileNames.Distinct(StringComparer.Ordinal))
+            stored.AddRange((await _basalSchedules.GetByProfileNameAsync(name, cancellationToken))
+                .Where(schedule => schedule.DataSource == source));
+        return stored;
+    }
+
     public async Task<bool> PublishFoodAsync(
         IEnumerable<Food> foods,
         string source,
@@ -186,10 +202,30 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, string>> GetStoredFoodMealNamesAsync(
+    public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
         string source,
         CancellationToken cancellationToken = default)
-        => _connectorFoodEntryService.GetStoredMealNamesAsync(source, cancellationToken);
+        => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
+        IEnumerable<string> presentExternalEntryIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _connectorFoodEntryService.FindMissingAsync(
+                source, from, to, presentExternalEntryIds, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare connector food entries with {Source}", source);
+            return null;
+        }
+    }
 
     public async Task<int?> ReconcileConnectorFoodEntriesAsync(
         IEnumerable<string> presentExternalEntryIds,
@@ -574,13 +610,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
 
-    /// <remarks>
-    /// The fold's keyed read with no ends and no times asked, so it reads no span the store ended where one
-    /// of the keyed spans starts.
-    /// </remarks>
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
-        StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
-        => _stateSpanService.GetStateSpansKeyedOrEndingAsync(category, originalIds, [], [], cancellationToken);
+        => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
 }

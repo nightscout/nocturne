@@ -25,7 +25,6 @@ public static class MatchCriteriaMapper
     private const double GlucoseTolerance = 1.0;
 
     private const double InsulinTolerance = 0.05;
-    private const double CarbsTolerance = 1.0;
     private const double RateTolerance = 0.05;
 
     /// <summary>Criteria for a sensor glucose reading.</summary>
@@ -42,14 +41,14 @@ public static class MatchCriteriaMapper
 
     /// <summary>Criteria for a carb intake.</summary>
     public static MatchCriteria From(CarbIntakeEntity entity) =>
-        new() { Carbs = entity.Carbs, CarbsTolerance = CarbsTolerance };
+        new() { Carbs = entity.Carbs, CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance };
 
     /// <summary>
     /// Criteria for a bolus calculation. A correction-only calculation carries no carb input and is
     /// reported as zero; <c>DuplicateMatching.CriteriaMatch</c> refuses to wide-match those.
     /// </summary>
     public static MatchCriteria From(BolusCalculationEntity entity) =>
-        new() { Carbs = entity.CarbInput ?? 0, CarbsTolerance = CarbsTolerance };
+        new() { Carbs = entity.CarbInput ?? 0, CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance };
 
     /// <summary>Criteria for a device event.</summary>
     public static MatchCriteria From(DeviceEventEntity entity) =>
@@ -86,12 +85,19 @@ public static class MatchCriteriaMapper
         return new()
         {
             Category = category,
-            State = entity.State,
+            State = category is StateSpanCategory.LoopSuspension ? LoopSuspensionState(entity) : entity.State,
             Metadata = category is StateSpanCategory.Override or StateSpanCategory.TemporaryTarget
                 ? MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson)
                 : null
         };
     }
+
+    /// <summary>
+    /// The state with the running mode it was uploaded with, since one state holds several: a pump disconnected moments
+    /// after its loop was suspended is a second change, not a copy of the first.
+    /// </summary>
+    private static string LoopSuspensionState(StateSpanEntity entity) =>
+        $"{entity.State}:{MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson).TryReadString(OfflineMarkers.ModeKey)}";
 
     /// <summary>
     /// Criteria for a note. Whitespace runs collapse so a copy re-wrapped by another source still
