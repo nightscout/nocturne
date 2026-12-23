@@ -373,7 +373,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = stored, ApsSnapshotId = snapshotId,
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = stored,
+            ApsSnapshotId = snapshotId,
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal
@@ -396,7 +400,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = "Snapshot", ApsSnapshotId = Guid.NewGuid(),
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = "Snapshot",
+            ApsSnapshotId = Guid.NewGuid(),
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal

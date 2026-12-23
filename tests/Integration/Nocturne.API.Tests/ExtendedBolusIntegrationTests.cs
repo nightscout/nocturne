@@ -48,7 +48,11 @@ public class ExtendedBolusIntegrationTests(ApiIntegrationTestFixture fixture, IT
     {
         var refused = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new
         {
-            timestamp = DateTimeOffset.UtcNow, insulin = 2.0, bolusType = "Dual", duration = 60, immediateInsulin = 3.0,
+            timestamp = DateTimeOffset.UtcNow,
+            insulin = 2.0,
+            bolusType = "Dual",
+            duration = 60,
+            immediateInsulin = 3.0,
         });
 
         ((int)refused.StatusCode).Should().Be(400);

@@ -1106,15 +1106,15 @@ public class IobCobComputeStageTests
 
     private static ChartDataContext WindowOf(
         List<TempBasal>? temps = null, List<Bolus>? boluses = null, List<CarbIntake>? carbs = null) => new()
-    {
-        StartTime = TestMills,
-        EndTime = TestMills,
-        IntervalMinutes = 5,
-        DefaultBasalRate = 1.0,
-        TempBasalList = temps ?? [],
-        BolusList = boluses ?? [],
-        CarbIntakeList = carbs ?? [],
-    };
+        {
+            StartTime = TestMills,
+            EndTime = TestMills,
+            IntervalMinutes = 5,
+            DefaultBasalRate = 1.0,
+            TempBasalList = temps ?? [],
+            BolusList = boluses ?? [],
+            CarbIntakeList = carbs ?? [],
+        };
 
     private void BasalIobIs(Func<List<TempBasal>, double> read) => _mockIobCalculator
         .Setup(s => s.FromTempBasals(It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<long>()))

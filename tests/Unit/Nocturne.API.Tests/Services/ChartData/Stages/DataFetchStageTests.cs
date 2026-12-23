@@ -445,7 +445,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         var waited = Stopwatch.StartNew();
@@ -518,7 +518,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(SeriesWindow.TempBasalReadStart).UtcDateTime);

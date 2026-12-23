@@ -10,7 +10,12 @@ public class TreatmentDecomposerExtendedBolusTests
 {
     private static V4Models.Bolus Stored(BolusType? type = BolusType.Dual) => new()
     {
-        Insulin = 5, Programmed = 6, Delivered = 5, BolusType = type, Duration = 240, ImmediateInsulin = 2,
+        Insulin = 5,
+        Programmed = 6,
+        Delivered = 5,
+        BolusType = type,
+        Duration = 240,
+        ImmediateInsulin = 2,
     };
 
     private static V4Models.Bolus Edited(Treatment edit, V4Models.Bolus? stored)

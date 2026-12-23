@@ -87,8 +87,13 @@ public class BolusRepositoryTests : IDisposable
         async Task Store(string name, int minutesBefore, BolusType? type, double? duration, double? immediate = null) =>
             await _repo.CreateAsync(new Bolus
             {
-                Timestamp = at.AddMinutes(-minutesBefore), Insulin = 4, BolusType = type, Duration = duration,
-                ImmediateInsulin = immediate, DataSource = "pump", SyncIdentifier = name,
+                Timestamp = at.AddMinutes(-minutesBefore),
+                Insulin = 4,
+                BolusType = type,
+                Duration = duration,
+                ImmediateInsulin = immediate,
+                DataSource = "pump",
+                SyncIdentifier = name,
             }, WriteOrigin.Live);
         await Store("dual", 100, BolusType.Dual, 120, immediate: 1.5);
         await Store("square", 700, BolusType.Square, 720);

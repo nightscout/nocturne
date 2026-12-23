@@ -42,14 +42,14 @@ public class ExtendedBolusIobTests
 
     private static Bolus Bolus(
         double insulin, BolusType? type, double? minutes, double? immediate = null, double? programmed = null) => new()
-    {
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
-        Insulin = insulin,
-        BolusType = type,
-        Duration = minutes,
-        ImmediateInsulin = immediate,
-        Programmed = programmed,
-    };
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
+            Insulin = insulin,
+            BolusType = type,
+            Duration = minutes,
+            ImmediateInsulin = immediate,
+            Programmed = programmed,
+        };
 
     private static TherapySnapshot Snapshot(double? dia = 3.0) => new(
         dia: dia, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,

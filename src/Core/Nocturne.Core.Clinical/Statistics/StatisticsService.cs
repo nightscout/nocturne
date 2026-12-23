@@ -1654,11 +1654,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         // Count readings in each bin
         var counts = bins.Select(bin => new DistributionDataPoint
-            {
-                Range = bin.Range,
-                Count = readings.Count(reading => reading >= bin.Min && reading <= bin.Max),
-                Percent = 0,
-            })
+        {
+            Range = bin.Range,
+            Count = readings.Count(reading => reading >= bin.Min && reading <= bin.Max),
+            Percent = 0,
+        })
             .ToList();
 
         // Calculate percentages

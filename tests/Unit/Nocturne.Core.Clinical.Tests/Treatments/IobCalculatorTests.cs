@@ -843,13 +843,13 @@ public class IobCalculatorTests
 
     private static TempBasal Temp(long start, long? end, double rate, double? scheduledRate = null,
         TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
-    {
-        StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
-        EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
-        Rate = rate,
-        ScheduledRate = scheduledRate,
-        Origin = origin,
-    };
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
+            Rate = rate,
+            ScheduledRate = scheduledRate,
+            Origin = origin,
+        };
 
     private static PumpSuspensions Suspended(long start, long end) => PumpSuspensions.Of(
     [

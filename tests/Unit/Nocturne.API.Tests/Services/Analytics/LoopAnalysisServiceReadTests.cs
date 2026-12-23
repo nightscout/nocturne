@@ -166,7 +166,10 @@ public class LoopAnalysisServiceReadTests
     {
         var entry = new CarbIntake
         {
-            Timestamp = From, Carbs = 30, FatGrams = fat, ProteinGrams = protein,
+            Timestamp = From,
+            Carbs = 30,
+            FatGrams = fat,
+            ProteinGrams = protein,
             AdditionalProperties = new() { [UploadedAppFields.EnteredByKey] = uploader },
         };
         var logged = LoopAnalysisService.LoggedMealEntry(entry);
@@ -246,8 +249,13 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary!.InsulinAction.SettingsDias.Should().ContainSingle().Which.Should().BeEquivalentTo(new SettingsEvidenceDiaSpan
         {
-            From = From, To = To, Hours = 5.0,
-            FromDate = "2026-06-09", FromTime = "00:00", ToDate = "2026-06-10", ToTime = "00:00",
+            From = From,
+            To = To,
+            Hours = 5.0,
+            FromDate = "2026-06-09",
+            FromTime = "00:00",
+            ToDate = "2026-06-10",
+            ToTime = "00:00",
         });
         report.Primary.InsulinAction.OwnDias.Should().BeEmpty("no record in the range carries a DIA of its own");
     }
@@ -263,7 +271,10 @@ public class LoopAnalysisServiceReadTests
 
         evidence.Primary!.MealAnnouncement.Should().BeEquivalentTo(new MealAnnouncementProfile
         {
-            Days = 1, LoggedMealsPerDay = 0, UnannouncedRisesPerDay = 0, Style = MealAnnouncementStyle.Unannounced,
+            Days = 1,
+            LoggedMealsPerDay = 0,
+            UnannouncedRisesPerDay = 0,
+            Style = MealAnnouncementStyle.Unannounced,
         });
         events.Primary.MealAnnouncement.Should().BeEquivalentTo(evidence.Primary.MealAnnouncement);
     }
