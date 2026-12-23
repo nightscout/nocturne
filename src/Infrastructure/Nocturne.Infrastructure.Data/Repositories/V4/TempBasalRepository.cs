@@ -258,15 +258,16 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                         ids.Add(row.Id);
                 }
 
-                return ids;
+                return ids.Count == 0
+                    ? []
+                    : await ctx.TempBasals.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(token);
             },
-            standsWithoutCheck: ids => ids.Count == 0,
+            standsWithoutCheck: rows => rows.Count == 0,
             ct: ct);
         if (written.Count == 0)
             return 0;
 
-        var rows = await ctx.TempBasals.AsNoTracking().Where(t => written.Contains(t.Id)).ToListAsync(ct);
-        await RaiseBroadcastAsync([], [.. rows.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(rows));
+        await RaiseBroadcastAsync([], [.. written.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(written));
         return written.Count;
     }
 

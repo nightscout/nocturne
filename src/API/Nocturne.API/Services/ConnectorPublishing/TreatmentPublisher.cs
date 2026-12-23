@@ -170,8 +170,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             using (PushSystemAudit())
             {
                 var written = await _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken);
-                Logger.LogInformation(
-                    "Gave {Count} stored temp basals of {Source} the rate they were stored without", written, source);
+                if (written > 0)
+                {
+                    Logger.LogInformation(
+                        "Gave {Count} stored temp basals of {Source} the rate they were stored without", written, source);
+                }
             }
 
             return true;
@@ -191,8 +194,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         Dictionary<string, TempBasal> stored, Dictionary<string, TempBasal> reported)
     {
         List<TempBasal> filled = [];
+        List<(string LegacyId, TempBasal Row)> rows =
+            [.. stored.OrderBy(pair => pair.Value.StartTimestamp).Select(pair => (pair.Key, pair.Value))];
+        var scheduledAfter = new double?[rows.Count];
+        for (var i = rows.Count - 2; i >= 0; i--)
+            scheduledAfter[i] = rows[i + 1].Row.ScheduledRate ?? scheduledAfter[i + 1];
+
         double? scheduledBefore = null;
-        foreach (var (legacyId, row) in stored.OrderBy(pair => pair.Value.StartTimestamp))
+        foreach (var ((legacyId, row), after) in rows.Zip(scheduledAfter))
         {
             if (row.ScheduledRate is { } known)
             {
@@ -203,7 +212,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             if (row is not { Rate: null, Percent: null, Origin: not TempBasalOrigin.Suspended }
                 || !reported.TryGetValue(legacyId, out var record)
                 || scheduledBefore is null
-                || scheduledBefore != record.ScheduledRate)
+                || scheduledBefore != record.ScheduledRate
+                || (after is not null && after != scheduledBefore))
                 continue;
 
             row.Rate = record.Rate;

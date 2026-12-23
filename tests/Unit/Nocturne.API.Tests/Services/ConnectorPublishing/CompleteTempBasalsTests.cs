@@ -65,6 +65,10 @@ public sealed class CompleteTempBasalsTests : IDisposable
         await SyncAsync(Interval(0, 0, 0.75), Interval(1, 0, 0.75), Interval(2, 0, 0.75));
 
         (await RatesAsync()).Should().Equal(0.5, null, 0.75);
+
+        await SyncAsync(Interval(0, 0, 0.5), Interval(1, 0, 0.5), Interval(2, 0, 0.5), Interval(3, 0, 0.5));
+
+        (await RatesAsync()).Should().Equal(new double?[] { 0.5, null, 0.75, 0.5 }, "the row stored after the gap ran under another schedule");
     }
 
     [Fact]
