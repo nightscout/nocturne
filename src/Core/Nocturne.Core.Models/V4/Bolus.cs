@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -26,8 +27,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="TempBasal"/>
 [JsonSchemaFlatten]
-public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified
+public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Insulin units delivered
     /// </summary>

@@ -32,6 +32,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     direction: p.direction,
     dataSource: p.dataSource,
     startsRun: p.startsRun === true,
+    ...(p.outsideSensorRange ? { outsideSensorRange: p.outsideSensorRange } : {}),
     color: getGlucoseColor(p.sgv ?? 0, thresholds),
   });
 

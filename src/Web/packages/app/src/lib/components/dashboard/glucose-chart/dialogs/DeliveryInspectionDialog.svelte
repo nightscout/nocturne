@@ -35,7 +35,13 @@
     cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;

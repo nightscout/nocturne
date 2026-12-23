@@ -300,6 +300,17 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void AnInferredRateBelowTheBaseline_IsNegative()
+    {
+        var net = new NetInsulinAboveSchedule(
+                [new(T0Mills, T0Mills + 30 * Minute, 0.4, BasalDeliveryOrigin.Inferred)], [new(T0Mills, T0Mills + Hour, 1.0)], [])
+            .Over(T0Mills, T0Mills + Hour);
+
+        net.Inferred.Should().BeApproximately(-0.3, 1e-9);
+        net.Total.Should().BeApproximately(-0.3, 1e-9);
+    }
+
+    [Fact]
     public void OverrideScaleFactor_ScalesTheBaseline()
     {
         var baseline = new ScheduledBasal(

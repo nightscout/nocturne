@@ -250,6 +250,7 @@ public class RecordHeaderRulesTests
         { typeof(ConnectorFoodImportValidator), "BrandName", 200 },
         { typeof(UpdateCoachMarkRequestValidator), "Status", 50 },
         { typeof(AcknowledgeRequestValidator), "AcknowledgedBy", 256 },
+        { typeof(AcknowledgeRequestValidator), "App", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformMessageId", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformThreadId", 256 },
         { typeof(MarkFailedRequestValidator), "PlatformMessageId", 256 },

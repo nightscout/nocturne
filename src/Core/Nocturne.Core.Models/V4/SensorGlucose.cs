@@ -130,6 +130,13 @@ public class SensorGlucose : V4RecordBase, IDeviceAttributed
     public string? SensorStatus { get; set; }
 
     /// <summary>
+    /// Set when glucose was past what the sensor can measure, so <see cref="Mgdl"/> is a stand-in and not a
+    /// measurement. Null when the source did not say. Omitted when null, like <see cref="Rssi"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Whether this glucose value has been algorithmically smoothed or is raw sensor output.
     /// <c>null</c> when the uploader did not declare.
     /// </summary>

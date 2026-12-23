@@ -64,12 +64,12 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
                 _newestCycleReadFails && from is null
                     ? throw new InvalidOperationException("boom")
                     : _cycles
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
-                    .OrderByDescending(c => c.Timestamp)
+                    .OrderBy(c => descending ? -c.Timestamp.Ticks : c.Timestamp.Ticks)
                     .Take(limit)
                     .ToList());
         _tempStore
@@ -679,6 +679,15 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         await clock.Should().ThrowAsync<InvalidOperationException>("the web clock keeps its last values when the read fails");
         summary.IobKnown.Should().BeTrue();
         summary.Loop.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task TheNewestCommandOfALoop_IsTheTempThatRuns()
+    {
+        _cycles.AddRange(
+            [Cycle(55, enacted: true, rate: 2.0, duration: 60), Cycle(10, enacted: true, rate: 0.3, duration: 30), Cycle(5)]);
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.3);
     }
 
     [Fact]
