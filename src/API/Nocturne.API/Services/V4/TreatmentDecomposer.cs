@@ -4392,8 +4392,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 TakeAddedKey(carbs, batched.Start);
             if (id is not null && (models.CarbsTakenBack.Contains(id) || (leftCarbs.TryGetValue(id, out var left) && IsOneOf(left.MayBeSent, carbs))))
                 carbs = null;
-            else if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired
-                && !AreOfAnotherDocument(meal, carbs))
+            else if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
                 // Without a bolus the treatment is these carbs alone, which its id then names.
                 var staysUnkeyed = string.IsNullOrEmpty(meal.LegacyId) && !paired.OfBolusWriter && bolus is not null && Uploaded;
@@ -4417,14 +4416,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         SetKey(carbs, (meal.DataSource, meal.SyncIdentifier));
                 }
             }
-        }
-
-        // The upsert ranks the two documents by their ids, so neither takes the other's.
-        bool AreOfAnotherDocument(V4Models.CarbIntake meal, V4Models.CarbIntake sent)
-        {
-            var now = _time.GetUtcNow();
-            return ReadFromNightscout && !string.IsNullOrEmpty(sent.SyncIdentifier) && KeyHeldBy(meal) == KeyHeldBy(sent)
-                && (MongoObjectId.IsOlder(meal.LegacyId, id, now) || MongoObjectId.IsOlder(id, meal.LegacyId, now));
         }
 
         [return: NotNullIfNotNull(nameof(model))]
