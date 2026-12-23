@@ -53,6 +53,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     {
         Rotate,
         Replace,
+        TurnOn,
         TurnOff,
         SetScopes,
         GiveFullHistory,
@@ -135,6 +136,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     {
         Act.Rotate => await request.RotateShareLink(ct: Ct),
         Act.Replace => await request.RotateShareLink(replace: true, Ct),
+        Act.TurnOn => await request.RotateShareLink(replace: false, Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
@@ -474,6 +476,61 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         member.EffectivePermissions().Should().BeEmpty();
         (await PublicAuditAsync(s)).Should().BeEquivalentTo(
             audited.Append(AuthAuditEventType.RoleRemoved), "turning off takes the one category away, and the refusal adds no row");
+    }
+
+    [Fact]
+    public async Task Of_two_callers_who_turn_the_link_on_at_once_the_second_does_not_replace_the_link_of_the_first()
+    {
+        var s = await SeedAsync("on-twice");
+        await Shares(s).DisableAsync(s.Tenant);
+        var firstRequest = await StartAsync(s);
+        var secondRequest = await StartAsync(s);
+        IActionResult? first = null;
+
+        var second = await QueueAsync(
+            s, s.Public, async () => first = await RunAsync(Act.TurnOn, firstRequest), () => RunAsync(Act.TurnOn, secondRequest));
+
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(LinkOf(first!)))).Should().NotBeNull();
+        ShareLinkControllerTests.ShouldSayTheLinkIsOn(second);
+    }
+
+    [Fact]
+    public async Task Turning_on_a_link_that_is_on_leaves_it_and_what_it_shares_alone()
+    {
+        var s = await SeedAsync("on-already");
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true);
+        var before = await StateAsync(s);
+
+        ShareLinkControllerTests.ShouldSayTheLinkIsOn(await RunAsync(Act.TurnOn, await StartAsync(s)));
+
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    /// <summary>
+    /// The commit that turned the link on lands and reports failure, so the second run finds a link that is on: its own,
+    /// or the one another caller replaced it with.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_caller_whose_turn_on_ran_again_gets_a_link_unless_another_replaced_theirs(bool replacedMeanwhile)
+    {
+        var s = await SeedAsync("on-again-lost");
+        await Shares(s).DisableAsync(s.Tenant);
+        ShareLinkDto? theirs = null;
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            if (replacedMeanwhile)
+                theirs = await Shares(s).RotateAsync(s.Tenant);
+        });
+
+        var result = await RunAsync(Act.TurnOn, await StartAsync(s, fault));
+
+        fault.Fired.Should().BeTrue();
+        if (replacedMeanwhile)
+            ShareLinkControllerTests.ShouldSayTheLinkIsOn(result);
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(theirs ?? LinkOf(result)))).Should().NotBeNull();
     }
 
     [Fact]
