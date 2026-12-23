@@ -86,6 +86,12 @@ const FILTERS: PeopleFilter[] = [
   { kind: PeopleFilterKind.InGroup, groupId: GROUP },
 ];
 
+const EVERY_KIND: PeopleFilter[] = [
+  ...FILTERS,
+  { kind: PeopleFilterKind.GoalNotMet },
+  { kind: PeopleFilterKind.NoGoals },
+];
+
 function savedView(overrides: Partial<PeopleView> = {}): PeopleView {
   return {
     id: VIEW,
@@ -104,6 +110,11 @@ function savedView(overrides: Partial<PeopleView> = {}): PeopleView {
 
 describe("the address encoding", () => {
   it("writes every kind of filter and reads it back", () => {
+    expect(new Set(EVERY_KIND.map((filter) => filter.kind))).toEqual(
+      new Set(Object.values(PeopleFilterKind))
+    );
+    for (const filter of EVERY_KIND)
+      expect(decodeFilters(encodeFilters([filter]))).toEqual([filter]);
     expect(decodeFilters(encodeFilters(FILTERS))).toEqual(FILTERS);
   });
 
@@ -178,6 +189,7 @@ describe("the address encoding", () => {
       "team.not-an-id",
       "group",
       "flagged.extra",
+      "goal-not-met.1",
       "nearby",
       "",
     ];
@@ -355,6 +367,9 @@ describe("the sort", () => {
     );
     expect(SORT_COLUMNS.review).toContain(PeopleSortColumn.Name);
     expect(SORT_COLUMNS.review).not.toContain(PeopleSortColumn.Glucose);
+    expect(SORT_COLUMNS.review).toEqual(
+      expect.arrayContaining([PeopleSortColumn.GoalsNotMet, PeopleSortColumn.GoalsMet])
+    );
   });
 
   it("orders the Review lens by the review only under a sort by a review figure", () => {
@@ -401,7 +416,7 @@ describe("the sort", () => {
       hasDefaultOrder({
         ...EMPTY_QUERY,
         search: "amy",
-        filters: [{ kind: PeopleFilterKind.SourceDirect }],
+        filters: [{ kind: PeopleFilterKind.SourceDirect }, { kind: PeopleFilterKind.GoalNotMet }],
       })
     ).toBe(true);
     expect(
