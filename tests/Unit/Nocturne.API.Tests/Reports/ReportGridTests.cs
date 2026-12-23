@@ -42,6 +42,26 @@ public class ReportGridTests
         folded[1]["bolus"].Should().BeNull("no bolus in the slot is no value, never zero");
     }
 
+    [Theory]
+    [InlineData(10, "yes")]
+    [InlineData(20, "yes")]
+    [InlineData(21, null)]
+    public void A_slot_starts_a_run_only_after_a_gap_of_a_step_or_more(int step, string? starts)
+    {
+        const long minute = 60_000;
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(5 * minute, ("g", 1.0)),
+            Row(25 * minute, ("g", 2.0), (ReportField.StartsRunField, "yes")),
+            Row(26 * minute, ("g", 2.0)),
+        ];
+
+        var folded = ReportGrid.FoldRows(
+            rows, "time", [Field("g", ReportAggregate.Mean)], null, [ReportField.StartsRunField], ReportXKind.Time, step, 0, Hour);
+
+        folded.Select(r => r[ReportField.StartsRunField]).Should().Equal(new object?[] { null, starts });
+    }
+
     [Fact]
     public void A_step_field_holds_its_value_into_the_slots_after_it_with_none()
     {

@@ -63,5 +63,21 @@ export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
   });
 }
 
+/** Whether `count` readings leave room for a point each across `width` pixels. */
+export const pointsFit = (count: number, width: number): boolean =>
+  count / Math.max(width, 1) < 0.5;
+
+/**
+ * What a glucose line draws of `points`, oldest first: the `line`, for the `isDrawn` accessor, and
+ * the readings shown as `dots`, which are all of them with `showPoints` and else the runs too short
+ * for a line.
+ */
+export function glucoseMarks<T extends RunPoint>(
+  points: T[],
+  showPoints: boolean
+): { line: BreakablePoint<T>[]; dots: T[] } {
+  return { line: withRunBreaks(points), dots: showPoints ? points : loneRunPoints(points) };
+}
+
 /** The `defined` accessor of a line or area drawn over `withRunBreaks`. */
 export const isDrawn = (point: { isBreak?: true }): boolean => point.isBreak !== true;

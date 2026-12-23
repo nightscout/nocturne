@@ -116,7 +116,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         _calls.Should().Equal(
             "statuses s1", $"carry {Key("s1")},opened-s1",
-            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfTreatment("t1")},opened-t1",
+            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")},opened-t1",
             "statuses s2,s2b", $"carry {Key("s2")},{Key("s2b")},opened-s2",
             "statuses s3", $"carry {Key("s3")},opened-s3",
             $"ends {From:HH:mm}");
@@ -176,7 +176,7 @@ public class RefoldCutShortPumpModeSpansJobTests
         ended.EndTimestamp = Start.AddMinutes(5);
         var mode = Suspension(PumpModeSpanKeys.Prefix);
         mode.State = nameof(PumpModeState.Automatic);
-        _store.Setup(OpenSpansRead).ReturnsAsync([Suspension(PumpSuspensionSpanKeys.TreatmentPrefix), ended, mode]);
+        _store.Setup(OpenSpansRead).ReturnsAsync([Suspension(PumpSuspensionSpanKeys.DeviceEventPrefix), ended, mode]);
 
         (await RunAsync(Reset)).Should().Be(JobOutcome.Done);
 
@@ -251,7 +251,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         _calls.Should().Equal(
             $"carry {PumpSuspensionSpanKeys.OfStatus(s1.Record.Id)}",
-            $"carry {PumpSuspensionSpanKeys.OfTreatment("t1")}",
+            $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")}",
             $"ends {From:HH:mm}");
     }
 

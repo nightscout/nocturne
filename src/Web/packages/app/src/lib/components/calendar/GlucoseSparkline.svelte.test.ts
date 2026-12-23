@@ -224,3 +224,36 @@ describe("GlucoseSparkline range band", () => {
     expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
   });
 });
+
+describe("GlucoseSparkline with readings missing", () => {
+  it("breaks the trace before a reading that starts a run, and draws a lone one as a dot", async () => {
+    realtime.chartThresholds = null;
+    const at = (hour: number, startsRun = false) => ({
+      mills: dayStartMills + hour * 3_600_000,
+      mgdl: 120,
+      startsRun,
+    });
+    const { container } = await render(Harness, {
+      entries: [at(1), at(2), at(10, true), at(11), at(20, true)],
+    });
+
+    await expect.poll(() => neutralTrace(container)?.getAttribute("d")).toMatch(/M.*M/);
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
+  });
+});
+
+describe("GlucoseSparkline threshold lines", () => {
+  it("draws the low limit in the low colour, not in the very-low one", async () => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+    const { container } = await render(Harness, {
+      entries,
+      detailed: true,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
+    });
+
+    await expect
+      .poll(() => container.querySelector('[class*="stroke-glucose-low/50"]'))
+      .not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).toBeNull();
+  });
+});

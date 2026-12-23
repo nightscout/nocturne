@@ -101,7 +101,7 @@ public class DashboardChartData
 
     // === State spans ===
 
-    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>.</summary>
+    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
     public List<ChartStateSpanDto> PumpModeSpans { get; set; } = new();
 
     /// <summary>
@@ -405,6 +405,7 @@ public class ChartStateSpanDto
     /// <summary>Source state-span category. Null when <see cref="Kind"/> is <see cref="ChartSpanKind.Sleep"/>.</summary>
     public StateSpanCategory? Category { get; set; }
 
+    /// <summary>The state, or an override's own name where it was given one (<see cref="StateSpan.GivenName"/>).</summary>
     public string State { get; set; } = "";
     public long StartMills { get; set; }
     public long? EndMills { get; set; }

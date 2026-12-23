@@ -782,10 +782,12 @@ internal class TreatmentService : ITreatmentService
     {
         var originalId = treatment.Id;
 
+        var before = UploadedRest.StandingOf(treatment);
         var fields = JsonMergePatch.NamesOf(patchData);
         if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
+        UploadedRest.DropOutdated(treatment, before, fields);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,
@@ -826,6 +828,16 @@ internal class TreatmentService : ITreatmentService
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default) =>
         _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task FoldPumpSuspensionsAsync(
+        IReadOnlyList<Core.Models.V4.DeviceEvent> stored, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        _decomposer.FoldPumpSuspensionsAsync(stored, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MovePumpSuspensionsAsync(
+        IReadOnlyCollection<Core.Models.V4.DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        _decomposer.MovePumpSuspensionsAsync(redated, origin, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>

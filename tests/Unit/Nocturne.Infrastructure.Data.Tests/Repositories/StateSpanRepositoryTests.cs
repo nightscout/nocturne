@@ -964,6 +964,20 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetByCategories_AnOpenLoopSuspensionBehindANewerClosedOne_IsCarriedIn()
+    {
+        var from = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.LoopSuspension, "Suspended", from.AddDays(-5), end: null));
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.LoopSuspension, "Suspended", from.AddDays(-3), from.AddDays(-2)));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetByCategories([StateSpanCategory.LoopSuspension], from, from.AddDays(1)))
+            [StateSpanCategory.LoopSuspension].Select(s => s.StartTimestamp).Should().Equal(from.AddDays(-5));
+    }
+
+    [Fact]
     public async Task GetByCategories_OpenSpanBehindANewerClosedSpan_IsNotCarriedIn()
     {
         var from = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -4311,7 +4325,7 @@ public class StateSpanRepositoryTests : IDisposable
     private async Task<string> SeedSuspensionThatLostItsEndAsync()
     {
         const string treatment = "tx-suspend";
-        var key = PumpSuspensionSpanKeys.TreatmentPrefix + treatment;
+        var key = PumpSuspensionSpanKeys.DeviceEventPrefix + treatment;
         _context.DeviceEvents.Add(new DeviceEventEntity
         {
             Id = Guid.NewGuid(),

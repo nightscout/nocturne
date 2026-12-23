@@ -483,6 +483,8 @@ function stateSpanChip(
       return isActive ? "Temporary target active" : "Temporary target not active";
     case StateSpanCategory.Motion:
       return isActive ? "Motion active" : "Motion not active";
+    case StateSpanCategory.LoopSuspension:
+      return isActive ? "Loop suspended" : "Loop not suspended";
     default:
       return isActive ? "State active" : "State not active";
   }

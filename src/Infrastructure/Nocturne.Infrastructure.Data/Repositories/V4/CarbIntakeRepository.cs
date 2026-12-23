@@ -102,7 +102,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
             var before = ToDomain(entity);
             var (legacyId, correlationId) = (entity.LegacyId, entity.CorrelationId);
-            entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent));
+            WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent)));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
             V4RecordTables.CutRecordTimes(ctx.Entry(entity));

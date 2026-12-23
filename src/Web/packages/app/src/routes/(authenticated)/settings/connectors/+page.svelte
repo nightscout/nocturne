@@ -386,7 +386,8 @@
       manualSyncRefusals = refusals;
       manualSyncResults = results;
 
-      if (Object.values(results).some((r) => r.success)) {
+      const storedAny = (r: SyncResult) => Object.values(r.itemsSynced ?? {}).some((n) => n);
+      if (Object.values(results).some((r) => r.success || storedAny(r))) {
         await refreshAll();
       }
     } finally {

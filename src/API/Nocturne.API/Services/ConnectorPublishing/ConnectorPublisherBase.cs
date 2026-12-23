@@ -78,7 +78,9 @@ internal abstract class ConnectorPublisherBase
     /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
-    /// and a user-attributed delete would permanently block re-import.
+    /// and a user-attributed delete would permanently block re-import. <paramref name="afterWrite"/> runs in the same scope
+    /// on what the write returned, the rows it found unchanged among them; a store failure in it fails the publish, so
+    /// the connector sends the batch again.
     /// </summary>
     protected async Task<bool> PublishAsync<TRecord>(
         IEnumerable<TRecord> records,
@@ -86,7 +88,8 @@ internal abstract class ConnectorPublisherBase
         string source,
         WriteOrigin origin,
         CancellationToken ct,
-        Func<List<TRecord>, Task>? beforeWrite = null)
+        Func<List<TRecord>, Task>? beforeWrite = null,
+        Func<BulkWrite<TRecord>, Task>? afterWrite = null)
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
@@ -103,6 +106,8 @@ internal abstract class ConnectorPublisherBase
 
                 var written = await repository.BulkCreateAsync(recordList, origin, ct);
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
+                if (afterWrite is not null)
+                    await afterWrite(written);
             }
 
             Logger.LogDebug(

@@ -12,9 +12,9 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// <see cref="TreatmentService"/> announces the treatments a write was given and knows of no other. The clients are
-/// told through <see cref="SignalRTreatmentEventSink"/> alone, not through every sink, so write-back sends no change of
-/// an end: Nightscout keeps the treatment as it was uploaded. The projection is resolved when a span is told of, as it
-/// reads through the repositories that publish to this subscriber.
+/// told through <see cref="SignalRTreatmentEventSink"/> alone, not through every sink, so this gives write-back no call.
+/// What a V4 action changed beside its record reaches write-back through <see cref="V4TreatmentChanges"/>. The projection
+/// is resolved when a span is told of, as it reads through the repositories that publish to this subscriber.
 /// </remarks>
 internal sealed class SettledSpanTreatments(
     IServiceProvider services, SignalRTreatmentEventSink clients, ILogger<SettledSpanTreatments> logger)

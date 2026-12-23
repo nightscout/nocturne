@@ -67,6 +67,12 @@ internal interface ITreatmentDecomposer
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.FoldPumpSuspensionsAsync"/>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.MovePumpSuspensionsAsync"/>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and
     /// every other source's copy deduplication linked them to: a user deleting a treatment deletes

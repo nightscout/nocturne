@@ -142,6 +142,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             BolusType = bolusType,
             Automatic = string.Equals(bolus.SubType, AutomatedSubType, StringComparison.OrdinalIgnoreCase),
             Duration = durationMinutes,
+            ImmediateInsulin = bolusType is BolusType.Dual ? bolus.Normal : null,
         };
     }
 }

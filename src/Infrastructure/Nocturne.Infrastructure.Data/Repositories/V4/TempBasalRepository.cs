@@ -183,7 +183,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.TempBasals.AsNoTracking()
-            .Where(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule));
+            .Where(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended);
         if (from is { } begin)
             query = query.Where(t => t.Timestamp >= begin);
         if (to is { } end)
@@ -199,9 +199,11 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     public async Task<bool> HasScheduleDerivedAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.TempBasals.AnyAsync(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule), ct);
+        return await ctx.TempBasals.AnyAsync(
+            t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended, ct);
     }
 
+    private const string Suspended = nameof(TempBasalOrigin.Suspended);
     private const string Uncorroborated = nameof(TempBasalOriginEvidence.Uncorroborated);
     private const string Pending = nameof(TempBasalOriginEvidence.Uploader);
 
@@ -235,7 +237,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         if (completed.Count == 0)
             return 0;
 
-        var suspended = nameof(TempBasalOrigin.Suspended);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var stamp = DateTime.UtcNow;
         var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
@@ -247,12 +248,12 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                     var live = ctx.TempBasals.Where(t => t.Id == row.Id && t.DeletedAt == null);
                     var updated = row.Origin == TempBasalOrigin.Suspended
                         ? await live
-                            .Where(t => t.Origin == suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
+                            .Where(t => t.Origin == Suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
                             .ExecuteUpdateAsync(s => s
                                 .SetProperty(t => t.EndTimestamp, row.EndTimestamp)
                                 .SetProperty(t => t.SysUpdatedAt, stamp), token)
                         : await live
-                            .Where(t => t.Origin != suspended
+                            .Where(t => t.Origin != Suspended
                                 && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
                             .ExecuteUpdateAsync(s => s
                                 .SetProperty(t => t.Rate, row.Rate)

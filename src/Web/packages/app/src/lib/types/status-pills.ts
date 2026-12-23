@@ -24,6 +24,8 @@ export interface IOBPillData {
   device?: string;
   /** Null when a missed read can hide a later one. */
   lastBolus?: { mills: number; insulin: number } | null;
+  /** The IOB counts an extended bolus as given at its start: how it was given is not known. */
+  extendedBolusCountedWhole?: boolean;
 }
 
 export interface COBPillData {
