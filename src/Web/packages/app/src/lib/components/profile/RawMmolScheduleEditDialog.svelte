@@ -56,7 +56,7 @@
         description="Desired blood glucose range"
         unit="mg/dL"
         icon={Target}
-        iconClass="text-glucose-in-range"
+        iconClass="text-glucose-in-range-text"
         range
         step={0.1}
         fromMidnight={false}

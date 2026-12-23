@@ -8,9 +8,7 @@ const PATH = "/reports/day-in-review";
 /** The address of Day in Review on the day of a time, or on today when there is none. */
 export function dayInReviewHref(time?: Date | number): string {
   return resolve(
-    time === undefined
-      ? "reports/day-in-review"
-      : `reports/day-in-review?date=${toDayString(time)}`
+    time === undefined ? "reports/day-in-review" : `reports/day-in-review?date=${toDayString(time)}`
   );
 }
 

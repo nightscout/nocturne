@@ -187,7 +187,7 @@
         <Card class="@2xl:col-span-2 @4xl:col-span-1 @4xl:row-span-2">
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <Target class="w-5 h-5 text-glucose-in-range" />
+              <Target class="w-5 h-5 text-glucose-in-range-text" />
               Time in range
             </CardTitle>
             <CardDescription>
@@ -208,7 +208,7 @@
               <h4 class="font-medium text-sm">Time breakdown (per day avg)</h4>
               <div class="grid grid-cols-3 gap-2">
                 <div class="flex flex-col">
-                  <span class="text-glucose-in-range font-medium print:text-foreground">
+                  <span class="text-glucose-in-range-text font-medium print:text-foreground">
                     In range
                   </span>
                   <span>
@@ -216,13 +216,13 @@
                   </span>
                 </div>
                 <div class="flex flex-col">
-                  <span class="text-glucose-low font-medium print:text-foreground">Low</span>
+                  <span class="text-glucose-low-text font-medium print:text-foreground">Low</span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.low ?? 0)}
                   </span>
                 </div>
                 <div class="flex flex-col">
-                  <span class="text-glucose-high font-medium print:text-foreground">High</span>
+                  <span class="text-glucose-high-text font-medium print:text-foreground">High</span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.high ?? 0)}
                   </span>
@@ -342,7 +342,7 @@
         <Card>
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <AlertTriangle class="w-5 h-5 text-glucose-very-low" />
+              <AlertTriangle class="w-5 h-5 text-glucose-very-low-text" />
               Low glucose events
             </CardTitle>
             <CardDescription>
@@ -392,7 +392,7 @@
         <Card>
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <TrendingUp class="w-5 h-5 text-glucose-high" />
+              <TrendingUp class="w-5 h-5 text-glucose-high-text" />
               High glucose events
             </CardTitle>
             <CardDescription>

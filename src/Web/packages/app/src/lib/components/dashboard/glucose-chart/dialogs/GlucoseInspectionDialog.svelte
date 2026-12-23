@@ -14,6 +14,7 @@
   } from "#lib/utils/formatting.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { glucoseTextColor } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { chartSpanStateLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
@@ -141,7 +142,7 @@
         {:else}
           <span
             class="text-3xl font-bold text-(--glucose-color)"
-            style:--glucose-color={glucoseColor}
+            style:--glucose-color={glucoseTextColor(glucoseColor)}
           >
             {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
@@ -153,7 +154,7 @@
             <Badge
               variant="outline"
               class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
-              style="--glucose-color: {glucoseColor}"
+              style="--glucose-color: {glucoseTextColor(glucoseColor)}"
             >
               {rangeStatus}
             </Badge>

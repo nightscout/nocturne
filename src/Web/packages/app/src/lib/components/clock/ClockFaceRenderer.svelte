@@ -27,6 +27,7 @@
     elementInfo,
     elementSize,
     getElementColor,
+    isFilledByGlucose,
     getFontClass,
     getFontWeightClass,
   } from "#lib/clock-builder/index.js";
@@ -129,6 +130,7 @@
     return null;
   });
 
+  const filled = $derived(isFilledByGlucose(config?.settings, faceStatus));
   const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
   const overlayOpacity = $derived(
@@ -281,7 +283,10 @@
 
 {#snippet placeholder(element: ClockElement)}
   {@const info = elementInfo(element.type)}
-  <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
+  <span
+    class="leading-none italic opacity-60"
+    style={buildStyleString(element, faceStatus, scale, filled)}
+  >
     {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
@@ -307,8 +312,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-      1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(element, faceStatus, filled)}; opacity: {element.style
+        ?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -323,8 +328,8 @@
         show={element.show}
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-        1.0};{customCss ? ` ${customCss}` : ''}"
+        style="color: {getElementColor(element, faceStatus, filled)}; opacity: {element.style
+          ?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
@@ -343,7 +348,7 @@
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
           element.style?.fontWeight
         )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, faceStatus, scale)}
+        style={buildStyleString(element, faceStatus, scale, filled)}
       >
         {value}
       </span>
