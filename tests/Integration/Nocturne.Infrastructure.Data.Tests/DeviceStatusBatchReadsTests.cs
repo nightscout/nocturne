@@ -566,8 +566,8 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     /// <summary>
-    /// The first delivering snapshot after each time, strictly after it, other than a deleted one, those left out
-    /// and those stored after the instant read, in one statement whatever the number of times.
+    /// The first delivering snapshot after each time, strictly after it, other than a deleted one, one that does not say, those left
+    /// out and those stored after the instant read, in one statement whatever the number of times.
     /// </summary>
     [Fact]
     public async Task GetFirstDeliveringAfterAsync_ReadsTheFirstDeliveringSnapshotAfterEachTime_InOneStatement()
@@ -576,10 +576,11 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         var suspended = Snapshot(store, At(5), suspended: true);
         var deleted = Snapshot(store, At(8), suspended: false);
         var left = Snapshot(store, At(9), suspended: false);
-        var first = Snapshot(store, At(10), suspended: null);
+        var unset = Snapshot(store, At(7), suspended: null);
+        var first = Snapshot(store, At(10), suspended: false);
         var storedLater = Snapshot(store, At(15), suspended: false);
         var second = Snapshot(store, At(20), suspended: false);
-        store.Context.PumpSnapshots.AddRange(suspended, deleted, left, first, storedLater, second);
+        store.Context.PumpSnapshots.AddRange(suspended, unset, deleted, left, first, storedLater, second);
         await store.Context.SaveChangesAsync();
         await store.Context.Database.ExecuteSqlAsync($"UPDATE pump_snapshots SET deleted_at = now() WHERE id = {deleted.Id}");
         await store.Context.Database.ExecuteSqlAsync(
