@@ -188,12 +188,15 @@ Run `scripts/test-gate.sh guards` before every push, or let the pre-push hook ru
 once per clone with `git config core.hooksPath .githooks` (`git push --no-verify` skips it). It runs
 every .NET test tagged `Guard` and the app's node tests that scan its sources, builds only the test
 projects holding guards, and skips the build when nothing under `src` or `tests` changed since its
-last one. A guard fails on CI about twelve minutes after a push; here the run takes about a minute
+last one. A guard fails on CI about twelve minutes into a run; here the run takes about a minute
 and a half with nothing to build. CI's `guards` job runs the same .NET guards straight after `build`.
 
-The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
-first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and
-`full-web` exist for the rare case that needs them; `scripts/test-gate.sh --help` lists every mode.
+CI runs nothing on a draft pull request. The full suites and e2e start when it is made ready
+(`gh pr ready`), and again on every push after that, so keep it a draft while you still change it.
+On a shared machine leave the full suites to CI: make the pull request ready when the hostile review
+starts, so that both run at the same time. Never run an unfiltered `dotnet test` on a whole solution
+there. A cloud session has a machine of its own, and runs `full-dotnet` and `full-web` there while
+the pull request is a draft. `scripts/test-gate.sh --help` lists every mode.
 
 ### End-to-end tests
 

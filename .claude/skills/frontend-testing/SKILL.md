@@ -60,8 +60,8 @@ scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # node unit te
 cd src/Web/packages/app && pnpm lint
 ```
 
-The full browser suite (`scripts/test-gate.sh full-web`) and e2e run in CI, beside the hostile
-review: leave them to CI. Do not call `pnpm test:browser` or `vitest` directly.
+The full browser suite (`scripts/test-gate.sh full-web`) and e2e run in CI once the
+pull request is ready, not on a draft: leave them to CI on a shared machine. Do not call `pnpm test:browser` or `vitest` directly.
 
 ## Browser Component Tests (`.svelte.test.ts`)
 
