@@ -2550,9 +2550,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// pump accepts a temp longer than <see cref="TempBasal.MaxDuration"/>, so no record with no end
     /// delivers past it, even where its own stream's next record comes days later after an upload
     /// gap. A mirror whose earlier records are not in the input reads
-    /// as a successor, so a reader fetches with lookback before the window. A record with no end and no
-    /// rate says neither how much nor how long, so it hides nothing that is known: it also ends where the pump next
-    /// suspends or resumes, and it keeps only the time that no other record and no suspension covers.
+    /// as a successor, so a reader fetches with lookback before the window.
+    /// </para>
+    /// <para>
+    /// A record with no known rate (<see cref="TempBasalOriginExtensions.DeliveredRate"/>) does not say how much was
+    /// delivered, so it hides nothing that is known: whether it has an end or not, it keeps only the time that no
+    /// record of a known rate and no suspension covers. Within its stream it still ends the record before it. One
+    /// with no end does not say how long either, so it also ends where the pump next suspends or resumes.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2603,7 +2607,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
-        var openUnknown = new List<(TempBasal Temp, long End)>();
+        var unknown = new List<(TempBasal Temp, long End)>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
@@ -2615,14 +2619,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var bound = tb.EndMills is null
                     ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
                     : untilMills;
-                var isOpenUnknown = tb.EndMills is null && tb.DeliveredRate() is null;
-                if (isOpenUnknown)
+                var isUnknown = tb.DeliveredRate() is null;
+                if (isUnknown && tb.EndMills is null)
                     bound = Math.Min(bound, suspensions.NextRecordedChange(tb.StartMills));
                 var declaredEnd = tb.EndMills ?? Math.Max(bound, tb.StartMills);
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
-                if (isOpenUnknown)
+                if (isUnknown)
                 {
-                    openUnknown.Add((tb, end));
+                    unknown.Add((tb, end));
                     continue;
                 }
 
@@ -2639,7 +2643,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             covered = covered.Union(IntervalSet.Of(start, end));
         }
 
-        foreach (var (temp, end) in openUnknown)
+        foreach (var (temp, end) in unknown)
         {
             covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
             covered = covered.Union(IntervalSet.Of(temp.StartMills, end));
