@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -34,6 +35,7 @@ namespace Nocturne.API.Controllers.V4.Base;
 /// <seealso cref="IV4Record"/>
 /// <seealso cref="IV4Repository{TModel}"/>
 /// <seealso cref="RequireDeclaredWriteScopeAttribute"/>
+[SendsTreatmentsUpstream]
 public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateRequest, TRepository>(TRepository repository)
     : V4ReadOnlyControllerBase<TModel, TRepository>(repository), IWriteScopedController
     where TModel : class, IV4Record
@@ -198,6 +200,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         try
         {
             var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
+            if (existing.CorrelationId != updated.CorrelationId)
+                HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
             await EnrichCommittedAsync([updated], ct);
             return Ok(updated);
@@ -222,7 +226,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+            await DeleteRecordAsync(id, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -230,6 +234,13 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return NotFound();
         }
     }
+
+    /// <summary>
+    /// Deletes the record. Override where the delete reaches further than the repository.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live record has the id.</exception>
+    protected virtual Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        Repository.DeleteAsync(id, WriteOrigin.Live, ct);
 
     /// <summary>
     /// Lists soft-deleted records available for restoration, ordered by deletion date (newest

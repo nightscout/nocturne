@@ -18071,6 +18071,8 @@ msgid "VLO"
 msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "LOW"
 msgstr ""
 
@@ -18078,6 +18080,8 @@ msgstr ""
 #~ msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "HIGH"
 msgstr ""
 
@@ -67003,4 +67007,12 @@ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Below the range of the sensor"
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Above the range of the sensor"
 msgstr ""

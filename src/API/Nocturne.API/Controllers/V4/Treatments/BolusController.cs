@@ -173,6 +173,34 @@ public class BolusController(
     }
 
     /// <summary>
+    /// Withdraw your own copy of a bolus, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same bolus, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var withdrawn = await ((IBolusRepository)Repository).WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
     /// Settles the bolus's device attribution from the request. Returns a 400 result when an explicit
     /// id doesn't resolve (tenant scoping makes a cross-tenant id indistinguishable from a nonexistent
     /// one), or <c>null</c> on success.
