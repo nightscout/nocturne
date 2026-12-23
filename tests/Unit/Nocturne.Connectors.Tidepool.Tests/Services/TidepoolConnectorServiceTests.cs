@@ -46,6 +46,24 @@ public class TidepoolConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    /// <summary>The two treatment fetches run at once, and each names its own failure.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_WhenOneOfTwoFetchesFails_NamesItsCause(
+        HttpStatusCode status, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler { BolusStatus = status }, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(expected);
+    }
+
     /// <summary>
     /// A run withdrawn while a fetch is backing off stops there, rather than spending the rest of
     /// its attempts against a source nobody is waiting on, and still resolves the tenant's
