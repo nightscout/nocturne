@@ -184,7 +184,7 @@ public class ProfileProjectionIntegrationTests : ApiIntegrationTestBase
         var projected = await ProjectedAsync(client);
         var id = projected.GetProperty("_id").GetString();
 
-        (await client.PutAsJsonAsync($"/api/v3/profile/{id}", projected)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PutAsJsonAsync($"/api/v3/profile/{id}", projected)).StatusCode.Should().Be(HttpStatusCode.Created);
 
         var searched = (await GetAsync(client, "/api/v3/profile")).GetProperty("result");
         searched.EnumerateArray().Should().ContainSingle().Which.GetProperty("_id").GetString().Should().Be(id);
