@@ -1,8 +1,8 @@
+using System.ComponentModel;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Extensions;
 
@@ -26,22 +26,15 @@ public static class ConfigurationExtensions
     /// <summary>
     ///     Binds environment variables to properties marked with [EnvironmentVariable] attribute
     /// </summary>
-    private static void BindEnvironmentVariables<T>(IConfiguration configuration, T config)
-        where T : BaseConnectorConfiguration
+    private static void BindEnvironmentVariables(IConfiguration configuration, SettingWriter settings)
     {
-        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        foreach (var property in properties)
+        foreach (var property in settings.Properties)
         {
             var envVarAttribute = property.GetCustomAttribute<EnvironmentVariableAttribute>();
             if (envVarAttribute == null)
                 continue;
 
-            var envValue = configuration[envVarAttribute.Name];
-            if (string.IsNullOrEmpty(envValue))
-                continue;
-
-            SetPropertyValue(property, config, envValue);
+            settings.Set(property, envVarAttribute.Name, configuration[envVarAttribute.Name]);
         }
     }
 
@@ -49,15 +42,12 @@ public static class ConfigurationExtensions
     ///     Binds configuration section values to properties using [AspireParameter] or [ConnectorProperty] attributes.
     ///     This handles the mapping between JSON keys (e.g., "Username") and C# property names (e.g., "LibreUsername").
     /// </summary>
-    private static void BindFromAttributes<T>(IConfigurationSection section, T config)
-        where T : BaseConnectorConfiguration
+    private static void BindFromAttributes(IConfigurationSection section, SettingWriter settings)
     {
         if (!section.Exists())
             return;
 
-        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        foreach (var property in properties)
+        foreach (var property in settings.Properties)
         {
             string? configKey = null;
             string? defaultValue = null;
@@ -89,22 +79,16 @@ public static class ConfigurationExtensions
             if (string.IsNullOrEmpty(configValue) && !string.IsNullOrEmpty(defaultValue))
                 configValue = defaultValue;
 
-            if (string.IsNullOrEmpty(configValue))
-                continue;
-
-            SetPropertyValue(property, config, configValue);
+            settings.Set(property, section.GetSection(configKey).Path, configValue);
         }
     }
 
     /// <summary>
     ///     Binds environment variables to properties using [ConnectorProperty] attribute.
     /// </summary>
-    private static void BindFromConnectorProperties<T>(IConfiguration configuration, T config, string connectorPrefix)
-        where T : BaseConnectorConfiguration
+    private static void BindFromConnectorProperties(IConfiguration configuration, SettingWriter settings, string connectorPrefix)
     {
-        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        foreach (var property in properties)
+        foreach (var property in settings.Properties)
         {
             var connectorProp = property.GetCustomAttribute<ConnectorPropertyAttribute>();
             if (connectorProp == null)
@@ -112,40 +96,97 @@ public static class ConfigurationExtensions
 
             // Build full environment variable name: CONNECT_{PREFIX}_{SUFFIX}
             var envVarName = connectorProp.GetFullEnvVarName(connectorPrefix);
-            var envValue = configuration[envVarName];
-
-            if (string.IsNullOrEmpty(envValue))
-                continue;
-
-            SetPropertyValue(property, config, envValue);
+            settings.Set(property, envVarName, configuration[envVarName]);
         }
     }
 
     /// <summary>
-    ///     Sets a property value with type conversion support.
+    ///     Writes settings onto a configuration. A text its property cannot take leaves the property as
+    ///     it was and puts the setting's key in <see cref="Refused"/>. An empty text is no setting.
     /// </summary>
-    private static void SetPropertyValue(PropertyInfo property, object config, string value)
+    private sealed class SettingWriter(BaseConnectorConfiguration config)
     {
-        if (property.PropertyType == typeof(string))
+        private readonly HashSet<string> _refused = new(StringComparer.OrdinalIgnoreCase);
+
+        public IReadOnlyCollection<string> Refused => _refused;
+
+        /// <summary>The settings of the connector's own type, whatever type the caller holds it as.</summary>
+        public PropertyInfo[] Properties { get; } =
+            config.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        public void Set(PropertyInfo property, string key, string? text)
         {
-            property.SetValue(config, ConnectorConfigurationBinder.Bound(property, value));
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            var type = property.PropertyType;
+            if (type == typeof(string))
+                property.SetValue(config, ConnectorConfigurationBinder.Bound(property, text));
+            else if (type == typeof(int) || type == typeof(bool) || type == typeof(double))
+            {
+                if (ConnectorSettingText.TryRead(type, text, out var value))
+                    property.SetValue(config, value);
+                else
+                    _refused.Add(key);
+            }
         }
-        else if (property.PropertyType == typeof(int))
+
+        /// <summary>
+        ///     Binds <paramref name="section"/> with <see cref="ConfigurationBinder"/>, which throws on a
+        ///     text it cannot convert and reads no decimal comma. It is given such a setting's readable
+        ///     form instead: the number, or the value the property already has. It binds a copy of the
+        ///     section, because a configuration chained to it drops its nulls and stays subscribed to its
+        ///     reloads.
+        /// </summary>
+        public void BindSection(IConfigurationSection section)
         {
-            if (int.TryParse(value, out var intValue))
-                property.SetValue(config, intValue);
-        }
-        else if (property.PropertyType == typeof(bool))
-        {
-            if (bool.TryParse(value, out var boolValue))
-                property.SetValue(config, boolValue);
-        }
-        else if (property.PropertyType == typeof(double))
-        {
-            if (SourceNumber.TryParse(value, out var doubleValue))
-                property.SetValue(config, doubleValue);
+            var readable = new Dictionary<string, string?>();
+            foreach (var property in Properties)
+            {
+                var type = property.PropertyType;
+                var converter = TypeDescriptor.GetConverter(type);
+                if (property.GetMethod is not { IsPublic: true }
+                    || !converter.CanConvertFrom(typeof(string))
+                    || section[property.Name] is not { } text
+                    || (text.Length == 0 && Nullable.GetUnderlyingType(type) is not null))
+                    continue;
+
+                if (!ConnectorSettingText.TryRead(type, text, out var value))
+                {
+                    value = property.Name == nameof(BaseConnectorConfiguration.Enabled) && SectionFlag(text) is { } flag
+                        ? flag
+                        : property.GetValue(config);
+                    if (text.Length > 0)
+                        _refused.Add(section.GetSection(property.Name).Path);
+                }
+                else if (!ConnectorSettingText.IsFloatingPoint(type))
+                    continue;
+
+                readable[property.Name] = converter.ConvertToInvariantString(value);
+            }
+
+            var source = new ConfigurationBuilder()
+                .AddInMemoryCollection(section.AsEnumerable(makePathsRelative: true))
+                .AddInMemoryCollection(readable)
+                .Build();
+            try
+            {
+                source.Bind(config);
+            }
+            catch (InvalidOperationException)
+            {
+                // The binder's message quotes the text, which can be a secret.
+                throw new InvalidOperationException($"A nested setting of {section.Path} cannot be read.");
+            }
         }
     }
+
+    /// <summary>
+    ///     A section's <c>Enabled</c>, or <c>null</c> when it is absent or empty. It is how an instance
+    ///     turns a connector off, so a text that is no flag counts as <c>false</c>.
+    /// </summary>
+    private static bool? SectionFlag(string? text) =>
+        string.IsNullOrEmpty(text) ? null : ConnectorSettingText.TryRead(typeof(bool), text, out var value) && value is true;
 
     extension(IConfiguration configuration)
     {
@@ -169,12 +210,12 @@ public static class ConfigurationExtensions
 
         /// <summary>
         ///     Whether configuration enables the named connector, or <c>null</c> when neither its own
-        ///     section nor the shared defaults say. Callers own the default: installation and polling
+        ///     section nor the shared defaults say so. Callers own the default: installation and polling
         ///     treat silence as enabled, the health surface reports it as unconfigured.
         /// </summary>
         public bool? ConnectorEnabled(string name) =>
-            configuration.ConnectorSection(name).GetValue<bool?>("Enabled")
-            ?? configuration.GlobalConnectorSettings.GetValue<bool?>("Enabled");
+            SectionFlag(configuration.ConnectorSection(name)["Enabled"])
+            ?? SectionFlag(configuration.GlobalConnectorSettings["Enabled"]);
 
         /// <summary>
         ///     Binds connector configuration in increasing order of precedence: the defaults every
@@ -183,40 +224,43 @@ public static class ConfigurationExtensions
         /// </summary>
         /// <param name="config">The configuration the sections are bound onto.</param>
         /// <param name="connectorName">The connector name (e.g., "Glooko", "Dexcom")</param>
-        public void BindConnectorConfiguration<T>(T config, string connectorName)
-            where T : BaseConnectorConfiguration
+        /// <returns>
+        ///     The keys of the settings whose text the connector cannot read, for the caller to log
+        ///     (<see cref="RefusedConnectorSettings"/>). Each is left as it was, but a section's
+        ///     <c>Enabled</c>, which becomes <c>false</c>.
+        /// </returns>
+        public IReadOnlyCollection<string> BindConnectorConfiguration(BaseConnectorConfiguration config, string connectorName)
         {
-            var globalSection = configuration.GlobalConnectorSettings;
-            if (globalSection.Exists()) globalSection.Bind(config);
+            var settings = new SettingWriter(config);
+            settings.BindSection(configuration.GlobalConnectorSettings);
 
             var section = configuration.ConnectorSection(connectorName);
 
             // First use standard Bind for properties with matching names
-            if (section.Exists()) section.Bind(config);
+            settings.BindSection(section);
 
             // Then use [ConnectorProperty] or [AspireParameter] attributes for properties
             // with different names (e.g., JSON "Username" → C# property "LibreUsername")
-            BindFromAttributes(section, config);
+            BindFromAttributes(section, settings);
 
             // Bind TimezoneOffset from environment variable (set by Aspire)
-            if (SourceNumber.TryParse(configuration["TimezoneOffset"], out var timezoneOffset))
-                config.TimezoneOffset = timezoneOffset;
+            settings.Set(
+                typeof(BaseConnectorConfiguration).GetProperty(nameof(BaseConnectorConfiguration.TimezoneOffset))!,
+                "TimezoneOffset",
+                configuration["TimezoneOffset"]);
 
             // Derive connector prefix for environment variables (e.g., "DEXCOM", "LIBRE")
             var connectorPrefix = connectorName.ToUpperInvariant()
                 .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
                 .Replace(" ", "_");
 
-            // Check dynamic environment variable: CONNECT_{CONNECTORNAME}_TIMEZONE_OFFSET
-            var timezoneEnvVar = $"CONNECT_{connectorPrefix}_TIMEZONE_OFFSET";
-            if (SourceNumber.TryParse(configuration[timezoneEnvVar], out var envTimezoneOffset))
-                config.TimezoneOffset = envTimezoneOffset;
-
             // Bind connector-specific environment variables using [ConnectorProperty] attribute
-            BindFromConnectorProperties(configuration, config, connectorPrefix);
+            BindFromConnectorProperties(configuration, settings, connectorPrefix);
 
             // Also support legacy [EnvironmentVariable] attribute
-            BindEnvironmentVariables(configuration, config);
+            BindEnvironmentVariables(configuration, settings);
+
+            return settings.Refused;
         }
     }
 }
