@@ -92,6 +92,9 @@ internal sealed class GlookoSyncContext
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>How the V3 bolus doses of this pass were read, one entry per series and chunk.</summary>
+    internal List<GlookoV3BolusDoses> V3BolusDoses { get; } = [];
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 

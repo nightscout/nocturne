@@ -405,6 +405,7 @@ public class GlookoConnectorService
                     // from the start. An open-ended background sync resumes incrementally.
                     await RunSyncPassAsync(
                         context, from, to, !request.To.HasValue, chunks, activeTypes, result, cancellationToken);
+                    LogV3Doses(context);
                     break;
                 }
                 catch (GlookoSessionRejectedException ex) when (attempt == 0)
@@ -635,6 +636,7 @@ public class GlookoConnectorService
     {
         context.InsulinHeld = false;
         context.InsulinLeftBehind = false;
+        context.V3BolusDoses.Clear();
 
         // SSV2 resumes from each resource's stored cursor rather than a date window, so it runs
         // once for the whole pass instead of per chunk, and brings its own profile source.
@@ -767,10 +769,12 @@ public class GlookoConnectorService
 
         var (boluses, carbs, _) = context.V4TreatmentMapper.MapBatchData(batchData);
         var tempBasals = context.TempBasalMapper.TransformV2ToTempBasals(batchData);
+        var (leftOutBoluses, leftOutCarbs) = MovesRows ? context.V4TreatmentMapper.LeftOutRows(batchData) : ([], []);
 
         await MoveStoredInsulinAsync(
-            context, result, activeTypes, UnreadFeeds(context, PumpInsulinFeeds), tempBasals.Spans, boluses, [],
-            cancellationToken);
+            context, result, activeTypes, UnreadFeeds(context, PumpInsulinFeeds), tempBasals.Spans,
+            [.. boluses, .. leftOutBoluses], [], cancellationToken);
+        landed &= await MoveLeftOutBolusesAsync(result, activeTypes, leftOutBoluses, cancellationToken);
 
         landed &= Landed(activeTypes, SyncDataType.Boluses, boluses,
             await PublishInsulinAsync(context,
@@ -779,6 +783,8 @@ public class GlookoConnectorService
         landed &= Landed(activeTypes, SyncDataType.CarbIntake, carbs,
             await PublishRecordTypeAsync(result, activeTypes,
                 carbs, config, cancellationToken));
+        landed &= await MoveLeftOutAsync(result, activeTypes, SyncDataType.CarbIntake, leftOutCarbs,
+            (treatments, rows) => treatments.RedateCarbIntakesAsync(rows, ConnectorSource, cancellationToken));
 
         if (activeTypes.Contains(SyncDataType.Boluses)
             && GlookoV4TreatmentMapper.BolusesWithoutDose(batchData) is > 0 and var withoutDose)
@@ -852,7 +858,8 @@ public class GlookoConnectorService
     ///     does not sync is moved too: a move only updates a stored row. A feed Glooko did not answer for holds the
     ///     insulin only while a type it carries is synced, and for <see cref="GlookoConstants.UnreadInsulinHold"/>
     ///     at most. After that its stored rows stay at the hour they had until it answers again. One that carries no
-    ///     synced type holds nothing and does not keep the zones unwalked.
+    ///     synced type holds nothing and does not keep the zones unwalked. A move sets a time and shifts none, so a
+    ///     run that fails before the zones are recorded as walked can be repeated.
     /// </remarks>
     /// <param name="unread">The insulin feeds of the batch that Glooko did not answer for.</param>
     private async Task MoveStoredInsulinAsync(
@@ -922,6 +929,39 @@ public class GlookoConnectorService
                     || await publisher.Treatments.RedateBasalInjectionsAsync(
                         injectionsPart, ConnectorSource, cancellationToken));
         }
+    }
+
+    /// <summary>Whether the run moves stored rows to the times it reads.</summary>
+    private bool MovesRows => Recorrecting || MovesStoredRecords;
+
+    /// <summary>
+    ///     Moves the stored rows of boluses the run leaves out, in a re-correction whose zones are walked. Any other
+    ///     run that moves rows does it in <see cref="MoveStoredInsulinAsync"/>.
+    /// </summary>
+    private Task<bool> MoveLeftOutBolusesAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<Bolus> leftOut,
+        CancellationToken cancellationToken) =>
+        MovesStoredRecords
+            ? Task.FromResult(true)
+            : MoveLeftOutAsync(result, activeTypes, SyncDataType.Boluses, leftOut,
+                (treatments, rows) => treatments.RedateBolusesAsync(rows, ConnectorSource, cancellationToken));
+
+    /// <summary>
+    ///     Moves the stored rows of records the run leaves out. The other rows move when their records are
+    ///     published, and these never are.
+    /// </summary>
+    /// <returns>Whether every row was moved. A failure is recorded as a failed publish of the type.</returns>
+    private async Task<bool> MoveLeftOutAsync<T>(
+        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlyList<T> leftOut,
+        Func<ITreatmentPublisher, IReadOnlyList<T>, Task<bool>> redate)
+    {
+        if (leftOut.Count == 0 || !activeTypes.Contains(type))
+            return true;
+        if (Publisher is { IsAvailable: true } publisher && await redate(publisher.Treatments, leftOut))
+            return true;
+
+        RecordPublishOutcome(result, type, 0, success: false);
+        return false;
     }
 
     /// <summary>
@@ -1030,7 +1070,11 @@ public class GlookoConnectorService
 
         var (v3Boluses, v3BolusCarbIntakes, _) = context.V4TreatmentMapper.MapV3Boluses(v3Data);
         if (activeTypes.Contains(SyncDataType.Boluses))
-            CountV3Doses(result, GlookoV4TreatmentMapper.V3BolusDoses(v3Data));
+        {
+            var doses = GlookoV4TreatmentMapper.V3BolusDoses(v3Data);
+            result.DosesUnreadable += doses.Sum(series => series.Unknown);
+            context.V3BolusDoses.AddRange(doses);
+        }
 
         // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
         var allCarbs = new List<CarbIntake>(v3BolusCarbIntakes);
@@ -1046,11 +1090,14 @@ public class GlookoConnectorService
         var (manualBasalInjections, manualBoluses) = context.V4TreatmentMapper.MapV3ManualInsulin(v3Data);
         var tempBasals = context.TempBasalMapper.TransformV3ToTempBasals(v3Data);
         var missingBasalSeries = MissingBasalSeries(v3Data);
+        var leftOutBoluses = MovesRows ? context.V4TreatmentMapper.LeftOutRows(v3Data) : [];
 
         await MoveStoredInsulinAsync(
             context, result, activeTypes,
             [.. missingBasalSeries.Select(series => new InsulinFeed(series, series, [SyncDataType.TempBasals]))],
-            tempBasals.Spans, [.. v3Boluses, .. manualBoluses], manualBasalInjections, cancellationToken);
+            tempBasals.Spans, [.. v3Boluses, .. manualBoluses, .. leftOutBoluses], manualBasalInjections,
+            cancellationToken);
+        await MoveLeftOutBolusesAsync(result, activeTypes, leftOutBoluses, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, v3Boluses, config, cancellationToken));
@@ -1132,22 +1179,24 @@ public class GlookoConnectorService
     ];
 
     /// <summary>
-    ///     Counts the boluses left out for an unknown dose, and logs per series how the doses were read. The log
-    ///     shows a pump that never sends a delivered amount.
+    ///     Logs in one line how the doses of each v3 bolus series were read, as counts only, and as a warning when a
+    ///     delivered amount was missing. It shows a pump that never sends one, and what the graph value holds.
     /// </summary>
-    private void CountV3Doses(SyncResult result, IReadOnlyList<GlookoV3BolusDoses> series)
+    private void LogV3Doses(GlookoSyncContext context)
     {
-        result.DosesUnreadable += series.Sum(s => s.Unknown);
-        if (series.All(s => s is { WithoutDelivered: 0, Unknown: 0 }))
+        if (context.V3BolusDoses.Count == 0)
             return;
 
-        _logger.LogWarning(
-            "[{ConnectorSource}] Glooko sent v3 boluses with no usable delivered amount: {Series}",
+        var series = context.V3BolusDoses.GroupBy(s => s.Series).Select(chunks => chunks.Aggregate((a, b) => a + b)).ToList();
+        _logger.Log(
+            series.All(s => s is { WithoutDelivered: 0, Unknown: 0 }) ? LogLevel.Information : LogLevel.Warning,
+            "[{ConnectorSource}] The amounts of the v3 boluses Glooko sent: {Series}",
             ConnectorSource,
             string.Join("; ", series.Select(s =>
                 $"{s.Series}: {s.Boluses} boluses, {s.WithoutDelivered} with no deliveredUnits "
                 + $"({s.WithProgrammed} of them with programmedUnits, {s.TookGraphValue} read from y), "
-                + $"{s.Unknown} left out")));
+                + $"{s.Unknown} left out, y agrees with only deliveredUnits in {s.GraphIsDelivered} "
+                + $"and with only programmedUnits in {s.GraphIsProgrammed}")));
     }
 
     private void CountFoodsWithoutCarbs(SyncResult result, int count)
