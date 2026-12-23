@@ -64,6 +64,9 @@ public class DataPassPinTests
         ("20261217182118_ShowMarkedPeriodsToShares", """
             share policy state_spans: 85632e4834800e43
             """),
+        ("20261218130250_KeyTheMigrationSourceDigests", """
+            migration source digests: caf29af7869823a9
+            """),
     ];
 
     /// <summary>
@@ -304,6 +307,9 @@ public class DataPassPinTests
             ["key ring protection"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingProtection.cs",
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingXmlEncryption.cs"),
+            ["migration source digests"] = SourceHash(
+                "src/API/Nocturne.API/Services/Migration/MigrationSourceHashRewrite.cs",
+                "src/Connectors/Nocturne.Connectors.Core/Utilities/HashUtils.cs"),
             ["storage parameters"] = Hash(string.Join("\n", TenantTableStorageParameters.All.Select(p => $"{p.Name}={p.Ceiling}"))),
         };
         foreach (var table in ShareRlsPolicy.TenantScopedTableNames(context.Model))
