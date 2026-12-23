@@ -24,9 +24,8 @@ namespace Nocturne.API.Tests.TestDoubles;
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _connectsToAnswer = new();
-    private readonly ConcurrentDictionary<string, byte> _openSessions = new();
     private readonly ConcurrentDictionary<WebSocket, byte> _webSockets = new();
-    private CancellationTokenSource _running = new();
+    private Run _run = new();
     private volatile bool _refuseHandshakes;
     private volatile bool _servingAPage;
     private TaskCompletionSource _webSocketsReleased = Released();
@@ -53,10 +52,22 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     public void Restart(bool refuseHandshakes = false)
     {
         _refuseHandshakes = refuseHandshakes;
-        _openSessions.Clear();
-        using var stopped = _running;
-        _running = new CancellationTokenSource();
-        stopped.Cancel();
+        Interlocked.Exchange(ref _run, new Run()).Stop();
+    }
+
+    /// <summary>
+    /// The site between two restarts. A poll reads it once, so one that a restart overtakes is a poll of the
+    /// run before, which the restart answers, and never waits on the run after with a session of the one before.
+    /// </summary>
+    private sealed class Run
+    {
+        private readonly CancellationTokenSource _stopped = new();
+
+        public ConcurrentDictionary<string, byte> Sessions { get; } = new();
+
+        public CancellationToken Stopped => _stopped.Token;
+
+        public void Stop() => _stopped.Cancel();
     }
 
     /// <summary>Holds each WebSocket request unanswered until <see cref="ReleaseWebSockets"/>.</summary>
@@ -123,7 +134,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
             }
 
             using var open = CancellationTokenSource.CreateLinkedTokenSource(
-                context.RequestAborted, Volatile.Read(ref _running).Token);
+                context.RequestAborted, Volatile.Read(ref _run).Stopped);
             var socket = await context.WebSockets.AcceptWebSocketAsync();
             _webSockets[socket] = 0;
             try
@@ -149,8 +160,9 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
             return;
         }
 
+        var run = Volatile.Read(ref _run);
         context.Response.ContentType = "text/plain; charset=UTF-8";
-        if (context.Request.Query["sid"].ToString() is { Length: > 0 } session && !_openSessions.ContainsKey(session))
+        if (context.Request.Query["sid"].ToString() is { Length: > 0 } session && !run.Sessions.ContainsKey(session))
         {
             await RefuseAsync(context, "{\"code\":1,\"message\":\"Session ID unknown\"}");
             return;
@@ -178,7 +190,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         }
 
         using var held = CancellationTokenSource.CreateLinkedTokenSource(
-            context.RequestAborted, Volatile.Read(ref _running).Token);
+            context.RequestAborted, run.Stopped);
         try
         {
             await ConnectsToAnswer(context).WaitAsync(held.Token);
@@ -201,7 +213,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     private string OpenPacket()
     {
         var sid = $"session-{Interlocked.Increment(ref _sessions)}";
-        _openSessions[sid] = 0;
+        Volatile.Read(ref _run).Sessions[sid] = 0;
         return $"0{{\"sid\":\"{sid}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}";
     }
 

@@ -124,12 +124,15 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
     /// <summary>The live records the call left as copies that reads hide: ones it linked, and primaries they replaced.</summary>
     public IReadOnlyList<Guid> Hidden { get; init; } = [];
 
-    /// <summary>The live records from outside the batch that the call made the one reads show of their group.</summary>
+    /// <summary>
+    /// The live records from outside the batch that the call made the one reads show of their group, or that a backfill
+    /// stored as that record while the batch's live write was under way, which no client was told of.
+    /// </summary>
     public IReadOnlyList<Guid> Promoted { get; init; } = [];
 
     /// <summary>
     /// The batch's records the call linked into a group that held a live record from outside the batch, other than
-    /// one v1 and v3 never serve.
+    /// one v1 and v3 never serve or one a backfill stored while the batch's live write was under way.
     /// </summary>
     public IReadOnlyList<Guid> Joined { get; init; } = [];
 }

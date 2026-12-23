@@ -3,6 +3,7 @@ import { page } from "$app/state";
 import type { LoopAnalysisResponse } from "#lib/api/index.js";
 import { getEnvelope } from "#lib/api/generated/loopAnalysis.generated.remote.js";
 import type { ReportsParamsReturn } from "#lib/hooks/date-params.svelte.js";
+import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
 import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 import { dailyProfileQuery, readLoopAnalysisFilter } from "./loop-analysis-filter";
 import {
@@ -17,6 +18,8 @@ import {
  * range, and the envelope that query resolves to, fetched once for every page.
  */
 export class LoopAnalysisState {
+  /** What the document brought, for the page it opened on. */
+  readonly sent = documentAnswers();
   readonly #range: ReportsParamsReturn;
   readonly #envelope: {
     readonly current: LoopAnalysisResponse | undefined;
@@ -40,7 +43,8 @@ export class LoopAnalysisState {
 
   constructor(range: ReportsParamsReturn) {
     this.#range = range;
-    this.#envelope = contextResource(() => getEnvelope(this.query), {
+    const readEnvelope = this.sent.over("getEnvelope", getEnvelope);
+    this.#envelope = contextResource(() => readEnvelope(this.query), {
       errorTitle: "Cannot load Loop analysis",
     });
   }

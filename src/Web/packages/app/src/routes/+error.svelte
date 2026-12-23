@@ -36,9 +36,7 @@
           </p>
         {/if}
         {#if page.error.errorId}
-          <p class="text-xs text-muted-foreground mt-4 break-all">
-            Error ID: {page.error.errorId}
-          </p>
+          <p class="text-xs text-muted-foreground mt-4 break-all">Error ID: {page.error.errorId}</p>
         {/if}
       {/if}
     </CardContent>

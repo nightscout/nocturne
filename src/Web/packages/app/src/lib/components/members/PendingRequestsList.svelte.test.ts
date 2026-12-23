@@ -30,7 +30,7 @@ const requests: MembershipRequestDto[] = [
 
 describe("PendingRequestsList", () => {
   it("offers only the roles the approver can grant", async () => {
-    render(PendingRequestsList, {
+    await render(PendingRequestsList, {
       requests,
       roles: administratorRoles,
       onApprove: async () => {},
@@ -52,7 +52,7 @@ describe("PendingRequestsList access end", () => {
 
   it("approves with the instant the picked day ends", async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
-    render(PendingRequestsList, props(onApprove));
+    await render(PendingRequestsList, props(onApprove));
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
@@ -67,7 +67,7 @@ describe("PendingRequestsList access end", () => {
 
   it("approves with no end when the field is empty", async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
-    render(PendingRequestsList, props(onApprove));
+    await render(PendingRequestsList, props(onApprove));
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Approve" }).click();
@@ -77,7 +77,7 @@ describe("PendingRequestsList access end", () => {
 
   it("removes the field and its value when the owner role is chosen", async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
-    render(PendingRequestsList, props(onApprove));
+    await render(PendingRequestsList, props(onApprove));
 
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
     await page.getByRole("checkbox", { name: "Owner" }).click();
@@ -90,7 +90,10 @@ describe("PendingRequestsList access end", () => {
 
   it("limits the day to the approver's own, leaves the field empty and approves with no date", async () => {
     const last = today(getLocalTimeZone()).add({ days: 30 }).toString();
-    render(PendingRequestsList, props(undefined, { callerAccessEndsAt: accessEndInstant(last) }));
+    await render(
+      PendingRequestsList,
+      props(undefined, { callerAccessEndsAt: accessEndInstant(last) })
+    );
 
     const field = page.getByLabelText(accessEndLabel);
     await expect.element(field).toHaveAttribute("max", last);
@@ -109,7 +112,10 @@ describe("PendingRequestsList access end", () => {
   it("approves with no date on the approver's last day", async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
     const last = today(getLocalTimeZone()).toString();
-    render(PendingRequestsList, props(onApprove, { callerAccessEndsAt: accessEndInstant(last) }));
+    await render(
+      PendingRequestsList,
+      props(onApprove, { callerAccessEndsAt: accessEndInstant(last) })
+    );
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Approve" }).click();
@@ -119,7 +125,10 @@ describe("PendingRequestsList access end", () => {
 
   it("does not overwrite what is typed under a ceiling", async () => {
     const last = today(getLocalTimeZone()).add({ days: 30 }).toString();
-    render(PendingRequestsList, props(undefined, { callerAccessEndsAt: accessEndInstant(last) }));
+    await render(
+      PendingRequestsList,
+      props(undefined, { callerAccessEndsAt: accessEndInstant(last) })
+    );
 
     const field = page.getByLabelText(accessEndLabel);
     await field.fill(today(getLocalTimeZone()).add({ days: 5 }).toString());

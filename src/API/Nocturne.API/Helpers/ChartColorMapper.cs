@@ -89,6 +89,7 @@ public static class ChartColorMapper
             BasalDeliveryOrigin.Manual => ChartColor.InsulinTempBasal,
             BasalDeliveryOrigin.Suspended => ChartColor.PumpModeSuspended,
             BasalDeliveryOrigin.Inferred => ChartColor.InsulinBasal,
+            BasalDeliveryOrigin.Unknown => ChartColor.InsulinBasalUnknown,
             _ => ChartColor.InsulinBasal,
         };
 
@@ -99,6 +100,7 @@ public static class ChartColorMapper
             BasalDeliveryOrigin.Manual => ChartColor.InsulinBolus,
             BasalDeliveryOrigin.Suspended => ChartColor.PumpModeSuspended,
             BasalDeliveryOrigin.Inferred => ChartColor.InsulinBasal,
+            BasalDeliveryOrigin.Unknown => ChartColor.InsulinBasalUnknown,
             _ => ChartColor.InsulinBasal,
         };
 }

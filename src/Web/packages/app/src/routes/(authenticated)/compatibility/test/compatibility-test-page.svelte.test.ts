@@ -47,7 +47,7 @@ describe("the compatibility test results", () => {
         nightscoutError: "Failed to connect: mongodb://owner:hunter2@db.example/ns",
       };
 
-      render(CompatibilityTestPage);
+      await render(CompatibilityTestPage);
       await page.getByRole("button", { name: "Run test" }).click();
 
       await expect.element(page.getByText(sentence)).toBeVisible();
@@ -73,7 +73,7 @@ describe("the compatibility test results", () => {
       refused: true,
     };
 
-    render(CompatibilityTestPage);
+    await render(CompatibilityTestPage);
     await page.getByRole("button", { name: "Run test" }).click();
 
     await expect.element(page.getByText(sentence, { exact: true })).toBeVisible();
@@ -93,7 +93,7 @@ describe("the compatibility test results", () => {
       nocturneError: "Failed to connect: mongodb://owner:hunter2@db.example/ns",
     };
 
-    render(CompatibilityTestPage);
+    await render(CompatibilityTestPage);
     await page.getByRole("button", { name: "Run test" }).click();
 
     await expect
@@ -116,7 +116,7 @@ describe("the compatibility test results", () => {
       },
     };
 
-    render(CompatibilityTestPage);
+    await render(CompatibilityTestPage);
     await page.getByRole("button", { name: "Run test" }).click();
 
     await expect.element(page.getByText(sentence)).toBeVisible();

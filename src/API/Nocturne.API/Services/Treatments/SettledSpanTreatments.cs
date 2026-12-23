@@ -1,0 +1,71 @@
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.API.Services.Realtime;
+using Nocturne.Infrastructure.Data;
+
+namespace Nocturne.API.Services.Treatments;
+
+/// <summary>
+/// Tells the clients of the legacy <c>treatments</c> collection of a treatment whose state span another span ended or
+/// released (<see cref="RecordTypeChange.Settled"/>), such as an override that a new one ended.
+/// </summary>
+/// <remarks>
+/// <see cref="TreatmentService"/> announces the treatments a write was given and knows of no other. The clients are
+/// told through <see cref="SignalRTreatmentEventSink"/> alone, not through every sink, so this gives write-back no call.
+/// What a V4 action changed beside its record reaches write-back through <see cref="V4TreatmentChanges"/>. The projection
+/// is resolved when a span is told of, as it reads through the repositories that publish to this subscriber.
+/// </remarks>
+/// <param name="services">Holds the projection.</param>
+/// <param name="clients">The sends.</param>
+/// <param name="logger">Told of a failed read.</param>
+/// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
+internal sealed class SettledSpanTreatments(
+    IServiceProvider services, SignalRTreatmentEventSink clients, ILogger<SettledSpanTreatments> logger,
+    OverlappingWrites? overlapping = null)
+    : IRecordChangeSubscriber
+{
+    public RecordChangeStage Stage => RecordChangeStage.Announce;
+
+    /// <remarks>
+    /// The write has committed, so the read is uncancellable, and one that fails is only logged: the client then shows
+    /// the old end until its next read.
+    /// </remarks>
+    public async Task OnChangedAsync(RecordsChanged batch, CancellationToken ct)
+    {
+        var settled = batch.Changes
+            .Where(change => change.Origin == WriteOrigin.Live && change.RecordType == typeof(StateSpan) && change.Settled.Count > 0)
+            .SelectMany(change => change.Updated.Cast<StateSpan>()
+                .Where(span => span.RecordId is { } id && change.Settled.Contains(id)))
+            .Where(LegacyTreatmentTables.ServesStateSpan)
+            .DistinctBy(span => span.RecordId)
+            .ToDictionary(span => span.RecordId!.Value, span => span.Source);
+        if (settled.Count == 0)
+            return;
+
+        overlapping?.Note(settled.Keys);
+        try
+        {
+            await SendAsync(settled.Keys);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "{Count} treatments whose end another one moved could not be read", settled.Count);
+            return;
+        }
+
+        if (overlapping is not null)
+            await overlapping.CorrectAsync(settled.Keys, SendAsync);
+
+        async Task SendAsync(IReadOnlyCollection<Guid> spans)
+        {
+            var served = await services.GetRequiredService<IV4ToLegacyProjectionService>()
+                .GetProjectedStateSpanTreatmentsAsync([.. spans.Select(id => id.ToString())], CancellationToken.None);
+            foreach (var (id, treatment) in served)
+                treatment.DataSource ??= settled[Guid.Parse(id)];
+            await clients.OnServedChangedAsync(
+                created: [], updated: [.. served.Values.DistinctBy(treatment => treatment.Id)], removed: [], CancellationToken.None);
+        }
+    }
+}

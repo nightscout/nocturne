@@ -8,7 +8,7 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
 import {
   LoopStatus,
   type BasalPillData,
@@ -37,6 +37,7 @@ interface CareRecords {
   readonly boluses: readonly Bolus[];
   readonly carbIntakes: readonly CarbIntake[];
   lacksRowsSince(sinceMs: number, list: "boluses" | "carbIntakes"): boolean;
+  awaitsFirstRead(list: "boluses" | "carbIntakes"): boolean;
 }
 
 /** The newest record of the last day that has an amount. */
@@ -55,6 +56,10 @@ function newestOfDay<T extends { mills?: number }>(
   return newest;
 }
 
+function pendingRead(records: CareRecords, list: "boluses" | "carbIntakes"): "pending" | undefined {
+  return records.awaitsFirstRead(list) ? "pending" : undefined;
+}
+
 function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
   switch (algorithm) {
     case AidAlgorithm.AndroidAps:
@@ -65,7 +70,7 @@ function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
     case undefined:
       return "APS";
     default:
-      return aidAlgorithmLabels[algorithm];
+      return aidAlgorithmLabels()[algorithm];
   }
 }
 
@@ -97,7 +102,12 @@ function iobPill(
     basalIob: iobDetail.basalIob ?? undefined,
     source: sourceLabel(iobDetail),
     device: iobDetail.device ?? undefined,
-    lastBolus: hidden ? null : last && { mills: last.mills, insulin: last.amount },
+    lastBolus: hidden
+      ? null
+      : last
+        ? { mills: last.mills, insulin: last.amount }
+        : pendingRead(records, "boluses"),
+    extendedBolusCountedWhole: iobDetail.extendedBolusCountedWhole === true,
   };
 }
 
@@ -112,7 +122,11 @@ function cobPill(
   return {
     display: `${cob}g`,
     source: sourceLabel(cobDetail),
-    lastCarbs: hidden ? null : last && { mills: last.mills, carbs: last.amount },
+    lastCarbs: hidden
+      ? null
+      : last
+        ? { mills: last.mills, carbs: last.amount }
+        : pendingRead(records, "carbIntakes"),
   };
 }
 

@@ -36,8 +36,8 @@ public class AlertReadingsSelectionTests
     [Fact]
     public void TheAlertBound_IsTheBoundTheRecentReadEndsAt()
     {
-        // A selected reading looks back through ICanonicalGlucoseService.GetRecentAsync, which ends at
-        // DeviceClockSkew.LatestCredible; a wider alert bound would select a reading its own look-back leaves out.
+        // The engine's read of the readings that filled a gap ends at DeviceClockSkew.LatestCredible; a wider
+        // alert bound would select a reading that read leaves out.
         AlertReadings.Bound(Now).Should().Be(Nocturne.Core.Models.DeviceClockSkew.LatestCredible(Now));
     }
 

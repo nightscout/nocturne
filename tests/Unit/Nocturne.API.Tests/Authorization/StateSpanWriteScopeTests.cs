@@ -127,7 +127,7 @@ public class StateSpanWriteScopeTests
         var controller = Build(service, [Scope.GlucoseReadWrite]);
 
         var result = await controller.CreateStateSpan(
-            new CreateStateSpanRequest { Category = StateSpanCategory.DataExclusion, StartMills = 1 });
+            new CreateStateSpanRequest { Category = StateSpanCategory.DataExclusion, StartMills = 1, EndMills = 2 });
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
     }

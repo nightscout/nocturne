@@ -557,6 +557,10 @@ public class ClockGlucoseDto
     /// classified.
     /// </summary>
     public GlucoseStatus? Status { get; set; }
+
+    /// <inheritdoc cref="V4.SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public V4.SensorRangeSide? OutsideSensorRange { get; set; }
 }
 
 /// <summary>

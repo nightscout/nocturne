@@ -835,6 +835,11 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <c>admin</c> role to this exact membership, so the production demo tenant carries one,
     /// and provisioning is the only thing that will remove it.
     /// </para>
+    /// <para>
+    /// A link that a visitor turns on starts with the default category and 24 hours, as on any tenant, until the next
+    /// provision or reset writes this grant again. <c>ShareLinkDto.NewLinkScopes</c>, the check of who may turn the
+    /// link on, and <see cref="TenantMemberRecord.WithLimitOfLink"/> all rest on that one start.
+    /// </para>
     /// </remarks>
     private async Task GrantPublicAccessAsync(
         ITenantMembershipRepository members, Guid tenantId, CancellationToken ct)

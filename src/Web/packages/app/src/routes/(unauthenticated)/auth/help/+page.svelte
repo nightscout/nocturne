@@ -53,8 +53,8 @@
         <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
           On the sign-in page, select
           <strong>{signInMethodLabels.passkey}</strong> and follow the prompt on your device. If you
-          have multiple accounts, choose
-          <strong>{signInMethodLabels.username}</strong> and enter your username first.
+          have multiple accounts, choose <strong>{signInMethodLabels.username}</strong> and enter
+          your username first.
         </p>
       </Card.Content>
     </Card.Root>

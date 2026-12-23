@@ -84,6 +84,11 @@ public interface ITenantMembershipRepository
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>
+    /// Whether <paramref name="member"/> is the Public member of a tenant whose share link is off; false for anyone else.
+    /// </summary>
+    Task<bool> IsShareLinkOffAsync(TenantMemberRecord member, CancellationToken ct);
+
+    /// <summary>
     /// What membership <paramref name="memberId"/> grants, keyed on the membership alone, which is
     /// not an authorization decision: the caller has established that the id belongs to its tenant.
     /// Null when the scope's reader cannot reach it. Read as the scope's reader, having no tenant to pin.

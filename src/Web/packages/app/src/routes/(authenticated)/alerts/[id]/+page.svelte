@@ -417,8 +417,8 @@
       <Hourglass class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div>
         <p>
-          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After 24
-          hours with no usable data, Nocturne closes an open alert.
+          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After
+          24 hours with no usable data, Nocturne closes an open alert.
         </p>
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
@@ -502,9 +502,9 @@
                   if (parsed.success) editor.severity = parsed.data;
                 }}
               >
-                <Select.Trigger id="rule-severity" data-testid="alert-severity"
-                  >{severityLabel(editor.severity)}</Select.Trigger
-                >
+                <Select.Trigger id="rule-severity" data-testid="alert-severity">
+                  {severityLabel(editor.severity)}
+                </Select.Trigger>
                 <Select.Content>
                   {#each severityOptions as o (o.value)}
                     <Select.Item value={o.value} label={o.label} />
@@ -594,6 +594,7 @@
               bind:supersedes={editor.supersedes}
               rules={otherRules}
               channels={editor.channels}
+              severity={editor.severity}
               blocked={ruleQuery.current?.cannotSupersede ?? []}
             />
           </CardContent>
@@ -849,8 +850,8 @@
     {#if lastLowCover}
       {lastLowCoverMessage()}
     {/if}
-    This rule will stop firing immediately. Existing alert history is preserved. This action cannot be
-    undone.
+    This rule will stop firing immediately. Existing alert history is preserved. This action cannot
+    be undone.
   {/snippet}
 </ConfirmDialog>
 

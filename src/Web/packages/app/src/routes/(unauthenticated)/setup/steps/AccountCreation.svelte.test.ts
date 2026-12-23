@@ -79,7 +79,7 @@ describe("setup account step after a failure", () => {
   it("sends the owner to sign in when completion failed after the passkey was stored", async () => {
     mocks.ownerComplete.mockRejectedValue(refusal(500, "Failed to owner complete"));
     mocks.setupRequired = false;
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await createAccount();
 
@@ -96,7 +96,7 @@ describe("setup account step after a failure", () => {
   it("sends the owner to sign in when a retry is refused because the owner exists", async () => {
     mocks.setupRequired = false;
     mocks.ownerOptions.mockRejectedValue(refusal(409, "Request rejected"));
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await createAccount();
 
@@ -106,7 +106,7 @@ describe("setup account step after a failure", () => {
 
   it("does not say a passkey was saved when a conflict left setup open", async () => {
     mocks.ownerOptions.mockRejectedValue(refusal(409, "Request rejected"));
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await createAccount();
 
@@ -125,7 +125,7 @@ describe("setup account step after a failure", () => {
     });
     mocks.setAuthCookies.mockRejectedValue(new Error("network"));
     const onComplete = vi.fn();
-    render(AccountCreation, { props: { onComplete } });
+    await render(AccountCreation, { props: { onComplete } });
 
     await createAccount();
 
@@ -141,7 +141,7 @@ describe("setup account step after a failure", () => {
 
   it("asks for another attempt when the failure left setup open", async () => {
     mocks.ownerComplete.mockRejectedValue(refusal(500, "Failed to owner complete"));
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await createAccount();
 
@@ -163,7 +163,7 @@ describe("setup account step providers", () => {
       { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
       { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
     ];
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await expect
       .element(page.getByRole("button", { name: "Continue with Acme ID" }))
@@ -177,7 +177,7 @@ describe("setup account step providers", () => {
     mocks.providers = [
       { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
     ];
-    render(AccountCreation, { props: { onComplete: vi.fn() } });
+    await render(AccountCreation, { props: { onComplete: vi.fn() } });
 
     await expect
       .element(page.getByRole("button", { name: "Create account with passkey" }))

@@ -47,7 +47,7 @@ beforeEach(() => {
 
 describe("inspection dialogs in the chart's units", () => {
   it("shows a glucose reading and its delta in the units given, not the viewer's", async () => {
-    render(GlucoseInspectionDialog, {
+    await render(GlucoseInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       glucoseValue: 120,
@@ -63,8 +63,44 @@ describe("inspection dialogs in the chart's units", () => {
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows a reading %s the sensor's range as the word, with no unit",
+    async (side, value, word) => {
+      await render(GlucoseInspectionDialog, {
+        ...shared,
+        glucoseValue: value,
+        outsideSensorRange: side,
+        glucoseColor: "green",
+        hasDeliveryContext: false,
+        hasTreatmentContext: false,
+      });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText(word, { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText(String(value))).not.toBeInTheDocument();
+      await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+    }
+  );
+
+  it("shows the glucose beside a treatment as the word, with no unit", async () => {
+    await render(TreatmentInspectionDialog, {
+      ...shared,
+      glucoseValue: 401,
+      outsideSensorRange: "Above",
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+    });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("HIGH", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText(/401/)).not.toBeInTheDocument();
+  });
+
   it("shows the loop decision's glucose in the units given, not the viewer's", async () => {
-    render(DeliveryInspectionDialog, {
+    await render(DeliveryInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       basalRate: 0.8,
@@ -81,7 +117,7 @@ describe("inspection dialogs in the chart's units", () => {
   });
 
   it("shows the treatment's glucose and the bolus calculator's input in the units given", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       bolusInsulin: 2,
@@ -97,7 +133,7 @@ describe("inspection dialogs in the chart's units", () => {
   });
 
   it("falls back to the viewer's units when given none", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       bolusInsulin: 2,
       glucoseValue: 150,
@@ -111,7 +147,7 @@ describe("inspection dialogs in the chart's units", () => {
 
 describe("treatment inspection dialog meal period", () => {
   it("words a meal period in sentence case when no food name was logged", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       carbGrams: 40,
       carbMealPeriod: MealPeriod.LateNight,
@@ -125,7 +161,7 @@ describe("treatment inspection dialog meal period", () => {
   });
 
   it("shows the food name in place of the meal period", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       carbGrams: 40,
       carbLabel: "Porridge",
@@ -316,7 +352,7 @@ describe("glucose inspection dialog range", () => {
     [60, "Low"],
     [120, "In range"],
   ])("names the range of %s only once the thresholds are known", async (glucoseValue, range) => {
-    const { rerender } = render(GlucoseInspectionDialog, {
+    const { rerender } = await render(GlucoseInspectionDialog, {
       ...shared,
       thresholds: null,
       glucoseValue,
@@ -378,10 +414,26 @@ describe("inspection dialogs' names for enum values", () => {
   });
 
   it("the delivery dialog names an unknown delivery where it has no pump mode", async () => {
-    showDelivery({});
+    await showDelivery({});
 
     await expect
       .element(page.getByRole("dialog").getByText("Unknown", { exact: true }))
       .toBeVisible();
+  });
+});
+
+describe("the glucose dialog's range badge", () => {
+  it("is in the reading's own color", async () => {
+    await render(GlucoseInspectionDialog, {
+      ...shared,
+      glucoseValue: 65,
+      glucoseColor: "rgb(1, 2, 3)",
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+
+    const badge = page.getByRole("dialog").getByText("Low", { exact: true });
+    await expect.element(badge).toBeVisible();
+    expect(getComputedStyle(badge.element()).color).toBe("rgb(1, 2, 3)");
   });
 });

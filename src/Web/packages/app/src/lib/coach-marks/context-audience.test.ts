@@ -6,7 +6,13 @@ import type {
   MarkState,
   SequenceConfig,
 } from "@nocturne/coach";
-import { ONBOARDING_CORE_GATE, coachAudience, sequences, type CoachAudience } from "./sequences";
+import {
+  GLUCOSE_READ_GATE,
+  ONBOARDING_CORE_GATE,
+  coachAudience,
+  sequences,
+  type CoachAudience,
+} from "./sequences";
 import { coachLabels } from "./copy.svelte";
 
 const SETTLE = 10;
@@ -18,7 +24,8 @@ function registration(key: string): MarkRegistration {
 async function started(
   config: SequenceConfig,
   audience: string | undefined,
-  states: MarkState[] = []
+  states: MarkState[] = [],
+  readsGlucose = true
 ) {
   const adapter: CoachMarkAdapter = { fetchAll: async () => states, update: vi.fn(async () => {}) };
   const context = new CoachMarkContext(
@@ -27,7 +34,7 @@ async function started(
     config,
     SETTLE,
     2000,
-    () => ({ [ONBOARDING_CORE_GATE]: true }),
+    () => ({ [ONBOARDING_CORE_GATE]: true, [GLUCOSE_READ_GATE]: readsGlucose }),
     () => audience
   );
   await context.initialize();
@@ -179,6 +186,14 @@ describe("the app's tours", () => {
 
   it("show a share viewer the share tour and nothing else, with every mark in the app on the page", async () => {
     expect(await organicTour("share")).toEqual(sequences["share-tour"].steps);
+  });
+
+  it("show no tour on a share without glucose, whose readings the share tour describes", async () => {
+    const { context } = await started(sequences, "share", [], false);
+    for (const key of everyStep) context.register(registration(key));
+    settle();
+
+    expect(walk(context)).toEqual([]);
   });
 
   it("show a member neither", async () => {

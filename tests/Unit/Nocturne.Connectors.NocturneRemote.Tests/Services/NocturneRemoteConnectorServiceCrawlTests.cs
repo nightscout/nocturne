@@ -45,6 +45,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Glucose}");
         result.ItemsSynced.Should().BeEmpty(
             "a range the sync could not read through must stay unreported rather than claim a count");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         fixture.PublishedGlucose.Should().HaveCount(2);
         fixture.Marks.Should().Contain(nameof(SyncDataType.Glucose), new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc));
     }
@@ -616,6 +617,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Food}")
             .And.Contain("HTTP 403 Forbidden",
                 "a refused scope is the failure a tenant can act on, and they cannot read the logs");
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
         result.ItemsSynced.Should().BeEmpty(
             "a rejected fetch never reached the remote, so it cannot report that there were no foods");
     }
@@ -1794,6 +1796,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().NotContain("HTTP 503");
         result.Errors.Single().Should().Contain("invalid start");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]
@@ -1811,6 +1814,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("The remote Nocturne instance at https://remote.example did not answer: TLS handshake failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 

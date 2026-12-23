@@ -53,6 +53,8 @@ export default defineConfig({
       provider: playwright(),
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
+      // Text and names match by substring, ignoring case; from Vitest 5 the default is the exact string.
+      locators: { exact: false },
       instances: [{ browser: "chromium" }],
       ...(Number.isInteger(browserApiPort) ? { api: { port: browserApiPort } } : {}),
     },

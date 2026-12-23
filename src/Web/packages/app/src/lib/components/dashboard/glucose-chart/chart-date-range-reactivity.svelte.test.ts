@@ -49,7 +49,7 @@ describe("GlucoseChartCard date range", () => {
     getChartData.mockClear();
 
     let setRange!: (range: { from: Date; to: Date }) => void;
-    render(Harness, {
+    await render(Harness, {
       props: {
         initialRange: day(0),
         onready: (set) => (setRange = set),

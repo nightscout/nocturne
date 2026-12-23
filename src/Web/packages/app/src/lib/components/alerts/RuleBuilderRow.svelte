@@ -422,7 +422,11 @@
               <Timer class="h-4 w-4 mr-2" /> Add “for at least”
             </DropdownMenu.Item>
           {/if}
-          {#if leafTarget.type === "predicted" && leafTarget.predicted && !curveChoice(leafTarget.predicted)}
+          {#if
+            leafTarget.type === "predicted" &&
+            leafTarget.predicted &&
+            !curveChoice(leafTarget.predicted)
+          }
             {@const predicted = leafTarget.predicted}
             <DropdownMenu.Item onclick={() => setCurveChoice(predicted, "curve")}>
               <ChartSpline class="h-4 w-4 mr-2" /> Choose a forecast curve

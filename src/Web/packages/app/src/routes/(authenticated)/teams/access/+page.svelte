@@ -157,7 +157,8 @@
             access to a site.
           </Card.Description>
           <p class="pb-2 text-sm text-muted-foreground">
-            Nocturne does not check who runs a team. Give access only if you know {view.createdByName}.
+            Nocturne does not check who runs a team. Give access only if you know
+            {view.createdByName}.
           </p>
         </Card.Header>
         <Card.Content class="space-y-5">

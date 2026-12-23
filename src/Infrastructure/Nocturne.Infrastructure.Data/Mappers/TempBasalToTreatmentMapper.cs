@@ -52,6 +52,7 @@ public static class TempBasalToTreatmentMapper
         };
 
         TempBasalUploadedFields.Restore(treatment, tempBasal);
+        UploadedRest.Restore(treatment, tempBasal.AdditionalProperties, UploadedRest.DoseOf(tempBasal));
 
         // TreatmentDecomposer reads the origin and its evidence back when an edit re-decomposes;
         // the rest is for display

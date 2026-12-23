@@ -17,10 +17,10 @@ const theirs: ReportSummary = {
   state: "b",
 };
 
-function conflict() {
+async function conflict() {
   const onkeep = vi.fn();
   const ondiscard = vi.fn();
-  render(DraftConflict, {
+  await render(DraftConflict, {
     props: { kind: "open", mine, theirs, changedAt: null, onkeep, ondiscard },
   });
   return { onkeep, ondiscard };
@@ -28,7 +28,7 @@ function conflict() {
 
 describe("a report page opening a report over an unsaved new report", () => {
   it("says which report would replace the member's changes, and what differs", async () => {
-    conflict();
+    await conflict();
 
     await expect
       .element(
@@ -39,19 +39,19 @@ describe("a report page opening a report over an unsaved new report", () => {
       .toBeInTheDocument();
     await expect
       .element(page.getByTestId("conflict-differences"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         /Only "Ambulatory glucose profile" has these blocks: Key figures.+Glucose pattern over the day\./
       );
     await expect
       .element(page.getByTestId("conflict-differences"))
-      .toHaveTextContent("Only your changes have these blocks: Breakfast.");
+      .toMatchTextContent("Only your changes have these blocks: Breakfast.");
     await expect
       .element(page.getByTestId("conflict-differences"))
-      .not.toHaveTextContent("saved name");
+      .not.toMatchTextContent("saved name");
   });
 
   it("keeps the member's changes, or discards them for the report the page opens", async () => {
-    const { onkeep, ondiscard } = conflict();
+    const { onkeep, ondiscard } = await conflict();
 
     await page.getByRole("button", { name: "Keep my changes" }).click();
     expect(onkeep).toHaveBeenCalledOnce();

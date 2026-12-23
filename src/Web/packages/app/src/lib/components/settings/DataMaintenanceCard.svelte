@@ -101,7 +101,7 @@
             <Sparkles class="h-5 w-5 text-primary" />
           </div>
           <div class="flex-1">
-            <h4 class="font-medium">Remove demo data</h4>
+            <h4 class="font-medium">Delete demo data</h4>
             <p class="text-sm text-muted-foreground mt-1">
               Delete the sample readings and treatments that were generated to show you around. Your
               own data is not affected.
@@ -111,8 +111,9 @@
               size="sm"
               class="mt-3"
               onclick={() => (showDemoDataDialog = true)}
-              ><Sparkles class="h-4 w-4" />Remove demo data</Button
             >
+              <Sparkles class="h-4 w-4" />Delete demo data
+            </Button>
           </div>
         </div>
       {/if}

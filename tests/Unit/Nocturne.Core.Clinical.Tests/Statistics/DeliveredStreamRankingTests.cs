@@ -1,0 +1,70 @@
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Core.Clinical.Tests.Statistics;
+
+/// <summary>
+/// Which of two overlapping sources delivered, where neither names an automated insulin delivery app in
+/// its device, so only the one rule under test can decide.
+/// </summary>
+public class DeliveredStreamRankingTests
+{
+    private const long Minute = 60 * 1000;
+    private const long Start = 1_750_000_200_000;
+
+    [Theory]
+    [InlineData(TempBasalOriginEvidence.Snapshot, false)]
+    [InlineData(null, true)]
+    public void TheStreamThatHoldsOneTempOfTheLoop_BeatsOneWithMoreRecords(TempBasalOriginEvidence? evidence, bool linked)
+    {
+        TempBasal[] loop = [Temp("pump-a", 0, 15, 2), Temp("pump-a", 15, 15, 2)];
+        loop[1].OriginEvidence = evidence;
+        loop[1].ApsSnapshotId = linked ? Guid.NewGuid() : null;
+
+        Delivered([.. Mirror(), .. loop]).Should().Equal(("pump-a", 0, 15), ("pump-a", 15, 30));
+    }
+
+    [Fact]
+    public void TheStreamThatHoldsOneTempOfAnAidUploader_BeatsOneWithMoreRecords()
+    {
+        TempBasal[] uploader = [Temp("pump-a", 0, 15, 2), Temp("pump-a", 15, 15, 2)];
+        uploader[1].App = "AAPS";
+
+        Delivered([.. Mirror(), .. uploader]).Should().Equal(("pump-a", 0, 15), ("pump-a", 15, 30));
+    }
+
+    [Fact]
+    public void AStreamThatHoldsOneTempJudgedByAnotherDevice_LosesToOneWithFewerRecords()
+    {
+        var copy = Mirror();
+        copy[1].OriginEvidence = TempBasalOriginEvidence.OtherDevice;
+
+        Delivered([.. copy, Temp("pump-a", 0, 30, 2)]).Should().Equal(("pump-a", 0, 30));
+    }
+
+    [Fact]
+    public void TwoPumpsOfOneName_AreToldApartByTheirDeviceId_SoATempOfOneDoesNotEndTheOthers()
+    {
+        var first = Temp("pump", 0, 30, 2);
+        var second = Temp("pump", 10, 5, 3);
+        (first.DeviceId, second.DeviceId) = (Guid.NewGuid(), Guid.NewGuid());
+
+        Delivered([first, second]).Should().Equal(("pump", 0, 30));
+    }
+
+    /// <summary>Three temps over the half hour, which would win by count.</summary>
+    private static TempBasal[] Mirror() => [Temp("pump-b", 0, 10, 1), Temp("pump-b", 10, 10, 1), Temp("pump-b", 20, 10, 1)];
+
+    private static IEnumerable<(string? Device, int From, int To)> Delivered(TempBasal[] temps) =>
+        StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.None, Start + 60 * Minute)
+            .Select(p => (p.Device, (int)((p.StartMills - Start) / Minute), (int)((p.EndMills!.Value - Start) / Minute)));
+
+    private static TempBasal Temp(string device, int from, int minutes, double rate) => new()
+    {
+        Id = Guid.NewGuid(),
+        Device = device,
+        StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + from * Minute).UtcDateTime,
+        EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + (from + minutes) * Minute).UtcDateTime,
+        Rate = rate,
+    };
+}

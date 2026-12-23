@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "trailingComma": "es5",
+  "sortPackageJson": false,
+  "jsdoc": { "capitalizeDescriptions": false },
+  "ignorePatterns": [
+    "packages/app/.impeccable/hook.cache.json",
+    "packages/app/src/**/*.fixture.json"
+  ]
+}

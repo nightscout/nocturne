@@ -89,6 +89,7 @@ public class MetadataPublisherTests
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
@@ -127,6 +128,19 @@ public class MetadataPublisherTests
                 It.IsAny<IEnumerable<string>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task FindMissingConnectorFoodEntriesAsync_AStoreFailure_IsNullAndNotAnEmptyAnswer()
+    {
+        _mockConnectorFoodEntryService
+            .Setup(s => s.FindMissingAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<System.Data.Common.DbException>());
+
+        (await CreatePublisher().FindMissingConnectorFoodEntriesAsync(
+            [], DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow, "myfitnesspal-connector")).Should().BeNull();
     }
 
     [Fact]
@@ -253,6 +267,23 @@ public class MetadataPublisherTests
             s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), origin, It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenOneWouldBeADataExclusionWithNoEnd()
+    {
+        var open = new StateSpan { OriginalId = "open", Category = StateSpanCategory.DataExclusion };
+        var next = new StateSpan { OriginalId = "next" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(open, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DataExclusionWithoutEndException());
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([open, next], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue("a failed publish would hold the resume point at a span that is never stored");
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(next, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

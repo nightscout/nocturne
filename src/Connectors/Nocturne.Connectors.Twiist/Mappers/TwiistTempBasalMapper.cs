@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
@@ -17,6 +18,10 @@ namespace Nocturne.Connectors.Twiist.Mappers;
 /// </summary>
 public class TwiistTempBasalMapper(ILogger logger)
 {
+    private const string SuspensionKind = "suspend";
+
+    private const string IntervalKind = "tempbasal";
+
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TwiistConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -43,7 +48,7 @@ public class TwiistTempBasalMapper(ILogger logger)
                 ScheduledRate = scheduledRate,
                 Origin = TempBasalOrigin.Algorithm,
                 Device = DataSources.TwiistConnector,
-                LegacyId = LegacyIds.Of("tempbasal", r.Start.Ticks),
+                LegacyId = LegacyIds.Of(IntervalKind, r.Start.Ticks),
             })
             .OrderBy(t => t.StartTimestamp)
             .ToList();
@@ -56,14 +61,10 @@ public class TwiistTempBasalMapper(ILogger logger)
     /// </summary>
     public IEnumerable<TempBasal> MapSuspensions(List<TwiistInsulinDose>? doses)
     {
-        if (doses == null || doses.Count == 0)
-            return [];
         var spans = new List<TempBasal>();
         DateTime? suspendStart = null;
 
-        foreach (var dose in doses
-                     .Where(d => d.StartDate != null && (IsType(d, "Suspend") || IsType(d, "Resume")))
-                     .OrderBy(d => d.StartDate!.Value))
+        foreach (var dose in SuspendsAndResumes(doses))
         {
             if (IsType(dose, "Suspend"))
                 suspendStart ??= dose.StartDate!.Value.ToUniversalTime();
@@ -80,6 +81,49 @@ public class TwiistTempBasalMapper(ILogger logger)
         return spans;
     }
 
+    /// <summary>
+    /// The first Resume of the history when no Suspend comes before it, or null. Its Suspend is older than the
+    /// history, so <see cref="MapSuspensions"/> has no span for it.
+    /// </summary>
+    public DateTime? LoneResume(List<TwiistInsulinDose>? doses) =>
+        SuspendsAndResumes(doses).FirstOrDefault() is { } first && IsType(first, "Resume")
+            ? first.StartDate!.Value.ToUniversalTime()
+            : null;
+
+    /// <summary>
+    /// Reads the position of a stored temp basal, by which one that a package did not read is told from one twiist
+    /// removed. The delivery blob and the insulin history each reach back their own time, and either can come empty,
+    /// so the time of one says nothing of the other's records.
+    /// </summary>
+    /// <remarks>
+    /// A delivery interval has its start as its position, so it is judged only between the first and the last interval
+    /// of the blob. A suspension has one only when it started before <paramref name="doses"/> begin: at their oldest
+    /// dose, or at <see cref="LoneResume"/>, which shows that a Suspend before it is missing. An empty history says
+    /// nothing of any suspension.
+    /// </remarks>
+    public Func<string, SourcePosition?> PositionReader(List<TwiistInsulinDose>? doses)
+    {
+        var begins = LoneResume(doses) ?? doses?.Min(d => d.StartDate?.ToUniversalTime());
+        return legacyId =>
+            StartOf(IntervalKind, legacyId) is { } interval
+                ? new SourcePosition(IntervalKind, interval)
+                : StartOf(SuspensionKind, legacyId) is { } suspension
+                    && (begins is null || suspension < begins.Value.Ticks)
+                    ? new SourcePosition(SuspensionKind, suspension)
+                    : null;
+    }
+
+    private static long? StartOf(string kind, string legacyId) =>
+        LegacyIds.KeyAfter(kind, legacyId) is { } key
+        && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var start)
+            ? start
+            : null;
+
+    private static IEnumerable<TwiistInsulinDose> SuspendsAndResumes(List<TwiistInsulinDose>? doses) =>
+        (doses ?? [])
+            .Where(d => d.StartDate != null && (IsType(d, "Suspend") || IsType(d, "Resume")))
+            .OrderBy(d => d.StartDate!.Value);
+
     private static bool IsType(TwiistInsulinDose dose, string type) =>
         string.Equals(dose.DoseType, type, StringComparison.OrdinalIgnoreCase);
 
@@ -90,7 +134,7 @@ public class TwiistTempBasalMapper(ILogger logger)
         Rate = 0,
         Origin = TempBasalOrigin.Suspended,
         Device = DataSources.TwiistConnector,
-        LegacyId = LegacyIds.Of("suspend", start.Ticks),
+        LegacyId = LegacyIds.Of(SuspensionKind, start.Ticks),
     };
 
     /// <summary>

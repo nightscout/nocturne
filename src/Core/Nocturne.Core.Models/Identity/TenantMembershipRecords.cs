@@ -71,6 +71,12 @@ public sealed record TenantMemberRecord(
             EffectivePermissions().Concat(HeldReasons.SelectMany(r => r.EffectivePermissions(SubjectKind))).ToHashSet(),
             LimitTo24Hours && HeldReasons.All(r => r.LimitTo24Hours));
 
+    /// <summary>
+    /// The Public member with the history limit its link has. A link that is off counts as one with the 24-hour
+    /// limit, whatever limit is stored, since turning it on writes that limit.
+    /// </summary>
+    public TenantMemberRecord WithLimitOfLink(bool linkOn) => linkOn ? this : this with { LimitTo24Hours = true };
+
     /// <summary>Whether the membership's effective permissions satisfy <paramref name="required"/>.</summary>
     public bool Holds(string required) =>
         Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
@@ -372,8 +378,9 @@ public sealed record MemberAccessEnd(DateTime? EndsAt);
 /// <param name="Member">The member, who holds a direct reason, before the change.</param>
 /// <param name="AddedRolePermissions">The permissions of each role the change adds; a role the tenant does not have is not in it.</param>
 /// <param name="Now">The instant the change is made at.</param>
+/// <param name="ShareLinkOff">The member is the Public member of a share link that is off, which has nothing to change.</param>
 public sealed record MemberChangeBasis(
-    TenantMemberRecord Member, IReadOnlyList<IReadOnlyList<string>> AddedRolePermissions, DateTime Now);
+    TenantMemberRecord Member, IReadOnlyList<IReadOnlyList<string>> AddedRolePermissions, DateTime Now, bool ShareLinkOff);
 
 /// <summary>What removing a membership's direct reason did.</summary>
 /// <param name="Outcome">Whether it was removed, or why not.</param>

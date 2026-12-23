@@ -44,7 +44,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Muted);
     }
 
@@ -144,19 +144,19 @@ public class ChatAcknowledgeEndpointTests : IDisposable
             "Sam Tester",
             It.Is<AlertAcknowledgementAuthority>(a => a.SubjectId == _subjectId && a.GrantedScopes.Count == 0),
             true,
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()), Times.Once);
 
     private void VerifyNothingAcknowledged() =>
         _ackService.Verify(s => s.AcknowledgeExcursionAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
 
     private void AcknowledgeReturns(AlertAcknowledgementOutcome outcome) =>
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(outcome);
 
     [Fact]
@@ -255,7 +255,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), first, It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Acknowledged);
 
         var result = await CreateController().AcknowledgeAsLinkedMember(
@@ -268,7 +268,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         VerifyJudgedOnLinkedMember(second);
         _ackService.Verify(s => s.AcknowledgeExcursionAsync(
             It.IsAny<Guid>(), ended, It.IsAny<string>(),
-            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
     }
 

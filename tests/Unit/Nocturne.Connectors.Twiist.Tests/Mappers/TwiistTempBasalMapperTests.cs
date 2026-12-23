@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
@@ -75,6 +76,47 @@ public class TwiistTempBasalMapperTests
 
         _mapper.MapSuspensions(doses).Should().BeEmpty();
         _mapper.MapSuspensions(null).Should().BeEmpty();
+    }
+
+    private static readonly DateTime At = new(2026, 6, 16, 16, 0, 0, DateTimeKind.Utc);
+
+    private static List<TwiistInsulinDose> Doses(params (string Type, int Minute)[] doses) =>
+        [.. doses.Select(d => new TwiistInsulinDose { DoseType = d.Type, StartDate = At.AddMinutes(d.Minute) })];
+
+    [Fact]
+    public void LoneResume_IsTheFirstResume_OnlyWhenNoSuspendComesBeforeIt()
+    {
+        _mapper.LoneResume(Doses(("Suspend", 30), ("Resume", 40), ("Resume", 10), ("Bolus", 0))).Should().Be(At.AddMinutes(10));
+        _mapper.LoneResume(Doses(("Suspend", 5), ("Resume", 10))).Should().BeNull();
+        _mapper.LoneResume(Doses(("Suspend", 5))).Should().BeNull();
+        _mapper.LoneResume(null).Should().BeNull();
+    }
+
+    [Fact]
+    public void PositionReader_GivesASuspensionAPosition_OnlyBeforeTheHistory()
+    {
+        string IdAt(int minute) => _mapper.MapSuspensions(Doses(("Suspend", minute))).Single().LegacyId!;
+
+        var fromTheOldestDose = _mapper.PositionReader(Doses(("Suspend", 30), ("Bolus", 10)));
+        fromTheOldestDose(IdAt(9)).Should().NotBeNull();
+        fromTheOldestDose(IdAt(10)).Should().BeNull();
+
+        var fromTheLoneResume = _mapper.PositionReader(Doses(("Bolus", 10), ("Resume", 20)));
+        fromTheLoneResume(IdAt(15)).Should().NotBeNull("the Resume shows that a Suspend before it is missing");
+        fromTheLoneResume(IdAt(25)).Should().BeNull();
+
+        _mapper.PositionReader(null)(IdAt(500)).Should().NotBeNull();
+        _mapper.PositionReader([])(IdAt(500)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void PositionReader_ReadsAnIntervalByItsStart_AndNoOtherKey()
+    {
+        var positionOf = _mapper.PositionReader(Doses(("Bolus", 10)));
+
+        positionOf($"twiist_tempbasal_{At.Ticks}").Should().Be(new SourcePosition("tempbasal", At.Ticks));
+        positionOf("twiist_tempbasal_x").Should().BeNull();
+        positionOf("twiist_other_1").Should().BeNull();
     }
 
     [Fact]

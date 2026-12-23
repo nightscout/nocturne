@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import LateHydration from "#lib/components/shared/LateHydration.svelte";
@@ -6,7 +7,7 @@
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { ReadFailed } from "#lib/components/shared/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between the last 24 hours and the 90-day average
   let showAverage = $state(false);
@@ -88,6 +89,7 @@
             </div>
           {/if}
         </div>
+        <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} class="mt-1" />
         <ReliabilityBadge
           compact
           reliability={view?.reliability}
@@ -100,9 +102,9 @@
           </p>
         </div>
       {/if}
-    {:catch}
-      <ReadFailed
-        compact
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
         message="Could not load the total daily dose. Reload the page to try again."
       />
     {/await}

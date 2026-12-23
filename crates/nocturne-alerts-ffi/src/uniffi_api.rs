@@ -150,6 +150,13 @@ pub(crate) fn hold_bound_ms() -> i64 {
     nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
 }
 
+/// `nocturne_alerts_long_gap_ms`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn long_gap_ms() -> i64 {
+    nocturne_alerts_core::long_gap::LONG_GAP.num_milliseconds()
+}
+
 /// `nocturne_alerts_renotify_limits`: a JSON object.
 #[uniffi::export]
 #[must_use]

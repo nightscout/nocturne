@@ -7,7 +7,9 @@ namespace Nocturne.Core.Contracts.Connectors;
 public interface IConnectorFoodEntryService
 {
     /// <summary>
-    /// Import connector food entries, deduplicating foods and entries as needed.
+    /// Import connector food entries, deduplicating foods and entries as needed. An entry that only a
+    /// re-correction moved (<see cref="ConnectorFoodEntryUpsert.Recorrected"/>) raises no match suggestion, and
+    /// loses the one raised for its old time.
     /// </summary>
     /// <param name="userId">
     /// Subject the match suggestions are raised for. Null when the caller has no subject to
@@ -17,6 +19,21 @@ public interface IConnectorFoodEntryService
     Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
         string? userId,
         IEnumerable<ConnectorFoodEntryImport> imports,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetStoredEntriesAsync"/>
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
+        string connectorSource,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.FindMissingAsync"/>
+    Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IEnumerable<string> presentExternalEntryIds,
         CancellationToken cancellationToken = default
     );
 

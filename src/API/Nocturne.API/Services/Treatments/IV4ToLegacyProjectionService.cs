@@ -92,9 +92,16 @@ internal interface IV4ToLegacyProjectionService
 
     /// <summary>
     /// The treatments the live records of <paramref name="rows"/> are served as now, and those of the records written
-    /// with them, each once. A row the caller cannot read is left out.
+    /// with them or shown in place of a deleted one, each once. A row the caller cannot read is left out.
     /// </summary>
     Task<ServedRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>
+    /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
+    /// and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
+    /// </summary>
+    Task<ServedReshape> GetReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one

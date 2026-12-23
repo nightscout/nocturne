@@ -34,7 +34,7 @@ describe("custom reports list", () => {
   });
 
   it("lists each saved report with a link to it and its panel count", async () => {
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await expect
       .element(page.getByRole("link", { name: "Lunch on weekdays" }))
@@ -47,14 +47,14 @@ describe("custom reports list", () => {
 
   it("says what is absent, and how to add a report, when there are none", async () => {
     reports = [];
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await expect.element(page.getByText("No custom reports.", { exact: false })).toBeVisible();
     expect(page.getByRole("table").elements()).toHaveLength(0);
   });
 
   it("offers Delete only on the reports the API says the reader can change", async () => {
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await expect.element(page.getByRole("button", { name: "Delete Nights" })).toBeVisible();
     expect(page.getByRole("button", { name: "Delete Lunch on weekdays" }).elements()).toHaveLength(
@@ -63,7 +63,7 @@ describe("custom reports list", () => {
   });
 
   it("deletes a report only after the reader confirms", async () => {
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await page.getByRole("button", { name: "Delete Nights" }).click();
     await expect
@@ -82,7 +82,7 @@ describe("custom reports list", () => {
       JSON.stringify({ version: 1, savedAt: null, writtenAt, state: {} });
     localStorage.setItem(old, draft(Date.now() - 15 * 24 * 60 * 60 * 1000));
     localStorage.setItem(recent, draft(Date.now()));
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await vi.waitFor(() => expect(localStorage.getItem(old)).toBeNull());
     expect(localStorage.getItem(recent)).not.toBeNull();
@@ -91,7 +91,7 @@ describe("custom reports list", () => {
 
   it("on a handed-off session lists the reports and offers a sign-in in place of New report and Delete", async () => {
     pageState.data.isHandedOffSession = true;
-    render(CustomReportsPage, {});
+    await render(CustomReportsPage, {});
 
     await expect.element(page.getByRole("link", { name: "Nights" })).toBeVisible();
     await expect

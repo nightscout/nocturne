@@ -250,14 +250,6 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
       label: "Consolidate meal carbs",
       description: "Combine multiple carb entries from the same meal",
     },
-    EnableTempBasalConsolidation: {
-      label: "Consolidate temp basals",
-      description: "Combine consecutive temporary basal segments",
-    },
-    TempBasalConsolidationWindowMinutes: {
-      label: "Temp basal window",
-      description: "Time window in minutes for consolidating temp basals",
-    },
     AppPlatform: {
       label: "App platform",
       description: "Mobile platform identifier (iOS/Android)",

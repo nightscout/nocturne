@@ -3,6 +3,7 @@ import {
   ddataDocuments,
   deltaEntry,
   legacyFamilies,
+  oldestFirst,
   LegacyDeltaBuffer,
   LEGACY_DELTA_WINDOW_MS,
   type StorageEventType,
@@ -34,6 +35,28 @@ describe('ddataDocuments', () => {
   it('orders documents that arrive out of order', () => {
     expect(ddataDocuments('devicestatus', [{ _id: 'b', mills: 2 }, { _id: 'c', mills: 3 }, { _id: 'a', mills: 1 }])
       .map((doc) => doc._id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('oldestFirst', () => {
+  it('orders the records of the full data oldest first, and leaves the rest as served', () => {
+    const newestFirst = [{ mills: 3 }, { mills: 2 }, { mills: 1 }];
+    const data = { sgvs: newestFirst, treatments: newestFirst, profiles: newestFirst, dbstats: { dataSize: 1 } };
+
+    expect(oldestFirst(data)).toEqual({
+      sgvs: [{ mills: 1 }, { mills: 2 }, { mills: 3 }],
+      treatments: [{ mills: 1 }, { mills: 2 }, { mills: 3 }],
+      profiles: newestFirst,
+      dbstats: { dataSize: 1 },
+    });
+  });
+});
+
+describe('oldestFirst, for records of one time', () => {
+  it('keeps the one the API serves first as the last', () => {
+    const { sgvs } = oldestFirst({ sgvs: [{ _id: 'b', mills: 2 }, { _id: 'a', mills: 2 }, { _id: 'c', mills: 1 }] });
+
+    expect(sgvs).toEqual([{ _id: 'c', mills: 1 }, { _id: 'a', mills: 2 }, { _id: 'b', mills: 2 }]);
   });
 });
 

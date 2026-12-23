@@ -35,7 +35,11 @@ internal sealed record Between(WriteStep Step, Func<Task> Act, Type? Model = nul
         if (step != Step || _done)
             return;
         _done = true;
-        await Act();
+        Task act;
+        // Another request holds none of this one's ambient state.
+        using (ExecutionContext.SuppressFlow())
+            act = Task.Run(Act);
+        await act;
     }
 }
 

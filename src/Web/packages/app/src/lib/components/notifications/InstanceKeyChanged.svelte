@@ -28,9 +28,8 @@
 
 {#if platform}
   <p>
-    The instance key changed. Nocturne cannot read the saved credentials for {formatList(
-      platforms
-    )}. Enter them again in the platform settings.
+    The instance key changed. Nocturne cannot read the saved credentials for
+    {formatList(platforms)}. Enter them again in the platform settings.
   </p>
 {:else}
   <p>

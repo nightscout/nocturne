@@ -345,7 +345,7 @@ public class SummaryService : ISummaryService
         {
             if (
                 bwpDict.TryGetValue("bolusEstimate", out var bwpValue)
-                && double.TryParse(bwpValue?.ToString(), out var bwp)
+                && SourceNumber.Of(bwpValue) is { } bwp
             )
             {
                 state.Bwp = Math.Floor(bwp * 100 + 0.5) / 100;

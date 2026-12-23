@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -66,7 +67,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private void CountUnreadable<T>(Served<T> served, string operation)
     {
         if (served.NoneRead)
-            throw FetchFailed(operation, "Nightscout sent a page of records that Nocturne could not read");
+            throw FetchFailed(operation, "Nightscout sent a page of records that Nocturne could not read", ConnectorSyncReason.AnswerUnreadable);
 
         foreach (var document in served.Unreadable)
             _unreadable.Add((typeof(T), UpstreamText.Of(document, "_id") ?? document.GetRawText()));

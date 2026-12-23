@@ -41,7 +41,7 @@ describe("COBPill with an unknown COB", () => {
 
   it("names every missing setting to a reader who cannot set them, and no instruction", async () => {
     pageState.data = { effectivePermissions: ["treatments.read"] };
-    render(COBPill, { data: null, cobMissingSettings: SETTINGS.map(([setting]) => setting) });
+    await render(COBPill, { data: null, cobMissingSettings: SETTINGS.map(([setting]) => setting) });
 
     await page.getByRole("button", { name: /COB/ }).click();
     for (const [, label, help] of SETTINGS) {
@@ -51,7 +51,7 @@ describe("COBPill with an unknown COB", () => {
   });
 
   it("shows no number and names every missing setting and where to set it", async () => {
-    const { container } = render(COBPill, {
+    const { container } = await render(COBPill, {
       data: null,
       cobMissingSettings: SETTINGS.map(([setting]) => setting),
     });
@@ -67,7 +67,7 @@ describe("COBPill with an unknown COB", () => {
 
   it("says that the app that manages the profile did not send the carb ratio", async () => {
     profile.inUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
-    render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
+    await render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
 
     await page.getByRole("button", { name: /COB/ }).click();
     await expect
@@ -78,7 +78,7 @@ describe("COBPill with an unknown COB", () => {
 
   it("only links to the profile while it is not known who manages it", async () => {
     profile.inUse = undefined;
-    render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
+    await render(COBPill, { data: null, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
 
     await page.getByRole("button", { name: /COB/ }).click();
     await expect
@@ -88,14 +88,14 @@ describe("COBPill with an unknown COB", () => {
   });
 
   it("gives no reason when there is simply no data", async () => {
-    render(COBPill, { data: null });
+    await render(COBPill, { data: null });
 
     await expect.element(page.getByText("---g")).toBeVisible();
     expect(page.getByRole("button", { name: /COB/ }).elements()).toHaveLength(0);
   });
 
   it("shows the COB it has, not a reason", async () => {
-    render(COBPill, {
+    await render(COBPill, {
       data: withCarbs(),
       cobMissingSettings: [MissingTherapySetting.CarbRatio],
     });
@@ -109,7 +109,7 @@ describe("COBPill while the carbs have a gap", () => {
   const NOTICE = "Could not load all data.";
 
   it("says so in place of the last carbs, until a read covers the gap", async () => {
-    const view = render(COBPill, { data: { ...withCarbs(), lastCarbs: null } });
+    const view = await render(COBPill, { data: { ...withCarbs(), lastCarbs: null } });
 
     await page.getByRole("button").click();
     await expect.element(page.getByText("Last carbs")).toBeVisible();
@@ -122,4 +122,17 @@ describe("COBPill while the carbs have a gap", () => {
     await expect.element(page.getByText(/35g/)).toBeVisible();
     expect(page.getByText(NOTICE).elements()).toHaveLength(0);
   });
+});
+
+it("says that the last carbs is loading until the first read lands with none", async () => {
+  const view = await render(COBPill, { data: { ...withCarbs(), lastCarbs: "pending" } });
+
+  await page.getByRole("button").click();
+  await expect.element(page.getByText("Last carbs")).toBeVisible();
+  await expect.element(page.getByText("Loading…")).toBeVisible();
+
+  await view.rerender({ data: { ...withCarbs(), lastCarbs: undefined, source: "Loop" } });
+
+  await expect.element(page.getByText("Loop")).toBeVisible();
+  expect(page.getByText("Last carbs").elements()).toHaveLength(0);
 });

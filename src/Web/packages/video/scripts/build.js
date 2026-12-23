@@ -7,8 +7,10 @@
  *
  * `--features` builds feature films (`compositions/feature-<name>/`) in place of reports.
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { cpSync } from "node:fs";
+import { availableParallelism, totalmem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { writeComposition } from "./composition.js";
@@ -37,14 +39,22 @@ if (!kind.forFeatures && (!only.length || only.includes("logo"))) {
 const names = Object.keys(kind.list).filter((name) => (only.length ? only.includes(name) : kind.hasFilm(name)));
 
 // Each bundle carries the whole app, and one process building many runs out of heap, so each
-// gets its own.
+// gets its own. A build uses about 1.4 cores and 2.7 GB, so a few run at once.
 if (names.length > 1) {
+  const queue = [...names];
+  const workers = Math.max(1, Math.min(3, availableParallelism() - 1, Math.floor(totalmem() / 4e9)));
   let failed = false;
-  for (const name of names) {
-    const args = [path("./build.js"), ...(kind.flag ? [kind.flag] : []), name];
-    const { status } = spawnSync(process.execPath, args, { stdio: "inherit" });
-    failed ||= status !== 0;
-  }
+  const work = async () => {
+    for (let name = queue.shift(); name; name = queue.shift()) {
+      const args = [path("./build.js"), ...(kind.flag ? [kind.flag] : []), name];
+      const [status] = await once(spawn(process.execPath, args, { stdio: "inherit" }), "close");
+      if (status !== 0) {
+        console.error(`failed to build ${name}`);
+        failed = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, work));
   process.exit(failed ? 1 : 0);
 }
 

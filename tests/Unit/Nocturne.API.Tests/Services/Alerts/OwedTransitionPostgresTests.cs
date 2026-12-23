@@ -81,6 +81,9 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public IReadOnlySet<DndScope> Dnd = new HashSet<DndScope>();
         public IReadOnlyList<SensorGlucose> Recent = [];
 
+        /// <summary>The base contexts the enricher was given, in order.</summary>
+        public readonly ConcurrentQueue<SensorContext> Enriched = new();
+
         public AlertRepository Repository() => new(new SuppliedContextFactory(Context));
 
         /// <summary>A repository that runs a hook at a chosen step, to interleave two processes.</summary>
@@ -139,6 +142,10 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Recent);
+            canonical
+                .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Recent.MaxBy(r => r.Timestamp));
+            canonical.LooksBackOver(() => Recent);
 
             var root = new ServiceCollection()
                 .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
@@ -178,7 +185,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var enricher = new Mock<ISensorContextEnricher>();
             enricher
                 .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => c with { ActiveDndScopes = Dnd });
+                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
+                {
+                    Enriched.Enqueue(c);
+                    return c with { ActiveDndScopes = Dnd };
+                });
             return enricher.Object;
         }
 
@@ -194,15 +205,15 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         /// The evaluation's commit of an opening: excursion, tracker state and owed work, with the
         /// repeat clock the engine started at <paramref name="renotifyFrom"/>.
         /// </summary>
-        public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null)
+        public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null, Guid? supersededBy = null)
         {
-            var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+            var write = await ExcursionTransitionWriter.ApplyAsync(
                 Tracker(), NullLogger.Instance, Rule.Id, null,
                 new TrackerDecision(ExcursionTransitionType.ExcursionOpened, null,
                     new TrackerPostState(TrackerPostState.Active, true, Opened, null, RenotifyFrom: renotifyFrom),
-                    Silent: silent),
+                    Silence: silent ? new ExcursionSilence(Opened, supersededBy) : null),
                 null, Opened, CancellationToken.None);
-            return transition.ExcursionId!.Value;
+            return write.Transition.ExcursionId!.Value;
         }
 
         /// <summary>The evaluation's commit of a close: excursion end, tracker state and owed work.</summary>
@@ -210,12 +221,12 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         {
             var tracker = Tracker();
             var prior = await tracker.GetTrackerStateAsync(Rule.Id);
-            var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+            var write = await ExcursionTransitionWriter.ApplyAsync(
                 tracker, NullLogger.Instance, Rule.Id, prior,
                 new TrackerDecision(ExcursionTransitionType.ExcursionClosed, ExcursionCloseReason.Hysteresis,
                     new TrackerPostState(TrackerPostState.Idle, false, at, null)),
                 null, at, CancellationToken.None);
-            return transition;
+            return write.Transition;
         }
 
         public Task HandleOpenedAsync(IServiceProvider process, Guid excursion) =>
@@ -266,9 +277,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         /// <summary>
         /// A second rule that supersedes <see cref="Rule"/>, with an excursion open while
-        /// <paramref name="open"/>; returns that excursion.
+        /// <paramref name="open"/>; returns that excursion. Do Not Disturb kept its alert from being sent
+        /// when <paramref name="muted"/>.
         /// </summary>
-        public async Task<Guid> HigherRuleAsync(bool open = true)
+        public async Task<Guid> HigherRuleAsync(
+            bool open = true, AlertRuleSeverity severity = AlertRuleSeverity.Critical, bool muted = false)
         {
             await using var db = Context();
             var higher = Guid.CreateVersion7();
@@ -279,7 +292,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 Name = "Urgent Low Now",
                 ConditionType = AlertConditionType.Threshold,
                 ConditionParams = """{"schema_version":2,"operator":"<","value":45}""",
-                Severity = AlertRuleSeverity.Critical,
+                Severity = severity,
                 ScopeClass = RuleScopeClass.Low,
                 IsEnabled = true,
                 Supersedes = [Rule.Id],
@@ -295,6 +308,16 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 EndedAt = open ? null : Opened,
             };
             db.AlertExcursions.Add(excursion);
+            if (muted)
+                db.AlertInstances.Add(new AlertInstanceEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = Id,
+                    AlertExcursionId = excursion.Id,
+                    TriggeredAt = Opened,
+                    Status = "triggered",
+                    SuppressionReason = DndSuppressionGate.SuppressionReason(DndScope.All),
+                });
             await db.SaveChangesAsync();
             return excursion.Id;
         }
@@ -430,23 +453,23 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         public override async Task<QuietEnd> EndLapsedSnoozeAsync(
             Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-            DateTime? renotifyFrom, CancellationToken ct)
+            DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
         {
             if (BeforeEndLapsedSnooze is { } before)
                 await before();
-            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, level, renotifyFrom, ct);
+            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, level, renotifyFrom, mutedBy, ct);
             if (AfterEndLapsedSnooze is { } after)
                 await after();
             return end;
         }
 
         public override async Task<QuietEnd> EndSilenceAsync(
-            Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-            DateTime? renotifyFrom, CancellationToken ct)
+            Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
+            DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
         {
             if (BeforeEndSilence is { } before)
                 await before();
-            var end = await base.EndSilenceAsync(excursionId, silencedSince, hysteresisStartedAt, renotifyAt, level, renotifyFrom, ct);
+            var end = await base.EndSilenceAsync(excursionId, silencedSince, endedAt, hysteresisStartedAt, renotifyAt, level, renotifyFrom, mutedBy, ct);
             if (AfterEndSilence is { } after)
                 await after();
             return end;
@@ -671,7 +694,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         instance.SuppressionReason.Should().Be("dnd:all");
         await tenant.LapseSnoozeAsync(instance.Id);
         (await tenant.Repository().EndLapsedSnoozeAsync(
-                instance.Id, Opened, silencedAt: null, renotifyAt: Opened, level: 0, renotifyFrom: null, CancellationToken.None))
+                instance.Id, Opened, silencedAt: null, renotifyAt: Opened, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         await tenant.SweepAsync(process, AfterLease);
@@ -786,6 +809,33 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
 
+    /// <summary>
+    /// A late dispatch says what the glucose is now: a fresh value, or with a newest reading that has none
+    /// the sensor's no-value state, not the value from before it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_owed_dispatch_is_built_from_the_newest_reading_with_a_value_or_not(bool valueless)
+    {
+        var tenant = await SeedAsync();
+        await tenant.OpenAsync();
+        var now = AfterLease.UtcDateTime;
+        tenant.Recent = new (double MinutesAgo, double Mgdl)[] { (1, valueless ? 0 : 48), (4, valueless ? 0 : 50), (7, 52) }
+            .Select(r => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = now.AddMinutes(-r.MinutesAgo), Mgdl = r.Mgdl })
+            .ToList();
+        tenant.Time.SetUtcNow(AfterLease);
+
+        await tenant.SweepAsync(tenant.Process(), AfterLease);
+
+        tenant.Payloads.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { GlucoseValue = valueless ? (decimal?)null : 48m, ReadingTimestamp = now.AddMinutes(-1) });
+        var context = tenant.Enriched.First();
+        context.SensorState.Should().Be(
+            valueless ? new SensorStateSnapshot(SensorState.NoValue, now.AddMinutes(-4)) : null);
+        context.LastReadingAt.Should().Be(now.AddMinutes(valueless ? -7 : -1));
+    }
+
     [Fact]
     public async Task A_death_after_the_instance_and_before_the_dispatch_reuses_the_instance()
     {
@@ -874,7 +924,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var process = tenant.Process();
         tenant.Acknowledgements
             .SetupSequence(a => a.AcknowledgeExcursionAsync(
-                tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()))
+                tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ThrowsAsync(new NpgsqlException("the process dies before the acknowledgement"))
             .ReturnsAsync(AlertAcknowledgementOutcome.Acknowledged);
 
@@ -883,7 +933,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(1, "the channel was delivered before the death");
         tenant.Acknowledgements.Verify(a => a.AcknowledgeExcursionAsync(
-            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()),
+            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Exactly(2));
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
@@ -1032,7 +1082,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(1, "the channel was delivered; a re-run sends only what is still owed");
         (await tenant.DeliveriesAsync(excursion)).Should().ContainSingle().Which.Status.Should().Be("delivered");
         tenant.Acknowledgements.Verify(a => a.AcknowledgeExcursionAsync(
-            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()),
+            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Exactly(2), "acknowledging an acknowledged excursion is a no-op, so the re-run may ask again");
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
@@ -1113,7 +1163,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         resuming.BeforeEndLapsedSnooze = async () =>
         {
             resuming.BeforeEndLapsedSnooze = null;
-            (await tenant.Repository().SilenceExcursionAsync(excursion, silencedAt, CancellationToken.None))
+            (await tenant.Repository().SilenceExcursionAsync(excursion, new ExcursionSilence(silencedAt, null), CancellationToken.None))
                 .Should().BeTrue();
         };
 
@@ -1596,7 +1646,18 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     {
         var tenant = await SeedAsync();
         await tenant.HigherRuleAsync();
-        var excursion = await tenant.OpenAsync(silent: true);
+        await using var db = tenant.Context();
+        var higher = await db.AlertRules.Where(r => r.Id != tenant.Rule.Id).Select(r => r.Id).SingleAsync();
+        var excursion = await tenant.OpenAsync(silent: true, supersededBy: higher);
+
+        (await db.AlertExcursionEvents.SingleAsync(e => e.AlertExcursionId == excursion))
+            .Should().BeEquivalentTo(new
+            {
+                Kind = AlertExcursionEventKind.Superseded,
+                OccurredAt = Opened,
+                ActorKind = AlertActorKind.System,
+                SupersededBy = "Urgent Low Now",
+            });
 
         await tenant.HandleOpenedAsync(tenant.Process(), excursion);
 
@@ -1634,6 +1695,26 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(4, "each channel has the release once");
         await ShouldHaveSentEachChannelAsync(tenant, excursion, times: 2);
         (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+    }
+
+    [Theory]
+    [InlineData(AlertRuleSeverity.Info, false)]
+    [InlineData(AlertRuleSeverity.Critical, true)]
+    public async Task A_less_severe_or_a_muted_higher_alert_does_not_silence_and_releases_what_it_had_silenced(
+        AlertRuleSeverity severity, bool muted)
+    {
+        var tenant = await SeedAsync();
+        await tenant.HigherRuleAsync(severity: severity, muted: muted);
+        var excursion = await tenant.OpenAsync(silent: true);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(0);
+
+        await tenant.CheckSupersessionAsync(process);
+        await tenant.CheckSupersessionAsync(process);
+
+        tenant.Sends.Should().Be(1);
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
     }
 
     [Fact]
@@ -1704,6 +1785,69 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(0);
         (await tenant.SilencedAtAsync(excursion)).Should().Be(Opened, "the resume releases it");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_release_Do_Not_Disturb_covers_mutes_only_an_alert_that_was_never_sent(bool openedSilent)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: openedSilent);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        await tenant.CheckSupersessionAsync(process);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        await tenant.EndAsync(higher);
+
+        await tenant.CheckSupersessionAsync(process);
+
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+        tenant.Sends.Should().Be(openedSilent ? 0 : 1);
+        (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted
+            .Should().BeEquivalentTo(openedSilent ? [tenant.Rule.Id] : Array.Empty<Guid>());
+    }
+
+    [Fact]
+    public async Task A_release_under_Do_Not_Disturb_that_dies_once_the_silence_has_ended_has_muted_the_alert()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: true);
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        await tenant.EndAsync(higher);
+        var dying = tenant.Hooked();
+        dying.AfterEndSilence = () => throw new NpgsqlException("the process dies once the silence has ended");
+
+        await tenant.CheckSupersessionAsync(tenant.Process(dying));
+
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+        (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted.Should().Equal(tenant.Rule.Id);
+    }
+
+    [Fact]
+    public async Task A_release_that_a_close_overtook_sends_nothing_and_records_no_end()
+    {
+        var tenant = await SeedAsync();
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: true);
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+        await tenant.EndAsync(higher);
+        var checking = tenant.Hooked();
+        checking.BeforeEndSilence = async () =>
+        {
+            checking.BeforeEndSilence = null;
+            await tenant.EndAsync(excursion);
+        };
+
+        await tenant.CheckSupersessionAsync(tenant.Process(checking));
+
+        tenant.Sends.Should().Be(0);
+        await using var db = tenant.Context();
+        (await db.AlertExcursionEvents.Where(e => e.AlertExcursionId == excursion).Select(e => e.Kind).ToListAsync())
+            .Should().Equal(AlertExcursionEventKind.Superseded);
     }
 
     /// <summary>

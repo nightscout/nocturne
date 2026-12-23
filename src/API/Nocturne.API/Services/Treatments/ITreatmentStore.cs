@@ -119,6 +119,10 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedRowsAsync"/>
     Task<ServedRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
+    Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
+
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.
     /// </summary>
@@ -174,9 +178,6 @@ internal abstract record StoredTreatment(Treatment Created)
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];
 
-    /// <inheritdoc cref="TreatmentDecomposition.RemovedCarbs"/>
-    public IReadOnlyList<CarbIntake> RemovedCarbs { get; init; } = [];
-
     /// <summary>The rows the create inserted for the treatment.</summary>
     public IReadOnlyList<Guid> InsertedRows { get; init; } = [];
 
@@ -212,7 +213,8 @@ internal abstract record StoredTreatment(Treatment Created)
 /// </param>
 /// <param name="UpstreamLegacyIds">
 /// The legacy ids of the deleted records whose upstream copy write-back may delete, as
-/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it; none for a state span.
+/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it, and for a state span the treatment id
+/// it was written under when its own row holds a send upstream accepted.
 /// </param>
 internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
 {
