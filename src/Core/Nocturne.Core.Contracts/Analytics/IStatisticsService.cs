@@ -476,7 +476,8 @@ public interface IStatisticsService
     /// Calculate the average insulin delivered per hour of day, from temp basals (with any profile
     /// fallback the caller added), basal injections and boluses. Algorithm boluses are reported as
     /// automatic bolus, not basal. Basal insulin is duration-weighted across the
-    /// <paramref name="userTimeZone"/>-local hours each TempBasal overlaps; averages
+    /// <paramref name="userTimeZone"/>-local hours each TempBasal overlaps, and so is the extended part of a
+    /// square or dual bolus, which still counts whole on the day it starts; averages
     /// divide by the number of distinct local days that have delivery data, so a
     /// period that extends beyond the available data does not distort the pattern.
     /// Basal injections count as scheduled basal, each dose at a constant rate until the next
