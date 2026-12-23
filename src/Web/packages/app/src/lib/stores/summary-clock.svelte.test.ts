@@ -2,10 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import {
-  init_transport,
-  stringify,
-  // @ts-expect-error -- Kit publishes no path to it
-} from "../../../node_modules/@sveltejs/kit/src/runtime/app/internal/transport.js";
+  openRequests,
+  refreshEveryQuery,
+  router,
+  type OpenRequest,
+} from "#lib/test-stubs/kit-client.js";
 import {
   CHANGE_SETTLE_MS,
   SUMMARY_CHECK_MS,
@@ -16,29 +17,18 @@ import {
   serverTime,
 } from "./current-glucose-status.svelte";
 
-// Kit's own query code runs here, because the subject is how it settles reads and applies late
-// answers. Only its router and page state are stood in for.
-const kit = vi.hoisted(() => ({
-  queries: new Map<string, unknown>(),
-  responses: {} as Record<string, unknown>,
-}));
-vi.mock("../../../node_modules/@sveltejs/kit/src/runtime/client/client.js", () => ({
-  app: { decoders: {} },
-  query_map: kit.queries,
-  live_query_map: new Map(),
-  query_responses: kit.responses,
-  _goto: () => {},
-  handle_error: async (error: { body: object }) => error.body,
-}));
-vi.mock("../../../node_modules/@sveltejs/kit/src/runtime/app/state/client.svelte.js", () => ({
-  navigating: null,
-  page: { url: new URL("http://localhost/") },
-  notify_version: () => {},
-}));
-vi.mock("../../../node_modules/@sveltejs/kit/src/runtime/app/paths/client.js", () => ({
-  base: "",
-  app_dir: "_app",
-}));
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/client/client.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).router
+);
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/app/state/client.svelte.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).state
+);
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/app/paths/client.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).paths
+);
 vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
   const { query } = await import(
     // @ts-expect-error -- Kit publishes no path to it
@@ -52,33 +42,30 @@ interface Request {
   fail(): Promise<void>;
 }
 
-const requests: Request[] = [];
+let opened: OpenRequest[];
+const realTimeout = globalThis.setTimeout.bind(globalThis);
 const roots: Array<() => void> = [];
 const source = $state({ currentEntry: null, firstReading: null, statusRevision: 0 });
 
 /** Lets what Kit and the store do with an answer run to its end. */
-const settle = () => vi.advanceTimersByTimeAsync(1);
+async function settle() {
+  await new Promise((resolve) => realTimeout(resolve, 5));
+  await vi.advanceTimersByTimeAsync(1);
+}
 
-function openRequest(): Promise<Response> {
-  return new Promise((resolve) => {
-    const respond = async (body: object) => {
-      resolve({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => body,
-      } as Response);
+/** The requests so far, each settled once it was answered. */
+function requestAt(index: number): Request {
+  const request = opened[index];
+  return {
+    answer: async (serverMills) => {
+      request.answer({ serverMills });
       await settle();
-    };
-    requests.push({
-      answer: (serverMills) =>
-        respond({
-          type: "result",
-          data: stringify({ q: { "summary/getSummary/": { v: { serverMills } } } }),
-        }),
-      fail: () => respond({ type: "error", error: { status: 500, message: "down" } }),
-    });
-  });
+    },
+    fail: async () => {
+      request.fail();
+      await settle();
+    },
+  };
 }
 
 async function start(): Promise<() => void> {
@@ -91,12 +78,12 @@ async function start(): Promise<() => void> {
 
 /** Starts a read as a change of a record does, and gives its request. */
 async function read(): Promise<Request> {
-  const before = requests.length;
+  const before = opened.length;
   source.statusRevision++;
   flushSync();
   await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-  expect(requests).toHaveLength(before + 1);
-  return requests[before];
+  expect(opened).toHaveLength(before + 1);
+  return requestAt(before);
 }
 
 // The store keeps the difference it knows from case to case. Each case's server is an hour further
@@ -116,20 +103,18 @@ async function forgetOpenReads() {
 }
 
 beforeEach(() => {
-  init_transport({});
   serverAhead += 3_600_000;
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
-  vi.spyOn(window, "fetch").mockImplementation(openRequest);
+  opened = openRequests("summary/getSummary");
 });
 
 afterEach(async () => {
   while (roots.length) roots.pop()!();
   await forgetOpenReads();
   roots.length = 0;
-  requests.length = 0;
-  kit.queries.clear();
+  router.query_map.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -143,22 +128,22 @@ it("dates a first load that answers after a later read failed from its own ask",
   await start();
   const at = served(Date.now() + 100);
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-  await requests[1].fail();
+  await requestAt(1).fail();
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-  expect(requests).toHaveLength(3);
+  expect(opened).toHaveLength(3);
 
-  await requests[0].answer(at);
+  await requestAt(0).answer(at);
 
   expect(keptSummary()?.serverMills).toBe(at);
   inTime(errorMs());
 
-  await requests[2].answer(served(Date.now()));
+  await requestAt(2).answer(served(Date.now()));
   inTime(errorMs());
 });
 
 it("dates a read that answers after a later one failed from its own ask", async () => {
   await start();
-  await requests[0].answer(served(Date.now()));
+  await requestAt(0).answer(served(Date.now()));
   const hung = await read();
   const at = served(Date.now() + 100);
   await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
@@ -174,9 +159,9 @@ it("dates a read that answers after a later one failed from its own ask", async 
 
 it("dates a read that answers after a later one was answered", async () => {
   await start();
-  const slow = requests[0];
+  const slow = requestAt(0);
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-  await requests[1].answer(served(Date.now()));
+  await requestAt(1).answer(served(Date.now()));
   expect(errorMs()).toBeGreaterThanOrEqual(0);
   const next = await read();
 
@@ -191,13 +176,13 @@ it("dates a read that answers after a later one was answered", async () => {
 it("comes back to the exact difference after a request that never answers", async () => {
   await start();
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-  await requests[1].answer(served(Date.now()));
+  await requestAt(1).answer(served(Date.now()));
   expect(errorMs()).toBeGreaterThanOrEqual(SUMMARY_CHECK_MS);
 
   for (let waited = 0; waited <= SUMMARY_MAX_AGE_MS; waited += SUMMARY_CHECK_MS) {
     await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
     const request =
-      requests.length > 2 + waited / SUMMARY_CHECK_MS ? requests.at(-1)! : await read();
+      opened.length > 2 + waited / SUMMARY_CHECK_MS ? requestAt(opened.length - 1) : await read();
     await request.answer(served(Date.now()));
   }
 
@@ -206,10 +191,10 @@ it("comes back to the exact difference after a request that never answers", asyn
 
 it("takes the exact difference from the retry of a first load that failed", async () => {
   await start();
-  await requests[0].fail();
+  await requestAt(0).fail();
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
 
-  await requests[1].answer(served(Date.now()));
+  await requestAt(1).answer(served(Date.now()));
 
   inTime(errorMs());
 });
@@ -218,12 +203,12 @@ it("does not date an answer it already had from a read that a failure ended", as
   getSummary().set({ serverMills: served(Date.now()) });
   await vi.advanceTimersByTimeAsync(10_000);
   await start();
-  expect(requests).toHaveLength(1);
+  expect(opened).toHaveLength(1);
   await Promise.all([
     getSummary()
       .refresh()
       .catch(() => {}),
-    requests[1].fail(),
+    requestAt(1).fail(),
   ]);
 
   expect(keptSummary()).toBeUndefined();
@@ -231,14 +216,14 @@ it("does not date an answer it already had from a read that a failure ended", as
 
 it("dates the answer to a read of `refreshAll` from when that started", async () => {
   await start();
-  await requests[0].fail();
-  void getSummary().refresh();
+  await requestAt(0).fail();
+  refreshEveryQuery();
   await settle();
   const at = served(Date.now() + 100);
   await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
   await read();
 
-  await requests[1].answer(at);
+  await requestAt(1).answer(at);
 
   inTime(errorMs());
 });
@@ -250,7 +235,7 @@ it("dates a read that was open while the store was not kept from its own ask", a
   await vi.advanceTimersByTimeAsync(20_000);
   await start();
 
-  await requests[0].answer(at);
+  await requestAt(0).answer(at);
 
   inTime(errorMs());
 });
