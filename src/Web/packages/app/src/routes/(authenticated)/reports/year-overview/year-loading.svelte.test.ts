@@ -31,6 +31,8 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
 }));
 
 import Harness from "./YearOverview.test-harness.svelte";
+import type { YearOverviewOpening } from "#lib/server/page-opening.js";
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
 let intersect: IntersectionObserverCallback;
@@ -204,17 +206,20 @@ describe("year overview page loading", () => {
       dailySummary: { days: [{ date: "2025-02-02", totalCarbs: 45 }] },
       griTimeline: { periods: [] },
     };
+    const sent = (change: Partial<YearOverviewOpening> = {}): YearOverviewOpening => ({
+      year: 2025,
+      servedAt: Date.now(),
+      years: Promise.resolve(years),
+      summary: Promise.resolve(summary),
+      ...change,
+    });
     beforeEach(() => {
       requests.daily.mockResolvedValue({ days: [{ date: "2025-03-03" }] });
       requests.gri.mockResolvedValue({ periods: [] });
     });
 
     it("shows them without asking for them", async () => {
-      render(Harness, {
-        props: {
-          opening: { year: 2025, years: Promise.resolve(years), summary: Promise.resolve(summary) },
-        },
-      });
+      render(Harness, { props: { opening: sent() } });
 
       await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-02-02");
       await expect
@@ -224,27 +229,44 @@ describe("year overview page loading", () => {
       expect(requests.daily).not.toHaveBeenCalled();
     });
 
-    it("asks for the ones the server could not read", async () => {
-      render(Harness, {
-        props: {
-          opening: { year: 2025, years: Promise.resolve(null), summary: Promise.resolve(null) },
-        },
-      });
+    it("asks again when the page is opened again", async () => {
+      const opening = sent();
+      const first = await render(Harness, { props: { opening } });
+      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-02-02");
+      await first.unmount();
+      render(Harness, { props: { opening } });
 
       await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
       expect(requests.metadata).toHaveBeenCalledOnce();
-      expect(requests.daily).toHaveBeenCalledOnce();
     });
 
-    it("asks for its own year when the server's is another", async () => {
-      render(Harness, {
-        props: {
-          opening: { year: 2026, years: Promise.resolve(years), summary: Promise.resolve(summary) },
-        },
-      });
+    it.each<[string, () => Partial<YearOverviewOpening>]>([
+      [
+        "the server could not read them",
+        () => ({ years: Promise.resolve(null), summary: Promise.resolve(null) }),
+      ],
+      ["the server's year is another", () => ({ year: 2026 })],
+      ["the document is an old one", () => ({ servedAt: Date.now() - 3_600_000 })],
+    ])("asks itself when %s", async (_, change) => {
+      render(Harness, { props: { opening: sent(change()) } });
 
       await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
+      expect(requests.daily).toHaveBeenCalledOnce();
       expect(requests.daily.mock.calls[0][0].year).toBe(2025);
+    });
+
+    it("asks itself when the document was cut off", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: new Date(2025, 5, 1),
+      });
+      render(Harness, {
+        props: { opening: sent({ years: new Promise(() => {}), summary: new Promise(() => {}) }) },
+      });
+      await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS + 100);
+      vi.useRealTimers();
+
+      await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-03-03");
     });
   });
 });

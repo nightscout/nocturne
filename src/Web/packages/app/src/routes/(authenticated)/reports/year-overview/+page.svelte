@@ -43,6 +43,8 @@
   import { fade } from "svelte/transition";
   import { YearLoader } from "#lib/components/reports/year-overview/year-loader.js";
   import { toggled } from "#lib/utils/collections.js";
+  import { takeOnce } from "#lib/utils/take-once.js";
+  import { arrivesWithDocument, isNewDocument } from "#lib/utils/served-with-document.js";
   import {
     getReportPrintContext,
     setReportPrintMeta,
@@ -53,21 +55,24 @@
 
   let { data }: Pick<PageProps, "data"> = $props();
 
-  /** The reads the server sent with the page. Each is taken once: a later read asks again. */
-  let opening = untrack(() => data.opening);
+  /** The reads the server sent with the page. Each is used once: a later read asks again. */
+  let opening = untrack(() =>
+    isNewDocument(data.opening?.servedAt) ? takeOnce(data.opening) : null
+  );
   let openingYears = opening?.years;
 
   async function readYears(): Promise<DataOverviewYearsResponse> {
     const sent = openingYears;
     openingYears = undefined;
-    return (await sent) ?? (await fresh(getAvailableYears()));
+    const years = sent && (await arrivesWithDocument(sent));
+    return years ?? fresh(getAvailableYears());
   }
 
   async function readSummary(year: number, sources: string[]): Promise<YearSummaryResponse> {
     if (opening?.year === year && sources.length === 0) {
       const sent = opening.summary;
       opening = null;
-      const summary = await sent;
+      const summary = await arrivesWithDocument(sent);
       if (summary) return summary;
     }
     return fresh(getYearSummary({ year, dataSources: sources.length ? sources : undefined }));
