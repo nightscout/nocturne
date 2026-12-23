@@ -196,6 +196,29 @@ public class AlertSweepJobWallClockTests
     }
 
     /// <summary>
+    /// In an outage the rule waits for the next reading, as "below 70" does: an evaluation at the boundary, or
+    /// a day on with no boundary, would only start a hold, whose bound sends a notice or closes an open alert.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(20)]
+    [InlineData(7 * 24 * 60)]
+    public async Task A_boundary_in_an_outage_starts_no_hold(int boundaryMinutes)
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget)
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = T0.AddMinutes(boundaryMinutes),
+        };
+        await fixture.ReadingAt(T0);
+
+        foreach (var minutes in new[] { 21, 60, 25 * 60, 50 * 60 })
+            await fixture.SweepAt(T0.AddMinutes(minutes));
+
+        fixture.Evaluations.Should().Be(1);
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().BeNull();
+    }
+
+    /// <summary>
     /// The next change such a rule records can come from its reading going stale, a wait or a calendar
     /// gate as well. The next reading decides those, as for any rule that is not on the wall clock.
     /// </summary>
@@ -824,7 +847,8 @@ public class AlertSweepJobWallClockTests
     {
         var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
         {
-            LastReadingAt = T0, LastSiteChangeAt = T0,
+            LastReadingAt = T0,
+            LastSiteChangeAt = T0,
         };
         await fixture.SweepAt(T0.AddMinutes(1));
 
@@ -1316,7 +1340,8 @@ public class AlertSweepJobWallClockTests
             var snapshots = otherRules
                 .Select(r => new AlertRuleSnapshot(
                     r.Id, Tenant, r.Name, r.ConditionType, r.ConditionParams,
-                    AlertRuleSeverity.Warning, "{}", 0, false, null) with { OnUnknown = r.OnUnknown })
+                    AlertRuleSeverity.Warning, "{}", 0, false, null) with
+                { OnUnknown = r.OnUnknown })
                 .Prepend(snapshot)
                 .ToList();
 

@@ -27,7 +27,7 @@ let rules: AlertRuleResponse[] = [lowRule];
 // a resource that answered a fresh array every access would restart any effect
 // deriving from it.
 let activeAlerts: unknown[] = [];
-let alertHistory = { items: [] as unknown[], totalCount: 0 };
+let alertHistory = { items: [] as unknown[], totalCount: 0, startedCount: 0 };
 let historyAsked: unknown[] = [];
 
 // `toggleRule` is the shortest write path on the page (one click, no dialog), so
@@ -84,14 +84,18 @@ describe("alerts page", () => {
     rules = [lowRule];
     dndSettings = null;
     activeAlerts = [];
-    alertHistory = { items: [], totalCount: 0 };
+    alertHistory = { items: [], totalCount: 0, startedCount: 0 };
     historyAsked = [];
     toastError.mockClear();
     pageState.data = {};
   });
 
   it("shows the server's count of the last 7 days, however few rows came with it", async () => {
-    alertHistory = { items: [{ id: "h1", startedAt: new Date().toISOString() }], totalCount: 137 };
+    alertHistory = {
+      items: [{ id: "h1", startedAt: new Date().toISOString() }],
+      totalCount: 136,
+      startedCount: 137,
+    };
     const before = Date.now();
 
     await render(AlertsPage, {});

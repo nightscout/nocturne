@@ -231,7 +231,7 @@
 
     {@const rules = (await rulesQuery) ?? []}
     {@const activeAlerts = (await activeAlertsQuery) ?? []}
-    {@const firedThisWeek = (await weekQuery)?.totalCount ?? 0}
+    {@const firedThisWeek = (await weekQuery)?.startedCount ?? 0}
     {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}

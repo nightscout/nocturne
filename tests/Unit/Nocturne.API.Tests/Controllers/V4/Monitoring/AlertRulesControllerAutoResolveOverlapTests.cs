@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -7,11 +8,13 @@ using Moq;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -54,12 +57,15 @@ public class AlertRulesControllerAutoResolveOverlapTests
     }
 
     private static async Task<bool> OverlapsAsync(
-        string condition, string autoResolve, TargetRangeSchedule? schedule, TargetRangeEntry? current = null)
+        string condition, string autoResolve, TargetRangeSchedule? schedule, TargetRangeEntry? current = null, string scope = Scope.TherapyRead)
     {
         var targets = new Mock<ITargetRangeResolver>();
         targets.Setup(t => t.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
         targets.Setup(t => t.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(current);
-        var answer = await Create().CheckAutoResolveOverlap(
+        var controller = Create();
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { scope };
+        var answer = await controller.CheckAutoResolveOverlap(
             new AutoResolveOverlapRequest
             {
                 Condition = JsonSerializer.Deserialize<JsonElement>(condition),
@@ -81,6 +87,8 @@ public class AlertRulesControllerAutoResolveOverlapTests
         (await OverlapsAsync(BelowTargetPlus15, Above(90), schedule)).Should().BeTrue("80 + 15 is 95");
         (await OverlapsAsync(BelowTargetPlus15, Above(95), schedule)).Should().BeFalse();
         (await OverlapsAsync(BelowTargetPlus15, Above(95), schedule, new TargetRangeEntry { Low = 120, High = 180 })).Should().BeTrue();
+        (await OverlapsAsync(BelowTargetPlus15, Above(90), schedule, scope: Scope.AlertsReadWrite))
+            .Should().BeFalse("a caller who cannot read the profile learns nothing of its target");
         (await OverlapsAsync(BelowTargetPlus15, Above(85), null)).Should().BeFalse("with no schedule the target is 70");
     }
 }

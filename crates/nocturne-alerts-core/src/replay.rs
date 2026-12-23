@@ -15,6 +15,7 @@ use crate::engine::{
     EngineState, Evaluation, Rule, evaluate_parsed_rule, format_instant, met_by_json,
 };
 use crate::eval::MetPoint;
+use crate::eval::glucose::reading_is_fresh;
 use crate::excursion::{CloseReason, TrackerState, TrackerStateKind, TransitionType};
 use crate::facts::{ContextFact, RuleConditions, rule_reads};
 use crate::leaf_identity::collect_leaves;
@@ -316,7 +317,7 @@ impl Run<'_> {
     /// elapsed hysteresis window, then evaluates the rules the live sweep
     /// evaluates and those reading a fact a write may have moved, or the target
     /// range where the context before this tick's no longer vouches for it
-    /// (`range_moved`).
+    /// (`range_moved`) and the reading is still fresh to the rule.
     fn tick(&mut self, at: DateTime<Utc>, reading: bool, range_moved: bool) {
         let mut outcomes = Vec::new();
         for i in 0..self.rules.len() {
@@ -324,8 +325,11 @@ impl Run<'_> {
                 continue;
             };
             p.steps = 0;
-            let evaluated =
-                p.wall_clock || p.reads_other_facts || (range_moved && p.reads_target_range);
+            let evaluated = p.wall_clock
+                || p.reads_other_facts
+                || (range_moved
+                    && p.reads_target_range
+                    && reading_is_fresh(&self.ctx, p.rule.glucose_freshness, at));
             if p.body.is_none() {
                 outcomes.push(ReplayRuleTick {
                     rule_id: p.rule.id,

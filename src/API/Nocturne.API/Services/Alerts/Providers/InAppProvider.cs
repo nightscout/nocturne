@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Alerts.Providers;
 
@@ -64,15 +66,21 @@ internal sealed class InAppProvider(
     /// <summary>The metadata key the web app reads to say what met an alert's conditions (<see cref="AlertMetPoints.ToJson"/>).</summary>
     internal const string MetByMetadata = "metBy";
 
+    private static readonly HashSet<string> GlucoseOnly = [Scope.GlucoseRead];
+
     /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
     private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
         payload.MissingSetting is { } missing
             ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
             : null;
 
-    /// <summary>What an alert carries beyond its subtitle: what met its conditions.</summary>
+    /// <summary>
+    /// What an alert carries beyond its subtitle: what met its conditions, as far as a reader of glucose may
+    /// see it. A notification is read and broadcast with no check of a scope, and its subtitle shows
+    /// glucose already.
+    /// </summary>
     private static Dictionary<string, object>? AlertMetadata(AlertPayload payload) =>
-        AlertMetPoints.ToJson(payload.MetBy) is { } metBy
+        AlertMetPoints.ToJson(AlertMetByReadScopeGuard.Redact(payload.MetBy, GlucoseOnly)) is { } metBy
             ? new Dictionary<string, object> { [MetByMetadata] = metBy }
             : null;
 

@@ -1124,7 +1124,10 @@ backend's sweep asks it which rules to evaluate.
 
 A rule that reads `target_range` (§5.2) and is not wall-clock is evaluated once more, where the
 range can move with no write (`TargetRangeHoldsUntil`, §4), so a rule below a target of 70 that
-rises to 80 at 07:00 opens there with glucose at 78 and not at the next reading. The backend's sweep
+rises to 80 at 07:00 opens there with glucose at 78 and not at the next reading. It is not evaluated
+there when the newest reading has no value or is stale by the rule's bound (§3), whatever leaf reads
+the range: the evaluation could only start a hold (§6.4), which an outage starts for no other rule
+over readings alone, so the rule waits for the next reading. The backend's sweep
 does it at its first run at or after that instant: it reads the rule's recorded `next_change_at`
 (§5.3), which is no later than the instant until an evaluation past it records a later one. The
 rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
@@ -2435,7 +2438,8 @@ it:
   `time_zone`, `sensor_state` and `target_range` (§5.2) are evaluated. `time_zone` moves between
   readings with the clock, which evaluates nothing live. The host adds a sample tick where the
   context's `TargetRangeHoldsUntil` falls before the next tick, and the rules that read
-  `target_range` are evaluated at the first tick at or after it, as the sweep evaluates them (§5.1).
+  `target_range` are evaluated at the first tick at or after it while the reading is fresh, as the
+  sweep evaluates them (§5.1).
   A rule that reads only those is not: live
   evaluates it only per reading, so between readings a `sustained` run over its reading cannot
   complete. Replay has no tick for a device-status write: live evaluates the rules that read

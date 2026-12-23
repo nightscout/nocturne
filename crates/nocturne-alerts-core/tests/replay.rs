@@ -143,6 +143,32 @@ fn a_cycle_keeps_the_given_order() {
     assert_eq!(out.order, vec![id(1), id(2), id(3)]);
 }
 
+/// With the reading stale, a rule over the target range waits for the next
+/// reading at a boundary, as every other glucose rule does in an outage.
+#[test]
+fn the_range_moving_in_an_outage_evaluates_nothing() {
+    let below_target = json!({ "operator": "<", "value_from": { "fact": "target_low" } });
+    let evaluated = |boundary: i64| {
+        let ranged = |mut tick: ReplayTick, low: i64| {
+            tick.context.target_low = Some(Decimal::from(low));
+            tick.context.target_range_holds_until = Some(t(if low == 70 { boundary } else { 900 }));
+            tick
+        };
+        let ticks = [
+            ranged(reading(0, 75), 70),
+            ranged(sample(boundary, 0, 75), 80),
+        ];
+        let rules = [rule(1, ConditionKind::Threshold, below_target.clone())];
+        replay(&rules, ticks, with_ticks())
+            .unwrap()
+            .ticks
+            .unwrap()
+            .len()
+    };
+    assert_eq!(evaluated(12), 2, "a reading exactly the bound old is fresh");
+    assert_eq!(evaluated(13), 1);
+}
+
 /// An opening says which curve and point met it; the close after it says nothing.
 #[test]
 fn an_opening_carries_what_met_it_and_a_close_does_not() {

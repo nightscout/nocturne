@@ -63,6 +63,11 @@ public class AlertReplayReadScopeTests
         For(Scope.AlertsRead, Scope.GlucoseRead).Should().Equal(glucose);
         For(Scope.AlertsRead, Scope.TreatmentsRead).Should().Equal(carbs);
         For(Scope.AlertsRead, Scope.GlucoseRead, Scope.TreatmentsRead).Should().Equal(glucose, carbs);
+
+        var target = new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m);
+        AlertMetByReadScopeGuard.Redact([target], Granted(Scope.GlucoseRead))
+            .Should().Equal(new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 66m));
+        AlertMetByReadScopeGuard.Redact([target], Granted(Scope.GlucoseRead, Scope.TherapyRead)).Should().Equal(target);
     }
 
     // ── admission ─────────────────────────────────────────────────────────────────────────────

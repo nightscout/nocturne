@@ -1092,8 +1092,8 @@ public record AlertPayload
 
     /// <summary>
     /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
-    /// the rule met its comparison with on the evaluation that opened the alert: the forecast curve and
-    /// point, or the loop's value. Every send of the alert carries it, a late or repeated one too, as its
+    /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
+    /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
     /// instance stores it. Absent when there is none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

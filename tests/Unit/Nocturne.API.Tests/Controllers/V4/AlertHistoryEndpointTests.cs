@@ -71,7 +71,7 @@ public class AlertHistoryEndpointTests
     }
 
     private async Task<Guid> SeedEndedExcursionAsync(
-        DateTime endedAt, bool isTest = false, DateTime? startedAt = null, string? metBy = null)
+        DateTime? endedAt, bool isTest = false, DateTime? startedAt = null, string? metBy = null)
     {
         await using var db = new NocturneDbContext(_options);
         db.TenantId = _tenantId;
@@ -167,6 +167,7 @@ public class AlertHistoryEndpointTests
         var week = Body(await controller.GetAlertHistory(from: from, to: to, pageSize: 1, ct: CancellationToken.None));
         week.TotalCount.Should().Be(2);
         week.TotalPages.Should().Be(2);
+        week.StartedCount.Should().Be(2);
         week.Items.Should().ContainSingle();
 
         var whole = Body(await controller.GetAlertHistory(from: from, to: to, ct: CancellationToken.None));
@@ -178,6 +179,19 @@ public class AlertHistoryEndpointTests
             .TotalCount.Should().Be(2);
         Body(await controller.GetAlertHistory(from: from, ct: CancellationToken.None)).TotalCount.Should().Be(3);
         Body(await controller.GetAlertHistory(from: to, ct: CancellationToken.None)).Items.Select(i => i.Id).Should().Equal(after);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_CountsAnAlertStillOpenAsStartedAndDoesNotListIt()
+    {
+        var ended = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await SeedEndedExcursionAsync(endedAt: null);
+
+        var body = Body(await CreateController().GetAlertHistory(from: DateTimeOffset.UtcNow.AddDays(-7), ct: CancellationToken.None));
+
+        body.StartedCount.Should().Be(2);
+        body.TotalCount.Should().Be(1);
+        body.Items.Should().ContainSingle().Which.Id.Should().Be(ended);
     }
 
     [Fact]

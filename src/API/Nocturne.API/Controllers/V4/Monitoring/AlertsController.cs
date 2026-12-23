@@ -208,19 +208,20 @@ public class AlertsController : ControllerBase
         // a short future EndedAt (AlertDeliveryService.TestFireAsync) so they read as live in
         // the active-intents snapshot; they join history once that window lapses.
         var now = _time.GetUtcNow().UtcDateTime;
-        var query = db.AlertExcursions
+        var started = db.AlertExcursions
             .AsNoTracking()
             .Include(e => e.AlertRule)
-            .OfCondition(includeTest)
-            .Where(e => e.EndedAt != null && e.EndedAt <= now);
+            .OfCondition(includeTest);
 
         if (alertRuleId.HasValue)
-            query = query.Where(e => e.AlertRuleId == alertRuleId.Value);
-
+            started = started.Where(e => e.AlertRuleId == alertRuleId.Value);
         if (from is { } start)
-            query = query.Where(e => e.StartedAt >= start.UtcDateTime);
+            started = started.Where(e => e.StartedAt >= start.UtcDateTime);
         if (to is { } end)
-            query = query.Where(e => e.StartedAt < end.UtcDateTime);
+            started = started.Where(e => e.StartedAt < end.UtcDateTime);
+
+        var startedCount = await started.CountAsync(ct);
+        var query = started.Where(e => e.EndedAt != null && e.EndedAt <= now);
 
         var ordered = query.OrderByDescending(e => e.EndedAt);
 
@@ -265,6 +266,7 @@ public class AlertsController : ControllerBase
             Page = page,
             PageSize = pageSize,
             TotalCount = totalCount,
+            StartedCount = startedCount,
             TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
             Items = items.Select(e => new HistoryExcursionResponse
             {
@@ -695,6 +697,10 @@ public class AlertHistoryResponse
     public int Page { get; set; }
     public int PageSize { get; set; }
     public int TotalCount { get; set; }
+
+    /// <summary>How many alerts started in the range, those still open included, which the items and <see cref="TotalCount"/> leave out.</summary>
+    public int StartedCount { get; set; }
+
     public int TotalPages { get; set; }
     public List<HistoryExcursionResponse> Items { get; set; } = [];
 }

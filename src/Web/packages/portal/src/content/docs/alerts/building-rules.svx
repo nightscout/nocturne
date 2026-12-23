@@ -479,7 +479,8 @@ Two examples:
   shows "Glucose below target low".
 
 When the target range in your profile changes at a time of day, Nocturne uses
-the new target within 30 seconds, without a new reading. A "for at least" time on a
+the new target within 30 seconds, without a new reading. If the newest reading is too
+old, Nocturne uses it from the next reading. A "for at least" time on a
 condition that compares with a target starts when Nocturne checks the reading. It
 does not start at the time of the reading.
 

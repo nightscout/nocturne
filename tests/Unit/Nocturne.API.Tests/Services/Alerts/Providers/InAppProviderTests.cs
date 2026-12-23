@@ -87,10 +87,20 @@ public class InAppProviderTests
 
         await _sut.SendAsync(
             Recipient,
-            MakePayload() with { MetBy = [new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m)] },
+            MakePayload() with
+            {
+                MetBy =
+                [
+                    new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m, 70m, AlertLimitFact.TargetLow),
+                    new AlertMetPoint(1, AlertConditionType.CarbsRequired, null, null, 12m),
+                ],
+            },
             CancellationToken.None);
 
-        var point = metadata.Should().ContainKey("metBy").WhoseValue.Should().BeOfType<System.Text.Json.JsonElement>().Subject[0];
+        var points = metadata.Should().ContainKey("metBy").WhoseValue.Should().BeOfType<System.Text.Json.JsonElement>().Subject;
+        points.GetArrayLength().Should().Be(1, "a notification is read with no scope for treatments");
+        var point = points[0];
+        point.TryGetProperty("limit", out _).Should().BeFalse("nor for therapy");
         point.GetProperty("kind").GetString().Should().Be("predicted");
         point.GetProperty("curve").GetString().Should().Be("cob");
         point.GetProperty("offsetMinutes").GetInt32().Should().Be(25);

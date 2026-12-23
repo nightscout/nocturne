@@ -209,8 +209,8 @@ public class AlertRulesController : ControllerBase
     /// <summary>
     /// Whether an alert with the given condition could open and close at once, because the given
     /// auto-resolve condition can be true together with it. It answers for one glucose threshold against
-    /// one, with a limit that names a target read from the profile's target ranges, and is false for any
-    /// other pair. A rule whose conditions overlap can still be saved.
+    /// one, with a limit that names a target read from the profile's target ranges, or from the standard one for a
+    /// caller who cannot read the profile, and is false for any other pair. A rule whose conditions overlap can still be saved.
     /// </summary>
     [HttpPost("auto-resolve-overlap")]
     [RequireScope(Scope.AlertsReadWrite)]
@@ -221,17 +221,22 @@ public class AlertRulesController : ControllerBase
         [FromServices] ITargetRangeResolver targetRanges,
         CancellationToken ct)
     {
+        if (!Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.TherapyRead))
+            return Ok(new AutoResolveOverlapResponse { Overlaps = Overlaps([]) });
+
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var entries = (await targetRanges.FindPermanentScheduleAsync(now, ct))?.Entries ?? [];
         if (await targetRanges.FindBGTargetEntryAsync(now, ct: ct) is { } current)
             entries = [.. entries, current];
         return Ok(new AutoResolveOverlapResponse
         {
-            Overlaps = AutoResolveOverlap.Between(
-                JsonSerializer.Serialize(request.Condition),
-                JsonSerializer.Serialize(request.AutoResolve),
+            Overlaps = Overlaps(
                 [.. entries.Select(e => new AutoResolveOverlap.TargetRange(e.Low.ToDecimal(), e.High.ToDecimal()))]),
         });
+
+        bool Overlaps(IReadOnlyCollection<AutoResolveOverlap.TargetRange> targets) =>
+            AutoResolveOverlap.Between(
+                JsonSerializer.Serialize(request.Condition), JsonSerializer.Serialize(request.AutoResolve), targets);
     }
 
     /// <summary>
@@ -829,38 +834,38 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> lowCoveringRuleIds,
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation) => new()
-    {
-        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-        Id = record.Rule.Id,
-        Name = record.Rule.Name,
-        Description = record.Description,
-        ConditionType = record.Rule.ConditionType,
-        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-        IsEnabled = record.IsEnabled,
-        EnabledAt = record.Rule.EnabledAt,
-        SortOrder = record.Rule.SortOrder,
-        Severity = record.Rule.Severity,
-        AllowThroughDnd = record.Rule.AllowThroughDnd,
-        ScopeClass = record.Rule.ScopeClass,
-        ManagedBy = record.ManagedBy,
-        ReviewReason = record.ShownReviewReason,
-        ConditionIssues = [.. conditionIssues ?? []],
-        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-        AutoResolveParams = record.Rule.AutoResolveParams is null
+        {
+            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+            Id = record.Rule.Id,
+            Name = record.Rule.Name,
+            Description = record.Description,
+            ConditionType = record.Rule.ConditionType,
+            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+            IsEnabled = record.IsEnabled,
+            EnabledAt = record.Rule.EnabledAt,
+            SortOrder = record.Rule.SortOrder,
+            Severity = record.Rule.Severity,
+            AllowThroughDnd = record.Rule.AllowThroughDnd,
+            ScopeClass = record.Rule.ScopeClass,
+            ManagedBy = record.ManagedBy,
+            ReviewReason = record.ShownReviewReason,
+            ConditionIssues = [.. conditionIssues ?? []],
+            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+            AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-        OnUnknown = record.Rule.OnUnknown,
-        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-        Renotify = record.Rule.Renotify,
-        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-        Channels = record.Channels
+            OnUnknown = record.Rule.OnUnknown,
+            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+            Renotify = record.Rule.Renotify,
+            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+            Channels = record.Channels
             .Select(AlertRuleResponses.Channel)
             .ToList(),
-        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-        CannotSupersede = [.. tenantRuleIds.Where(id =>
+            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+            CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-    };
+        };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
