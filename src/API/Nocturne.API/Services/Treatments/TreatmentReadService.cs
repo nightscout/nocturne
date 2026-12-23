@@ -165,6 +165,20 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetSentAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken ct = default)
+    {
+        var treatments = new List<Treatment>();
+        foreach (var id in await _store.GetSentRowsAsync(recordIds, ct))
+        {
+            if (await GetByIdAsync(id.ToString(), ct) is { } treatment)
+                treatments.Add(treatment);
+        }
+
+        return treatments;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
 

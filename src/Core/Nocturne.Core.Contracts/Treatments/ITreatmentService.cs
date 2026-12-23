@@ -226,6 +226,15 @@ public interface ITreatmentService
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Announces, as an update, the treatment of each row of <paramref name="recordIds"/> that holds a send Nightscout
+    /// accepted, so that write-back sends the changed treatment onto the document Nightscout holds. A connector
+    /// that changes stored records in place calls it. A row that was never sent is left alone: Nightscout
+    /// has no copy of it to correct.
+    /// </summary>
+    Task AnnounceSentRecordsChangedAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
     /// (<see cref="TreatmentClientId"/>) onto the treatment's own id, when nothing is stored under that
     /// id yet. Of treatments sharing a client id, the one at the records' time takes them (the first when

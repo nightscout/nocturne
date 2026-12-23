@@ -116,12 +116,77 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
             records, _repositories.Boluses, source, origin, cancellationToken,
-            beforeWrite: async recordList =>
-            {
-                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Bolus, origin, cancellationToken);
-                await _patientDeviceStamper.StampAsync(
-                    recordList, DeviceAttributionCategories.Bolus, source, cancellationToken);
-            });
+            beforeWrite: recordList => AttributeBolusesAsync(recordList, source, origin, cancellationToken));
+
+    private async Task AttributeBolusesAsync(
+        List<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        await ResolvePatientInsulinsAsync(records, InsulinRole.Bolus, origin, cancellationToken);
+        await _patientDeviceStamper.StampAsync(records, DeviceAttributionCategories.Bolus, source, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _repositories.Boluses.GetLiveFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetLiveFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> ReplaceChangedBolusesAsync(
+        IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => ReplaceChangedAsync(
+            changes, _repositories.Boluses, source, origin,
+            records => AttributeBolusesAsync(records, source, origin, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> ReplaceChangedCarbIntakesAsync(
+        IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => ReplaceChangedAsync(
+            changes, _repositories.CarbIntakes, source, origin, beforeWrite: null, cancellationToken);
+
+    /// <remarks>
+    /// Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does. The rows have changed
+    /// before the send to Nightscout starts, so a failed read for it is logged and is not a failure of the write.
+    /// </remarks>
+    private async Task<int> ReplaceChangedAsync<TRecord>(
+        IReadOnlyList<ChangedRecord<TRecord>> changes, ISyncKeyedRepository<TRecord> repository, string source,
+        WriteOrigin origin, Func<List<TRecord>, Task>? beforeWrite, CancellationToken cancellationToken)
+        where TRecord : class, IV4Record
+    {
+        if (changes.Count == 0)
+            return 0;
+
+        var records = changes.Select(change => change.Record).ToList();
+        Purify(records);
+
+        IReadOnlyList<Guid> changed;
+        using (PushSystemAudit())
+        {
+            if (beforeWrite is not null)
+                await beforeWrite(records);
+            changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
+        }
+
+        if (changed.Count == 0)
+            return 0;
+
+        try
+        {
+            await _treatmentService.AnnounceSentRecordsChangedAsync(changed, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Could not send {Count} changed records of {Source} to Nightscout again", changed.Count, source);
+        }
+
+        return changed.Count;
+    }
 
     public Task<bool> PublishCarbIntakesAsync(
         IEnumerable<CarbIntake> records,

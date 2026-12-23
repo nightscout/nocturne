@@ -1781,26 +1781,40 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// or updated (<paramref name="updated"/>) is a copy: linking stamps the other stored readings it moves,
     /// and announces none of them (<see cref="AnnounceShownAsync"/>).
     /// </returns>
-    private async Task<CopyMoves> DedupCommittedAsync(
-        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct)
+    private Task<CopyMoves> DedupCommittedAsync(
+        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct) =>
+        LinkCommittedAsync(
+            inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct));
+
+    /// <summary>
+    /// As <see cref="DedupCommittedAsync"/>, for rows whose stored values a committed write changed so that the
+    /// group they are in may hold another event (<see cref="IDuplicateLinker.RelinkAsync"/>).
+    /// </summary>
+    private protected Task<CopyMoves> RelinkCommittedAsync(IReadOnlyList<TEntity> changed, CancellationToken ct) =>
+        LinkCommittedAsync(
+            changed, [], (linker, recordType, inputs) => linker.RelinkAsync(recordType, inputs, ct));
+
+    private async Task<CopyMoves> LinkCommittedAsync(
+        IReadOnlyList<TEntity> rows, IReadOnlyList<TEntity> updated,
+        Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link)
     {
         try
         {
-            if (inserted.Count == 0 || _linker is null || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            if (rows.Count == 0 || _linker is null || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
                 return CopyMoves.None;
 
             try
             {
-                var linked = await _linker.DeduplicateBatchAsync(recordType, LinkedRecordTypes.InputsOf(recordType, inserted), ct);
+                var linked = await link(_linker, recordType, LinkedRecordTypes.InputsOf(recordType, rows));
                 if (linked is null)
                     return CopyMoves.None;
                 return recordType == RecordType.SensorGlucose
-                    ? new CopyMoves([.. linked.Hidden.Intersect(inserted.Concat(updated).Select(e => e.Id))], linked.Promoted, linked.Joined)
+                    ? new CopyMoves([.. linked.Hidden.Intersect(rows.Concat(updated).Select(e => e.Id))], linked.Promoted, linked.Joined)
                     : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Logger.LogWarning(ex, "Failed to deduplicate {Type} batch of {Count}", recordType, inserted.Count);
+                Logger.LogWarning(ex, "Failed to deduplicate {Type} batch of {Count}", recordType, rows.Count);
                 return CopyMoves.None;
             }
         }
@@ -1819,7 +1833,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it. Silent for glucose
     /// (<see cref="DedupCommittedAsync"/>).
     /// </summary>
-    private async Task AnnounceShownAsync(
+    private protected async Task AnnounceShownAsync(
         CopyMoves moves, IReadOnlyCollection<TEntity> broadcast, WriteOrigin origin, CancellationToken ct)
     {
         List<Guid> shown = [.. moves.Promoted.Except(broadcast.Select(e => e.Id))];

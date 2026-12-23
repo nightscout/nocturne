@@ -119,6 +119,12 @@ internal sealed class GlookoSyncContext
     /// <summary>How the V3 bolus doses of this pass were read, one entry per series and chunk.</summary>
     internal List<GlookoV3BolusDoses> V3BolusDoses { get; } = [];
 
+    /// <summary>The stored boluses this pass gave the amount Glooko changed them to.</summary>
+    internal int ReplacedBoluses { get; set; }
+
+    /// <summary>The stored carb intakes this pass changed with their boluses.</summary>
+    internal int ReplacedCarbs { get; set; }
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 

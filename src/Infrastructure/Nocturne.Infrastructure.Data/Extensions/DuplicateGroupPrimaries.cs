@@ -128,6 +128,45 @@ internal static class DuplicateGroupPrimaries
             await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), touchAt, ct);
     }
 
+    /// <summary>
+    /// Takes each of <paramref name="recordIds"/>, live rows whose values no longer match their duplicate group, out
+    /// of it. Each group left behind gets a live primary. That primary is stamped whether or not it is a new one,
+    /// because the group may have been served under the identity of the record that left. The caller links
+    /// the records again and then derives their flags (<see cref="RepairFlagsAsync"/>), in this transaction and under
+    /// the dedup write lock.
+    /// </summary>
+    /// <returns>The live primaries of the groups left behind.</returns>
+    public static async Task<IReadOnlyList<Guid>> LeaveGroupsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        RequireTransaction(ctx);
+        if (recordIds.Length == 0)
+            return [];
+
+        var key = RecordTypeKeys.Key(recordType);
+        var canonicals = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .Select(lr => lr.CanonicalId)
+            .Distinct()
+            .ToArrayAsync(ct);
+        if (canonicals.Length == 0)
+            return [];
+
+        await LockGroupsAsync(ctx, recordType, canonicals, ct);
+        await ctx.LinkedRecords
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .ExecuteDeleteAsync(ct);
+        await RepickLockedAsync(ctx, recordType, canonicals, ct);
+
+        var primaries = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && lr.IsPrimary && canonicals.Contains(lr.CanonicalId))
+            .Select(lr => lr.RecordId)
+            .ToArrayAsync(ct);
+        Guid[] live = [.. await LiveIdsAsync(ctx, recordType, primaries, ct)];
+        await TouchAsync(ctx, recordType, live, ctx.NowAtStoredPrecision(), ct);
+        return live;
+    }
+
     private static async Task<GroupRepoint> StampAsync(
         NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
         DateTime touchAt, CancellationToken ct)

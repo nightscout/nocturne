@@ -1,0 +1,198 @@
+using System.Globalization;
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
+using Xunit;
+
+namespace Nocturne.Connectors.Glooko.Tests.Services;
+
+/// <summary>
+/// A bolus Glooko sends again with another amount is stored once, when the sync read enough to know that it is the
+/// same bolus. Otherwise both rows stay.
+/// </summary>
+[Trait("Category", "Unit")]
+public class GlookoChangedDoseSyncTests
+{
+    private static readonly DateTime Now = new(2026, 7, 20, 10, 0, 0, DateTimeKind.Utc);
+
+    private readonly StoringConnectorPublisher _store = new();
+    private readonly ListLogger<GlookoConnectorService> _log = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(Now));
+
+    private IEnumerable<double> StoredDoses => _store.Stored.Values.OfType<Bolus>().Select(bolus => bolus.Insulin);
+
+    private int StoredCarbs => _store.Stored.Values.OfType<CarbIntake>().Count();
+
+    private IEnumerable<string> ChangeLines =>
+        _log.Messages.Where(message => message.Contains("Glooko changed the amount of stored boluses"));
+
+    private Task<SyncResult> SyncAsync(
+        bool useV3Api, double units, bool withEveryBolusSeries = true, SyncDataType[]? types = null,
+        Func<string, string>? edit = null)
+    {
+        var amount = units.ToString(CultureInfo.InvariantCulture);
+        var handler = new GlookoEndpointHandler(
+            withBolusAndGlucose: true, v2BolusInsulin: amount, v3BolusAmounts: $"\"deliveredUnits\":{amount}",
+            withEveryBolusSeries: withEveryBolusSeries);
+        var service = new RecordingGlookoConnectorService(
+            new HttpClient(new EditedAnswers(handler, edit ?? (body => body))), new StaticGlookoTokenProvider(_clock),
+            rejected: null, _store, clock: _clock, logger: _log);
+        return service.SyncDataAsync(
+            new SyncRequest
+            {
+                DataTypes = [.. types ?? [SyncDataType.Boluses, SyncDataType.CarbIntake]],
+                From = Now.AddDays(-3),
+            },
+            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_that_changes_again_and_back_keeps_one_row_of_insulin_and_one_of_carbs(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6);
+        var carbs = StoredCarbs;
+
+        foreach (var units in new[] { 1.5, 2.25, 6 })
+        {
+            (await SyncAsync(useV3Api, units)).Success.Should().BeTrue();
+
+            StoredDoses.Should().Equal(units);
+            StoredCarbs.Should().Be(carbs);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_log_line_counts_the_changed_rows_and_holds_no_dose(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6.125);
+        await SyncAsync(useV3Api, 6.125);
+        ChangeLines.Should().BeEmpty();
+
+        await SyncAsync(useV3Api, 1.375);
+
+        ChangeLines.Should().ContainSingle().Which.Should()
+            .EndWith("Rows changed in place: 1 boluses and 1 carb intakes")
+            .And.NotContain("6.125").And.NotContain("1.375");
+        _log.Entries.Should().Contain(entry => entry.Level == LogLevel.Information && entry.Message == ChangeLines.Single());
+    }
+
+    [Fact]
+    public async Task An_answer_without_one_of_the_bolus_series_keeps_both_rows()
+    {
+        await SyncAsync(useV3Api: true, 6, withEveryBolusSeries: false);
+
+        (await SyncAsync(useV3Api: true, 1.5, withEveryBolusSeries: false)).Success.Should().BeTrue();
+
+        StoredDoses.Should().BeEquivalentTo(new[] { 6, 1.5 });
+        ChangeLines.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, "\"normalBoluses\":[", "\"normalBoluses\":[null,")]
+    [InlineData(true, "\"deliveredBolus\":[", "\"deliveredBolus\":[null,")]
+    [InlineData(false, "{\"normalBoluses\":", "{\"lastPage\":false,\"normalBoluses\":")]
+    public async Task An_answer_with_an_unreadable_bolus_or_with_more_pages_keeps_both_rows(
+        bool useV3Api, string sent, string instead)
+    {
+        await SyncAsync(useV3Api, 6);
+        var edited = 0;
+
+        await SyncAsync(useV3Api, 1.5, edit: body =>
+        {
+            if (body.Contains(sent))
+                Interlocked.Increment(ref edited);
+            return body.Replace(sent, instead);
+        });
+
+        edited.Should().BePositive();
+        StoredDoses.Should().BeEquivalentTo(new[] { 6, 1.5 });
+        ChangeLines.Should().BeEmpty();
+    }
+
+    /// <summary>Storing the changed bolus beside the one it replaces would count its insulin twice.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_store_that_does_not_take_the_change_gets_no_second_row_and_the_next_sync_makes_it(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6);
+        _store.FailReplacements = true;
+
+        (await SyncAsync(useV3Api, 1.5)).Success.Should().BeFalse();
+
+        StoredDoses.Should().Equal(6);
+
+        _store.FailReplacements = false;
+        (await SyncAsync(useV3Api, 1.5)).Success.Should().BeTrue();
+
+        StoredDoses.Should().Equal(1.5);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sync_of_carbs_alone_changes_no_bolus_and_stores_the_carbs_once(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6);
+        var carbs = StoredCarbs;
+
+        await SyncAsync(useV3Api, 1.5, types: [SyncDataType.CarbIntake]);
+
+        StoredDoses.Should().Equal(6);
+        StoredCarbs.Should().Be(carbs);
+
+        await SyncAsync(useV3Api, 1.5);
+
+        StoredDoses.Should().Equal(1.5);
+        StoredCarbs.Should().Be(carbs);
+    }
+
+    /// <summary>A cursor read holds only what changed since the last one, so it cannot say which bolus is gone.</summary>
+    [Fact]
+    public async Task A_cursor_sync_keeps_both_rows()
+    {
+        foreach (var (units, updated) in new[] { ("6", "2026-07-19T00:00:00.000Z"), ("1.5", "2026-07-20T00:00:00.000Z") })
+        {
+            var handler = new FakeHttpHandler(request => FakeHttpHandler.Json(
+                request.RequestUri!.AbsolutePath == GlookoConstants.NormalBolusesPath
+                    ? $$"""
+                      {"normalBoluses":[{"pumpTimestamp":"2026-07-18T12:00:00.000Z","timestamp":"2026-07-18T12:00:00.000Z",
+                      "insulinDelivered":{{units}}}],"lastPage":true,"lastUpdatedAt":"{{updated}}","lastGuid":"n-1"}
+                      """
+                    : """{"lastPage":true}"""));
+            var service = new RecordingGlookoConnectorService(
+                new HttpClient(handler), new StaticGlookoTokenProvider(_clock), rejected: null, _store, clock: _clock,
+                logger: _log);
+            var config = GlookoSyncHarness.Config(useV3Api: false);
+            config.UseSsv2Sync = true;
+
+            await service.SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Boluses] }, config, CancellationToken.None);
+        }
+
+        StoredDoses.Should().BeEquivalentTo(new[] { 6, 1.5 });
+        ChangeLines.Should().BeEmpty();
+    }
+
+    /// <summary>Glooko's answers with <paramref name="edit"/> applied to the body of each.</summary>
+    private sealed class EditedAnswers(HttpMessageHandler inner, Func<string, string> edit) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return FakeHttpHandler.Json(edit(body), response.StatusCode);
+        }
+    }
+}

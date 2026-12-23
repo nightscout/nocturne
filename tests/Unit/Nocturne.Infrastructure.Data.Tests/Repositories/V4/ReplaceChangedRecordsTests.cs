@@ -1,0 +1,315 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
+
+/// <summary>
+/// A record its source reports with other values under another sync key, written onto its stored row. A change that
+/// does not name one row, or whose new key is taken, changes nothing.
+/// </summary>
+/// <remarks>SQLite, whose partial unique index on the sync key covers live rows only, as the one in PostgreSQL does.</remarks>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+[Trait("Category", "Deduplication")]
+public sealed class ReplaceChangedRecordsTests : IDisposable
+{
+    private const string Source = DataSources.GlookoConnector;
+    private const string OldKey = "glooko_old";
+    private const string NewKey = "glooko_new";
+
+    private static readonly Guid Tenant = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly DateTime Noon = new(2026, 7, 10, 12, 0, 0, DateTimeKind.Utc);
+
+    private readonly SqliteTestDatabase _db;
+    private readonly NocturneDbContext _context;
+    private readonly NocturneDbContext _linkerContext;
+    private readonly BolusRepository _boluses;
+    private readonly CarbIntakeRepository _carbs;
+
+    public ReplaceChangedRecordsTests()
+    {
+        _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
+        _context = _db.CreateContext();
+        _context.TenantId = Tenant;
+        _linkerContext = _db.CreateContext();
+        _linkerContext.TenantId = Tenant;
+        DuplicateLinker linker = DeduplicationModules.Linker(_linkerContext.AsFactory());
+        var factory = new TestNocturneDbContextFactory(_context);
+        var audit = new SystemAuditContext();
+        _boluses = new BolusRepository(factory, linker, audit, NullLogger<BolusRepository>.Instance);
+        _carbs = new CarbIntakeRepository(factory, linker, audit, NullLogger<CarbIntakeRepository>.Instance);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _linkerContext.Dispose();
+        _db.Dispose();
+    }
+
+    private static Bolus Bolus(string key, double insulin, string? source = Source, Guid? correlationId = null) => new()
+    {
+        Timestamp = Noon,
+        Insulin = insulin,
+        DataSource = source,
+        LegacyId = key,
+        SyncIdentifier = key,
+        CorrelationId = correlationId,
+        Device = source is null ? "Trio" : null,
+    };
+
+    private static ChangedRecord<Bolus> Change(Bolus record, params string[] storedKeys) => new(storedKeys, record);
+
+    private Task StoreAsync(params Bolus[] boluses) => _boluses.BulkCreateAsync(boluses, WriteOrigin.Backfill);
+
+    private Task<IReadOnlyList<Guid>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
+        _boluses.ReplaceChangedAsync(Source, changes, WriteOrigin.Backfill);
+
+    private Task<List<BolusEntity>> RowsAsync() =>
+        _context.Boluses.IgnoreQueryFilters().AsNoTracking().OrderBy(row => row.Insulin).ToListAsync();
+
+    private async Task<IEnumerable<double>> ShownAsync() =>
+        (await _boluses.GetAsync(Noon.AddHours(-1), Noon.AddHours(1), null, null)).Select(bolus => bolus.Insulin);
+
+    private Task DeleteAsync(string key, bool byUser) =>
+        _context.Boluses.Where(row => row.SyncIdentifier == key).ExecuteUpdateAsync(row => row
+            .SetProperty(r => r.DeletedAt, Noon.AddDays(1))
+            .SetProperty(r => EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty), byUser));
+
+    [Fact]
+    public async Task The_row_keeps_its_id_legacy_id_and_correlation_and_takes_the_amount_and_the_new_key()
+    {
+        var correlationId = Guid.CreateVersion7();
+        await StoreAsync(Bolus(OldKey, 6, correlationId: correlationId));
+        var stored = (await RowsAsync()).Single();
+
+        var changed = await ReplaceAsync(Change(Bolus(NewKey, 1.5, correlationId: Guid.CreateVersion7()), OldKey));
+
+        changed.Should().Equal(stored.Id);
+        var row = (await RowsAsync()).Should().ContainSingle().Subject;
+        (row.Id, row.LegacyId, row.SyncIdentifier, row.Insulin, row.CorrelationId)
+            .Should().Be((stored.Id, OldKey, NewKey, 1.5, (Guid?)correlationId));
+    }
+
+    [Fact]
+    public async Task The_carbs_of_a_bolus_take_the_new_key_too()
+    {
+        CarbIntake Carbs(string key) => new()
+        {
+            Timestamp = Noon,
+            Carbs = 30,
+            DataSource = Source,
+            LegacyId = key,
+            SyncIdentifier = key,
+        };
+        await _carbs.BulkCreateAsync([Carbs(OldKey)], WriteOrigin.Backfill);
+
+        await _carbs.ReplaceChangedAsync(
+            Source, [new ChangedRecord<CarbIntake>([OldKey], Carbs(NewKey))], WriteOrigin.Backfill);
+        await _carbs.BulkCreateAsync([Carbs(NewKey)], WriteOrigin.Backfill);
+
+        var row = (await _context.CarbIntakes.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        (row.LegacyId, row.SyncIdentifier).Should().Be((OldKey, NewKey));
+    }
+
+    [Fact]
+    public async Task A_row_from_before_the_sync_key_is_found_by_its_legacy_id()
+    {
+        var old = Bolus(OldKey, 6);
+        old.SyncIdentifier = null;
+        await StoreAsync(old);
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().ContainSingle();
+
+        (await RowsAsync()).Should().ContainSingle().Which.SyncIdentifier.Should().Be(NewKey);
+    }
+
+    /// <summary>The publish of the same answer follows the change, and holds the changed bolus and a new one.</summary>
+    [Fact]
+    public async Task A_publish_of_the_same_key_after_the_change_adds_only_the_new_bolus()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        var changed = Bolus(NewKey, 1.5);
+        await ReplaceAsync(Change(changed, OldKey));
+
+        await StoreAsync(changed, Bolus("glooko_other", 4));
+
+        (await RowsAsync()).Select(row => (row.SyncIdentifier, row.Insulin))
+            .Should().Equal((NewKey, 1.5), ("glooko_other", 4));
+    }
+
+    [Fact]
+    public async Task A_new_key_that_a_live_row_holds_leaves_both_rows()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus(NewKey, 1.5));
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+
+        (await RowsAsync()).Select(row => (row.SyncIdentifier, row.Insulin)).Should().Equal((NewKey, 1.5), (OldKey, 6));
+    }
+
+    /// <summary>
+    /// The unique index would let the change through, since it covers live rows only. A person deleted the bolus with
+    /// that amount, so neither the change nor the publish after it brings the bolus back.
+    /// </summary>
+    [Fact]
+    public async Task A_new_key_that_a_person_deleted_leaves_the_stored_row_as_it_was()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus(NewKey, 1.5));
+        await DeleteAsync(NewKey, byUser: true);
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+        await StoreAsync(Bolus(NewKey, 1.5));
+
+        (await RowsAsync()).Select(row => (row.SyncIdentifier, row.Insulin, Live: row.DeletedAt == null))
+            .Should().Equal((NewKey, 1.5, false), (OldKey, 6, true));
+    }
+
+    [Fact]
+    public async Task A_new_key_on_a_row_the_system_deleted_does_not_stop_the_change()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus(NewKey, 1.5));
+        await DeleteAsync(NewKey, byUser: false);
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().ContainSingle();
+
+        (await RowsAsync()).Where(row => row.DeletedAt == null).Should().ContainSingle()
+            .Which.LegacyId.Should().Be(OldKey);
+    }
+
+    [Fact]
+    public async Task A_row_that_a_person_deleted_is_not_changed()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await DeleteAsync(OldKey, byUser: true);
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+
+        (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task A_row_of_another_source_is_not_changed()
+    {
+        await StoreAsync(Bolus(OldKey, 6, DataSources.TidepoolConnector));
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+
+        (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task A_change_that_names_two_rows_changes_neither()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey, "glooko_other"))).Should().BeEmpty();
+
+        (await RowsAsync()).Select(row => row.Insulin).Should().Equal(4, 6);
+    }
+
+    [Fact]
+    public async Task Two_changes_of_one_row_change_nothing()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus("glooko_other", 4), OldKey)))
+            .Should().BeEmpty();
+
+        (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task Two_changes_to_one_new_key_change_neither_row()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus(NewKey, 1.5), "glooko_other")))
+            .Should().BeEmpty();
+
+        (await RowsAsync()).Select(row => row.Insulin).Should().Equal(4, 6);
+    }
+
+    [Fact]
+    public async Task The_audit_log_names_the_source_as_the_one_that_changed_the_rows()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        var entry = (await _context.Set<MutationAuditLogEntity>().AsNoTracking()
+                .Where(row => row.Action == "source_change").ToListAsync())
+            .Should().ContainSingle().Subject;
+        entry.AuthType.Should().Be(SystemAuditContext.SystemAuthType);
+        entry.EntityId.Should().BeNull();
+        entry.ChangesJson.Should().Contain($"data_source={Source}");
+    }
+
+    /// <summary>The upload is a copy of the first amount, so it was hidden or hid the bolus of Glooko.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_from_another_source_that_no_longer_matches_shows_again(bool uploadFirst)
+    {
+        var upload = Bolus("upload", 6, source: null);
+        await StoreAsync(uploadFirst ? upload : Bolus(OldKey, 6));
+        await StoreAsync(uploadFirst ? Bolus(OldKey, 6) : upload);
+        (await ShownAsync()).Should().Equal(6);
+
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        (await ShownAsync()).Should().BeEquivalentTo(new[] { 1.5, 6 });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_from_another_source_that_matches_now_is_shown_once(bool uploadFirst)
+    {
+        var upload = Bolus("upload", 1.5, source: null);
+        await StoreAsync(uploadFirst ? upload : Bolus(OldKey, 6));
+        await StoreAsync(uploadFirst ? Bolus(OldKey, 6) : upload);
+        (await ShownAsync()).Should().HaveCount(2);
+
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        (await ShownAsync()).Should().Equal(1.5);
+    }
+
+    [Fact]
+    public async Task A_copy_from_another_source_that_still_matches_stays_one_dose()
+    {
+        await StoreAsync(Bolus("upload", 2.5, source: null));
+        await StoreAsync(Bolus(OldKey, 2.5));
+
+        await ReplaceAsync(Change(Bolus(NewKey, 2.48), OldKey));
+
+        (await ShownAsync()).Should().ContainSingle();
+        (await RowsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_read_of_a_sources_rows_holds_its_hidden_copies_and_no_other_source()
+    {
+        await StoreAsync(Bolus("upload", 6, source: null));
+        await StoreAsync(Bolus(OldKey, 6));
+        await StoreAsync(Bolus("glooko_deleted", 4));
+        await DeleteAsync("glooko_deleted", byUser: true);
+
+        var stored = await _boluses.GetLiveFromSourceAsync(Source, Noon.AddMinutes(-1), Noon.AddMinutes(1));
+
+        stored.Should().ContainSingle().Which.SyncIdentifier.Should().Be(OldKey);
+        (await _boluses.GetLiveFromSourceAsync(Source, Noon.AddMinutes(1), Noon.AddMinutes(2))).Should().BeEmpty();
+    }
+}

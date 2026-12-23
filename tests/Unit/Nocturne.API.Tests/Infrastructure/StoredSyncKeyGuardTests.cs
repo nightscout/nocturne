@@ -30,7 +30,8 @@ public class StoredSyncKeyGuardTests
     [
         // Hands the mapper's method to Plan, which calls it inside the rule.
         $"{Repositories}/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
-        // The row was matched by the sync key the model carries, so the write leaves that key as it was.
+        // An upsert matches the row by the sync key the model carries, so the write leaves that key as it was.
+        // ReplaceChangedAsync names the row by its old key and moves it onto the model's, which no other row holds.
         $"{Repositories}/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.WriteSyncUpsert",
     ];
 

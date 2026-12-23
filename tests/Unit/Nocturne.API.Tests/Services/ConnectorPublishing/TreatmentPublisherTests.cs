@@ -754,8 +754,11 @@ public class TreatmentPublisherTests
         var publisher = CreatePublisher(auditContext);
         var shortened = new Treatment
         {
-            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
-            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
+            Id = "ov-1",
+            EventType = "Temporary Override",
+            Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z",
+            DataSource = "nightscout-connector",
         };
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(
@@ -1764,6 +1767,60 @@ public class TreatmentPublisherTests
     }
 
     #endregion
+
+    private static readonly ChangedRecord<Bolus>[] OneChange =
+        [new(["glooko_old"], new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
+
+    private void Replaces(params Guid[] changed) =>
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(changed);
+
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_AnnouncesTheRowsItChangedForWriteBack()
+    {
+        var changed = Guid.CreateVersion7();
+        Replaces(changed);
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.AnnounceSentRecordsChangedAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { changed })), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_ThatChangedNoRow_AnnouncesNothing()
+    {
+        Replaces();
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(0);
+
+        _mockTreatmentService.VerifyNoOtherCalls();
+    }
+
+    /// <summary>A failed write must reach the connector, which then does not store the changed bolus a second time.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WhenTheWriteFails_Throws()
+    {
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var replace = () => _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        await replace.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WhenOnlyTheAnnouncementFails_StillCountsTheRows()
+    {
+        Replaces(Guid.CreateVersion7());
+        _mockTreatmentService
+            .Setup(s => s.AnnounceSentRecordsChangedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException());
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
+    }
 
     [Fact]
     public async Task GetStoredCarbIntakesAsync_AnswersEachHeldLegacyIdWithItsRow()

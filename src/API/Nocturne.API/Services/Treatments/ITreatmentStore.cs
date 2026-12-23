@@ -44,6 +44,12 @@ internal interface ITreatmentStore
     Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// The treatments of the rows among <paramref name="recordIds"/> that hold a send upstream accepted
+    /// (<see cref="IWriteBackSentRecords.GetSentRowsAsync"/>), as reads serve them.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetSentAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Runs <paramref name="write"/> on the treatment stored under <paramref name="id"/>, re-keyed to the
     /// <c>LegacyId</c> the decomposer upserts it on, so decomposing it again updates the stored record
     /// in place. A record stored without a legacy id is first given the id the wire shows for it, and

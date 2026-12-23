@@ -2,6 +2,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -304,6 +305,46 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
     public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
+
+    /// <summary>Whether a read of the stored boluses and carb intakes, or a replacement of them, fails as a store that is down does.</summary>
+    public bool FailReplacements { get; set; }
+
+    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<Bolus>(from, to);
+    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<CarbIntake>(from, to);
+    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes);
+    public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes);
+
+    private Task<IReadOnlyList<T>> StoredBetween<T>(DateTime from, DateTime to) where T : IV4Record
+    {
+        if (FailReplacements)
+            return Down<IReadOnlyList<T>>();
+        return Task.FromResult<IReadOnlyList<T>>(
+            [.. Stored.Values.OfType<T>().Where(record => record.Timestamp >= from && record.Timestamp <= to)]);
+    }
+
+    /// <summary>Moves each stored record a change names to the key of the changed one, unless that key is held.</summary>
+    private Task<int> Replace<T>(IReadOnlyList<ChangedRecord<T>> changes) where T : class, IV4Record
+    {
+        if (FailReplacements)
+            return Down<int>();
+        var replaced = 0;
+        lock (_gate)
+        {
+            foreach (var change in changes)
+            {
+                var held = change.StoredKeys.Where(key => _stored.ContainsKey((typeof(T).Name, key))).ToList();
+                if (held.Count != 1 || !_stored.TryAdd((typeof(T).Name, change.Record.LegacyId!), change.Record))
+                    continue;
+                _stored.Remove((typeof(T).Name, held[0]));
+                replaced++;
+            }
+        }
+
+        return Task.FromResult(replaced);
+    }
+
+    private static Task<T> Down<T>() =>
+        Task.FromException<T>(new ConnectorStoreUnavailableException("The store is down.", new TimeoutException()));
 
     private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class
     {
