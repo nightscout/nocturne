@@ -389,7 +389,7 @@ public class OidcCallbackResult
             SubjectId = subjectId,
             ProviderId = providerId,
             ExternalIdentityDigest = externalIdentityDigest,
-            Error = "not_a_member",
+            Error = SignInRefusal.NotAMember.ToWireString(),
             ErrorDescription = "You are not a member of this account.",
             ReturnUrl = returnUrl,
         };
