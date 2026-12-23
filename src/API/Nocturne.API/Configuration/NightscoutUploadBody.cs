@@ -186,7 +186,8 @@ public static class NightscoutUploadBody
         }
 
         private static bool IsBlank(ref Utf8JsonReader value) =>
-            value.TokenType == JsonTokenType.String && !value.ValueSpan.ContainsAnyExcept(" "u8);
+            value.TokenType == JsonTokenType.Null
+            || (value.TokenType == JsonTokenType.String && !value.ValueSpan.ContainsAnyExcept(" "u8));
 
         private T? ReadValue(ref Utf8JsonReader value, Type typeToConvert, JsonSerializerOptions options)
         {
