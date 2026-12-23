@@ -58,7 +58,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Treatment>> GetProjectedTreatmentsAsync(
+    public virtual async Task<IEnumerable<Treatment>> GetProjectedTreatmentsAsync(
         LegacyTreatmentRange range,
         CancellationToken ct = default
     )
@@ -184,7 +184,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <remarks>
     /// Each table pages independently on a millisecond boundary; see <see cref="HistoryPage"/>.
     /// </remarks>
-    public async Task<IEnumerable<Treatment>> GetProjectedTreatmentsModifiedSinceAsync(
+    public virtual async Task<IEnumerable<Treatment>> GetProjectedTreatmentsModifiedSinceAsync(
         long lastModifiedMills, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);

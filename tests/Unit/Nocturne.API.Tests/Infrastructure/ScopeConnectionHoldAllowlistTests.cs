@@ -23,6 +23,9 @@ public class ScopeConnectionHoldAllowlistTests
             ["src/API/Nocturne.API/Services/Analytics/ReviewFiguresReader.cs: ReviewFiguresReader.ReadAsync"] =
                 "one person's review figures, in the scope TenantOverviewService opens with TenantJobScope.OpenFor; "
                 + "the reads run one at a time and write nothing",
+            ["src/API/Nocturne.API/Services/Treatments/OneConnectionProjectionService.cs: OneConnectionProjectionService.ReadPageAsync"] =
+                "one page of treatments, in a scope opened for it with TenantJobScope.OpenFor and the request's reader; the "
+                + "tables and lookups are read one at a time and write nothing",
         },
         source => SourceMentions.Calling(source, [nameof(ScopeConnection.HoldConnectionAsync)]));
 

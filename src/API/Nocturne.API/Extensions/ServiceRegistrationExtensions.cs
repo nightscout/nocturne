@@ -891,7 +891,8 @@ public static class ServiceRegistrationExtensions
 
         // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScoped<LegacyTreatmentRepositories>();
-        services.AddScoped<IV4ToLegacyProjectionService, V4ToLegacyProjectionService>();
+        services.AddScoped<V4ToLegacyProjectionService>();
+        services.AddScoped<IV4ToLegacyProjectionService, OneConnectionProjectionService>();
 
         // Core domain services
         services.AddScoped<HiddenTreatmentCopies>();
