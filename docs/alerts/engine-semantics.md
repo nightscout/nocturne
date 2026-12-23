@@ -345,7 +345,7 @@ as false or true.
 | `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
-| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
+| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing), unless `ActiveAlertsUnknown` ⇒ **unknown** (§4, unread facts) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
 | `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `ActivePumpSuspensionUnknown`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown** (`pump`); no suspension and `ActivePumpSuspensionUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
@@ -369,7 +369,7 @@ as false or true.
 | `glucose_change` | `operator`, `value` (mg/dL, signed), `window_minutes` | `GlucoseSeries`, `LatestValue`, `LatestTimestamp`, `SensorState` | `Compare(newest − oldest in the window, op, value)` (below, windows) | as `threshold`, by `glucose` and `sensor_state`; then by `glucose_series`: no reading at `LatestTimestamp` in the series, or fewer than two in the window ⇒ **unknown** (`absent`); a window that starts late ⇒ **unknown** (`inexact`) |
 | `glucose_extreme` | `of` (`min`\|`max`), `operator`, `value` (mg/dL), `window_minutes` | as `glucose_change` | `Compare` of the lowest or highest reading in the window | as `glucose_change` for the reading and the series; a hole that could hide a reading that changes the answer ⇒ **unknown** (`glucose_series`, `inexact`) |
 | `glucose_count` | `reading` (`{operator, value}`, mg/dL), `window_minutes`, exactly one of `count` (`{operator, value}`, readings) and `percent` (`{operator, value}`, 0 to 100) | as `glucose_change` | `Compare` of how many readings in the window meet `reading`, or what percent of them do | as `glucose_extreme` |
-| `tracker_age` | `tracker_definition_id` (Guid), `operator`, `minutes` | `ActiveTrackers[tracker_definition_id]`, now | `Compare(now − reference, op, minutes)`; reference is the active instance's start (Duration) or scheduled time (Event), resolved by the enricher; elapsed is **negative before a scheduled event**, while a Duration start ahead of `now` follows §5.4, so negative `minutes` with `>=` means "within N minutes before the event". For a **Duration** instance, a threshold that already held when the instance was recorded is **false** for that instance: with `>=` when `reference + minutes <= RecordedAt`, with `>` when `reference + minutes < RecordedAt`. So a run entered after the fact does not alert for what it has passed, and a later threshold fires as usual | no active instance for the definition ⇒ **false**, never unknown: a tracker that isn't running has no age (deliberately opposite to `time_since_last_*` cold-start infinity). `RecordedAt` null, an **Event** instance (`Scheduled`), or `<`/`<=`/`==` ⇒ nothing is held back. A **Duration** start beyond the clock tolerance ahead ⇒ **unknown** (§5.4), held back or not: the clock rule comes first, since a threshold measured from a start that has not happened yet is not known to have held |
+| `tracker_age` | `tracker_definition_id` (Guid), `operator`, `minutes` | `ActiveTrackers[tracker_definition_id]`, now | `Compare(now − reference, op, minutes)`; reference is the active instance's start (Duration) or scheduled time (Event), resolved by the enricher; elapsed is **negative before a scheduled event**, while a Duration start ahead of `now` follows §5.4, so negative `minutes` with `>=` means "within N minutes before the event". For a **Duration** instance, a threshold that already held when the instance was recorded is **false** for that instance: with `>=` when `reference + minutes <= RecordedAt`, with `>` when `reference + minutes < RecordedAt`. So a run entered after the fact does not alert for what it has passed, and a later threshold fires as usual | no active instance for the definition ⇒ **false**: a tracker that isn't running has no age (deliberately opposite to `time_since_last_*` cold-start infinity), unless `ActiveTrackersUnknown` ⇒ **unknown** (§4, unread facts). `RecordedAt` null, an **Event** instance (`Scheduled`), or `<`/`<=`/`==` ⇒ nothing is held back. A **Duration** start beyond the clock tolerance ahead ⇒ **unknown** (§5.4), held back or not: the clock rule comes first, since a threshold measured from a start that has not happened yet is not known to have held |
 
 `sleep_session_active` (`is_active`; `SleepSessionActive`, `SleepSessionUnknown`; true while the
 flag equals `is_active`): no session is the state, unless `SleepSessionUnknown` ⇒ **unknown**
@@ -1042,8 +1042,11 @@ in §3 plus:
   `active_state_spans_unknown`, an array of `{category, state}`), which lists the keys of
   `ActiveStateSpans` it could not read. An entry there with no state covers its whole category; one with
   a state covers that state only, so a host that could not answer the "any of category" key sends the
-  entry with no state. A category the engine has no member for is dropped. The leaf is then
-  unknown for `is_active` true and false alike, with `for_minutes` or without. A span that is present is
+  entry with no state. A category the engine has no member for is dropped. `ActiveTrackersUnknown` and
+  `ActiveAlertsUnknown` (wire `active_trackers_unknown` and `active_alerts_unknown`) say the same of
+  every entry `ActiveTrackers` and `ActiveAlerts` lack, so a `tracker_age` or `alert_state` over a
+  missing one is unknown whatever it asks. The leaf is then
+  unknown for `is_active` true and false alike, with `for_minutes` or without. A span or an entry that is present is
   read whatever its mark says, and a host that sends no mark gets the results it always got. The mark is
   read by the condition leaf only: Do Not Disturb as a gate on delivery (§7) is the host's.
   **Host.** The backend marks what its own read of the store failed on. A pass that read such a mark
@@ -1202,9 +1205,9 @@ reads a rule's kinds the same way.
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
 | `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans`, and the `Unknown` mark of each | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
 | `device_ages` | `LastSiteChangeAt`, `LastSensorStartAt` | `site_age`, `sensor_age` |
-| `trackers` | `ActiveTrackers` | `tracker_age` |
+| `trackers` | `ActiveTrackers`, `ActiveTrackersUnknown` | `tracker_age` |
 | `sleep` | `SleepSessionActive`, `SleepSessionUnknown` | `sleep_session_active` |
-| `active_alerts` | `ActiveAlerts` | `alert_state` |
+| `active_alerts` | `ActiveAlerts`, `ActiveAlertsUnknown` | `alert_state` |
 | `do_not_disturb` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown` | `do_not_disturb` |
 | `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week`, `glucose_bucket` |
 | `aps_determination` | `ApsDetermination` | `eventual_glucose`, `carbs_required` |
@@ -1298,8 +1301,8 @@ The sweep makes good a reading whose evaluation never completed:
 
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
-  (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a span, a
-  sleep session or Do Not Disturb (§4, unread facts), records nothing and releases its claim;
+  (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a fact
+  whose absence is an answer (§4, unread facts), records nothing and releases its claim;
   a pass that skipped a rule a later pass decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
@@ -2586,7 +2589,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   has never had a reading: live opens a `signal_loss` rule one timeout after it was enabled,
   and replay never fires it.
 - **Active alerts.** One map for the whole call replaces each tick context's
-  `ActiveAlerts`. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
+  `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
   parent's change is visible to rules later in the order at the same instant. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's

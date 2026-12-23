@@ -31,7 +31,7 @@ pub const MAX_STEPS_PER_GAP: usize = 1_000;
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReplayTick {
     pub at: DateTime<Utc>,
-    /// Its `active_alerts` are replaced by the replay's own.
+    /// Its `active_alerts` are replaced by the replay's own, which are known.
     pub context: SensorContext,
     /// The rules a fire opening on this tick, or on a step before the next
     /// tick, is recorded as suppressed for by Do Not Disturb, which the host
@@ -211,6 +211,7 @@ pub fn replay(
         ctx.active_alerts = std::mem::take(&mut run.ctx.active_alerts);
         if ctx.last_reading_at.is_none() && ctx.latest_timestamp.is_none() {
             ctx.last_reading_at = Some(tick.at);
+        ctx.active_alerts_unknown = false;
         }
         run.ctx = ctx;
         run.suppressed = tick.suppressed_rule_ids;

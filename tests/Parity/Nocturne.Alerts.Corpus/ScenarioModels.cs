@@ -182,6 +182,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("aps_determination")] public ScenarioApsDetermination? ApsDetermination { get; init; }
     [JsonPropertyName("glucose_series")] public List<ScenarioSeriesPoint>? GlucoseSeries { get; init; }
     [JsonPropertyName("active_alerts")] public List<ScenarioActiveAlert>? ActiveAlerts { get; init; }
+    [JsonPropertyName("active_alerts_unknown")] public bool? ActiveAlertsUnknown { get; init; }
     [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
     [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
     [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
@@ -216,6 +217,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
     [JsonPropertyName("active_state_spans_unknown")] public List<ScenarioStateSpanKey>? ActiveStateSpansUnknown { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
+    [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
     [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
     [JsonPropertyName("sensor_state")] public ScenarioSensorState? SensorState { get; init; }
