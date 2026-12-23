@@ -125,7 +125,6 @@ public class TidepoolConnectorServiceTests
     public async Task ScheduledSync_EveryDataTypeOff_SucceedsWithoutAVendorCallOrAResumePoint()
     {
         var handler = new TidepoolFakeHandler();
-        var glucose = new Mock<IGlucosePublisher>();
         var fixture = new ServiceFixture(
             handler,
             withPublisher: true,
@@ -136,16 +135,14 @@ public class TidepoolConnectorServiceTests
                 SyncGlucose = false,
                 SyncBoluses = false,
                 SyncCarbIntake = false,
-            },
-            glucose: glucose.Object);
+            });
 
         var result = await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         handler.DataCalls.Should().Be(0);
-        glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        fixture.Glucose.VerifyNoOtherCalls();
+        fixture.Treatments.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -641,6 +638,8 @@ public class TidepoolConnectorServiceTests
         /// <summary>The newest stored record of each type.</summary>
         internal Dictionary<SyncDataType, DateTime> Newest { get; } = [];
 
+        internal Mock<IGlucosePublisher> Glucose { get; } = new();
+        internal Mock<ITreatmentPublisher> Treatments { get; } = new();
         internal bool BolusesLand { get; init; } = true;
         internal bool CarbsLand { get; init; } = true;
 
@@ -675,35 +674,33 @@ public class TidepoolConnectorServiceTests
             IConnectorPublisher? publisher = null;
             if (withPublisher)
             {
-                var treatments = new Mock<ITreatmentPublisher>();
-                treatments
+                Treatments
                     .Setup(p => p.PublishBolusesAsync(
                         It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedBoluses.AddRange(batch))
                     .ReturnsAsync(() => BolusesLand);
-                treatments
+                Treatments
                     .Setup(p => p.PublishCarbIntakesAsync(
                         It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedCarbIntakes.AddRange(batch))
                     .ReturnsAsync(() => CarbsLand);
-                treatments
+                Treatments
                     .Setup(p => p.GetLatestTreatmentTimestampAsync(
                         It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync((SyncDataType type, string _, DateTime _, CancellationToken _) =>
                         Newest.TryGetValue(type, out var at) ? at : null);
-                var glucose = new Mock<IGlucosePublisher>();
-                glucose
+                Glucose
                     .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => Newest.TryGetValue(SyncDataType.Glucose, out var at) ? at : null);
 
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);
-                mock.Setup(p => p.Treatments).Returns(treatments.Object);
-                mock.Setup(p => p.Glucose).Returns(glucose.Object);
+                mock.Setup(p => p.Treatments).Returns(Treatments.Object);
+                mock.Setup(p => p.Glucose).Returns(Glucose.Object);
                 mock.Setup(p => p.State).Returns(state ?? new InMemoryConnectorStateStore());
                 mock.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
                 publisher = mock.Object;

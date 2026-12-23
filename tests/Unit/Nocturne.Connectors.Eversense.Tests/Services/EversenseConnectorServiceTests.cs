@@ -563,8 +563,8 @@ public class EversenseConnectorServiceTests
 
         var histories = fixture.RequestedUris.Where(u =>
             u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose).ToList();
-        histories[0].Query.Should().Contain($"startDate={expectedStart}");
-        histories[^1].Query.Should().Contain("endDate=2026-10-16T12%3A05%3A00");
+        histories[^1].Query.Should().Contain($"startDate={expectedStart}");
+        histories[0].Query.Should().Contain("endDate=2026-10-16T12%3A05%3A00");
     }
 
     [Fact]
@@ -590,7 +590,7 @@ public class EversenseConnectorServiceTests
             new SyncRequest { From = now.AddDays(-180), To = now, DataTypes = [SyncDataType.Glucose] },
             fixture.Config, CancellationToken.None);
 
-        fixture.RequestedUris.First(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+        fixture.RequestedUris.Last(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
             .Query.Should().Contain("startDate=2026-09-16T12%3A00%3A00");
     }
 
@@ -617,7 +617,7 @@ public class EversenseConnectorServiceTests
             NoLowerBound.Request(shape, clock.GetUtcNow().UtcDateTime, [SyncDataType.Glucose]),
             fixture.Config, CancellationToken.None);
 
-        fixture.RequestedUris.First(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+        fixture.RequestedUris.Last(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
             .Query.Should().Contain("startDate=2026-09-16T12%3A00%3A00");
     }
 

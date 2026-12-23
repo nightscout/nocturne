@@ -331,7 +331,7 @@ public class EversenseConnectorService
                 failure = events is null ? RequestFailure : null;
             }
             // The retry loop throws once its attempts are spent.
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
                 events = null;
                 failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
