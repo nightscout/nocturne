@@ -1293,4 +1293,178 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await DosesAsync(gone)).Boluses.Should().BeEmpty();
         (await DosesAsync(copy)).Boluses.Should().BeEmpty();
     }
+
+    private const string Suspend = "Pump Suspend";
+    private const string Resume = "Pump Resume";
+
+    private readonly DateTimeOffset _suspended = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeMilliseconds());
+
+    private DateTimeOffset Minute(int minutes) => _suspended.AddMinutes(minutes);
+
+    private string AddPumpEvent(string eventType, int minute)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, Minute(minute), t => (t["eventType"], t["enteredBy"]) = (eventType, "Loop"));
+        return id;
+    }
+
+    private void MovePumpEvent(string id, int minute) => _upstream.Edit(id, t => _upstream.MoveTo(t, Minute(minute)));
+
+    /// <summary>The live pump suspensions as minutes from <see cref="_suspended"/>, the end null while one is open.</summary>
+    private async Task<List<(double From, double? To)>> SuspendedMinutesAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var spans = await db.StateSpans.AsNoTracking()
+            .Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && s.State == nameof(PumpModeState.Suspended)
+                && (s.EndTimestamp == null || s.EndTimestamp > s.StartTimestamp))
+            .OrderBy(s => s.StartTimestamp).ToListAsync();
+        double MinuteOf(DateTime at) => (at - _suspended.UtcDateTime).TotalMinutes;
+        return [.. spans.Select(s => (MinuteOf(s.StartTimestamp), s.EndTimestamp is { } end ? MinuteOf(end) : (double?)null))];
+    }
+
+    private async Task<List<(DateTime At, DateTime Changed)>> PumpEventsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return [.. (await db.DeviceEvents.AsNoTracking().OrderBy(e => e.Id).ToListAsync()).Select(e => (e.Timestamp, e.SysUpdatedAt))];
+    }
+
+    private async Task<List<DateTime>> SuspensionStampsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.SysUpdatedAt).ToListAsync();
+    }
+
+    /// <summary>
+    /// Each case edits one event of a suspension of 30 minutes. A later suspension, open now, stays as it is.
+    /// </summary>
+    [Theory]
+    [InlineData(Suspend, -10, -10, 30)]
+    [InlineData(Suspend, 10, 10, 30)]
+    [InlineData(Resume, 20, 0, 20)]
+    [InlineData(Resume, 45, 0, 45)]
+    [InlineData(Suspend, 40, 40, 200)]
+    [InlineData(Resume, -10, 0, 200)]
+    public async Task A_pump_suspend_or_resume_moved_upstream_takes_its_suspension_along(
+        string eventType, int movedTo, double from, double to)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Suspend, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30), (200, null));
+
+        MovePumpEvent(eventType == Suspend ? suspend : resume, movedTo);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((from, to), (200, null));
+        (await PumpEventsAsync()).Select(e => e.At).Should().Contain(Minute(movedTo).UtcDateTime);
+
+        var (events, spans) = (await PumpEventsAsync(), await SuspensionStampsAsync());
+        await CatchUpAsync();
+        (await PumpEventsAsync()).Should().Equal(events, "a second read without a change writes nothing");
+        (await SuspensionStampsAsync()).Should().Equal(spans);
+    }
+
+    [Fact]
+    public async Task Both_events_of_a_suspension_moved_in_one_sync_take_it_along()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Resume, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 60);
+        MovePumpEvent(resume, 90);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((60, 90));
+    }
+
+    [Fact]
+    public async Task A_resume_moved_back_opens_the_suspend_its_suspension_covered()
+    {
+        AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Resume, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+        AddPumpEvent(Suspend, 20);
+        await CatchUpAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+
+        MovePumpEvent(resume, 10);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 10), (20, 200));
+    }
+
+    [Fact]
+    public async Task An_open_suspension_moves_with_its_suspend()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 15);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((15, null));
+    }
+
+    [Theory]
+    [InlineData(Suspend)]
+    [InlineData(Resume)]
+    public async Task An_event_whose_time_a_person_set_stays_with_its_suspension_when_the_source_moves_it(string eventType)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+        var edited = eventType == Suspend ? suspend : resume;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.DeviceEvents.Where(e => e.LegacyId == edited)
+                .ExecuteUpdateAsync(e => e.SetProperty(x => x.EditedFields, new[] { "Timestamp" }));
+
+        MovePumpEvent(edited, eventType == Suspend ? 10 : 45);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+        (await PumpEventsAsync()).Select(e => e.At).Should().BeEquivalentTo([Minute(0).UtcDateTime, Minute(30).UtcDateTime]);
+    }
+
+    [Fact]
+    public async Task Times_a_person_set_on_the_suspension_stay_when_its_suspend_moves()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var span = await db.StateSpans.SingleAsync();
+            (span.StartTimestamp, span.EndTimestamp) = (Minute(5).UtcDateTime, Minute(25).UtcDateTime);
+            await db.SaveChangesAsync();
+        }
+
+        MovePumpEvent(suspend, 10);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((5, 25));
+    }
+
+    [Fact]
+    public async Task A_suspend_the_source_retyped_as_a_resume_is_left_as_stored()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        _upstream.Edit(suspend, t => t["eventType"] = Resume);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+    }
 }

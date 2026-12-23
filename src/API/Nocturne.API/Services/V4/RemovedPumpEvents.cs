@@ -20,6 +20,7 @@ namespace Nocturne.API.Services.V4;
 /// transaction (<see cref="DeleteSuspensionsAsync"/>). After the commit (<see cref="SettleAsync"/>) a suspension a
 /// deleted resume ended ends at the next stored record that ends it, or is open, and what a deleted suspension covered
 /// is folded again: the stored suspends and suspended statuses that opened nothing because it held their time.
+/// An event whose source corrected its time is taken back at the old time in the same way (<see cref="MoveAsync"/>).
 /// </summary>
 /// <remarks>
 /// An end a person set at exactly a deleted resume's time reads as that resume's, as
@@ -102,6 +103,83 @@ internal sealed class RemovedPumpEvents(
             await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
     }
 
+    /// <summary>A stored suspend or resume that is about to be written at the time <paramref name="To"/>.</summary>
+    internal readonly record struct Moved(DeviceEvent Stored, DateTime To);
+
+    /// <summary>Time a suspension no longer covers, to its end or with none.</summary>
+    internal readonly record struct Uncovered(DateTime From, DateTime? Until);
+
+    /// <summary>
+    /// Moves what the events <paramref name="moved"/> gave the pump suspensions, before the events are written: the start
+    /// of the suspension a suspend opened, and the end a resume gave one, which is then at the first record after its
+    /// start that ends it. So is an end the new start is past. A time a person set stays.
+    /// </summary>
+    /// <remarks>
+    /// Each event is a correction of its own, unlike those of <see cref="TreatmentDecomposer.MovePumpSuspensionsAsync"/>,
+    /// where a connector reads its clock anew and a suspension keeps its length until the event that ends it is read too.
+    /// Run again after a write that failed, it moves nothing twice.
+    /// </remarks>
+    /// <returns>The time to fold again with <see cref="FoldUncoveredAsync"/> once the events are written.</returns>
+    public async Task<IReadOnlyList<Uncovered>> MoveAsync(IReadOnlyList<Moved> moved, WriteOrigin origin, CancellationToken ct)
+    {
+        if (moved.Count == 0)
+            return [];
+
+        var starts = moved.Where(m => m.Stored.EventType == DeviceEventType.PumpSuspend)
+            .SelectMany(m => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(m.Stored.LegacyId!))
+                .Select(key => (Key: key, From: ClockOf(m.Stored).At, To: ClockOf(m).At)))
+            .DistinctBy(m => m.Key, StringComparer.Ordinal)
+            .ToDictionary(m => m.Key, StringComparer.Ordinal);
+        var resumes = moved.Where(m => m.Stored.EventType == DeviceEventType.PumpResume)
+            .Select(m => (From: ClockOf(m.Stored), To: ClockOf(m))).ToList();
+
+        var at = moved.SelectMany(m => ClockOf(m.Stored).ReadAt.Append(ClockOf(m).At)).ToList();
+        var around = new SpanState(await spans.GetStateSpansAroundAsync(
+            StateSpanCategory.PumpMode, at.Min().AddMilliseconds(-1), at.Max(), [null], PumpModeSpanClock.FollowingRead, ct));
+        var changed = new List<(StateSpan Span, DateTime Start, DateTime? End)>();
+        var toEnd = new List<StateSpan>();
+        foreach (var span in around[StateSpanCategory.PumpMode].Where(s => PumpModeLines.IsSuspension(s.State)))
+        {
+            var (start, end) = (span.StartTimestamp, span.EndTimestamp);
+            var endedByAMoved = PumpModeSpanClock.EndedSuspension(span) && end > start && resumes.Any(r => r.From.Ended(span));
+            if (span.OriginalId is { } key && starts.TryGetValue(key, out var own) && own.From == start)
+                span.StartTimestamp = own.To;
+            if (span.SupersededById is null && (endedByAMoved || (span.StartTimestamp != start && end <= span.StartTimestamp)))
+                toEnd.Add(span);
+            else if (span.StartTimestamp == start)
+                continue;
+            changed.Add((span, start, end));
+        }
+
+        if (changed.Count == 0)
+            return [];
+
+        await EndAtTheNextRecordAsync(around, toEnd, [.. moved.Select(m => m.Stored.Id)], [.. resumes.Select(r => r.To)], ct);
+        await spans.UpdateStateSpansAsync([.. changed.Select(c => c.Span)], origin, ct);
+        return [.. changed.SelectMany(c => UncoveredBy(c.Span, c.Start, c.End))];
+    }
+
+    /// <summary>What <paramref name="span"/> covered from <paramref name="start"/> to <paramref name="end"/> and no longer does.</summary>
+    private static IEnumerable<Uncovered> UncoveredBy(StateSpan span, DateTime start, DateTime? end)
+    {
+        if (span.StartTimestamp > start)
+            yield return new(start, end is null ? span.StartTimestamp : TimeBounds.Earlier(span.StartTimestamp, end.Value));
+        if (span.EndTimestamp is { } endsNow && (end is null || endsNow < end))
+            yield return new(TimeBounds.Later(endsNow, start), end);
+    }
+
+    /// <summary>Folds again what the suspensions gave up in <see cref="MoveAsync"/>, once the events are written.</summary>
+    public async Task FoldUncoveredAsync(
+        IReadOnlyList<Uncovered> uncovered, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
+    {
+        foreach (var (from, until) in uncovered)
+            await FoldCoveredAsync(from, until, foldAgain, origin, ct);
+    }
+
+    private static PumpModeSpanClock.Transition ClockOf(DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
+
+    private static PumpModeSpanClock.Transition ClockOf(Moved moved) => new(moved.To, moved.Stored.CreatedAt);
+
     /// <summary>
     /// Ends each suspension around <paramref name="from"/> through <paramref name="through"/> that
     /// <paramref name="which"/> names at the first stored record after its start that ends it; open when none does.
@@ -116,25 +194,43 @@ internal sealed class RemovedPumpEvents(
         if (ended.Count == 0)
             return;
 
+        await EndAtTheNextRecordAsync(around, ended, [], [], ct);
+        await spans.UpdateStateSpansAsync(ended, origin, ct);
+    }
+
+    /// <summary>
+    /// Gives each of <paramref name="ended"/>, spans of <paramref name="around"/>, the end the first record after its
+    /// start gives it; none when no record does. The events <paramref name="moving"/> are read at the times they are
+    /// about to have, <paramref name="resumes"/>, and not where they are stored.
+    /// </summary>
+    private async Task EndAtTheNextRecordAsync(
+        SpanState around, IReadOnlyList<StateSpan> ended, IReadOnlyCollection<Guid> moving,
+        IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, CancellationToken ct)
+    {
+        if (ended.Count == 0)
+            return;
+
+        var pumpModes = around[StateSpanCategory.PumpMode];
         await PumpSuspensionFold.ReadSpansAsync(
             spans, around, [], [], [.. ended.Select(s => s.StartTimestamp).Distinct()], ct);
         foreach (var span in ended)
         {
             span.EndTimestamp = null;
-            var end = TimeBounds.Earlier(await EndOfNextEventAsync(span, ct), await EndOfNextStatusAsync(span, ct));
+            var end = TimeBounds.Earlier(await EndOfNextEventAsync(span, moving, resumes, ct), await EndOfNextStatusAsync(span, ct));
             // The store ends an open span at the suspension after it.
             var next = new PumpSuspensionEnds(pumpModes, [], []).FirstStoredAfter(span);
             span.EndTimestamp = end < next || next is null ? end : null;
         }
-
-        await spans.UpdateStateSpansAsync(ended, origin, ct);
     }
 
-    private async Task<DateTime?> EndOfNextEventAsync(StateSpan open, CancellationToken ct) =>
-        (await events.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [open.StartTimestamp], [], storedBy: null, ct))
-            .FirstOrDefault() is { } next
-            ? PumpModeSpanClock.EndAt(open, new(next.Timestamp, next.CreatedAt))
-            : null;
+    private async Task<DateTime?> EndOfNextEventAsync(
+        StateSpan open, IReadOnlyCollection<Guid> moving, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, CancellationToken ct)
+    {
+        var stored = await events.GetFirstKeyedAfterAsync(
+            DeviceEventType.PumpResume, [open.StartTimestamp], moving, storedBy: null, ct);
+        return stored.Select(ClockOf).Concat(resumes).Where(r => r.At > open.StartTimestamp).OrderBy(r => r.At)
+            .Select(r => PumpModeSpanClock.EndAt(open, r)).FirstOrDefault();
+    }
 
     /// <summary>
     /// The end the first status after <paramref name="open"/> started that resumes gives it: one that says the pump
