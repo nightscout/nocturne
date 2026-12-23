@@ -127,16 +127,32 @@ internal sealed class DeviceStatusService(
         Guid afterId, int count, CancellationToken cancellationToken = default) =>
         decomposer.CorrectCareLinkClocksAsync(afterId, count, cancellationToken);
 
+    public Task<DeviceStatus?> ReplaceDeviceStatusAsync(
+        string id, DeviceStatus status, CancellationToken cancellationToken = default) =>
+        ReplaceAsync(id, status, WriteOrigin.Live, cancellationToken);
+
+    public async Task RewriteFromUpstreamAsync(
+        IReadOnlyList<DeviceStatus> statuses, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        processing.PurifyDocuments(statuses);
+
+        foreach (var status in statuses.Where(s => s.Id is { Length: > 0 }))
+            await ReplaceAsync(status.Id!, status, origin, cancellationToken);
+    }
+
     /// <remarks>
     /// The id may be only the wire form of the stored one, and the stored snapshots are found by the
     /// stored id.
     /// </remarks>
-    public async Task<DeviceStatus?> ReplaceDeviceStatusAsync(
-        string id, DeviceStatus status, CancellationToken cancellationToken = default)
+    private async Task<DeviceStatus?> ReplaceAsync(
+        string id, DeviceStatus status, WriteOrigin origin, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId }
-            || await decomposer.ReplaceAsync(storedId, status, WriteOrigin.Live, cancellationToken) is null)
+            || await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is null)
             return null;
+
+        if (origin != WriteOrigin.Live)
+            return status;
 
         var updated = await store.GetByIdAsync(status.Id!, cancellationToken) ?? status;
 

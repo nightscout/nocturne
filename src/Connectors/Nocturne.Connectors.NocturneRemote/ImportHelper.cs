@@ -74,6 +74,7 @@ public static class ImportHelper
                     bolus.DeviceId = null;
                     bolus.BolusCalculationId = null;
                     bolus.ApsSnapshotId = null;
+                    BolusUploadedFields.DisownDuration(bolus);
                     break;
                 case TempBasal tempBasal:
                     tempBasal.DeviceId = null;
@@ -85,7 +86,7 @@ public static class ImportHelper
                     when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
                     fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);
                     break;
-                case Note { IsAnnouncement: true, AdditionalProperties: { } fields }
+                case Note { AdditionalProperties: { } fields }
                     when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
                     fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);
                     break;

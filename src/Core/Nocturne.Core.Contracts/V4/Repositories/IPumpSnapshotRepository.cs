@@ -15,7 +15,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IApsSnapshotRepository"/>
 /// <seealso cref="IUploaderSnapshotRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
+public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>, IRepeatableCreateRepository<PumpSnapshot>
 {
     /// <summary>Retrieve a page of <see cref="PumpSnapshot"/> records filtered by time range, device, and source.</summary>
     /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>

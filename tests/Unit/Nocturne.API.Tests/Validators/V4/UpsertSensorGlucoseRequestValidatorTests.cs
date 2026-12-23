@@ -103,4 +103,18 @@ public class UpsertSensorGlucoseRequestValidatorTests
         request.SensorStatus = new string('x', 65);
         _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.SensorStatus);
     }
+
+    [Theory]
+    [InlineData("Smoothed", true)]
+    [InlineData("unsmoothed", true)]
+    [InlineData("5", false)]
+    [InlineData("0", false)]
+    [InlineData("Smoothed,Unsmoothed", false)]
+    public void Only_a_defined_name_passes_as_the_processing(string processing, bool accepted)
+    {
+        var request = ValidRequest();
+        request.GlucoseProcessing = processing;
+        _validator.TestValidate(request).Errors.Select(e => e.PropertyName)
+            .Should().Equal(accepted ? [] : [nameof(request.GlucoseProcessing)]);
+    }
 }

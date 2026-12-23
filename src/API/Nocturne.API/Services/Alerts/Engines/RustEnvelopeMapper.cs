@@ -247,6 +247,7 @@ internal static class RustEnvelopeMapper
             GlucoseSeries = ctx.GlucoseSeries.Count == 0
                 ? null
                 : ctx.GlucoseSeries.Select(p => new WireSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList(),
+            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ? true : null,
             ActiveAlerts = ctx.ActiveAlerts.Count == 0
                 ? null
                 : ctx.ActiveAlerts
@@ -311,6 +312,7 @@ internal static class RustEnvelopeMapper
             ActiveStateSpansUnknown = ctx.ActiveStateSpansUnknown.Count == 0
                 ? null
                 : ctx.ActiveStateSpansUnknown.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
+            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
                 : ctx.ActiveTrackers
@@ -464,6 +466,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("aps_determination")] public WireApsDetermination? ApsDetermination { get; init; }
         [JsonPropertyName("glucose_series")] public List<WireSeriesPoint>? GlucoseSeries { get; init; }
         [JsonPropertyName("active_alerts")] public List<WireActiveAlert>? ActiveAlerts { get; init; }
+        [JsonPropertyName("active_alerts_unknown")] public bool? ActiveAlertsUnknown { get; init; }
         [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
         [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
         [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
@@ -498,6 +501,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("active_state_spans")] public List<WireStateSpan>? ActiveStateSpans { get; init; }
         [JsonPropertyName("active_state_spans_unknown")] public List<WireStateSpanKey>? ActiveStateSpansUnknown { get; init; }
         [JsonPropertyName("active_trackers")] public List<WireTrackerReference>? ActiveTrackers { get; init; }
+        [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
         [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
         [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
         [JsonPropertyName("sensor_state")] public WireSensorState? SensorState { get; init; }

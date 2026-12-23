@@ -209,6 +209,15 @@ public interface ITreatmentService
         string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Pages, as <see cref="GetOpenSpansFromSourceAsync"/> does, the overrides and temporary targets from
+    /// <paramref name="source"/> that have an end, that method does not page, and start from
+    /// <paramref name="from"/> on and before <paramref name="before"/>.
+    /// </summary>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Soft-deletes <paramref name="source"/>'s records decomposed from <paramref name="legacyIds"/>,
     /// including the state spans those treatments served as and the profile rows of a Profile Switch,
     /// leaving every other source's rows under those ids alone. A deleted row that was a dedup

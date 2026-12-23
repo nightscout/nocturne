@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Alerts.Corpus;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -78,6 +79,35 @@ public partial class SensorContextEnricherTests
         (await EvaluatedAsync(LowRule(), enriched)).ConditionMet.Should().BeTrue();
     }
 
+    [NativeTheory]
+    [InlineData(AlertConditionType.TrackerAge, "\"tracker_definition_id\":\"0b9e5b52-6f0f-4c58-9f0a-3a0f3a0d5a11\",\"operator\":\">=\",\"minutes\":5", "trackers")]
+    [InlineData(AlertConditionType.AlertState, "\"alert_id\":\"0b9e5b52-6f0f-4c58-9f0a-3a0f3a0d5a11\",\"state\":\"firing\"", "active_alerts")]
+    public async Task A_failed_read_of_the_trackers_or_the_alerts_is_unknown_and_leaves_the_other_rules_decided(
+        AlertConditionType type, string payload, string fact)
+    {
+        _trackerRepository
+            .Setup(r => r.GetActiveTrackerReferencesAsync(
+                It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(StoreDown);
+        _alertRepository.Setup(r => r.GetActiveAlertSnapshotsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(StoreDown);
+        var wire = AlertConditionTypeNames.ToWireString(type);
+        var plain = MakeRule(type, $$"""{"schema_version":2,{{payload}}}""");
+        var negated = MakeRule(
+            AlertConditionType.Not, $$$"""{"schema_version":2,"child":{"type":"{{{wire}}}","{{{wire}}}":{ {{{payload}}} } } }""");
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext() with { LatestValue = 60m }, [plain, negated, LowRule()], CancellationToken.None);
+
+        foreach (var rule in new[] { plain, negated })
+        {
+            var evaluation = await EvaluatedAsync(rule, enriched);
+            evaluation.ConditionUnknown.Should().BeTrue("{0}", rule.ConditionType);
+            evaluation.UnknownFacts.Should().ContainSingle().Which.Fact.Should().Be(fact);
+        }
+        (await EvaluatedAsync(LowRule(), enriched)).ConditionMet.Should().BeTrue();
+        enriched.HasUnreadFacts.Should().BeTrue("the pass is worth repeating");
+    }
+
     [Fact]
     public async Task A_completed_read_that_finds_nothing_marks_nothing_unread()
     {
@@ -91,7 +121,15 @@ public partial class SensorContextEnricherTests
             MakeRule(AlertConditionType.PumpState, """{"schema_version":2,"mode":"Automatic","is_active":true}"""),
             MakeRule(AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Illness","is_active":true}"""),
             MakeRule(AlertConditionType.SleepSessionActive, """{"schema_version":2,"is_active":true}"""),
+            MakeRule(AlertConditionType.TrackerAge, """{"schema_version":2,"tracker_definition_id":"0b9e5b52-6f0f-4c58-9f0a-3a0f3a0d5a11","operator":">=","minutes":5}"""),
+            MakeRule(AlertConditionType.AlertState, """{"schema_version":2,"alert_id":"0b9e5b52-6f0f-4c58-9f0a-3a0f3a0d5a11","state":"firing"}"""),
         };
+        _trackerRepository
+            .Setup(r => r.GetActiveTrackerReferencesAsync(
+                It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _alertRepository.Setup(r => r.GetActiveAlertSnapshotsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, ActiveAlertSnapshot>());
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
 

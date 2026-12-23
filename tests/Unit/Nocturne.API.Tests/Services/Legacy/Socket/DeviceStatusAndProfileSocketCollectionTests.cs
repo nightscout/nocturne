@@ -205,8 +205,9 @@ public class DeviceStatusAndProfileSocketCollectionTests
     [Fact]
     public async Task A_status_update_gives_a_status_with_no_device_an_empty_one_as_a_write_does()
     {
-        var stored = Status(At);
-        stored.Device = null;
+        var stored = JsonSerializer.Deserialize<DeviceStatus>($$"""{"_id":"{{StoredId}}","created_at":"{{At}}","device":null}""")
+            ?? throw new InvalidOperationException("the stored status did not deserialize");
+        stored.Device.Should().BeNull("the stored status has no device");
         var (collection, service, _) = DeviceStatuses();
         DeviceStatus? saved = null;
         service.Setup(s => s.GetDeviceStatusByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);

@@ -1094,19 +1094,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// A bolus is served without its duration and the part given at once, and with its type only when its uploader
-    /// sent one, so an edit that states no other type and no duration keeps how the stored bolus was delivered.
+    /// A bolus is served without the part given at once, and with its type only when its uploader sent one, so an edit
+    /// that states no other type and no other duration keeps how the stored bolus was delivered.
+    /// NIGHTSCOUT-COMPAT: Nightscout replaces the duration with the one sent. A duration of zero or none is not taken
+    /// for an edit here: a client may hold a copy that was served without one, and sending that back would have insulin
+    /// on board count the extended part as given at once.
     /// </summary>
     internal static void KeepStoredDelivery(V4Models.Bolus model, Treatment treatment, V4Models.Bolus? stored)
     {
         if (stored is null
-            || treatment.Duration is > 0
+            || (treatment.Duration is > 0 and var minutes && minutes != stored.Duration && minutes != ServedMinutes(stored.Duration))
             || (model.BolusType is not null && model.BolusType != stored.BolusType))
             return;
 
         (model.BolusType, model.Duration, model.ImmediateInsulin) = (stored.BolusType, stored.Duration, stored.ImmediateInsulin);
         if (model.Insulin == stored.Insulin)
             (model.Programmed, model.Delivered) = (model.Programmed ?? stored.Programmed, model.Delivered ?? stored.Delivered);
+
+        static double? ServedMinutes(double? duration) => duration is { } minutes ? Math.Round(minutes) : null;
     }
 
     internal static V4Models.CarbIntake MapToCarbIntake(Treatment treatment, Guid? correlationId, bool keepEventType = true)
@@ -1152,13 +1157,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedRest.Keep(
+            AdditionalProperties = UploadedGlucoseUnits.AddTo(UploadedRest.Keep(
                 UploadedPumpFields.KeepWithPumpId(
                     UploadedAppFields.KeepAll(
                         TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
                         treatment),
                     treatment),
-                treatment, UploadedRest.FingerstickFields),
+                treatment, UploadedRest.FingerstickFields), treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
             GlucoseType = ParseGlucoseType(treatment.GlucoseType),
@@ -1178,7 +1183,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var fields = UploadedAppFields.KeepAll(
             TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
             treatment);
-        if (isAnnouncement && treatment.HasSetDuration)
+        if (treatment.HasSetDuration)
             fields = KeptField.Add(fields, StateSpanMetadataExtensions.UploadedDurationKey,
                 StateSpanMetadataExtensions.UploadedDurationOf(treatment) ?? treatment.DurationOnWire);
 
@@ -1228,7 +1233,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BolusCalculation
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedRest.Keep(
+            AdditionalProperties = UploadedEventType(UploadedRest.Keep(
                 UploadedSyncIdentifier.Keep(
                     UploadedPumpFields.KeepWithPumpId(
                         UploadedAppFields.KeepAll(
@@ -1236,7 +1241,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                             treatment),
                         treatment),
                     treatment),
-                treatment, []),
+                treatment, []), treatment, keep: true, servedWithout: string.Empty),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             BloodGlucoseInput = treatment.BloodGlucoseInput,
             BloodGlucoseInputSource = treatment.BloodGlucoseInputSource,
@@ -4468,6 +4473,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
             calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
+        // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
+        if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)
+            keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);
         var deviceEvent = c.Writes<V4Models.DeviceEvent>()
             ? Added(Attributed(Mapped(() => MapToDeviceEvent(treatment, correlationId, c.ParsedDeviceEventType)), stored.Of<V4Models.DeviceEvent>(), (m, d) => m.DeviceId = d))
             : null;
@@ -5199,13 +5207,31 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime).AsNoTracking();
+        return await PageSpansAsync(
+            LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime), after, limit, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await PageSpansAsync(
+            LegacyTreatmentTables.ClosedStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime)
+                .Where(s => s.StartTimestamp >= from && s.StartTimestamp < before),
+            after, limit, ct);
+    }
+
+    private static async Task<IReadOnlyList<StoredTreatmentKey>> PageSpansAsync(
+        IQueryable<StateSpanEntity> spans, StoredTreatmentKey? after, int limit, CancellationToken ct)
+    {
         // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
-            open = open.Where(s => s.StartTimestamp > last.At
+            spans = spans.Where(s => s.StartTimestamp > last.At
                 || (s.StartTimestamp == last.At && string.Compare(s.LegacyId!.ToLower(), last.LegacyId.ToLower()) > 0));
 
-        var rows = await open
+        var rows = await spans
+            .AsNoTracking()
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
@@ -5555,8 +5581,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var pumpEventIds = await RemovedPumpEvents.Folded(db.DeviceEvents.AsNoTracking().InWindow(from, to))
                 .Select(e => e.Id).ToListAsync(token);
-            // A Note written beside another record is served as part of it, so it is not counted apart.
+            // A Note or a calculation served as part of another record is not counted apart.
             long deleted = -await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
+                    .InWindow(from, to)
+                .LongCountAsync(token)
+                - await LegacyTreatmentTables.CalculationsServedWithDose(db)
                     .InWindow(from, to)
                 .LongCountAsync(token);
             List<Type> lostRows = [];

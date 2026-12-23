@@ -14,8 +14,8 @@ namespace Nocturne.API.Tests.Services.Database;
 /// <summary>
 /// A scheduled job or a startup data pass that writes a table write-back sends says what it does to rows
 /// write-back already sent (<see cref="WriteBackEffectAttribute"/>): neither emits a write-back event, so the
-/// upstream keeps the copy it was sent (<c>docs/postgres/write-back-effect.md</c>). Migrations are held to the
-/// same rule by <c>WriteBackEffectDeclarationGuardTests</c> in the data tests, which also pin what the detector
+/// upstream keeps the copy it was sent. Migrations are held to the same rule by
+/// <c>WriteBackEffectDeclarationGuardTests</c> in the data tests, which also pin what the detector
 /// (<see cref="WriteBackWrites"/>, compiled here from that project) sees in a source.
 /// <para>
 /// A step's source is its own file, the files of its base classes, and the files of the classes it is handed or
@@ -25,7 +25,8 @@ namespace Nocturne.API.Tests.Services.Database;
 /// context itself is not read: it names every table. A write two types away, a write through a type the source
 /// names only by a generic argument or a string, a call to a member of a C# 14 <c>extension(...)</c> block, SQL built
 /// at run time, an identity written by a class a job only calls into, and a write the detector cannot read as one
-/// (see <see cref="WriteBackWrites"/>) are not seen. The reason is for the reviewer.
+/// (see <see cref="WriteBackWrites"/>) are not seen; a job that makes one declares it all
+/// the same. The reason is for the reviewer.
 /// </para>
 /// </summary>
 [Trait("Category", "Unit")]
@@ -113,7 +114,7 @@ public class WriteBackEffectJobGuardTests
 
         string.Join("\n", undeclared).Should().BeEmpty(
             "a job or data pass whose source writes a table write-back sends carries [WriteBackEffect(kind, \"reason\")]; "
-            + "see docs/postgres/write-back-effect.md");
+            + "see WriteBackEffect");
     }
 
     [Fact]
@@ -141,7 +142,7 @@ public class WriteBackEffectJobGuardTests
         offenders.Should().BeEmpty(
             "a step that writes legacy_id, original_id or a fingerprint of a sendable table is "
             + "TouchesNoSentRow, ChangesIdentityKeepingUpstreamResolvable or, for a known gap that cites its issue, "
-            + "LosesSentIdentity; see docs/postgres/write-back-effect.md");
+            + "LosesSentIdentity; see WriteBackEffect");
     }
 
     /// <summary>The refold jobs rebuild these spans as new rows and keep nothing of what a row was sent as.</summary>

@@ -714,6 +714,8 @@ mod tests {
             },
             sleep_session_active: has(F::Sleep),
             sleep_session_unknown: has(F::Sleep),
+            active_trackers_unknown: has(F::Trackers),
+            active_alerts_unknown: has(F::ActiveAlerts),
             active_alerts: if has(F::ActiveAlerts) {
                 HashMap::from([(
                     ALERT_ID,
