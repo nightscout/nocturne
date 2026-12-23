@@ -603,6 +603,8 @@ public sealed class ShareLinkServiceTests : IDisposable
     {
         await _service.RotateAsync(TenantId);
 
+        // The first enable deleted the seeded role row through another context.
+        _db.ChangeTracker.Clear();
         // Remove the Public membership entirely, then disable.
         var publicMember = await _db.TenantMembers.Include(m => m.MemberRoles)
             .Where(m => m.TenantId == TenantId).OfPublicSubject().FirstAsync();
