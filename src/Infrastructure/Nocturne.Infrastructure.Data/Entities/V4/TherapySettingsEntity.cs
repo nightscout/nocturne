@@ -121,6 +121,7 @@ public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntit
     /// </summary>
     [Column("entered_by")]
     [MaxLength(ColumnLengths.TherapySettings.EnteredBy)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using FluentValidation;
 using Nocturne.API.Controllers.V4.Analytics;
@@ -198,6 +199,19 @@ public class NestedBodyRulesTests
     {
         Errors(new SetGlucoseProcessingSourceDefaultsRequestValidator(), new SetGlucoseProcessingSourceDefaultsRequest { Rules = [SourceDefault(match, field)] })
             .Should().Equal(place);
+    }
+
+    [Theory]
+    [InlineData("5", false)]
+    [InlineData("\"5\"", false)]
+    [InlineData("\"Unsmoothed\"", true)]
+    public void A_source_default_whose_processing_is_an_undefined_number_is_refused(string processing, bool accepted)
+    {
+        var request = JsonSerializer.Deserialize<SetGlucoseProcessingSourceDefaultsRequest>(
+            $$"""{"rules":[{"match":"xDrip","field":"app","processing":{{processing}}}]}""", JsonSerializerOptions.Web)!;
+
+        Errors(new SetGlucoseProcessingSourceDefaultsRequestValidator(), request)
+            .Should().Equal(accepted ? [] : ["Rules[0].Processing"]);
     }
 
     [Fact]

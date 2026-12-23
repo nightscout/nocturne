@@ -17,6 +17,7 @@ import {
   UpdateBasalInjectionRequestSchema,
 } from "@nocturne/api-client/schemas";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
+import { entryNotDeleted } from "#lib/api/remote-messages.svelte.js";
 
 async function fetchEntries(startDate: string, endDate: string) {
   const { apiClient } = getRequestEvent().locals;
@@ -67,7 +68,7 @@ export const getTreatmentsData = query(DateRangeSchema.optional(), async (input)
 /** Delete a single entry form (v4: dispatches to the correct endpoint by kind) */
 export const deleteEntryForm = form(
   z.object({
-    entryId: z.string().min(1, "Entry ID is required"),
+    entryId: z.string().min(1),
     entryKind: z.enum(["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]),
   }),
   async ({ entryId, entryKind }, issue) => {
@@ -98,12 +99,11 @@ export const deleteEntryForm = form(
 
       return {
         success: true,
-        message: "Entry deleted successfully",
         deletedEntryId: entryId,
       };
     } catch (error) {
       console.error("Error deleting entry:", error);
-      invalid(issue.entryId("Failed to delete entry. Please try again."));
+      invalid(issue.entryId(entryNotDeleted()));
     }
   }
 );

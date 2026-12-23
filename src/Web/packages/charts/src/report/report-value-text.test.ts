@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import catalogue from "../../../app/src/lib/components/reports/custom/workspace/catalogue.fixture.json";
 import CategoryBars from "./CategoryBars.svelte";
 import {
+  formatReportFact,
   formatReportFigure,
   formatReportValue,
   formatReportValueWithUnit,
   glucoseUnitsOf,
+  type ReportFact,
   type ReportField,
 } from "./types.js";
 
@@ -119,5 +121,95 @@ describe("glucose fields as the API sends them", () => {
     expect(glucoseUnitsOf({ unit: "mg/dL" })).toBe("mg/dl");
     expect(glucoseUnitsOf({ unit: "U" })).toBeUndefined();
     expect(glucoseUnitsOf({})).toBeUndefined();
+  });
+});
+
+describe("facts as the API sends them", () => {
+  const one = (value: string, number: number, unit: string | null, minPlaces = 0, maxPlaces = 1) =>
+    ({
+      label: "Mean",
+      value,
+      valueParts: [{ number, minPlaces, maxPlaces }],
+      unit,
+    }) satisfies ReportFact;
+
+  // `ReportFactTests` holds the API to these shapes.
+  it.each([
+    [one("10.0", 10, "mmol/L", 1, 1)],
+    [one("120", 120, "mg/dL", 0, 0)],
+    [one("42.5", 42.5, "%")],
+    [one("7.0", 7, "%", 1, 1)],
+  ])("writes $value $unit as a tile of the same figure does", (fact) => {
+    for (const format of [english, german]) {
+      const [{ number }] = fact.valueParts;
+      expect(formatReportFact(fact, format)).toEqual({
+        ...formatReportFigure(number, field(fact.unit), format),
+        note: null,
+      });
+    }
+  });
+
+  it("writes a glucose and a percent fact in the viewer's format", () => {
+    expect(formatReportFact(one("10.0", 10, "mmol/L", 1, 1), german).text).toBe("10,0");
+    expect(formatReportFact(one("42.5", 42.5, "%"), german)).toMatchObject({
+      text: "42,5",
+      unit: "%",
+    });
+  });
+
+  it("keeps the places a figure of another unit needs", () => {
+    expect(formatReportFact(one("0.50", 0.5, null, 2, 2), german).text).toBe("0,50");
+    expect(formatReportFact(one("0.125", 0.125, "U/h", 0, 3), german).text).toBe("0,125");
+    expect(formatReportFact(one("4025", 4025, "steps", 0, 0), german).text).toBe("4.025");
+  });
+
+  it("writes both ends of a range and every number of a note", () => {
+    const fact: ReportFact = {
+      label: "Mean",
+      value: "8.5 to 10.0",
+      valueParts: [
+        { number: 8.5, minPlaces: 1, maxPlaces: 1 },
+        { text: " to " },
+        { number: 10, minPlaces: 1, maxPlaces: 1 },
+      ],
+      unit: "mmol/L",
+      note: "+1.5 mmol/L, over 97.5% of the range",
+      noteParts: [
+        { number: 1.5, minPlaces: 0, maxPlaces: 1, signed: true },
+        { text: " mmol/L, over " },
+        { number: 97.5, minPlaces: 0, maxPlaces: 1, percent: true },
+        { text: " of the range" },
+      ],
+    };
+    expect(formatReportFact(fact, german)).toEqual({
+      text: "8,5 to 10,0",
+      unit: "mmol/L",
+      note: "+1,5 mmol/L, over 97,5\u00a0% of the range",
+    });
+    expect(formatReportFact(fact, english)).toEqual({
+      text: fact.value,
+      unit: "mmol/L",
+      note: fact.note,
+    });
+  });
+
+  it("keeps the plus of a signed percentage", () => {
+    const fact: ReportFact = {
+      label: "Change",
+      value: "+2.5",
+      valueParts: [{ number: 2.5, minPlaces: 0, maxPlaces: 1, signed: true }],
+      unit: "%",
+    };
+    expect(formatReportFact(fact, german)).toMatchObject({ text: "+2,5", unit: "%" });
+  });
+
+  it("keeps the places of a small glucose difference", () => {
+    const fact = one("-0.3", -0.3, "mg/dL", 0, 2);
+    expect(formatReportFact(fact, english)).toEqual({ text: "-0.3", unit: "mg/dL", note: null });
+  });
+
+  it("prints words as they come", () => {
+    const fact = { label: "Sensor age", value: "3d 4h", unit: null, note: "now" };
+    expect(formatReportFact(fact, german)).toEqual({ text: "3d 4h", unit: null, note: "now" });
   });
 });

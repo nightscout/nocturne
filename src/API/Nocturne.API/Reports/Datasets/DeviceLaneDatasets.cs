@@ -239,8 +239,8 @@ internal sealed class SystemEventsDataset : LaneDataset<SystemEventsParameters>
             Facts = alarmRate is { } a && warningRate is { } w
                 ?
                 [
-                    new ReportFact("Alarms per day", ReportFacts.Number(a), null, $"{ReportFacts.Plural(alarms, "alarm")} in {ReportFacts.Number(days)} days", ["alarmsPerDay"]),
-                    new ReportFact("Warnings per day", ReportFacts.Number(w), null, $"{ReportFacts.Plural(warnings, "warning")} in {ReportFacts.Number(days)} days", ["warningsPerDay"]),
+                    ReportFacts.Figure("Alarms per day", a, note: ReportFacts.InDays(alarms, "alarm", days)).Of("alarmsPerDay"),
+                    ReportFacts.Figure("Warnings per day", w, note: ReportFacts.InDays(warnings, "warning", days)).Of("warningsPerDay"),
                 ]
                 : [],
             Sentence = sentence,

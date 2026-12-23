@@ -19,7 +19,8 @@ namespace Nocturne.API.Services.Alerts;
 public interface IAlertReferenceService
 {
     /// <summary>
-    /// Returns the IDs of every rule whose condition tree references <paramref name="ruleId"/>
+    /// Returns the IDs of every rule whose condition tree, or whose auto-resolve tree or smart-snooze
+    /// conditions while it uses them, references <paramref name="ruleId"/>
     /// via an <c>alert_state.alertId</c> node. Used by the DELETE endpoint to refuse a
     /// destructive change with a 409 listing referencing rules.
     /// </summary>
@@ -36,6 +37,13 @@ public interface IAlertReferenceService
     /// server-generated new id.
     /// </remarks>
     Task<bool> DetectCycleAsync(Guid? ruleId, IReadOnlyCollection<Guid> proposedReferences, CancellationToken ct);
+
+    /// <summary>
+    /// The <c>alert_state</c> leaves of an auto-resolve tree and smart-snooze conditions that name no rule
+    /// of the tenant (<see cref="RuleReferenceResolver.MissingAuxiliaryTargets"/>).
+    /// </summary>
+    Task<IReadOnlyList<RustValidationIssue>> FindMissingAuxiliaryTargetsAsync(
+        string? autoResolveParams, string? clientConfiguration, CancellationToken ct);
 
     /// <summary>
     /// Why rule <paramref name="ruleId"/> (null on create) cannot be saved with
@@ -63,9 +71,9 @@ internal sealed class AlertReferenceService(
         var rules = await LoadTenantRulesAsync(ct);
         var referencing = new List<Guid>();
 
-        foreach (var (id, references) in rules)
+        foreach (var (id, references, auxiliary) in rules)
         {
-            if (id != ruleId && references.Contains(ruleId))
+            if (id != ruleId && (references.Contains(ruleId) || auxiliary.Contains(ruleId)))
                 referencing.Add(id);
         }
 
@@ -82,6 +90,18 @@ internal sealed class AlertReferenceService(
         var rules = await LoadTenantRulesAsync(ct);
         var byId = rules.ToDictionary(r => r.Id, r => r.References);
         return RuleGraph.Reaches(proposedReferences, ruleId.Value, id => byId.GetValueOrDefault(id) ?? []);
+    }
+
+    public async Task<IReadOnlyList<RustValidationIssue>> FindMissingAuxiliaryTargetsAsync(
+        string? autoResolveParams, string? clientConfiguration, CancellationToken ct)
+    {
+        var named = RuleReferenceResolver.AuxiliaryTargets(autoResolveParams, clientConfiguration).ToList();
+        if (named.Count == 0)
+            return [];
+
+        RequireTenant();
+        var deleted = await alerts.GetDeletedRuleIdsAsync(named, ct);
+        return RuleReferenceResolver.MissingAuxiliaryTargets(autoResolveParams, clientConfiguration, deleted.Contains);
     }
 
     public async Task<string?> CheckSupersedesAsync(
@@ -125,29 +145,32 @@ internal sealed class AlertReferenceService(
     }
 
     /// <summary>
-    /// Every tenant rule with the rule ids its body's <c>alert_state</c> leaves name. A rule the
-    /// engine cannot describe names none.
+    /// Every tenant rule with the rule ids its body's <c>alert_state</c> leaves name, and those its
+    /// auto-resolve and smart-snooze trees name, which cannot make a cycle: neither decides whether the
+    /// rule fires. A rule the engine cannot describe names none.
     /// </summary>
-    private async Task<IReadOnlyList<(Guid Id, IReadOnlyCollection<Guid> References)>> LoadTenantRulesAsync(
+    private async Task<IReadOnlyList<(Guid Id, IReadOnlyCollection<Guid> References, IReadOnlyCollection<Guid> Auxiliary)>> LoadTenantRulesAsync(
         CancellationToken ct)
     {
         RequireTenant();
         var rows = await alerts.GetRuleSnapshotsAsync(tenantAccessor.TenantId, ct);
 
-        var result = new List<(Guid, IReadOnlyCollection<Guid>)>(rows.Count);
+        var result = new List<(Guid, IReadOnlyCollection<Guid>, IReadOnlyCollection<Guid>)>(rows.Count);
         foreach (var r in rows)
         {
-            IReadOnlyCollection<Guid> references;
+            IReadOnlyCollection<Guid> references = [];
+            IReadOnlyCollection<Guid> auxiliary = [];
             try
             {
                 references = RuleTrees.AlertStateTargets(RuleTrees.Leaves(r.ConditionType, r.ConditionParams)).ToList();
+                auxiliary = RuleReferenceResolver.AuxiliaryTargets(
+                    r.AutoResolveEnabled ? r.AutoResolveParams : null, r.ClientConfiguration).ToList();
             }
             catch (RustAlertEngineException ex)
             {
-                logger.LogWarning(ex, "Could not read the condition tree of alert rule {AlertRuleId} for a reference walk", r.Id);
-                references = [];
+                logger.LogWarning(ex, "Could not read the condition trees of alert rule {AlertRuleId} for a reference walk", r.Id);
             }
-            result.Add((r.Id, references));
+            result.Add((r.Id, references, auxiliary));
         }
         return result;
     }

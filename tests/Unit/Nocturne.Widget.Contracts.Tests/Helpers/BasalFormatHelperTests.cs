@@ -66,7 +66,7 @@ public class BasalFormatHelperTests
     {
         h.Live.Start();
         await Eventually.UntilAsync("the read", () => h.Live.LastRead is not null);
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        using var _ = new CultureScope(CultureInfo.InvariantCulture.Name);
         return BasalFormatHelper.FormatNow(h.Live.LastRead!.Latest);
     }
 }
