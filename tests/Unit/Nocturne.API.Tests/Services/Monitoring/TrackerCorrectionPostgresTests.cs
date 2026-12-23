@@ -57,7 +57,11 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         await using var db = Context();
         var row = new TrackerDefinitionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, Name = name, Category = category, Mode = mode,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            Name = name,
+            Category = category,
+            Mode = mode,
         };
         db.TrackerDefinitions.Add(row);
         await db.SaveChangesAsync();
