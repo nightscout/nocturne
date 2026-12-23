@@ -7,10 +7,11 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.Treatments;
 
 /// <inheritdoc cref="IMealMatchLinker"/>
-public class MealMatchLinker(
+internal class MealMatchLinker(
     IConnectorFoodEntryRepository foodEntryRepository,
     ICarbIntakeRepository carbIntakeRepository,
-    ILogger<MealMatchLinker> logger
+    ILogger<MealMatchLinker> logger,
+    V4TreatmentChanges? changes = null
 ) : IMealMatchLinker
 {
     public async Task<AcceptMatchOutcome> LinkAsync(
@@ -50,6 +51,9 @@ public class MealMatchLinker(
         };
 
         var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+
+        if (outcome == AcceptMatchOutcome.Linked)
+            changes?.FoodsWritten(carbIntakeId);
 
         logger.LogInformation(
             "Accepted meal match for food entry {FoodEntryId} and carb intake {CarbIntakeId}: {Outcome}",

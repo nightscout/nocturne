@@ -207,6 +207,7 @@ public class ClockFacesController : ControllerBase
                     newest, _canonicalGlucose, _logger, HttpContext.RequestAborted),
                 DataSource = newest.DataSource,
                 Status = status,
+                OutsideSensorRange = newest.OutsideSensorRange,
             },
         ];
     }

@@ -33,7 +33,7 @@ public class NightscoutEntryWriteBackSink(
     ITenantAccessor tenant,
     IDecomposedEntryKeys keys,
     ILogger<NightscoutEntryWriteBackSink> logger)
-    : NightscoutRecordedWriteBackSink<Entry>(httpClient, configLoader, circuitBreaker, tenant, keys, logger)
+    : NightscoutKeyedWriteBackSink<Entry>(httpClient, configLoader, circuitBreaker, tenant, keys, logger)
 {
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
@@ -81,7 +81,7 @@ public class NightscoutEntryWriteBackSink(
         var target = held.FirstOrDefault(copy => InPlace(copy, item));
         var payload = UpstreamIdentityJson.Payload(item, id: null, target is null ? id : target.Identifier);
         if (target is null && named is not null)
-            KeepUploaderFields(payload, named);
+            KeepUploaderFields(payload, named.Read<Entry>().AdditionalProperties);
         payload["dateString"] = At(
             target is null ? DateTimeOffset.FromUnixTimeMilliseconds(item.Mills) : Instant(target.SysTime)!.Value,
             item.UtcOffset ?? target?.UtcOffset);
@@ -99,18 +99,6 @@ public class NightscoutEntryWriteBackSink(
     }
 
     private static string Fingerprint(UpstreamCopy copy) => WriteBackFingerprint.Of(copy.Read<Entry>());
-
-    /// <summary>
-    /// Gives an edit moved off <paramref name="copy"/> the fields only its uploader set, which Nocturne does not
-    /// store: the copy is deleted, and its document is all that holds them. What the edit sends wins. No field
-    /// <see cref="Entry"/> reads is taken from the copy, which leaves out every field Nightscout stamps on a stored
-    /// entry and the values of each type.
-    /// </summary>
-    private static void KeepUploaderFields(JsonObject payload, UpstreamCopy copy)
-    {
-        foreach (var (name, value) in copy.Read<Entry>().AdditionalProperties ?? [])
-            payload.TryAdd(name, JsonSerializer.SerializeToNode(value));
-    }
 
     /// <summary>
     /// Whether a POST of <paramref name="item"/> dated by the <c>sysTime</c> of <paramref name="copy"/>

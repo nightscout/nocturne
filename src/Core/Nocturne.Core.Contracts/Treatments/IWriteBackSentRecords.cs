@@ -35,15 +35,32 @@ public interface IWriteBackSends
     Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 }
 
+/// <summary><see cref="IWriteBackSends"/> over rows upstream finds by one key each, with what a delete of one asks of them.</summary>
+public interface IWriteBackSentKeys : IWriteBackSends
+{
+    /// <summary>
+    /// The keys upstream holds the records <paramref name="ids"/> name under: the legacy id of each live row
+    /// that holds a send upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>), or its uuid when it
+    /// has none. A row the Nightscout connector pulled is left out: upstream holds that record's original, which
+    /// Nocturne did not create.
+    /// </summary>
+    /// <param name="ids">A legacy id, or a row's own uuid.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlySet<string>> GetSentKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+}
+
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
 public interface IWriteBackSentRecords : IWriteBackSends
 {
     /// <summary>
     /// The ids among <paramref name="rowIds"/> of live treatment rows that hold a send upstream accepted
     /// (<see cref="WriteBackFingerprint.SendAccepted"/>). It answers for those rows alone: a tombstone
-    /// or another row under the same legacy id does not count.
+    /// or another row under the same legacy id does not count, nor does a state span the Nightscout connector pulled.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetSentRowsAsync"/>, for rows that are deleted, each asked for by its own id.</summary>
+    Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored

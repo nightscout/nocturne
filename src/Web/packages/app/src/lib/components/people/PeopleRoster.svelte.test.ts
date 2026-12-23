@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   GlucoseDirection,
   GlucoseStatus,
+  SensorRangeSide,
   NotificationUrgency,
   PeopleColumn,
   PeopleSortColumn,
@@ -307,6 +308,15 @@ describe("a person's row", () => {
     await expect.element(row().getByRole("img", { name: "stable" })).toBeVisible();
     await expect.element(row().getByTestId("bg-delta")).toMatchTextContent("+4");
     expect(row().getByTestId("reading-age").elements()).toHaveLength(0);
+  });
+
+  it("shows HIGH with no number and no unit for a reading past the sensor's range", async () => {
+    const latest = { ...makePerson().latest!, mgdl: 401, delta: undefined };
+    await renderOne({ latest: { ...latest, outsideSensorRange: SensorRangeSide.Above } });
+
+    await expect.element(row().getByText("HIGH", { exact: true })).toBeVisible();
+    expect(row().getByText("401").elements()).toHaveLength(0);
+    expect(row().getByTestId("bg-unit").elements()).toHaveLength(0);
   });
 
   it("states the age of a reading that is not current beside its value", async () => {
