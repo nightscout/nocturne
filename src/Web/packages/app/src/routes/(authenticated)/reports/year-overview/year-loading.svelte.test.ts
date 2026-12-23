@@ -97,6 +97,7 @@ describe("year overview page loading", () => {
     render(Harness);
 
     await expect.element(page.getByTestId("year-2024")).toHaveTextContent("2024-01-01");
+    expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024]);
     expect(document.querySelector("[data-year='2025']")).toBeNull();
   });
 
