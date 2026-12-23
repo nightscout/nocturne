@@ -34,7 +34,7 @@ public class NightscoutMovedTreatmentTests
 
     /// <summary>A find by <c>_id</c> as a string, or by a client key from the first date on.</summary>
     private static bool SearchesEveryDate(string query) =>
-        query.Contains("find[_id][$in]", StringComparison.Ordinal)
+        query.Contains("find[_id][$regex]", StringComparison.Ordinal)
         || query.Contains("find[created_at][$gte]=1970-01-01", StringComparison.Ordinal);
 
     /// <summary>The move of 20 hours is a control: the crawl reads a time after now and stores it without any lookup.</summary>
@@ -83,45 +83,28 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>An <c>_id</c> an older release kept as a string, which a plain find casts and does not match.</summary>
-    [Fact]
-    public async Task A_moved_treatment_under_a_string_id_is_found()
-    {
-        var harness = new Harness("15.0.6");
-        harness.AddBoth(Subject, asObjectId: false);
-        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
-
-        await harness.SyncAsync();
-
-        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
-        harness.Deleted.Should().BeEmpty();
-    }
-
     /// <summary>
-    /// 15.0.8 serves a treatment an older release stored under a string <c>_id</c>, and finds it by no <c>_id</c>, so it
-    /// cannot say that one is gone while it holds others like it. 15.0.6 finds both forms.
+    /// An <c>_id</c> an older release kept as a string, which a plain find casts and does not match, whether or not the
+    /// treatments beside it have such an id. The one the source deleted goes.
     /// </summary>
     [Theory]
-    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", false)]
     [InlineData("15.0.6", true)]
-    public async Task Missing_treatments_go_only_from_a_source_that_can_find_each_form_of_id_it_holds(string version, bool goes)
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.8", true)]
+    public async Task A_moved_treatment_under_a_string_id_is_found_and_a_deleted_one_goes(string version, bool others)
     {
         const string gone = "dddddddddddddddddddddddd";
         var harness = new Harness(version);
         harness.AddBoth(Subject, asObjectId: false);
-        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb1", asObjectId: false);
-        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb2");
-        for (var i = 0; i < 30; i++)
-            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", Now.AddMinutes(-9), Carbs);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb3", asObjectId: !others);
         harness.Store[gone] = StoredAt.UtcDateTime;
         harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Store.Should().ContainKey(Subject);
-        harness.Store.ContainsKey(gone).Should().Be(!goes);
-        string[] deleted = goes ? [gone] : [];
-        harness.Deleted.Should().Equal(deleted);
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+        harness.Deleted.Should().Equal(gone);
     }
 
     /// <summary>The source keeps a treatment Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>.</summary>
@@ -228,12 +211,12 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments. One more compares ids.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments.</summary>
     [Theory]
-    [InlineData(1, 4)]
-    [InlineData(5, 4)]
-    [InlineData(6, 7)]
-    [InlineData(10, 7)]
+    [InlineData(1, 3)]
+    [InlineData(5, 3)]
+    [InlineData(6, 6)]
+    [InlineData(10, 6)]
     public async Task Treatments_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(int missing, int searches)
     {
         var harness = new Harness();

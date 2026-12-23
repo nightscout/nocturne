@@ -675,42 +675,48 @@ public class NightscoutOpenSpanRecheckTests
         result.Success.Should().BeTrue();
         harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={StoredHidden}"),
             "the find by id is tried first, and a release that casts the id does not return it");
-        harness.Deleted.Should().BeEmpty("the other missing one may be under such an id as well");
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
     }
 
-    /// <summary>15.0.8 finds a moved override under a string <c>_id</c> by nothing, so what else it holds decides.</summary>
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task A_moved_open_override_no_find_reaches_goes_only_when_the_source_can_find_what_it_serves(bool holdsAnother, bool goes)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_moved_open_override_under_a_string_id_stays_and_a_deleted_one_beside_it_goes(bool ended)
     {
+        const string gone = "aaaaaaaaaaaaaaaaaaaaaab1";
         var harness = new Harness("15.0.8");
         harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", Now.AddMinutes(-5), Carbs);
-        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb2", Now.AddMinutes(-10), Carbs, asObjectId: !holdsAnother);
-        harness.Upstream.Add(Override1, DaysAgo.AddDays(-5), Indefinite, asObjectId: false);
+        harness.Upstream.Add(Override1, DaysAgo.AddDays(-5), t =>
+        {
+            Indefinite(t);
+            if (ended)
+                Ended(t);
+        }, asObjectId: false);
         harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(gone, DaysAgo.UtcDateTime));
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Deleted.Any(ids => ids.Contains(Override1)).Should().Be(goes);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([gone]);
+        harness.Published.SelectMany(b => b).Any(t => t.Id == Override1).Should().Be(ended);
     }
 
+    /// <summary>The missing one is kept.</summary>
     [Fact]
-    public async Task An_ended_override_is_published_when_the_ids_beside_a_missing_one_cannot_be_compared()
+    public async Task An_ended_override_is_published_when_the_find_of_a_missing_one_at_any_date_is_cut_off()
     {
         const string missing = "aaaaaaaaaaaaaaaaaaaaaab1";
-        const string served = "bbbbbbbbbbbbbbbbbbbbbbb1";
         var harness = new Harness("15.0.8");
-        harness.Upstream.Add(served, Now.AddMinutes(-5), Carbs);
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", Now.AddMinutes(-5), Carbs);
         harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); });
         harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
         harness.Open.Add(new StoredTreatmentKey(missing, DaysAgo.UtcDateTime));
-        Func<string, bool> compares = q => q.Contains($"find[_id][$in][0]={served}", StringComparison.Ordinal);
-        harness.Upstream.TimesOut = compares;
+        Func<string, bool> atAnyDate = query => query.Contains($"find[_id][$regex]=^({missing})$", StringComparison.Ordinal);
+        harness.Upstream.TimesOut = atAnyDate;
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Upstream.IdReads.Should().Contain(q => compares(q));
+        harness.Upstream.IdReads.Should().Contain(q => atAnyDate(q));
         harness.Published.SelectMany(b => b).Should().Contain(t => t.Id == Override1 && t.Duration > 0);
         harness.Deleted.Should().BeEmpty();
     }

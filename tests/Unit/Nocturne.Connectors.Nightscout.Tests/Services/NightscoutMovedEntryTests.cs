@@ -31,7 +31,8 @@ public class NightscoutMovedEntryTests
     private static readonly DateTimeOffset StoredAt = Now.AddHours(-2);
 
     /// <summary>The searches of every date, the only finds here that list ids.</summary>
-    private static bool ListsIds(string query) => query.Contains("[$in]", StringComparison.Ordinal);
+    private static bool ListsIds(string query) => 
+        query.Contains("[$in]", StringComparison.Ordinal) || query.Contains("[$regex]", StringComparison.Ordinal);
 
     [Theory]
     [InlineData("sgv", "15.0.6", -12)]
@@ -77,69 +78,37 @@ public class NightscoutMovedEntryTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>An <c>_id</c> an older release kept as a string, which a plain find casts and does not match.</summary>
-    [Theory]
-    [InlineData("sgv")]
-    [InlineData("exercise")]
-    public async Task A_moved_record_under_a_string_id_is_found(string kind)
-    {
-        var harness = new Harness(kind, "15.0.6");
-        harness.AddBoth(Subject, asObjectId: false);
-        harness.Move(Subject, StoredAt.AddDays(-10));
-
-        await harness.SyncAsync();
-
-        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
-        harness.Deleted.Should().BeEmpty();
-    }
-
     /// <summary>
-    /// 15.0.8 serves a record it holds under a string <c>_id</c>, as it still stores an activity a client sent with one,
-    /// and finds it by no <c>_id</c>. So it cannot say that one is gone while it holds others like it.
+    /// An <c>_id</c> kept as a string, among records of both forms: a plain find casts it on every release here, and a list
+    /// of ids on 15.0.8 too. The record the source deleted beside the moved ones is still told from them.
     /// </summary>
     [Theory]
-    [InlineData("sgv", 1)]
-    [InlineData("sgv", 10)]
-    [InlineData("exercise", 1)]
-    [InlineData("exercise", 10)]
-    public async Task Missing_records_stay_while_the_source_holds_ids_it_cannot_find(string kind, int missing)
+    [InlineData("sgv", "15.0.6", 1)]
+    [InlineData("sgv", "15.0.8", 1)]
+    [InlineData("sgv", "15.0.8", 9)]
+    [InlineData("exercise", "15.0.6", 1)]
+    [InlineData("exercise", "15.0.8", 1)]
+    [InlineData("exercise", "15.0.8", 9)]
+    public async Task Moved_records_under_string_ids_are_found_and_a_deleted_one_beside_them_goes(
+        string kind, string version, int moved)
     {
-        var harness = new Harness(kind);
+        const string gone = "eeeeeeeeeeeeeeeeeeeeeeee";
+        var harness = new Harness(kind, version);
         for (var i = 0; i < 50; i++)
             harness.AddBoth($"cccccccccccccccccccc{i:x4}", asObjectId: i % 5 != 0);
-        for (var i = 0; i < missing; i++)
+        string[] ids = [.. Enumerable.Range(0, moved).Select(i => $"dddddddddddddddddddd{i:x4}")];
+        foreach (var id in ids)
         {
-            var id = $"dddddddddddddddddddd{i:x4}";
             harness.AddBoth(id, asObjectId: false);
             harness.Move(id, StoredAt.AddDays(-10));
         }
 
-        (await harness.SyncAsync()).Success.Should().BeTrue();
-
-        harness.Store.Should().HaveCount(51 + missing);
-        harness.Deleted.Should().BeEmpty();
-        harness.State.Resume.Should().ContainKey(harness.FullReconcileKey);
-    }
-
-    /// <summary>Each missing record is compared with those beside it, however many others are missing.</summary>
-    [Fact]
-    public async Task One_id_the_source_cannot_find_beside_the_last_of_ten_missing_records_keeps_them()
-    {
-        var harness = new Harness("sgv");
-        for (var i = 0; i < 300; i++)
-        {
-            var id = $"cccccccccccccccccccc{i:x4}";
-            harness.AddBoth(id, asObjectId: i != 275);
-            harness.Move(id, Now.AddMinutes(-20 - i));
-            harness.Store[id] = Now.UtcDateTime.AddMinutes(-20 - i);
-        }
-
-        for (var i = 0; i < 10; i++)
-            harness.Store[$"dddddddddddddddddddd{i:x4}"] = Now.UtcDateTime.AddMinutes(-20 - (30 * i) - 1);
+        harness.Store[gone] = StoredAt.UtcDateTime;
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Deleted.Should().BeEmpty();
+        ids.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime.AddDays(-10));
+        harness.Deleted.Should().Equal(gone);
     }
 
     /// <summary>
@@ -222,16 +191,16 @@ public class NightscoutMovedEntryTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the records. One more compares ids.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the records.</summary>
     [Theory]
-    [InlineData("sgv", 1, 3)]
-    [InlineData("sgv", 5, 3)]
-    [InlineData("sgv", 6, 5)]
-    [InlineData("sgv", 10, 5)]
-    [InlineData("exercise", 1, 2)]
-    [InlineData("exercise", 5, 2)]
-    [InlineData("exercise", 6, 3)]
-    [InlineData("exercise", 10, 3)]
+    [InlineData("sgv", 1, 2)]
+    [InlineData("sgv", 5, 2)]
+    [InlineData("sgv", 6, 4)]
+    [InlineData("sgv", 10, 4)]
+    [InlineData("exercise", 1, 1)]
+    [InlineData("exercise", 5, 1)]
+    [InlineData("exercise", 6, 2)]
+    [InlineData("exercise", 10, 2)]
     public async Task Records_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(
         string kind, int missing, int searches)
     {

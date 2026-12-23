@@ -238,7 +238,7 @@ public class NightscoutBackfillReconcileTests
         var result = await harness.SyncAsync(SyncDataType.Glucose);
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().Equal([NewId, GoneId, NewId], "the served id is compared before a delete");
+        harness.Lookups.Should().Equal(NewId, GoneId);
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
         harness.DeletedFrom.Should().Equal("nightscout-connector");
     }
@@ -622,7 +622,7 @@ public class NightscoutBackfillReconcileTests
         var result = await harness.SyncAsync(SyncDataType.Activity);
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().Equal([NewId, GoneId, NewId], "the served id is compared before a delete");
+        harness.Lookups.Should().Equal(NewId, GoneId);
         harness.LookupUrls.Should().OnlyContain(u => !u.Contains("find[created_at]", StringComparison.Ordinal),
             "an activity's stored time can come from its timestamp, so the lookup by id is not bounded by created_at");
         harness.DeletedActivities.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
@@ -940,7 +940,7 @@ public class NightscoutBackfillReconcileTests
             }
 
             // The searches of every date before a delete: every id a harness holds is found before them.
-            if (Regex.IsMatch(url, @"/api/v1/(entries|activity)\.json\?.*find\[(_id|identifier)\]\[\$in\]"))
+            if (Regex.IsMatch(url, @"/api/v1/(entries|activity)\.json\?.*find\[(_id|identifier)\]\[\$(in|regex)\]"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent("[]", Encoding.UTF8, "application/json"),
