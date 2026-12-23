@@ -4,7 +4,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { GlucoseChart } from "@nocturne/charts";
 import { transformChartData } from "@nocturne/charts/core";
-import { resolveChartTheme } from "@nocturne/charts/server";
+import { paint, resolveChartTheme } from "@nocturne/charts/server";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);

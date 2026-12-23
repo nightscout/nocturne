@@ -34,12 +34,12 @@ describe("basalLayers", () => {
   const fillColor = "var(--insulin-extended-bolus)";
 
   it("stacks an extended bolus on the schedule under it", () => {
-    expect(
-      basalLayers({ rate: 2.5, scheduledRate: 1, extendedBolusRate: 1.5, fillColor })
-    ).toEqual([
-      { from: 0, to: 1, fillColor: "var(--insulin-basal)" },
-      { from: 1, to: 2.5, fillColor },
-    ]);
+    expect(basalLayers({ rate: 2.5, scheduledRate: 1, extendedBolusRate: 1.5, fillColor })).toEqual(
+      [
+        { from: 0, to: 1, fillColor: "var(--insulin-basal)" },
+        { from: 1, to: 2.5, fillColor },
+      ]
+    );
   });
 
   it("draws every other rate whole, in the colour the server gave", () => {

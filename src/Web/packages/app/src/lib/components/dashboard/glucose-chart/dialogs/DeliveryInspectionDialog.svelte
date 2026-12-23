@@ -168,7 +168,11 @@
               &middot; Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
             {/if}
           </span>
-        {:else if scheduledBasalRate != null && (basalOrigin === BasalDeliveryOrigin.Algorithm || basalOrigin === BasalDeliveryOrigin.ExtendedBolus)}
+        {:else if
+          scheduledBasalRate != null &&
+          (basalOrigin === BasalDeliveryOrigin.Algorithm ||
+            basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
+        }
           <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
         {/if}
       </Dialog.Description>
