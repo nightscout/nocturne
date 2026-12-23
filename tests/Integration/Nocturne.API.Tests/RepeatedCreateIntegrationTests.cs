@@ -259,9 +259,11 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
         snapshots["data"]!.AsArray().Should().ContainSingle().Subject!["reservoir"]!.GetValue<double>().Should().Be(80);
         (await StoredAsync("deviceEvent")).Should().ContainSingle();
 
-        await OkAsync(await ReportAsync(80, repeat: true, kind: "Reading"));
+        (await ReportAsync(70, repeat: true, kind: "Reading")).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        (await StoredAsync("deviceEvent")).Should().BeEmpty("the report is no longer a fill");
+        (await StoredAsync("deviceEvent")).Should().ContainSingle("a correction deletes nothing");
+        snapshots = await OkAsync(await AuthenticatedClient.GetAsync("/api/v4/device-status/pump"));
+        snapshots["data"]!.AsArray().Should().ContainSingle().Subject!["reservoir"]!.GetValue<double>().Should().Be(80);
     }
 
     [Fact]

@@ -64,6 +64,16 @@ public class ReservoirReportsController(
         [FromBody] CreateReservoirReportRequest request,
         CancellationToken ct = default)
     {
+        // Taking the change back would also delete the pump's own record of it, once the two are linked.
+        if (request is { Kind: not ReservoirReportKind.Fill, RecordId: { } id, IsRepeat: true }
+            && await deviceEvents.GetByIdAsync(id, ct) is not null)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Conflict",
+                detail: "The first try is stored as a fresh fill. Delete that reservoir change, then report the level again.");
+        }
+
         var timestamp = (request.Timestamp ?? DateTimeOffset.UtcNow).UtcDateTime;
 
         var snapshot = await StoreAsync(pumpSnapshots, new PumpSnapshot
@@ -87,11 +97,6 @@ public class ReservoirReportsController(
                 DataSource = DataSources.ManualEntry,
                 EventType = DeviceEventType.ReservoirChange,
             }, request, ct);
-        }
-        else if (request is { RecordId: { } id, IsRepeat: true } && await deviceEvents.GetByIdAsync(id, ct) is not null)
-        {
-            // The first attempt was a fill, which this one corrects.
-            await deviceEvents.DeleteAsync(id, WriteOrigin.Live, ct);
         }
 
         return Ok(snapshot);
