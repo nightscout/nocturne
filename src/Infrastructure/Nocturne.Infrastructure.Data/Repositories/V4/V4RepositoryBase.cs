@@ -1811,11 +1811,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         try
         {
-            if (regrouped.Count > 0)
-                await ReportWrittenAsync(regrouped);
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
+                if (regrouped.Count > 0)
+                    await ReportWrittenAsync(regrouped);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
                     upserts.MateriallyChanged.Select(e => Answered(upserts, e)).ToList(),
@@ -1831,6 +1831,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     promoted,
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
+            }
+            else if (regrouped.Count > 0)
+            {
+                await ReportWrittenAsync(regrouped);
             }
         }
         catch (Exception ex)
