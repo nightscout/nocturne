@@ -146,7 +146,7 @@ describe("RuleBuilder with the forecast off", () => {
       .element(
         warning.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
-      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile\?name=Default$/));
     expect(JSON.stringify(forecast.asked.at(-1))).toContain('"predicted"');
   });
 

@@ -29,6 +29,12 @@ public sealed record ProfileOrigin
     /// <summary>Whether <see cref="LastUpdate"/> lies within <see cref="RecentUpdateWindow"/>.</summary>
     public bool UpdatedRecently { get; init; }
 
+    /// <summary>
+    /// Whether the version in force was entered by hand: always for an editable profile, and for an app's while the
+    /// app dates its own version earlier.
+    /// </summary>
+    public bool ValuesEnteredHere { get; init; }
+
     /// <summary>Whether a person can change the values here: only of a profile entered by hand.</summary>
     public bool IsEditable => Source == TherapySource.Entered;
 }

@@ -70,7 +70,7 @@
       });
       picked = undefined;
     } catch (err) {
-      if (errorStatus(err) === 409) void profiles.refresh();
+      if (errorStatus(err) === 409) await profiles.refresh().catch(() => {});
       error = describeSubmitError(err, "We could not save the target range.");
     } finally {
       saving = false;

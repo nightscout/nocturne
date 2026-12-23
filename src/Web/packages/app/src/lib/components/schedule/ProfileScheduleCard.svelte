@@ -24,7 +24,7 @@
   import ScheduleEditor from "./ScheduleEditor.svelte";
   import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
   import { TherapyGlucoseField, type WrongUnitRule } from "#lib/api/index.js";
-  import { errorStatus } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
@@ -152,8 +152,11 @@
       : undefined
   );
 
+  let refusal = $state<string | null>(null);
+
   function edit() {
     if (!versionId) return;
+    refusal = null;
     editing = { units: glucoseUnits.current, versionId };
     onediting?.(true);
   }
@@ -178,9 +181,14 @@
     try {
       await editProfile(change);
     } catch (err) {
-      // The refusal tells the person to check the values, so the page has to hold the ones stored now.
-      if (errorStatus(err) === 409) void getProfileSummary(undefined).refresh();
-      throw err;
+      if (errorStatus(err) !== 409) throw err;
+      // The refusal tells the person to check the values, so the card shows the ones stored now.
+      await getProfileSummary(undefined)
+        .refresh()
+        .catch(() => {});
+      close();
+      refusal = describeSubmitError(err, look.saveError);
+      return;
     }
     close();
   }
@@ -198,6 +206,12 @@
     The new values apply from now. Earlier dates keep the values they had. A profile switch that
     runs now keeps its own values until it ends.
   </p>
+{/snippet}
+
+{#snippet refused()}
+  {#if refusal}
+    <p class="text-sm text-destructive" role="alert">{refusal}</p>
+  {/if}
 {/snippet}
 
 {#if editing}
@@ -219,30 +233,33 @@
     saveErrorMessage={look.saveError}
   />
 {:else if entries.length > 0}
-  <ScheduleView
-    title={look.title}
-    description={look.description}
-    {unit}
-    icon={look.icon}
-    iconClass={look.iconClass}
-    {entries}
-    sourceUnits={glucose ? "mg/dl" : undefined}
-  >
-    {#snippet actions()}
-      {#if versionId}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Edit {look.title}"
-          disabled={locked}
-          onclick={edit}
-        >
-          <Pencil class="mr-1 h-4 w-4" />
-          Edit
-        </Button>
-      {/if}
-    {/snippet}
-  </ScheduleView>
+  <div class="space-y-2">
+    {@render refused()}
+    <ScheduleView
+      title={look.title}
+      description={look.description}
+      {unit}
+      icon={look.icon}
+      iconClass={look.iconClass}
+      {entries}
+      sourceUnits={glucose ? "mg/dl" : undefined}
+    >
+      {#snippet actions()}
+        {#if versionId}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Edit {look.title}"
+            disabled={locked}
+            onclick={edit}
+          >
+            <Pencil class="mr-1 h-4 w-4" />
+            Edit
+          </Button>
+        {/if}
+      {/snippet}
+    </ScheduleView>
+  </div>
 {:else}
   {@const HeaderIcon = look.icon}
   <Card>
@@ -258,6 +275,7 @@
       </div>
     </CardHeader>
     <CardContent>
+      {@render refused()}
       <EmptyState
         art="report-pages"
         size="compact"

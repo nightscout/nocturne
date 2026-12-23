@@ -169,6 +169,30 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task ACorrectionOfAListedSchedule_IsTakenFromAPerson_AndTheProfileStillReads()
+    {
+        var app = CreateAuthenticatedClient();
+        (await app.PostAsJsonAsync("/api/v1/profile", Upload(DateTimeOffset.UtcNow.AddDays(-60)))).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(await AuthTestHelpers.GetTenantIdAsync(conn), local: false);
+            await conn.ExecuteAsync("UPDATE therapy_settings SET units = 'mmol'");
+            await conn.ExecuteAsync("""UPDATE target_range_schedules SET entries_json = '[{"Time":"00:00","Low":5,"High":6}]'""");
+            foreach (var table in Tables)
+                await conn.ExecuteAsync(
+                    $"UPDATE {table} SET sys_created_at = now() - interval '60 days', sys_updated_at = now() - interval '60 days'");
+        }
+
+        var row = NewestOf(await SummaryAsync(_person), "targetRangeSchedules", "Loop").DeepClone();
+        row["entries"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["low"] = 90, ["high"] = 108 });
+        (await _person.PutAsJsonAsync($"/api/v4/profile/target-range/{row["id"]}", row)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await SummaryAsync(_person))["origins"]![0]!["updatedRecently"]!.GetValue<bool>()
+            .Should().BeFalse("the person changed the schedule, not the app");
+    }
+
+    [Fact]
     public async Task ANullTimeBlock_IsABadRequest()
     {
         await EnterAsync();

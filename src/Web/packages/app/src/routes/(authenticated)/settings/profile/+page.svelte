@@ -145,6 +145,14 @@
     return (data?.targetRangeSchedules ?? []).find((t) => t.profileName === profileName) ?? null;
   }
 
+  /** Who sends the profile: its own row names it, unless the version in force was entered here. */
+  function appOf(
+    origin: ProfileOrigin | undefined,
+    therapy: Parameters<typeof profileSourceName>[0]
+  ): string | null {
+    return origin?.valuesEnteredHere ? (origin.sourceName ?? null) : profileSourceName(therapy);
+  }
+
   function getOrigin(data: Summary, profileName: string | null): ProfileOrigin | undefined {
     return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
@@ -321,7 +329,7 @@
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
-                          {profileSourceName(profileTherapy) ?? "External"}
+                          {appOf(getOrigin(data, profileName), profileTherapy) ?? "External"}
                         </Badge>
                       {/if}
                     </div>
@@ -354,7 +362,7 @@
           isDefault || therapy.isDefault === true
         )}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
-        {@const relayedBy = profileSourceName(therapy)}
+        {@const relayedBy = appOf(origin, therapy)}
         {@const showEnteredBy =
           !!therapy.enteredBy && therapy.enteredBy.toLowerCase() !== sourceName?.toLowerCase()}
         {#if readOnly}
@@ -382,6 +390,12 @@
                   sent them. To enter your own values here, copy the profile.
                 {/if}
               </p>
+              {#if origin?.valuesEnteredHere}
+                <p data-testid="profile-values-entered-here">
+                  The values below are not the values of the app. You entered them in Nocturne, and
+                  Nocturne calculates with them because the app sent a version with an earlier date.
+                </p>
+              {/if}
               {#if canWrite}
                 <Button
                   variant="outline"
@@ -485,15 +499,17 @@
           </CardContent>
         </Card>
 
-        <ProfileSchedules
-          profileName={selectedProfileName}
-          {basal}
-          {carbRatio}
-          {sensitivity}
-          {targetRange}
-          versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
-          wrongUnitRules={data.wrongUnitRules}
-        />
+        {#key selectedProfileName}
+          <ProfileSchedules
+            profileName={selectedProfileName}
+            {basal}
+            {carbRatio}
+            {sensitivity}
+            {targetRange}
+            versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
+            wrongUnitRules={data.wrongUnitRules}
+          />
+        {/key}
 
         <ConfirmDialog
           open={confirmingDelete}

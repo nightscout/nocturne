@@ -11,6 +11,8 @@ interface TherapyFixture {
   /** Where the server says the profile comes from; entered by hand when left out. */
   source?: "Entered" | "Synced" | "Imported";
   updatedRecently?: boolean;
+  /** The app that sends a profile whose version in force was entered here. */
+  sentOverBy?: string;
   enteredBy?: string;
   dataSource?: string;
   createdAt?: string;
@@ -33,10 +35,11 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
     remoteQuery(() => ({
       therapySettings,
       origins: therapySettings.map(
-        ({ profileName, source = "Entered", updatedRecently, enteredBy }) => ({
+        ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
           profileName,
           source,
-          sourceName: enteredBy,
+          sourceName: sentOverBy ?? enteredBy,
+          valuesEnteredHere: source === "Entered" || sentOverBy !== undefined,
           isEditable: source === "Entered",
           updatedRecently: updatedRecently ?? false,
         })
@@ -179,6 +182,24 @@ describe("settings/profile editing", () => {
 
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+  });
+
+  it("says when the values of an app's profile are the ones entered here", async () => {
+    therapySettings = [
+      therapy({
+        profileName: "Default",
+        isDefault: true,
+        source: "Synced",
+        dataSource: "manual",
+        sentOverBy: "Loop",
+      }),
+    ];
+    await render(ProfilePage, {});
+
+    await expect
+      .element(page.getByTestId("profile-read-only"))
+      .toMatchTextContent(/Managed by Loop/);
+    await expect.element(page.getByTestId("profile-values-entered-here")).toBeVisible();
   });
 
   it("sends an owner with no profile to enter one", async () => {

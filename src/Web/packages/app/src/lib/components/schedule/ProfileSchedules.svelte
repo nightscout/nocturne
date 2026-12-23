@@ -29,9 +29,7 @@
     wrongUnitRules,
   }: Props = $props();
 
-  let open = $state<{ profileName: string; kind: ScheduleKind } | null>(null);
-  /** The schedule being edited; an editor closes with its card when another profile is shown. */
-  const openKind = $derived(open?.profileName === profileName ? open.kind : null);
+  let open = $state<ScheduleKind | null>(null);
 
   const cards = $derived(
     (
@@ -46,15 +44,15 @@
 </script>
 
 <div class="grid gap-4 @3xl:grid-cols-2">
-  {#each cards as { kind, entries } (`${profileName}:${kind}`)}
+  {#each cards as { kind, entries } (kind)}
     <ProfileScheduleCard
       {kind}
       {profileName}
       {entries}
       {versionId}
       {wrongUnitRules}
-      locked={openKind !== null && openKind !== kind}
-      onediting={(editing) => (open = editing ? { profileName, kind } : null)}
+      locked={open !== null && open !== kind}
+      onediting={(editing) => (open = editing ? kind : null)}
     />
   {/each}
 </div>

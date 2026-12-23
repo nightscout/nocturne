@@ -827,7 +827,7 @@ public class ProfileProjectionService : IProfileProjectionService
     /// among the <paramref name="joined"/> stores. A caregiver app reads them off the newest document only, so a
     /// hand-entered profile saved after an upload would otherwise end its remote control until the next upload.
     /// </summary>
-    /// <remarks>Only the newest document as it is served, never a stored read, whose fields a write saves back.</remarks>
+    /// <remarks>Only for the newest document as it is served; a stored read holds what the document was stored with.</remarks>
     private static TherapySettings UploaderOf(TherapySettings head, IReadOnlyList<TherapySettings> joined) =>
         IsHandEntered(head)
             ? joined.Where(j => j.LegacyId is not null).MaxBy(j => j.Timestamp) ?? head

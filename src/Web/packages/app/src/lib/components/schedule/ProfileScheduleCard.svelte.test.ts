@@ -186,7 +186,7 @@ describe("ProfileScheduleCard", () => {
     await expect.element(page.getByText(/This looks like a value in mg\/dL/)).toBeVisible();
   });
 
-  it("sends the version the values were read from, although a newer one arrived, and shows the refusal", async () => {
+  it("sends the version the values were read from, although a newer one arrived, then shows the stored values and takes the next try", async () => {
     profiles.edit.mockRejectedValue({
       status: 409,
       body: { message: "This profile has changed since you opened it." },
@@ -204,13 +204,12 @@ describe("ProfileScheduleCard", () => {
 
     await expect.element(page.getByText(/has changed since you opened it/)).toBeVisible();
     expect(profiles.edit.mock.calls[0][0].versionId).toBe("v1");
-    await expect.element(field("Basal rates from 00:00")).toHaveValue(0.9);
     expect(profiles.refresh).toHaveBeenCalledOnce();
 
-    await page.getByRole("button", { name: "Cancel" }).click();
     profiles.edit.mockResolvedValue({});
     await page.getByRole("button", { name: "Edit Basal rates" }).click();
     await save().click();
     await expect.poll(() => profiles.edit.mock.calls[1]?.[0].versionId).toBe("v2");
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
 });

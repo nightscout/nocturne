@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Constants;
@@ -25,11 +26,14 @@ public interface IProfileOrigins
 /// </summary>
 /// <remarks>
 /// <para>
-/// A profile is what its newest settings row says, except that a row an app sent directly after a person wrote
-/// theirs makes the profile that app's even when it is dated earlier: an app may date a profile when it was made. It is <see cref="TherapySource.Entered"/> when that row
-/// was written by hand (<see cref="DataSources.ManualEntry"/>), <see cref="TherapySource.Imported"/> when the
-/// row was created while a migration run of this tenant was going, and <see cref="TherapySource.Synced"/>
-/// otherwise.
+/// A profile is what its newest settings row says. It is <see cref="TherapySource.Entered"/> when that row was
+/// written by hand (<see cref="DataSources.ManualEntry"/>), <see cref="TherapySource.Imported"/> when the row was
+/// created while a migration run of this tenant was going, and <see cref="TherapySource.Synced"/> otherwise.
+/// </para>
+/// <para>
+/// An app may date a profile when it was made. So a profile entered by hand becomes the app's as soon as an app
+/// sends one of the same name directly, whatever its date. While the hand-entered version is the newer dated one,
+/// it stays the one that is read (<see cref="ProfileOrigin.ValuesEnteredHere"/>).
 /// </para>
 /// <para>
 /// An uploaded profile's last update is the newest time any of its rows starts. For one an app sends directly,
@@ -103,7 +107,13 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
             ? []
             : await ScheduleStampsAsync(db, profileName, ct);
 
-        return owners.ToDictionary(t => t.ProfileName, t => Of(t, runs, schedules), StringComparer.Ordinal);
+        return owners.ToDictionary(
+            t => t.ProfileName,
+            t => Of(t, runs, schedules) with
+            {
+                ValuesEnteredHere = newest.Any(n => n.ProfileName == t.ProfileName && n.DataSource == DataSources.ManualEntry),
+            },
+            StringComparer.Ordinal);
     }
 
     private static bool IsImported(
@@ -146,17 +156,25 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
     }
 
     /// <summary>
-    /// The app to change the profile in: the brand of the source that sent it, or, for one that Nightscout passed
-    /// on, the app that entered it there.
+    /// The app to change the profile in: the brand of the source that sent it, or, for one that Nightscout or another
+    /// Nocturne passed on, the app that entered it there.
     /// </summary>
     private static string? AppOf(TherapySettingsEntity settings)
     {
         var brand = settings.DataSource is { } source ? DataSourceService.BrandOf(source) : null;
         var enteredBy = settings.EnteredBy ?? settings.Device;
-        return DataSources.IsNightscoutConnector(settings.DataSource) ? enteredBy ?? brand : brand ?? enteredBy;
+        return DataSources.IsNightscoutConnector(settings.DataSource) || settings.DataSource == DataSources.NocturneRemoteConnector
+            ? enteredBy ?? brand
+            : brand ?? enteredBy;
     }
 
-    private sealed record ScheduleStamps(string ProfileName, DateTime Timestamp, DateTime CreatedAt, DateTime UpdatedAt, bool CorrectedHere);
+    private sealed record ScheduleStamps(string ProfileName, DateTime Timestamp, DateTime CreatedAt, DateTime UpdatedAt, string? AdditionalPropertiesJson)
+    {
+        public bool CorrectedHere =>
+            AdditionalPropertiesJson is { } json
+            && JsonNode.Parse(json) is JsonObject properties
+            && properties.ContainsKey(CorrectedHereKey);
+    }
 
     /// <summary>The newest version of each kind of schedule, of each profile.</summary>
     private static async Task<IReadOnlyList<ScheduleStamps>> ScheduleStampsAsync(
@@ -169,7 +187,7 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
                 .Select(g => g.OrderByDescending(s => s.Timestamp).ThenByDescending(s => s.Id)
                     .Select(s => new ScheduleStamps(
                         s.ProfileName, s.Timestamp, s.SysCreatedAt, s.SysUpdatedAt,
-                        s.AdditionalPropertiesJson != null && s.AdditionalPropertiesJson.Contains(CorrectedHereKey)))
+                        s.AdditionalPropertiesJson))
                     .First())
                 .ToListAsync(ct);
 

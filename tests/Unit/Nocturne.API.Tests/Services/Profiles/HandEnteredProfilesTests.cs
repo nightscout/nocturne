@@ -463,12 +463,15 @@ public class HandEnteredProfilesTests : IDisposable
         await StoreAsync(daysOld: 5);
         await StoreAsync(dataSource: null, daysOld: 40, arrivedDaysAgo: arrivedDaysAgo);
 
-        (await Origins().OfAsync("Default", default)).IsEditable.Should().Be(editable);
+        var origin = await Origins().OfAsync("Default", default);
+        origin.IsEditable.Should().Be(editable);
+        origin.ValuesEnteredHere.Should().BeTrue("the hand-entered version is dated later, so it is the one read");
     }
 
     [Theory]
     [InlineData("tconnectsync-connector", "tconnectsync-connector", "Tandem")]
     [InlineData("nightscout-connector", "Loop", "Loop")]
+    [InlineData("nocturne-remote-connector", "Trio", "Trio")]
     [InlineData(null, "Trio", "Trio")]
     public async Task TheApp_IsNamedByItsBrand_AndByItsOwnNameBehindNightscout(
         string? dataSource, string enteredBy, string expected)
