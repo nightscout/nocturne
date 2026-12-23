@@ -86,20 +86,20 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
 
-  it("reports the count a failed sync still landed", async () => {
+  it("counts only what was saved when the save of another kind of data failed", async () => {
     await renderDialog({
       dexcom: {
         success: false,
         reason: ConnectorSyncReason.PublishFailed,
-        errors: ["Failed to sync Notes: the source refused the request"],
-        itemsSynced: { Glucose: 288, Boluses: 12 },
+        errors: ["Boluses publish failed"],
+        itemsSynced: { Glucose: 288, Boluses: 0 },
       },
     });
 
     await expect
       .element(page.getByText("Nocturne could not save the data it fetched. Try again later."))
       .toBeVisible();
-    await expect.element(page.getByText("300 items synced")).toBeVisible();
+    await expect.element(page.getByText("288 items synced")).toBeVisible();
   });
 
   it("reports a zero count for a failed sync that landed nothing", async () => {

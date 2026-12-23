@@ -54,6 +54,19 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetMarksAsync_ReadsTheMarksOfADeviceNameLongerThanItsColumn()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(300, 'x');
+        await SeedApsAsync(store.Aps, device, [1, 2]);
+
+        var marks = await store.Aps.GetMarksAsync([device], after: At(0), through: At(3), following: 1, excluded: []);
+
+        marks.Select(m => (m.Device, m.Timestamp)).Should().BeEquivalentTo(
+            [(device[..256], At(1)), (device[..256], At(2))]);
+    }
+
+    [Fact]
     public async Task GetNextMarkAsync_ReadsTheDevicesFirstMarkBetweenTheTimesInOneStatement()
     {
         await using var store = await OpenAsync();
@@ -237,6 +250,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         var reports = Reports(store);
         var (lower, higher) = Ids();
         var now = DateTime.UtcNow;
+        var longDevice = "CareLink ".PadRight(300, 'x');
         await reports.BulkCreateAsync(
         [
             Report(now.AddMinutes(-9)),
@@ -245,6 +259,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Report(now.AddMinutes(-5), state: null),
             Report(now.AddMinutes(-4), dataSource: "nightscout"),
             Report(now.AddMinutes(-3), device: "CareLink Guardian"),
+            Report(now.AddMinutes(-3), device: longDevice),
         ], WriteOrigin.Live);
         await reports.BulkCreateAsync([Report(now.AddMinutes(2), SensorState.Error)], WriteOrigin.Live);
         await reports.BulkCreateAsync([Report(now.AddMinutes(1), SensorState.Ok)], WriteOrigin.Live);
@@ -261,12 +276,13 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         var found = 0;
         foreach (var asOf in instants)
             foreach (var since in new[] { -30, -8, -6, -2, 0 }.Select(m => now.AddMinutes(m)))
-                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), ("other", "other") })
+                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), (longDevice, CareLinkSource), ("other", "other") })
                 {
                     var newest = await reports.GetNewestAsync(device, source, since, asOf);
                     window.NewestOf(device, source, since, asOf).Should().BeEquivalentTo(newest, $"{device} {source} {since:O} {asOf:O}");
                     found += newest is null ? 0 : 1;
                 }
+        window.NewestOf(longDevice, CareLinkSource, now.AddMinutes(-30), Later).Should().NotBeNull();
         found.Should().BeGreaterThan(20);
     }
 

@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -108,8 +109,8 @@ public class EntryDecomposerBulkDeleteTests : IDisposable
         count.Should().Be(0);
         _logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("has no conditions"));
+            .Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().Contain(m => m.Contains("has no conditions"));
     }
 
     [Theory]
@@ -127,8 +128,8 @@ public class EntryDecomposerBulkDeleteTests : IDisposable
         _calRepo.Verify(r => r.DeleteByTimeRangeAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Never);
         _logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString())
-            .Should().NotContain(m => m!.Contains("forged-line") || m.Contains('\r') || m.Contains('\n') || m.Contains("other"));
+            .Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().NotContain(m => m.Contains("forged-line") || m.Contains('\r') || m.Contains('\n') || m.Contains("other"));
     }
 
     [Fact]
@@ -143,8 +144,8 @@ public class EntryDecomposerBulkDeleteTests : IDisposable
 
         _logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString())
-            .Should().NotContain(m => m!.Contains("secret-value"));
+            .Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().NotContain(m => m.Contains("secret-value"));
     }
 
     [Fact]

@@ -474,8 +474,8 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>
-    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts it
-    /// beside the refused page.
+    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts
+    /// that alone.
     /// </summary>
     [Fact]
     public async Task What_a_crawl_the_store_refuses_held_back_is_stored_in_the_same_sync()
@@ -492,7 +492,7 @@ public class NightscoutIdentifierCopiesTests
         };
 
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false)).Should().BeEquivalentTo([Upload(1), Upload(2)]);
-        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(3);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(2);
     }
 
     /// <summary>
@@ -1058,6 +1058,9 @@ public class NightscoutIdentifierCopiesTests
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata
@@ -1079,6 +1082,9 @@ public class NightscoutIdentifierCopiesTests
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             var device = new Mock<IDevicePublisher>();
+            device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, DateTime>());
             device
                 .Setup(p => p.PublishDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => Record(batch));

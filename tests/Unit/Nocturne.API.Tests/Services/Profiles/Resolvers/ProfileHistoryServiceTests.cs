@@ -30,7 +30,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
     private readonly Mock<ITargetRangeScheduleRepository> _targets = new();
     private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
-    private readonly Mock<ITherapySettingsResolver> _settings = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecords = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
@@ -55,7 +55,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _sensitivity.Object,
         _targets.Object,
         _therapySettings.Object,
-        _settings.Object,
+        _patientRecords.Object,
         new ProfileVersionCache(TestTenantCache.Create(_cache)),
         _aps.Object,
         _stateSpans.Object);
@@ -330,11 +330,9 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _therapySettings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 12 * Hour).UtcDateTime },
-                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime },
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 12 * Hour).UtcDateTime, Timezone = "Etc/GMT-3" },
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime, Timezone = "UTC" },
             ]);
-        _settings.Setup(s => s.GetTimezoneAtAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long at, string? _, CancellationToken _) => at < From + 12 * Hour ? "UTC" : "Etc/GMT-3");
 
         var history = await Service().GetHistoryAsync(From, To);
 
@@ -353,6 +351,25 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
             .Should().Equal((From, From + 6 * Hour, 0.8), (From + 6 * Hour, To, 1.0));
         lanes.Sensitivity.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Before the first entry a schedule reads its earliest, the first listed of two at one time, while the
+    /// last listed is in force from then on.
+    /// </summary>
+    [Fact]
+    public async Task HoursBeforeTheFirstEntry_ReadTheEarliestOne_InTheLaneAndTheVersion()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (6, 1.0), (6, 1.2), (22, 0.5)));
+
+        var history = await Service().GetHistoryAsync(From, To);
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Basal.Select(s => ((s.StartMills - From) / Hour, (s.EndMills - From) / Hour, s.Value))
+            .Should().Equal((0, 6, 1.0), (6, 22, 1.2), (22, 24, 0.5));
+        history.Versions.Single().Basal.Select(e => (e.TimeAsSeconds / 3600, e.Value))
+            .Should().Equal((0, 1.0), (6, 1.2), (22, 0.5));
     }
 
     [Fact]

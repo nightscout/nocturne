@@ -232,7 +232,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
             new FakeTimeProvider(Now),
-            NullLogger<MemberInviteService>.Instance,
             TestDirectMembership.Build(state.Seeded.Contexts, new FakeTimeProvider(Now)));
 
         var result = await service.AcceptInviteAsync(token, state.Seeded.Guest, tenant);
@@ -632,7 +631,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
             new FakeTimeProvider(Now),
-            NullLogger<MemberInviteService>.Instance,
             TestDirectMembership.Build(
                 seeded.Contexts, new FakeTimeProvider(Now),
                 new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions()))));

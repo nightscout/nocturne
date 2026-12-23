@@ -102,11 +102,23 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> for a writer who may write only the
+    /// categories in <paramref name="writable"/>. The stored span the original id names, deleted or not, has to be in
+    /// one of them, whatever category <paramref name="stateSpan"/> asks for: it is what the write changes and answers.
+    /// </summary>
+    /// <exception cref="StateSpanCategoryRefusedException">The stored span is in another category.</exception>
+    Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows a save per span in
     /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
     /// source or category, as Nightscout does, and so does a Nightscout pull, except that a span a person moved
     /// to another category keeps it with its metadata. Any other connector's publish is weighed as
-    /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
+    /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> weighs it, a span held by another source answering
     /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
     /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end.
     /// </summary>
@@ -127,8 +139,8 @@ public interface IStateSpanRepository
     /// it was.
     /// </remarks>
     /// <returns>
-    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id or that row is no longer the
-    /// span the caller read.
+    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id, that row is no longer
+    /// the span the caller read, or the caller's history clamp hides it.
     /// </returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
@@ -142,7 +154,7 @@ public interface IStateSpanRepository
     /// that a superseder had ended stays ended at the first span that follows it while that span starts
     /// before the row's own end, if any; otherwise the row takes the span's own end. A span no such row
     /// is stored under writes nothing. A row a person moved to another category keeps it with its metadata, and
-    /// takes the start, end and state alone, as a publish over one does (<see cref="UpsertStateSpanAsync"/>).
+    /// takes the start, end and state alone, as a publish over one does (<see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/>).
     /// </summary>
     /// <returns>The original ids of the rows written.</returns>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(

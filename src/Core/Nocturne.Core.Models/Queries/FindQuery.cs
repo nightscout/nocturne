@@ -287,15 +287,40 @@ public sealed class FindQuery
     /// satisfy both.
     /// </summary>
     public FindQuery WithFieldRenamed(string from, string to) =>
-        new(RenameField(_root, from, to), _boundFields, FromMills, ToMills) { IncludesDeletedWhenNamed = IncludesDeletedWhenNamed };
+        Rewrite(from, cond => cond with { Path = to });
 
-    private static Group RenameField(Group group, string from, string to) =>
+    /// <summary>
+    /// The query with each whole name a condition compares <c>device</c> with cut as a V4 record holds it
+    /// (<see cref="ColumnText.DeviceOrApp"/>), so a find by a name longer than the column matches the records stored
+    /// under it. A <c>$regex</c> or a range is left as sent.
+    /// </summary>
+    public FindQuery WithStoredDevice() => Rewrite("device", cond => cond.Op switch
+    {
+        "$eq" or "$ne" => cond with { StringValue = ColumnText.DeviceOrApp(cond.StringValue) },
+        "$in" or "$nin" when cond.JsonValue is { ValueKind: JsonValueKind.Array } names => cond with
+        {
+            JsonValue = JsonSerializer.SerializeToElement(names.EnumerateArray().Select(name =>
+                name.ValueKind == JsonValueKind.String
+                    ? JsonSerializer.SerializeToElement(ColumnText.DeviceOrApp(name.GetString()))
+                    : name)),
+        },
+        "$in" or "$nin" => cond with
+        {
+            StringValue = string.Join('|', cond.StringValue.Split('|').Select(name => ColumnText.DeviceOrApp(name))),
+        },
+        _ => cond,
+    });
+
+    private FindQuery Rewrite(string field, Func<Condition, Condition> rewrite) =>
+        new(Rewrite(_root, field, rewrite), _boundFields, FromMills, ToMills) { IncludesDeletedWhenNamed = IncludesDeletedWhenNamed };
+
+    private static Group Rewrite(Group group, string field, Func<Condition, Condition> rewrite) =>
         group with
         {
             Children = group.Children.Select(child => child switch
             {
-                Condition cond when cond.Path == from => (object)(cond with { Path = to }),
-                Group nested => RenameField(nested, from, to),
+                Condition cond when cond.Path == field => (object)rewrite(cond),
+                Group nested => Rewrite(nested, field, rewrite),
                 _ => child,
             }).ToList(),
         };

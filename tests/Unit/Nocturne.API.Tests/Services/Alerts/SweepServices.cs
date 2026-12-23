@@ -22,7 +22,7 @@ internal static class SweepServices
 {
     /// <summary>
     /// Adds a double for each sweep service the collection does not already register: the notices
-    /// with nothing to report, a supersession check and a repeat check that find nothing, members and
+    /// with nothing to report, a supersession, a repeat and a muted alert check that find nothing, members and
     /// a store and channels that a test with no member channel never reads, Nocturne Relay off with no
     /// fallback channels, a rule gate and decisions of its own, a settable tenant and the scope's audit context.
     /// </summary>
@@ -33,7 +33,10 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IClockAnomalyNotice>());
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddSingleton(Mock.Of<IAlertSupersessionCheck>());
+        services.TryAddScoped<AlertRuleRetirement>();
+        services.TryAddScoped<IAlertSupersessionReader, StoredSupersession>();
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
+        services.TryAddSingleton(Mock.Of<IMutedAlertCheck>());
         services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());
         services.TryAddSingleton(Mock.Of<IAlertRuleRepository>(r =>

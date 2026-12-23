@@ -21,7 +21,7 @@ use crate::enums::{
     PumpMode, SensorState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric,
     TrendBucket, WindowExtreme, WireEnum,
 };
-use crate::paths::{child_path, node_child_path};
+use crate::paths::child_path;
 
 /// Why a condition tree cannot be evaluated (engine-semantics.md §1.4).
 /// [`Reason::code`] is the stable wire code; no reason carries a value read
@@ -525,6 +525,8 @@ struct Reader<'a> {
     /// Whether `obj` is a document's root, which also carries
     /// [`SCHEMA_VERSION`].
     root: bool,
+    /// Whether the payload is, or is anywhere under, a `sustained`.
+    sustained: bool,
 }
 
 impl Reader<'_> {
@@ -982,6 +984,7 @@ impl Field for Option<LimitRef> {
             path: r.path,
             issues: r.issues,
             root: false,
+            sustained: r.sustained,
         };
         inner.report_unknown(|k| k == "fact" || k == OFFSET);
         let fact = inner.required("fact", word::<LimitFact>);
@@ -1050,7 +1053,6 @@ operand_fields!(
     PositiveMinutes,
     NonNegativeMinutes,
     WindowMinutes,
-    ClearMargin,
     CompositeOp,
     AlertStateKind,
     CmpOp,
@@ -1062,6 +1064,18 @@ operand_fields!(
     ForecastCurve,
     WindowExtreme,
 );
+
+/// A margin above zero under a `sustained` is refused here, as the leaf is
+/// read, so a problem elsewhere in the tree cannot hide it.
+impl Field for Option<ClearMargin> {
+    fn read(r: &Reader<'_>, name: &'static str) -> Option<Self> {
+        let margin = r.optional(name, ClearMargin::parse)?;
+        if r.sustained && margin.is_some_and(|m| !m.get().is_zero()) {
+            r.report(Reason::MarginUnderSustained);
+        }
+        Some(margin)
+    }
+}
 
 macro_rules! enum_lists {
     ($($e:ty),* $(,)?) => {$(
@@ -1093,7 +1107,7 @@ impl Field for Box<Node> {
             return None;
         };
         let path = child_path(r.path, 0, peek_type(v));
-        read_node(v, r.level, &path, r.issues, false).map(Box::new)
+        read_node(v, r.level, &path, r.issues, false, r.sustained).map(Box::new)
     }
 }
 
@@ -1111,7 +1125,7 @@ impl Field for Vec<Node> {
                     r.issues.report(&path, Reason::ConditionMissing);
                     None
                 } else {
-                    read_node(v, level, &path, r.issues, false)
+                    read_node(v, level, &path, r.issues, false, r.sustained)
                 }
             })
             .collect();
@@ -1299,29 +1313,7 @@ payload!(
         #[serde(skip)]
         child: Box<Node>,
     }
-    check |p, r| report_margins_under(&p.child, &node_child_path(r.path, 0, &p.child), r.issues)
 );
-
-/// Reports each leaf in `node` with a margin above zero that no nearer
-/// `sustained` reports; `true` when there is none.
-fn report_margins_under(node: &Node, path: &str, issues: &Issues) -> bool {
-    if let Payload::Sustained(_) = node.payload() {
-        return true;
-    }
-    if let Some(container) = node.container() {
-        // Every child is visited, so every margin is reported, not only the first.
-        let reported = container
-            .children()
-            .enumerate()
-            .filter(|&(i, child)| {
-                !report_margins_under(child, &node_child_path(path, i, child), issues)
-            })
-            .count();
-        return reported == 0;
-    }
-    !node.payload().margined().is_some_and(|m| m.widens())
-        || issues.report(path, Reason::MarginUnderSustained)
-}
 
 payload!(StalenessPayload {
     operator: CmpOp,
@@ -1512,6 +1504,7 @@ fn comparison(
         path: r.path,
         issues: r.issues,
         root: false,
+        sustained: r.sustained,
     };
     inner.report_unknown(|k| k == "operator" || k == "value");
     // A problem inside is reported on `name`, so it says which comparison it is in.
@@ -1751,14 +1744,15 @@ pub fn parse_payload(kind: ConditionKind, v: &Value) -> ParseResult<Payload> {
             issues.report(root, Reason::PayloadMissing);
             None
         } else {
-            read_payload(kind, v, 1, root, issues, true)
+            read_payload(kind, v, 1, root, issues, true, false)
         }
     })
 }
 
 /// `level` is the payload object's 1-based typed nesting level; `path` is the
 /// owning node's condition path; `root` whether the payload is the
-/// document's root, a rule body, which names its schema.
+/// document's root, a rule body, which names its schema; `sustained` whether
+/// the node is under a `sustained`.
 fn read_payload(
     kind: ConditionKind,
     v: &Value,
@@ -1766,6 +1760,7 @@ fn read_payload(
     path: &str,
     issues: &Issues,
     root: bool,
+    sustained: bool,
 ) -> Option<Payload> {
     if !within_depth(level) {
         issues.report(path, Reason::TooDeep);
@@ -1785,6 +1780,7 @@ fn read_payload(
         path,
         issues,
         root,
+        sustained: sustained || kind == ConditionKind::Sustained,
     };
     Payload::read(kind, &reader)
 }
@@ -1799,8 +1795,15 @@ fn peek_type(v: &Value) -> Option<&str> {
 
 /// `level` is the node object's 1-based typed nesting level; `path` its
 /// condition path; `root` whether it is the document's root, which names its
-/// schema.
-fn read_node(v: &Value, level: usize, path: &str, issues: &Issues, root: bool) -> Option<Node> {
+/// schema; `sustained` whether it is under a `sustained`.
+fn read_node(
+    v: &Value,
+    level: usize,
+    path: &str,
+    issues: &Issues,
+    root: bool,
+    sustained: bool,
+) -> Option<Node> {
     if !within_depth(level) {
         issues.report(path, Reason::TooDeep);
         return None;
@@ -1841,7 +1844,15 @@ fn read_node(v: &Value, level: usize, path: &str, issues: &Issues, root: bool) -
             issues.report(path, Reason::PayloadMissing);
             None
         }
-        Some(payload) => read_payload(kind, payload, level.saturating_add(1), path, issues, false),
+        Some(payload) => read_payload(
+            kind,
+            payload,
+            level.saturating_add(1),
+            path,
+            issues,
+            false,
+            sustained,
+        ),
     }
     .map(Node)
 }
@@ -1892,7 +1903,7 @@ impl Node {
     /// # Errors
     /// Every problem that keeps the node from being evaluated (§1.4).
     pub fn parse_rooted(v: &Value, root: &str) -> ParseResult<Node> {
-        read_document(v, root, |issues| read_node(v, 1, root, issues, true))
+        read_document(v, root, |issues| read_node(v, 1, root, issues, true, false))
     }
 
     #[must_use]

@@ -19,7 +19,10 @@
     type EntryRecord,
     ENTRY_CATEGORIES,
   } from "#lib/constants/entry-categories.js";
-  import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
+  import {
+    categoriesNamed,
+    entryCategoryName,
+  } from "#lib/constants/entry-category-labels.svelte.js";
 
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -108,6 +111,9 @@
         dayCount: range.dayCount,
         category: TREATMENT_LOG_CATEGORY[activeCategory],
         search: debouncedSearch.current || undefined,
+        kindsNamed: categoriesNamed(debouncedSearch.current).map(
+          (id) => TREATMENT_LOG_CATEGORY[id]
+        ),
       });
     },
     { errorTitle: "Error loading treatments" }
@@ -177,7 +183,11 @@
   let isLoading = $state(false);
 
   const filteredRows = $derived(
-    filterEntryRecords(allRows, { category: activeCategory, search: searchQuery })
+    filterEntryRecords(allRows, {
+      category: activeCategory,
+      search: searchQuery,
+      named: categoriesNamed(searchQuery),
+    })
   );
 
   // Handlers

@@ -506,4 +506,31 @@ public class CareLinkTreatmentMapperTests
         CareLinkTreatmentMapper.MapCarbIntakes(empty, NoOffset).Should().BeEmpty();
         CareLinkTreatmentMapper.MapTempBasals(empty, NoOffset).Should().BeEmpty();
     }
+
+    [Fact]
+    public void MapBoluses_LeavesOutOnlyTheMarker_WhoseTimeDoesNotRead()
+    {
+        CareLinkMarker Marker(long id, string? time) => new()
+        {
+            Type = "INSULIN", DateTime = time, Id = id, BolusType = "FAST", ProgrammedFastAmount = id, DeliveredFastAmount = id,
+        };
+
+        CareLinkTreatmentMapper.MapBoluses(
+                Data(Marker(1, "2026-06-10T11:00:00"), Marker(2, "no time"), Marker(3, "2026-06-10T11:30:00")), NoOffset)
+            .Select(bolus => bolus.Insulin).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public void MapTempBasals_EndsEachDeliveryAtTheNextInTime_WhateverTheOrderOfTheMarkers()
+    {
+        CareLinkMarker Marker(string time) => new() { Type = "AUTO_BASAL_DELIVERY", DateTime = time, BolusAmount = 0.1 };
+
+        var basals = CareLinkTreatmentMapper.MapTempBasals(
+            Data(Marker("2026-06-10T11:08:00"), Marker("2026-06-10T11:04:00"), Marker("2026-06-10T11:00:00")), NoOffset);
+
+        basals.Select(basal => (basal.StartTimestamp.Minute, basal.EndTimestamp!.Value.Minute)).Should().Equal((0, 4), (4, 8), (8, 13));
+        basals.Select(basal => basal.Rate!.Value).Should().BeEquivalentTo(
+            [1.5, 1.5, 1.2],
+            options => options.WithStrictOrdering().Using<double>(rate => rate.Subject.Should().BeApproximately(rate.Expectation, 1e-9)).WhenTypeIs<double>());
+    }
 }

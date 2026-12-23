@@ -134,6 +134,7 @@ public class DeviceStatusController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created device status entries with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v1/devicestatus")]
@@ -147,12 +148,15 @@ public class DeviceStatusController : ControllerBase
     {
         try
         {
-            var deviceStatusEntries = NightscoutJsonBody.ReadObjects<DeviceStatus>(body);
+            var deviceStatusEntries = NightscoutUploadBody.ReadObjects<DeviceStatus>(body);
             if (deviceStatusEntries is null)
             {
                 _logger.LogWarning("Invalid JSON format for device status");
                 return BadRequest("Invalid JSON format. Expected object or array of device status entries.");
             }
+
+            if (LegacyDocumentId.RefusalOf(body) is { } malformedId)
+                return malformedId;
 
             if (deviceStatusEntries.Count == 0)
             {
@@ -165,8 +169,6 @@ public class DeviceStatusController : ControllerBase
             for (int i = 0; i < deviceStatusEntries.Count; i++)
             {
                 var deviceStatus = deviceStatusEntries[i];
-                // The id fill reads the id before the service purifies the record.
-                _documentProcessingService.SanitizeNamed(deviceStatus, ["_id"]);
                 if (deviceStatus.Device == null)
                 {
                     deviceStatus.Device = string.Empty;

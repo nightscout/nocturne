@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   ownerComplete: vi.fn(),
   setAuthCookies: vi.fn(),
   startRegistration: vi.fn(),
+  hardNavigate: vi.fn(),
 }));
+
+vi.mock("#lib/navigation/hard-navigate.js", () => ({ hardNavigate: mocks.hardNavigate }));
 
 vi.mock("@simplewebauthn/browser", () => ({ startRegistration: mocks.startRegistration }));
 
@@ -68,6 +71,7 @@ describe("setup account step after a failure", () => {
       mocks.ownerComplete,
       mocks.setAuthCookies,
       mocks.startRegistration,
+      mocks.hardNavigate,
     ]) {
       fn.mockReset();
     }
@@ -117,26 +121,64 @@ describe("setup account step after a failure", () => {
       .toBeVisible();
   });
 
-  it("still shows the recovery codes when the session cookies could not be set, since they are shown nowhere else", async () => {
+  it.each([
+    ["could not be checked", () => mocks.setAuthCookies.mockRejectedValue(new Error("network"))],
+    ["do not hold a session", () => mocks.setAuthCookies.mockResolvedValue({ success: false })],
+  ])(
+    "still shows the recovery codes when the session cookies %s, then sends the owner to sign in",
+    async (_, fail) => {
+      mocks.ownerComplete.mockResolvedValue({
+        success: true,
+        accessToken: "t",
+        recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
+      });
+      fail();
+      const onComplete = vi.fn();
+      await render(AccountCreation, { props: { onComplete } });
+
+      await createAccount();
+
+      await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+      await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+      expect(mocks.setAuthCookies).toHaveBeenCalled();
+      await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
+
+      await expect
+        .element(page.getByRole("button", { name: "Continue Setup", exact: true }))
+        .not.toBeInTheDocument();
+      await page.getByRole("checkbox").click();
+      await page.getByRole("button", { name: "Sign in to continue setup" }).click();
+      expect(mocks.hardNavigate).toHaveBeenCalledWith("/auth/login?returnUrl=%2Fsetup");
+      expect(onComplete).not.toHaveBeenCalled();
+    }
+  );
+
+  it("goes on to the next step once the codes of a signed-in owner are saved", async () => {
     mocks.ownerComplete.mockResolvedValue({
       success: true,
       accessToken: "t",
-      recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
+      recoveryCodes: ["AAAAA-BBBBB"],
     });
-    mocks.setAuthCookies.mockRejectedValue(new Error("network"));
     const onComplete = vi.fn();
     await render(AccountCreation, { props: { onComplete } });
 
     await createAccount();
-
-    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
-    await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
-    expect(mocks.setAuthCookies).toHaveBeenCalled();
-    await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
-
     await page.getByRole("checkbox").click();
     await page.getByRole("button", { name: "Continue Setup" }).click();
-    expect(onComplete).toHaveBeenCalled();
+
+    expect(onComplete).toHaveBeenCalledOnce();
+    expect(mocks.hardNavigate).not.toHaveBeenCalled();
+  });
+
+  it("says that an attempt started, so the page can drop an earlier refusal", async () => {
+    mocks.ownerOptions.mockRejectedValue(refusal(409, "Request rejected"));
+    const onAttempt = vi.fn();
+    await render(AccountCreation, { props: { onComplete: vi.fn(), onAttempt } });
+    expect(onAttempt).not.toHaveBeenCalled();
+
+    await createAccount();
+
+    expect(onAttempt).toHaveBeenCalledOnce();
   });
 
   it("asks for another attempt when the failure left setup open", async () => {

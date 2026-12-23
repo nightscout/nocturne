@@ -65,6 +65,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes an erased tombstone's own link in the row's statement",
         [$"{Data}/Repositories/StateSpanRepository.cs: StateSpanRepository.Readable ({Flag})"] =
             "copies the stored flag into an untracked projection of the spans a share may read, which is never saved",
+        [$"{Data}/Extensions/WithheldSpanSources.cs: WithheldSpanSources.WithSourceWithheld ({Flag})"] =
+            "copies the stored flag into an untracked projection of the spans a history-clamped member may read, which is never saved",
     };
 
     /// <summary>The deduplication module, whose members may query the links freely.</summary>

@@ -697,11 +697,12 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     }
 
     [Fact]
-    public async Task BolusWizard_StillServesItsBolusAsACorrectionBolus()
+    public async Task BolusWizard_IsServedWithItsBolus()
     {
         await UploadAsync(Upload("Bolus Wizard", insulin: 2.0));
 
-        (await ReadAsync()).Select(t => t.EventType).Should().BeEquivalentTo("Bolus Wizard", "Correction Bolus");
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Insulin).Should().Be(("Bolus Wizard", 2.0));
     }
 
     #endregion
