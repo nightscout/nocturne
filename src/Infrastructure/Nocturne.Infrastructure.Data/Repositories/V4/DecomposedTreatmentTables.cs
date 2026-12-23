@@ -6,6 +6,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -142,9 +143,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct);
 
     /// <summary>
-    /// This source's live rows in the window, and those whose time a person changed that were stored since it
-    /// starts, whatever time they have now. A source has a record before a sync stores it, so one stored earlier
-    /// was never in the window at the source.
+    /// This source's live rows whose event it has in the window, each with that time. A time a person set
+    /// (<see cref="PersonEdits"/>) says nothing about the source's, so such a row goes by the time its first edit
+    /// replaced, and is left out when the audit log no longer holds that.
     /// </summary>
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
@@ -295,18 +296,39 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override async Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
     {
-        var stored = await inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+        var rows = rowsOf(db).AsNoTracking();
         if (!KeepsEdits)
-            return stored;
+            return await inWindow(rows, from, to).StoredFromSource(source).ToListAsync(ct);
 
-        var edited = await rowsOf(db).AsNoTracking()
-            .Where(e => e.DataSource == source && e.LegacyId != null
-                && EF.Property<DateTime>(e, nameof(V4TimeSeriesEntityBase.SysCreatedAt)) >= from
-                && EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
-            .ToListAsync(ct);
-        stored.AddRange(edited
+        // The source had the record before a person edited it, so an edit made before the window started is of a
+        // record from before it.
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        var edits = db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == type && a.Action == "update");
+        var edited = rows.Where(e => e.DataSource == source && e.LegacyId != null
+            && EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null);
+        var held = (await inWindow(edited, from, to).ToListAsync(ct))
+            .Concat(await edited
+                .Where(e => edits.Where(a => a.CreatedAt >= from).Select(a => a.EntityId).Contains(e.Id))
+                .ToListAsync(ct))
             .Where(e => ((IPersonEditedEntity)e).HoldsTime())
-            .Select(e => new StoredLegacyId(e.LegacyId!, e.Timestamp)));
+            .DistinctBy(e => e.Id)
+            .ToDictionary(e => e.Id);
+        if (held.Count == 0)
+            return await inWindow(rows, from, to).StoredFromSource(source).ToListAsync(ct);
+
+        Guid[] ids = [.. held.Keys];
+        var stored = await inWindow(rows, from, to).Where(e => !ids.Contains(e.Id)).StoredFromSource(source).ToListAsync(ct);
+        var replaced = await edits
+            .Where(a => a.EntityId != null && ids.Contains(a.EntityId.Value) && a.ChangesJson != null)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
+            .ToListAsync(ct);
+        stored.AddRange(replaced
+            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!)))
+            .Where(a => a.At is not null)
+            .DistinctBy(a => a.Id)
+            .Where(a => a.At >= from && a.At <= to)
+            .Select(a => new StoredLegacyId(held[a.Id].LegacyId!, a.At!.Value)));
         return stored;
     }
 

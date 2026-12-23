@@ -40,26 +40,16 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         using var db = _db.CreateContext(tenant);
         var session = new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = tenant,
-            StartTime = end.AddHours(-8),
-            EndTime = end,
-            Source = source,
-            SourceApp = app,
-            OriginalId = originalId,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = tenant, StartTime = end.AddHours(-8), EndTime = end,
+            Source = source, SourceApp = app, OriginalId = originalId, DeletedAt = deletedAt,
             DataSource = dataSource,
         };
         db.SleepSessions.Add(session);
         db.Entry(session).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = deletedByUser;
         db.SleepStages.Add(new SleepStageEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = tenant,
-            SleepSessionId = session.Id,
-            StartTime = session.StartTime,
-            EndTime = end,
-            Stage = "Light",
+            Id = Guid.CreateVersion7(), TenantId = tenant, SleepSessionId = session.Id,
+            StartTime = session.StartTime, EndTime = end, Stage = "Light",
         });
         db.SaveChanges();
         return session.Id;

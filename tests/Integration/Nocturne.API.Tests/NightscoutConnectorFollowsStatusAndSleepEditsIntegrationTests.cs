@@ -389,6 +389,16 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         (await SleepAsync(id) is not null).Should().Be(allowReimport);
     }
 
+    /// <summary>Both connectors that store sleep sessions have a purge for them.</summary>
+    [Fact]
+    public void Each_connector_that_stores_sleep_sessions_deletes_them_with_its_data()
+    {
+        using var scope = Fixture.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IConnectorDataPurge>().Select(p => p.ConnectorName)
+            .Should().Contain(["Nightscout", "NocturneRemote"]);
+    }
+
     /// <summary>A session stored before its row named a connector is no connector's, so the source's delete leaves it.</summary>
     [Fact]
     public async Task A_sleep_session_that_names_no_connector_is_left_as_it_is()

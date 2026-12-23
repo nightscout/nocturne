@@ -582,8 +582,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     /// <remarks>
     ///     A null start stays open. The connector declares the family in <see cref="ResumesFrom"/> for every
-    ///     run. A crawl over a long history takes <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/>, which
-    ///     answers a range as asked.
+    ///     run. A crawl over a long history takes <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/> instead,
+    ///     which does not read those records.
     /// </remarks>
     protected static DateTime? GaplessWindowStart(SyncRequest request, ResumeKey key) =>
         !request.Resume.Scheduled && request.From is { } from

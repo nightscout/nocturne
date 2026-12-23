@@ -1159,10 +1159,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>What <see cref="DeleteGoneUpstreamAsync"/> reads, looks up and deletes for one collection.</summary>
     /// <param name="Collection">The collection, for logging.</param>
-    /// <param name="StoredAsync">
-    ///     The ids this connector stored in a window, each with its stored time, and those a person may have moved out
-    ///     of it (<see cref="ITreatmentPublisher.GetStoredTreatmentIdsAsync"/>).
-    /// </param>
+    /// <param name="StoredAsync">The ids this connector stored in a window, each with its stored time.</param>
     /// <param name="CanLookUp">Whether the source can be asked for an id by itself.</param>
     /// <param name="ExistsAsync">Whether the source still holds an id, looked up near its stored time.</param>
     /// <param name="DeleteAsync">Deletes this connector's rows under the ids, returning how many.</param>

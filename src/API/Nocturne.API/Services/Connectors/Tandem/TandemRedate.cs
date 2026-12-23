@@ -151,9 +151,8 @@ internal sealed record TandemRedateOutcome(TandemRedateReport? Report, string? P
 /// Re-dates a tenant's stored Tandem rows to the times the pump's clock changes give them
 /// (<see cref="TandemPumpClock"/>): reads the pump's log again, maps it as a sync does, and writes
 /// each stored row's time in place by the id a sync stores it under. It only updates rows: a row a
-/// system actor deleted is restored first when the re-date moves it, which it does not for one whose time a
-/// person set, and one a person deleted, or one
-/// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left. A row the clock reads as
+/// system actor deleted is restored first when the re-date moves it, and one a person deleted, or one
+/// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left. No time a person set is moved. A row the clock reads as
 /// the zone does, but stored at another time, moves only with <see cref="TandemRedateOptions.Rezone"/>:
 /// the move is not the pump clock's. An apply is refused while a clock change lies after the newest event
 /// read (<see cref="TandemPumpClock.AfterNewest"/>).

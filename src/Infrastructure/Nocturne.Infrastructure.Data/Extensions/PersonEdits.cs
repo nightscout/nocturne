@@ -5,6 +5,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -138,6 +139,16 @@ public static class PersonEdits
     /// <summary>Whether a person set the time <paramref name="row"/> has, so it is not the source's.</summary>
     public static bool HoldsTime(this IPersonEditedEntity row) =>
         row.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true;
+
+    /// <summary>The time an edit replaced, read from the changes <see cref="MutationAuditInterceptor"/> records, or null when it kept the time.</summary>
+    internal static DateTime? TimeReplacedBy(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return changes.RootElement.TryGetProperty(nameof(V4RecordBase.Timestamp), out var time)
+               && time.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
+            ? DateTime.SpecifyKind(at, DateTimeKind.Utc)
+            : null;
+    }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
