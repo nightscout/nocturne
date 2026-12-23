@@ -137,7 +137,7 @@ public class OidcAuthService : IOidcAuthService
         {
             var providers = await _providerService.GetEnabledProvidersAsync();
             provider =
-                providers.FirstOrDefault()
+                providers.FirstOrDefault(p => !p.ClientSecretUnreadable)
                 ?? throw new InvalidOperationException("No OIDC providers configured");
         }
 
@@ -181,6 +181,9 @@ public class OidcAuthService : IOidcAuthService
         string? upstream = null
     )
     {
+        if (provider.ClientSecretUnreadable)
+            throw new InvalidOperationException($"The stored client secret of {provider.Name} cannot be decrypted");
+
         var discoveryDoc =
             await _providerService.GetDiscoveryDocumentAsync(provider.Id)
             ?? throw new InvalidOperationException(
@@ -192,8 +195,8 @@ public class OidcAuthService : IOidcAuthService
             : (provider.IsNocturneRelay ? RelayUpstreams.Listed(discoveryDoc, upstream) : null)
                 ?? throw new InvalidOperationException($"{provider.Name} does not offer sign-in with that provider");
 
-        if (provider.IsNocturneRelay)
-            stateData.CodeVerifier = GenerateRandomString(32);
+        if (provider.IsNocturneRelay || SupportsPkce(discoveryDoc))
+            stateData.CodeVerifier = PkceValidator.GenerateCodeVerifier();
         var state = EncodeState(stateData);
 
         var authUrl = BuildAuthorizationUrl(
@@ -203,7 +206,7 @@ public class OidcAuthService : IOidcAuthService
             provider.Scopes,
             state,
             stateData.Nonce,
-            stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null,
+            stateData.CodeVerifier is { } verifier ? PkceValidator.ComputeCodeChallenge(verifier) : null,
             // Apple sends the code back as a form POST whenever a scope is asked for.
             responseMode: provider.ProviderType == OidcProviderType.Apple ? "form_post" : null,
             idp: idp
@@ -277,6 +280,11 @@ public class OidcAuthService : IOidcAuthService
             return CallbackParseResult.Fail("invalid_provider", "OIDC provider not found or disabled");
         }
 
+        if (provider.ClientSecretUnreadable)
+        {
+            return CallbackParseResult.Fail("provider_error", "The stored client secret of this provider cannot be read");
+        }
+
         if (provider.IsNocturneRelay && callbackIssuer != provider.IssuerUrl)
         {
             return CallbackParseResult.Fail("invalid_issuer", "The callback names another issuer");
@@ -291,12 +299,12 @@ public class OidcAuthService : IOidcAuthService
         RelayClientAuthentication? relayClient = null;
         if (provider.IsNocturneRelay)
         {
-            if (stateData.CodeVerifier is not { } verifier
+            if (stateData.CodeVerifier is null
                 || await _relaySignIn.CreateClientAssertionAsync(provider.ClientId, CancellationToken.None) is not { } assertion)
             {
                 return CallbackParseResult.Fail(EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayUnavailable), "This server cannot authenticate to Nocturne Relay now");
             }
-            relayClient = new RelayClientAuthentication(assertion, verifier);
+            relayClient = new RelayClientAuthentication(assertion);
         }
 
         OidcProviderTokenResponse providerTokens;
@@ -307,6 +315,7 @@ public class OidcAuthService : IOidcAuthService
                 code,
                 provider,
                 RedirectUriFor(provider, callbackPath),
+                stateData.CodeVerifier,
                 relayClient
             );
         }
@@ -1169,7 +1178,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="scopes">The requested OAuth scopes.</param>
     /// <param name="state">URL-safe state token for CSRF protection.</param>
     /// <param name="nonce">Replay-prevention nonce embedded in the ID token.</param>
-    /// <param name="codeChallenge">The S256 PKCE challenge, sent only to Nocturne Relay.</param>
+    /// <param name="codeChallenge">The S256 PKCE challenge, or null for a provider that does not list it.</param>
     /// <param name="responseMode">The <c>response_mode</c>, or null for the provider's default (query).</param>
     /// <param name="idp">For Nocturne Relay, the upstream provider to go straight to, or null for its chooser.</param>
     /// <returns>The fully assembled authorization URL string.</returns>
@@ -1228,9 +1237,9 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="code">The authorisation code from the callback.</param>
     /// <param name="provider">The provider whose client credentials are presented.</param>
     /// <param name="redirectUri">The redirect URI that was used in the authorisation request.</param>
+    /// <param name="codeVerifier">The PKCE verifier of the challenge the authorisation request sent, or null when it sent none.</param>
     /// <param name="relayClient">
-    /// For Nocturne Relay: the <c>private_key_jwt</c> client assertion and the PKCE verifier, in place
-    /// of a client secret.
+    /// For Nocturne Relay: the <c>private_key_jwt</c> client assertion, in place of a client secret.
     /// </param>
     /// <returns>The <see cref="OidcProviderTokenResponse"/> containing ID and access tokens.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the provider returns a non-success status code.</exception>
@@ -1239,7 +1248,8 @@ public class OidcAuthService : IOidcAuthService
         string code,
         OidcProvider provider,
         string redirectUri,
-        RelayClientAuthentication? relayClient = null
+        string? codeVerifier,
+        RelayClientAuthentication? relayClient
     )
     {
         var httpClient = _httpClientFactory.CreateClient("OidcProvider");
@@ -1259,9 +1269,11 @@ public class OidcAuthService : IOidcAuthService
             ["redirect_uri"] = redirectUri,
         };
 
+        if (codeVerifier is not null)
+            form["code_verifier"] = codeVerifier;
+
         if (relayClient is { } relay)
         {
-            form["code_verifier"] = relay.CodeVerifier;
             form["client_assertion_type"] = ClientAssertionType;
             form["client_assertion"] = relay.ClientAssertion;
         }
@@ -1529,9 +1541,13 @@ public class OidcAuthService : IOidcAuthService
         return Base64Url.Encode(bytes);
     }
 
-    /// <summary>The S256 PKCE challenge of <paramref name="verifier"/> (RFC 7636 section 4.2).</summary>
-    internal static string CodeChallengeOf(string verifier) =>
-        Base64Url.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+    /// <summary>
+    /// Whether the provider's discovery document lists the S256 PKCE challenge. One that does not list
+    /// it gets no challenge (RFC 8414: absent means unsupported), and neither does a plain OAuth2
+    /// provider, which publishes no document.
+    /// </summary>
+    private static bool SupportsPkce(OidcDiscoveryDocument discovery) =>
+        discovery.CodeChallengeMethodsSupported.Contains("S256", StringComparer.Ordinal);
 
     private const string ClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
@@ -1539,7 +1555,7 @@ public class OidcAuthService : IOidcAuthService
     internal static readonly string RelayPasskeyRequired = EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayPasskeyRequired);
 
     /// <summary>How this instance authenticates at Nocturne Relay's token endpoint.</summary>
-    private sealed record RelayClientAuthentication(string ClientAssertion, string CodeVerifier);
+    private sealed record RelayClientAuthentication(string ClientAssertion);
 
     /// <summary>
     /// Serialises an <see cref="OidcStateData"/> object to an authenticated, URL-safe state string.
@@ -1732,7 +1748,7 @@ public class OidcAuthService : IOidcAuthService
         public Guid? SubjectId { get; set; }
         public string? TenantSlug { get; set; }
 
-        /// <summary>The PKCE verifier of a Nocturne Relay sign-in; the state is encrypted, so it stays secret.</summary>
+        /// <summary>The PKCE verifier, when the request sent a challenge; the state is encrypted, so it stays secret.</summary>
         public string? CodeVerifier { get; set; }
     }
 

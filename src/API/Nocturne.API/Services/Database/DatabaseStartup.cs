@@ -89,6 +89,7 @@ internal static class DatabaseStartup
         await steps.ProtectKeyRing(ct);
         await steps.ValidateConfiguration(ct);
         await steps.SyncConfigProviders(ct);
+        await steps.CheckProviderSecrets(ct);
 
         if (ahead.Count > 0)
         {
@@ -172,6 +173,7 @@ internal static class DatabaseStartup
             ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(ct),
             // Config-managed OIDC providers, which foreign keys reference.
             SyncConfigProviders: _ => OidcProviderService.SyncConfigProvidersAsync(services),
+            CheckProviderSecrets: ct => OidcClientSecrets.CheckStoredAsync(services, ct),
             RunDataPasses: async ct =>
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
@@ -223,6 +225,9 @@ internal static class DatabaseStartup
 /// isolation under the app role.</param>
 /// <param name="SyncConfigProviders">Writes the rows of the OIDC providers the configuration defines, which foreign keys
 /// reference. Only a start runs it.</param>
+/// <param name="CheckProviderSecrets">Records which sign-in providers' client secrets cannot be read
+/// (<see cref="OidcClientSecrets.CheckStoredAsync"/>). It runs after the key ring step, and before the
+/// API serves and the platform admin bootstrap runs, which ask who can sign in.</param>
 /// <param name="RunDataPasses">Rewrites rows into the format this build reads.</param>
 internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
@@ -232,4 +237,5 @@ internal sealed record DatabaseSteps(
     Func<CancellationToken, Task> ProtectKeyRing,
     Func<CancellationToken, Task> ValidateConfiguration,
     Func<CancellationToken, Task> SyncConfigProviders,
+    Func<CancellationToken, Task> CheckProviderSecrets,
     Func<CancellationToken, Task<IReadOnlyList<string>>> RunDataPasses);

@@ -1971,6 +1971,33 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A resume that arrives late after a status whose span a person deleted writes no suspension for it, but still
+    /// covers the stored suspended status after it: neither that one nor the deleted one adds a suspension.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeAfterAStatusWhoseSpanWasDeleted_StillCoversTheSuspendedStatusAfterIt()
+    {
+        DeviceStatus Sent(string id, int sentAt, bool suspended, int clock) =>
+            Suspension(id, T.AddMinutes(sentAt), suspended, clock: T.AddMinutes(clock));
+        await FoldAsync(T.AddMinutes(120), Sent("deleted", 10, true, 40));
+        await _context.StateSpans.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(121))
+            .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+        await FoldAsync(T.AddMinutes(122), Sent("b", 101, false, 100));
+        await FoldAsync(T.AddMinutes(124), Sent("c", 0, false, 0));
+        await FoldAsync(T.AddMinutes(126), Sent("d", 91, true, 120));
+        await FoldAsync(T.AddMinutes(127), Sent("d", 91, true, 120), Sent("e", 0, false, 30));
+        await FoldAsync(T.AddMinutes(129), Sent("f", 30, true, 30));
+        var before = await SpansAsync(PumpModeState.Suspended);
+        before.Should().Equal([(T.AddMinutes(120), (DateTime?)T.AddMinutes(122))]);
+
+        await FoldAsync(T.AddMinutes(130), Sent("g", 30, false, 60), Sent("h", 20, false, 20));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(before);
+    }
+
+    /// <summary>
     /// A backfill that ended where a stored suspension starts. A later late resume cuts it, as it cuts one a resume
     /// ended, but an end a person set a minute before that suspension stays.
     /// </summary>

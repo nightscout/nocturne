@@ -275,11 +275,12 @@
       </li>
       <li>
         The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on,
-        but sign-in through such a provider fails until its client secret is entered again. A
-        platform administrator who can still sign in, for example with a passkey, enters each secret
-        again. In Nocturne, go to Settings, Administration, Identity providers, and edit each
-        provider. If no platform administrator can sign in, use the instance key. The steps are in
-        "Sign in again after a key reset" in the
+        but nobody can sign in with such a provider until its client secret is entered again. The
+        sign-in page does not show it. If no administrator can sign in another way, your site is in
+        recovery mode. A platform administrator who can still sign in, for example with a passkey,
+        enters each secret again. In Nocturne, go to Settings, Administration, Identity providers.
+        The list shows which providers need their secret. If no platform administrator can sign in,
+        use the instance key. The steps are in "Sign in again after a key reset" in the
         <a
           href="{resolve('/scalar')}#nocturne/tag/guide-operator-usage"
           class="text-primary hover:underline"
