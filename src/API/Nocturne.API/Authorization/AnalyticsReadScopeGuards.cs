@@ -524,7 +524,7 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
-    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery, and their times.</summary>
     public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
         AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
 
@@ -535,6 +535,9 @@ internal static class CurrentTherapyStateReadScopeGuard
         if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
+            data.PumpModeStartMills = null;
+            data.PumpSnapshotMills = null;
+            data.LastPumpSyncMills = null;
             data.Reservoir = null;
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;

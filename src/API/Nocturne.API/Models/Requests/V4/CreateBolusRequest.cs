@@ -27,7 +27,8 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Optional reference to the registered <see cref="PatientDevice"/> that delivered the bolus.
     /// Must resolve to one of the caller's registered devices. When omitted, the server attempts
-    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>. Send the empty GUID
+    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>; a create that updates a stored
+    /// bolus keeps its link when the server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the bolus came from no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>

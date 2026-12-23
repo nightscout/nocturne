@@ -46,8 +46,14 @@ public class CurrentTherapyStateController : ControllerBase
 
     /// <summary>
     /// Get the current pump mode, sensitivity adjustment, and latest pump
-    /// reservoir/battery reading for the active tenant.
+    /// reservoir/battery reading for the active tenant. The pump values are the last ones known, at any
+    /// age: a client must show how old they are, or stop showing them as current.
     /// </summary>
+    /// <remarks>
+    /// Nothing here ends when the pump or its uploader stops reporting. `lastPumpSyncMills` is the time the
+    /// mode, the reservoir and the batteries were last known to be true, and it does not move until the pump
+    /// reports again. The server applies no age limit of its own.
+    /// </remarks>
     [HttpGet]
     [RequireScope(Scope.GlucoseRead, Scope.DevicesRead, Scope.TherapyRead)]
     [ProducesResponseType(typeof(CurrentTherapyStateResponse), StatusCodes.Status200OK)]
@@ -55,9 +61,9 @@ public class CurrentTherapyStateController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var grantedScopes = HttpContext.GetGrantedScopes();
-        var pumpMode = CurrentTherapyStateReadScopeGuard.ReadsPumpState(grantedScopes)
+        var (pumpMode, pumpModeStart) = CurrentTherapyStateReadScopeGuard.ReadsPumpState(grantedScopes)
             ? await CurrentPumpModeAsync(cancellationToken)
-            : null;
+            : default;
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
@@ -68,11 +74,14 @@ public class CurrentTherapyStateController : ControllerBase
             new CurrentTherapyStateResponse
             {
                 CurrentPumpMode = pumpMode,
+                PumpModeStartMills = pumpModeStart,
                 SensitivityPercent = sensitivityPercent,
                 Reservoir = latestPump?.Reservoir,
                 PumpBatteryPercent = latestPump?.BatteryPercent,
                 PumpBatteryVoltage = latestPump?.BatteryVoltage,
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
+                PumpSnapshotMills = latestPump?.Mills,
+                LastPumpSyncMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
                 Thresholds = thresholds,
             },
             grantedScopes));
@@ -84,7 +93,7 @@ public class CurrentTherapyStateController : ControllerBase
     /// </summary>
     private const int OpenPumpModeSpansRead = 10;
 
-    private async Task<PumpModeState?> CurrentPumpModeAsync(CancellationToken cancellationToken)
+    private async Task<(PumpModeState? Mode, long? StartMills)> CurrentPumpModeAsync(CancellationToken cancellationToken)
     {
         var open = await _stateSpanService.GetStateSpansAsync(
             StateSpanCategory.PumpMode, active: true, count: OpenPumpModeSpansRead, cancellationToken: cancellationToken);
@@ -93,7 +102,7 @@ public class CurrentTherapyStateController : ControllerBase
             .OrderByDescending(s => s.StartTimestamp)
             .ThenByDescending(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
-        return PumpModeLines.ModeOf(latest?.State);
+        return PumpModeLines.ModeOf(latest?.State) is { } mode ? (mode, latest!.StartMills) : default;
     }
 
     /// <summary>
@@ -116,8 +125,15 @@ public class CurrentTherapyStateResponse
     /// The active pump operational mode, derived from the most recently started
     /// open-ended <see cref="StateSpanCategory.PumpMode"/> span, leaving out a suspension that has ended,
     /// at the pump's first later delivery or at the 24 h cap. Null when no pump-mode span is currently open.
+    /// Any other mode has no such limit, so this can be the mode of a pump that stopped reporting long ago:
+    /// show it with the age of <see cref="LastPumpSyncMills"/>.
     /// </summary>
     public PumpModeState? CurrentPumpMode { get; set; }
+
+    /// <summary>
+    /// When <see cref="CurrentPumpMode"/> started, in Unix milliseconds. Null when there is no mode.
+    /// </summary>
+    public long? PumpModeStartMills { get; set; }
 
     /// <summary>
     /// Current effective ISF as a percentage of the schedule baseline.
@@ -151,6 +167,21 @@ public class CurrentTherapyStateResponse
     /// is reported.
     /// </summary>
     public double? LinkBatteryVoltage { get; set; }
+
+    /// <summary>
+    /// The time of the pump snapshot that the reservoir and battery values came from, in Unix
+    /// milliseconds. An uploader that cannot reach the pump keeps sending snapshots of its last values, so
+    /// this can be newer than the values: judge their age by <see cref="LastPumpSyncMills"/>. Null when
+    /// there is no snapshot.
+    /// </summary>
+    public long? PumpSnapshotMills { get; set; }
+
+    /// <summary>
+    /// When the pump last reported, in Unix milliseconds: the pump clock of the most recent pump
+    /// snapshot, or the snapshot's own time when it has no pump clock. The mode, reservoir and battery
+    /// values are as old as this. Null when there is no snapshot, and the age of a mode is then not known.
+    /// </summary>
+    public long? LastPumpSyncMills { get; set; }
 
     /// <summary>
     /// The glucose colouring band and the personal target in force now, as the chart data

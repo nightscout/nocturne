@@ -347,6 +347,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>Applies a domain model's values onto an existing tracked entity (in-place update).</summary>
     protected abstract void ApplyUpdate(TEntity target, TModel source);
 
+    /// <summary>
+    /// Settles the device link a write left on <paramref name="written"/>: one that named no device takes
+    /// <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
+    /// </summary>
+    protected static void SettleDeviceLink(TEntity written, Guid? stored = null)
+    {
+        if (written is not IPatientDeviceLinkedEntity linked)
+            return;
+
+        var link = linked.PatientDeviceId ?? stored;
+        linked.PatientDeviceId = link == PatientDeviceIds.None ? null : link;
+    }
+
+    /// <summary>The device link <paramref name="stored"/> holds; null for a type without one.</summary>
+    protected static Guid? DeviceLinkOf(TEntity stored) => (stored as IPatientDeviceLinkedEntity)?.PatientDeviceId;
+
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetAsync" />
     /// <remarks>Reads through <see cref="PagedRead"/>, so it hides the non-primary copies of duplicate groups.</remarks>
     public async Task<IEnumerable<TModel>> GetAsync(
@@ -969,6 +985,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.LegacyIdIdentity(entity.LegacyId));
         }
 
+        SettleDeviceLink(entity);
         ctx.Set<TEntity>().Add(entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
@@ -1018,6 +1035,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected TModel AsSent(TEntity sent, TEntity written)
     {
         sent.Id = written.Id;
+        SettleDeviceLink(sent);
         return ToDomain(sent);
     }
 
@@ -1058,6 +1076,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
         entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model));
+        SettleDeviceLink(entity);
         V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         List<Guid> promoted = [];
@@ -1727,6 +1746,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     : UpsertSplit.Empty(records.Select(ToEntity).ToList());
 
                 var split = await SplitUpsertsAsync(ctx, legacy.ToInsert, token);
+                split.ToInsert.ForEach(entity => SettleDeviceLink(entity));
 
                 // The entity overload, not the key set: each legacy id's first candidate is both the one
                 // InsertUnblockedAsync keeps and the one whose client id the tombstone exemption reads.
@@ -1804,9 +1824,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// lose them.
     /// </summary>
     /// <remarks>
-    /// A stored <see cref="IPatientDeviceLinked.PatientDeviceId"/> is carried onto a record that
-    /// resolved none, so a re-send whose attribution has since become ambiguous cannot unattribute
-    /// the row. A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
+    /// A re-send that resolved no device keeps the row's link (<see cref="SettleDeviceLink"/>). A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
     /// A row keeps its sync key unless the match claims it (<see cref="StoredDataSourceExtensions"/>), and a
     /// claimed row keeps it too when another row holds the new one (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
     /// </remarks>
@@ -1853,17 +1871,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
 
             var sent = hidden.Contains(entity) ? ToEntity(record) : null;
-            if (record is IPatientDeviceLinked { PatientDeviceId: null } attributed
-                && ToDomain(entity) is IPatientDeviceLinked storedAttribution)
-            {
-                attributed.PatientDeviceId = storedAttribution.PatientDeviceId;
-            }
-
             record.Id = entity.Id;
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
+            var storedDeviceLink = DeviceLinkOf(entity);
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
             entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record));
+            SettleDeviceLink(entity, storedDeviceLink);
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);
             applied.Add((entity, before, sent, storedSyncKey));
