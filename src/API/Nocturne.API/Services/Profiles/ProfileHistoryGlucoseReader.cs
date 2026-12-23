@@ -22,21 +22,24 @@ public sealed class ProfileHistoryGlucoseReader(
     /// whether a bucket edge happens to fall in the gap. The readings before the window are not looked at,
     /// so the first bucket never starts a run, for a history-clamped reader either.
     /// </remarks>
-    public async Task<List<GlucoseTracePoint>> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
+    public async Task<GlucoseTrace> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
     {
         if (toMs <= fromMs || buckets <= 0)
-            return [];
+            return new GlucoseTrace();
 
         var width = Math.Max(1, (toMs - fromMs) / buckets);
         var readings = await ReadAsync(fromMs, toMs, ct);
-        var starts = GlucoseGaps.Mark(readings).Starts;
-        return
+        if (readings.Count == 0)
+            return new GlucoseTrace();
+
+        var runs = GlucoseGaps.Mark(readings);
+        List<GlucoseTracePoint> points =
         [
             .. readings
                 .Select((r, i) => (
                     r.Mills,
                     r.Mgdl,
-                    AfterGap: starts[i] && r.Mills - readings[i - 1].Mills >= width))
+                    AfterGap: runs.Starts[i] && r.Mills - readings[i - 1].Mills >= width))
                 .GroupBy(r => Math.Min((r.Mills - fromMs) / width, buckets - 1))
                 .OrderBy(g => g.Key)
                 .Select(g => new GlucoseTracePoint
@@ -48,6 +51,21 @@ public sealed class ProfileHistoryGlucoseReader(
                     StartsRun = g.First().AfterGap,
                 }),
         ];
+
+        var widthMinutes = width / (double)TimeSpan.MillisecondsPerMinute;
+        return new GlucoseTrace
+        {
+            Points = points,
+            ShortestGapMinutes = widthMinutes > runs.ShortestLimitMinutes ? RoundUpToUnit(widthMinutes) : null,
+        };
+    }
+
+    private static int RoundUpToUnit(double minutes)
+    {
+        const int hour = 60;
+        const int day = 24 * hour;
+        var unit = minutes < hour ? 1 : minutes < day ? hour : day;
+        return (int)Math.Ceiling(minutes / unit) * unit;
     }
 
     /// <summary>

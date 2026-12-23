@@ -8,7 +8,10 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
-/// <summary>Where <see cref="ProfileHistoryGlucoseReader.GetTraceAsync"/> breaks the line through its buckets.</summary>
+/// <summary>
+/// Where <see cref="ProfileHistoryGlucoseReader.GetTraceAsync"/> breaks the line through its buckets, and
+/// the shortest gap it says it breaks at.
+/// </summary>
 [Trait("Category", "Unit")]
 public class ProfileHistoryGlucoseReaderTests
 {
@@ -23,6 +26,12 @@ public class ProfileHistoryGlucoseReaderTests
     /// </summary>
     private async Task<List<(double Minute, bool StartsRun)>> TraceAsync(int width, int buckets, params double[] minutes)
     {
+        var trace = await ReadAsync((long)width * buckets * Minute, buckets, minutes);
+        return [.. trace.Points.Select(p => ((p.Mills - From) / (double)Minute, p.StartsRun))];
+    }
+
+    private Task<GlucoseTrace> ReadAsync(long length, int buckets, double[] minutes)
+    {
         _repository
             .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -34,10 +43,13 @@ public class ProfileHistoryGlucoseReaderTests
                 Mgdl = 100,
             }));
 
-        var trace = await new ProfileHistoryGlucoseReader(_repository.Object, Mock.Of<IStatisticsService>())
-            .GetTraceAsync(From, From + (long)width * buckets * Minute, buckets, CancellationToken.None);
-        return [.. trace.Select(p => ((p.Mills - From) / (double)Minute, p.StartsRun))];
+        return new ProfileHistoryGlucoseReader(_repository.Object, Mock.Of<IStatisticsService>())
+            .GetTraceAsync(From, From + length, buckets, CancellationToken.None);
     }
+
+    /// <summary>The shortest gap named for a window of <paramref name="days"/> days, which the page reads in 480 buckets.</summary>
+    private async Task<int?> ShortestGapAsync(double days, double[] minutes, int buckets = 480) =>
+        (await ReadAsync((long)(days * TimeSpan.MillisecondsPerDay), buckets, minutes)).ShortestGapMinutes;
 
     private static double[] Every5(double from, double to) =>
         [.. Enumerable.Range(0, (int)((to - from) / 5) + 1).Select(i => from + i * 5)];
@@ -77,6 +89,56 @@ public class ProfileHistoryGlucoseReaderTests
         var trace = await TraceAsync(120, 3, [.. Every5(0, 20), .. Every5(85, 235)]);
 
         trace.Should().Equal((60, false), (180, false));
+    }
+
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(5, null)]
+    [InlineData(5.1, 16)]
+    [InlineData(7, 21)]
+    [InlineData(14, 42)]
+    [InlineData(20, 60)]
+    [InlineData(90, 5 * 60)]
+    [InlineData(365, 19 * 60)]
+    public async Task TheShortestGapIsABucketRoundedUp_WhereABucketIsLongerThanTheRuleOfTheReadings(
+        double days, int? expected)
+    {
+        (await ShortestGapAsync(days, Every5(0, 60))).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(23.5, 24 * 60)]
+    [InlineData(24, 24 * 60)]
+    [InlineData(25, 2 * 24 * 60)]
+    public async Task TheShortestGapIsInWholeDaysFromADay(double bucketHours, int expected)
+    {
+        (await ShortestGapAsync(bucketHours * 10 / 24, Every5(0, 60), buckets: 10)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task TheShortestGapIsNamedWhereOnlyAnEarlierSensorHasGapsShorterThanABucket()
+    {
+        double[] oneMinuteThenFive = [.. Enumerable.Range(0, 30).Select(i => (double)i), .. Every5(34, 134)];
+
+        (await ShortestGapAsync(3, Every5(0, 134))).Should().BeNull();
+        (await ShortestGapAsync(3, oneMinuteThenFive)).Should().Be(9);
+    }
+
+    [Fact]
+    public async Task TheShortestGapFollowsTheWindowWhereTheReaderSeesOnlyItsLastDay()
+    {
+        const double lastDay = 89 * 24 * 60;
+
+        (await ShortestGapAsync(90, Every5(lastDay, lastDay + 600))).Should().Be(5 * 60);
+    }
+
+    [Fact]
+    public async Task AWindowWithoutReadingsNamesNoShortestGap()
+    {
+        var trace = await ReadAsync(90 * TimeSpan.MillisecondsPerDay, 480, []);
+
+        trace.Points.Should().BeEmpty();
+        trace.ShortestGapMinutes.Should().BeNull();
     }
 
     [Fact]

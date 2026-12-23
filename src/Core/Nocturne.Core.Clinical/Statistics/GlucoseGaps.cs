@@ -2,8 +2,12 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
 
-/// <summary>Where a trusted series' line starts a new run, and the longest interval a reading added after it may follow its last one by without starting one.</summary>
-public sealed record GlucoseRuns(bool[] Starts, double LimitMinutes);
+/// <summary>
+/// Where a trusted series' line starts a new run, the longest interval a reading added after it may
+/// follow its last one by without starting one, and the shortest limit any interval of the series, or
+/// such an added one, is judged by.
+/// </summary>
+public sealed record GlucoseRuns(bool[] Starts, double LimitMinutes, double ShortestLimitMinutes);
 
 /// <summary>
 /// Where a glucose line must break: between two trusted readings of one stream that are further
@@ -36,14 +40,20 @@ public static class GlucoseGaps
         var intervals = GlucoseCadence.ReadingIntervals(series);
         var offset = before is null ? 0 : 1;
 
+        var limitAtEnd = GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length);
+        var shortestLimit = limitAtEnd;
         var starts = new bool[sortedTrusted.Count];
         for (var i = 0; i < starts.Length; i++)
         {
             var interval = i + offset - 1;
-            starts[i] = interval >= 0
-                && intervals[interval] > GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, interval);
+            if (interval < 0)
+                continue;
+
+            var limit = GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, interval);
+            starts[i] = intervals[interval] > limit;
+            shortestLimit = Math.Min(shortestLimit, limit);
         }
 
-        return new GlucoseRuns(starts, GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length));
+        return new GlucoseRuns(starts, limitAtEnd, shortestLimit);
     }
 }

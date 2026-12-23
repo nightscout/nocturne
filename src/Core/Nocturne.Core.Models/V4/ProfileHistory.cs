@@ -183,6 +183,21 @@ public class ProfileLanes
     public List<ProfileLaneStep>? TemporaryTargets { get; set; }
 }
 
+/// <summary>The sensor glucose of a window in equal buckets of time.</summary>
+public class GlucoseTrace
+{
+    /// <summary>The buckets that have readings, oldest first.</summary>
+    public List<GlucoseTracePoint> Points { get; set; } = [];
+
+    /// <summary>
+    /// The length from which every gap in the readings is marked by <see cref="GlucoseTracePoint.StartsRun"/>,
+    /// where the buckets are long enough to hide a shorter gap: a bucket's length in minutes, rounded up to
+    /// a whole minute below an hour, a whole hour below a day, and a whole day above it. Null when no gap is
+    /// too short to be marked, or there are no readings.
+    /// </summary>
+    public int? ShortestGapMinutes { get; set; }
+}
+
 /// <summary>The sensor glucose readings of one bucket of time, in mg/dL.</summary>
 public class GlucoseTracePoint
 {
