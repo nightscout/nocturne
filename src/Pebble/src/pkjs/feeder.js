@@ -4,6 +4,7 @@
 var nocturne = require('./nocturne');
 var settings = require('./settings');
 var summary = require('./summary');
+var timers = require('./timers');
 var wire = require('./wire');
 
 var Key = wire.Key;
@@ -12,6 +13,8 @@ var UnitsSetting = settings.UnitsSetting;
 
 var SUMMARY_HOURS = 3;
 var RETRY_MS = 60 * 1000;
+// How often a failed sign-in is tried again while the settings page is open.
+var OPEN_PAGE_RETRY_MS = 4 * 1000;
 var SLOW_DOWN_MS = 5 * 1000;
 var UNITS_KEY = 'nocturne.units';
 var UNITS_MAX_AGE_MS = 60 * 60 * 1000;
@@ -40,9 +43,27 @@ function noticeFor(error) {
   return Notice.Unreachable;
 }
 
+// A request to a site the person has not allowed fails as a network error, or on older Pebble apps
+// as a 403 the app makes up.
+function isRefusedByPhone(error) {
+  return !(error instanceof nocturne.HttpError) || error.status === 403;
+}
+
 // "https://you.nocturne.run/oauth/device" as the watch shows it: "you.nocturne.run/oauth/device".
 function displayUrl(url) {
   return String(url || '').replace(/^https?:\/\//i, '');
+}
+
+// A server's text as the settings page may hold it. Clay pastes the page's data into a script tag
+// with String.replace, where `<` could end the script and `$` is a pattern.
+function pageSafe(text) {
+  return String(text || '').replace(/[<>$\s]/g, encodeURIComponent);
+}
+
+// The sign-in page to open in a browser, with the code filled in when the server gives such a link.
+function signInLink(grant) {
+  var url = grant.verificationUriComplete || grant.verificationUri;
+  return /^https?:\/\//i.test(url) ? pageSafe(url) : '';
 }
 
 // `deps`: { client, outbox, store, schedule, cancel, now }.
@@ -50,13 +71,20 @@ function Feeder(deps) {
   this._client = deps.client;
   this._outbox = deps.outbox;
   this._store = deps.store;
-  this._schedule = deps.schedule || setTimeout;
-  this._cancel = deps.cancel || clearTimeout;
+  this._schedule = deps.schedule || timers.schedule;
+  this._cancel = deps.cancel || timers.cancel;
   this._now = deps.now || function () { return Date.now(); };
   this._timer = null;
   this._generation = 0;
   this._phase = Phase.NoServer;
   this._auth = null;
+  // The device sign-in waiting for approval: { server, code, link, address, expiresAt }.
+  this._grant = null;
+  // Why the last request failed, as a Notice, until one succeeds.
+  this._problem = Notice.None;
+  this._mayNeedPermission = false;
+  // When the last sign-in request failed; null while one is under way.
+  this._signInFailedAt = null;
   // The generation whose read is in flight, if any.
   this._polling = null;
 }
@@ -110,6 +138,8 @@ Feeder.prototype.start = function () {
   this._generation++;
   this._cancel(this._timer);
   this._timer = null;
+  this._grant = null;
+  this._problem = Notice.None;
   var server = this._server();
   if (!server) {
     this._phase = Phase.NoServer;
@@ -154,6 +184,10 @@ Feeder.prototype.settingsSaved = function (previousServer) {
   var server = this._server();
   var signOuts = [];
   var forget = values.signOut || Boolean(previousServer && previousServer !== server);
+  if (!forget && this._awaitsApproval(server)) {
+    // The person may have this code open in a browser: a new sign-in would replace it.
+    return Promise.resolve();
+  }
   if (previousServer && previousServer !== server) {
     signOuts.push(this._client.signOut(previousServer));
   }
@@ -181,21 +215,83 @@ Feeder.prototype.server = function () {
   return this._server();
 };
 
+Feeder.prototype._awaitsApproval = function (server) {
+  return this._phase === Phase.SigningIn && Boolean(this._grant) &&
+    this._grant.server === server && this._now() < this._grant.expiresAt;
+};
+
+// Signs in to the address in the open settings page, and saves it. A sign-in to that server that
+// is done or waits for approval stays as it is.
+Feeder.prototype.signIn = function (serverUrl) {
+  var previousServer = this._server();
+  var server = nocturne.normalizeServer(serverUrl);
+  settings.saveServerUrl(this._store, String(serverUrl || '').trim());
+  if (server && server === previousServer &&
+      (this._phase === Phase.Reading || this._awaitsApproval(server))) {
+    return Promise.resolve();
+  }
+  // settingsSaved starts over only after the old server's sign-out: until then the status must not
+  // be the old server's.
+  this._phase = server ? Phase.SigningIn : Phase.NoServer;
+  this._grant = null;
+  this._problem = Notice.None;
+  this._clearAuth();
+  return this.settingsSaved(previousServer);
+};
+
+// The open settings page is waiting: try a failed sign-in again soon, since the person may just have
+// allowed the connection.
+Feeder.prototype.retrySignIn = function () {
+  if (this._phase === Phase.SigningIn && this._signInFailedAt !== null &&
+      this._now() - this._signInFailedAt >= OPEN_PAGE_RETRY_MS) {
+    this._cancel(this._timer);
+    this._timer = null;
+    this._signIn(this._generation);
+  }
+};
+
+// The sign-in as the settings page shows it. Never holds a token or the device code.
+Feeder.prototype.signInStatus = function () {
+  var grant = this._phase === Phase.SigningIn ? this._grant : null;
+  return {
+    phase: this._phase,
+    server: pageSafe(displayUrl(this._server())),
+    code: grant ? grant.code : '',
+    link: grant ? grant.link : '',
+    address: grant ? grant.address : '',
+    problem: this._problem,
+    mayNeedPermission: this._problem !== Notice.None && this._mayNeedPermission
+  };
+};
+
 Feeder.prototype._signIn = function (generation) {
   var self = this;
   var server = this._server();
   this._phase = Phase.SigningIn;
+  this._grant = null;
+  this._signInFailedAt = null;
   this._client.beginSignIn(server).then(function (grant) {
     if (generation !== self._generation) return;
+    var expiresAt = self._now() + (grant.expiresIn || 0) * 1000;
+    self._problem = Notice.None;
+    self._grant = {
+      server: server,
+      code: pageSafe(grant.userCode),
+      link: signInLink(grant),
+      address: pageSafe(displayUrl(grant.verificationUri)),
+      expiresAt: expiresAt
+    };
     self._showAuth(grant.userCode, displayUrl(grant.verificationUri));
     self._notice(Notice.None);
-    var expiresAt = self._now() + (grant.expiresIn || 0) * 1000;
     self._later(generation, grant.interval * 1000, function (g) {
       self._awaitApproval(g, grant, grant.interval * 1000, expiresAt);
     });
   }, function (error) {
     if (generation !== self._generation) return;
-    self._notice(noticeFor(error));
+    self._problem = noticeFor(error);
+    self._mayNeedPermission = isRefusedByPhone(error);
+    self._signInFailedAt = self._now();
+    self._notice(self._problem);
     self._later(generation, RETRY_MS, self._signIn);
   });
 };
@@ -282,6 +378,7 @@ Feeder.prototype._poll = function (generation) {
   Promise.all([this._client.summary(server, SUMMARY_HOURS), this._unit(server)]).then(function (results) {
     settled();
     if (generation !== self._generation) return;
+    self._problem = Notice.None;
     var message = summary.toWatchMessage(results[0], results[1]) || {};
     message[Key.Notice] = message[Key.ReadingTime] ? Notice.None : Notice.NoReadings;
     // Signed in: repeat the clear of the sign-in code, in case the one that ended it was dropped.
@@ -295,7 +392,8 @@ Feeder.prototype._poll = function (generation) {
       self._signIn(generation);
       return;
     }
-    self._notice(noticeFor(error));
+    self._problem = noticeFor(error);
+    self._notice(self._problem);
     self._later(generation, RETRY_MS, self._poll);
   });
 };

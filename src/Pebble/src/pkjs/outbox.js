@@ -1,6 +1,8 @@
 // One AppMessage in flight at a time. What waits is merged into one message, newest keys winning,
 // since every key carries state rather than an event; a failed send retries with backoff.
 
+var timers = require('./timers');
+
 var RETRIES = 3;
 var RETRY_MS = 1000;
 
@@ -16,7 +18,7 @@ function merge(older, newer) {
 // `send(message, onSuccess, onFailure)` is Pebble.sendAppMessage's shape.
 function Outbox(send, schedule) {
   this._send = send;
-  this._schedule = schedule || setTimeout;
+  this._schedule = schedule || timers.schedule;
   this._pending = null;
   this._inFlight = false;
   this._waiting = false;

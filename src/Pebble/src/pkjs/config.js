@@ -3,6 +3,7 @@
 var settings = require('./settings');
 
 var SettingKey = settings.SettingKey;
+var ItemId = settings.ItemId;
 var UnitsSetting = settings.UnitsSetting;
 
 module.exports = [
@@ -17,14 +18,25 @@ module.exports = [
         type: 'input',
         messageKey: SettingKey.ServerUrl,
         label: 'Nocturne server',
-        description: 'For example, you.nocturne.run. When you save, the watch shows a code. ' +
-          'Go to the address on the watch and enter the code to sign in.',
+        description: 'For example, you.nocturne.run. You approve the sign-in in your browser.',
         attributes: {
           placeholder: 'you.nocturne.run',
-          type: 'url',
+          // Not type `url`: that refuses to save an address without its scheme.
+          type: 'text',
+          inputmode: 'url',
           autocapitalize: 'off',
           autocorrect: 'off'
         }
+      },
+      {
+        type: 'button',
+        id: ItemId.SignInButton,
+        defaultValue: 'Sign in'
+      },
+      {
+        type: 'text',
+        id: ItemId.SignInStatus,
+        defaultValue: ''
       },
       {
         type: 'select',

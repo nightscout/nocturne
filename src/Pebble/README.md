@@ -21,8 +21,8 @@ message:
   keeps the armed alarm; the watch's buzz is extra. Without Prelude the watch gets no alerts: the
   summary carries none for glucose.
 - **PebbleKit JS** (`src/pkjs`, in the Pebble phone app on Android and iOS) reads a Nocturne server's
-  `GET /api/v4/summary`, as `Source = 1`. The person signs in with the OAuth device flow: the watch
-  shows a code, and they enter it on the server's `/oauth/device` page. The client registers as the
+  `GET /api/v4/summary`, as `Source = 1`. The person signs in with the OAuth device flow, from
+  the settings page (see [Sign-in](#sign-in)) or with the code the watch shows. The client registers as the
   known client `dev.nocturne.pebble` (`KnownOAuthClients`) with `glucose.read treatments.read`.
   `package.json` declares only `nocturne.run` for Internet access. The Pebble app asks the person
   the first time the face reaches any other server, and the request fails until they answer, so
@@ -33,6 +33,18 @@ When both run, the watch keeps the newer reading.
 The server and Prelude classify each reading against the person's thresholds and send the bounds.
 The watch does not classify or convert. It formats nothing but the reading's age, which it measures
 against its own clock with the stale window the feeder sends.
+
+## Sign-in
+
+**Sign in** on the settings page saves the server, starts the device flow and opens the server's
+`/oauth/device` page in the browser with the code filled in. The settings page then waits for the
+approval. It uses the browser because the Pebble app shows settings in a web view that does not turn
+on passkeys, and some sign-in providers refuse web views.
+
+The page and PebbleKit JS talk through the Pebble app's `Pebble.sendMessage`, `Pebble.openUrl` and
+`configmessage` (`config-page.js`, `config-messages.js`). A Pebble app without them shows no button:
+the person saves, then takes the code from the watch, or from the settings page opened again. The
+watch hides the code while it has a fresh reading from Prelude.
 
 ## Layout
 
