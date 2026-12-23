@@ -8,9 +8,11 @@ namespace Nocturne.Core.Contracts.Events;
 /// the advance when the change is deleted.
 /// </summary>
 /// <remarks>
-/// Fired from the V4 device-event write chokepoint for live writes only: the chokepoint gates on
-/// <see cref="Nocturne.Core.Contracts.V4.WriteOrigin"/>, so a migration or replay import never
-/// retroactively advances trackers.
+/// Creates and deletes are fired from the V4 device-event write chokepoint for live writes only: the
+/// chokepoint gates on <see cref="Nocturne.Core.Contracts.V4.WriteOrigin"/>, so a migration or replay import
+/// never retroactively advances trackers. A change of the record that stands for a stored change is told
+/// whoever makes it, an import or a merge of duplicates too (<see cref="OnRepickedAsync"/>), and moves only
+/// what a reaction already did.
 /// Sitting at the repository rather than at a controller is the point — connector ingest reaches
 /// device events through the legacy treatment write path and never touches the V4 REST surface, so a
 /// controller-level hook would fire for hand-entered events only. The decomposer's own deletes of a
@@ -42,6 +44,19 @@ public interface IDeviceEventReactor
     /// <param name="events">The stored events, in no particular order.</param>
     /// <param name="ct">Cancellation token.</param>
     Task OnReplayedAsync(IReadOnlyList<DeviceEvent> events, CancellationToken ct = default);
+
+    /// <summary>
+    /// Reacts to events that now stand for a change another record of their duplicate group stood for: what the
+    /// reaction did for the other record is moved to them. An event whose copies caused no reaction causes none.
+    /// </summary>
+    /// <param name="survivors">The stored events, in no particular order.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default);
+
+    /// <summary>
+    /// Of <paramref name="eventIds"/>, the events that caused a reaction, whether it is still followed or is history.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default);
 
     /// <summary>
     /// Of <paramref name="eventIds"/>, the events a reaction is still following: here, those that

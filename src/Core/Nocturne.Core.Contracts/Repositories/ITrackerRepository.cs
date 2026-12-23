@@ -157,6 +157,20 @@ public interface ITrackerRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The runs, running or ended and of any definition, whose <see cref="TrackerInstance.StartTreatmentId"/> is one
+    /// of <paramref name="startTreatmentIds"/>, newest start first.
+    /// </summary>
+    Task<IReadOnlyList<TrackerInstance>> GetStartedByAsync(
+        IReadOnlyCollection<string> startTreatmentIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The other records of the change the device event <paramref name="eventId"/> stands for, or null when another
+    /// record of its duplicate group stands for it. Reads in the caller's unit, so a start can ask under its lock.
+    /// </summary>
+    Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one
     /// that <paramref name="startTreatmentId"/> started, of any definition: a person may since have moved
     /// it (<see cref="CorrectInstanceAsync"/>).
@@ -174,10 +188,18 @@ public interface ITrackerRepository
     /// since been replaced is history and is left as it is. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
-    /// <returns>What was undone, or null when no running instance was started by the id.</returns>
+    /// <param name="definitionId">The definition of the run.</param>
+    /// <param name="startTreatmentId">The id the run was started by.</param>
+    /// <param name="completedAt">
+    /// Undoes the run that ended then instead of the running one, for a caller that knows the end was another start
+    /// of the same change.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>What was undone, or null when there is no such run.</returns>
     Task<TrackerStartRevert?> RevertStartAsync(
         Guid definitionId,
         string startTreatmentId,
+        DateTime? completedAt = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

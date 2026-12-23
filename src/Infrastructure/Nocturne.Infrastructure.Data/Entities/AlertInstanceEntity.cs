@@ -112,6 +112,14 @@ public class AlertInstanceEntity : ITenantScoped
     public string? SuppressionReason { get; set; }
 
     /// <summary>
+    /// What the conditions met on the evaluation that opened the alert, as <see cref="AlertMetPoints"/>
+    /// writes it. Null when none says, on a test instance, and on one raised by a late dispatch, whose
+    /// evaluation died before it raised the instance.
+    /// </summary>
+    [Column("met_by", TypeName = "jsonb")]
+    public string? MetBy { get; set; }
+
+    /// <summary>
     /// True when the instance was created by a test-fire endpoint rather than a real
     /// excursion transition. Test instances are excluded from active-alerts queries and
     /// the FE renders them distinctly in History so users can verify their channels work

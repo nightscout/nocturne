@@ -30,13 +30,24 @@ public class MyFitnessPalSignInFailureTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
-    /// <summary>A standard OAuth token endpoint answers a wrong password with 400 invalid_grant; 401 is also a refusal.</summary>
+    /// <summary>
+    ///     Unverified for a wrong password: MyFitnessPal documents 400 with an OAuth error for its token
+    ///     endpoint, but not for the password grant.
+    /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Unauthorized)]
-    public async Task Sync_WhenMyFitnessPalRefusesTheSignIn_SendsTheTenantToTheirCredentials(HttpStatusCode status)
+    public async Task Sync_WhenMyFitnessPalRefusesTheSignIn_SignsInOnceAndSendsTheTenantToTheirCredentials_Unverified(
+        HttpStatusCode status)
     {
-        var result = await SyncAgainst(_ => Answer(status, "{\"error\":\"invalid_grant\"}"));
+        var requests = 0;
+        var result = await SyncAgainst(_ =>
+        {
+            requests++;
+            return Answer(status, "{\"error\":\"invalid_grant\"}");
+        });
+
+        requests.Should().Be(1);
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
