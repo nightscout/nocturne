@@ -406,6 +406,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
         _projection.GetServedCopiesAsync(write, ct);
 
+    /// <inheritdoc />
+    public Task<ServedRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        _projection.GetServedRowsAsync(rows, ct);
+
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of
     /// its records, or the span it is stored as (an override, a temporary target), which carries the

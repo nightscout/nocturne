@@ -3,6 +3,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Events;
@@ -33,7 +34,8 @@ internal static class WritingTreatmentService
         INocturneDbContextFactory? contexts = null,
         ITreatmentFoodService? foods = null,
         IDataEventSink<Treatment>? events = null,
-        HiddenTreatmentCopies? hiddenCopies = null)
+        HiddenTreatmentCopies? hiddenCopies = null,
+        OverlappingWrites? overlapping = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
             ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
@@ -70,6 +72,7 @@ internal static class WritingTreatmentService
             store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
             NullLogger<TreatmentService>.Instance,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
-            hiddenCopies: hiddenCopies);
+            hiddenCopies: hiddenCopies,
+            overlapping: overlapping);
     }
 }

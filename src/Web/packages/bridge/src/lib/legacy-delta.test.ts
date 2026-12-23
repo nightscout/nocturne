@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { ddataDocuments, deltaEntry, legacyFamilies, LegacyDeltaBuffer, LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
+import {
+  ddataDocuments,
+  deltaEntry,
+  legacyFamilies,
+  LegacyDeltaBuffer,
+  LEGACY_DELTA_WINDOW_MS,
+  type StorageEventType,
+} from './legacy-delta.js';
+import type { Payload } from './payload.js';
 
 describe('legacyFamilies', () => {
   it('names each v1 collection once for the v1 and V4 categories that feed it', () => {
@@ -106,6 +114,60 @@ describe('LegacyDeltaBuffer', () => {
       ['other', 'entries', { delta: true, sgvs: [{ _id: 'b', sgv: 110, date: 1, mills: 1, mgdl: 110 }] }],
       ['rhys', 'profiles', { delta: true, profiles: [{ _id: 'p' }] }],
       ['rhys', 'entries', { delta: true, sgvs: [{ _id: 'c', sgv: 120, date: 2, mills: 2, mgdl: 120 }] }],
+    ]);
+  });
+
+  const dose = (id: string, mills: number, insulin: number) => ({ colName: 'treatments', doc: { _id: id, mills, insulin } });
+  const removal = (id: string) => ({ colName: 'treatments', identifier: id, doc: { _id: id } });
+
+  /** The treatments of the one delta `events` give. */
+  function treatmentsAfter(...events: [StorageEventType, Payload][]) {
+    vi.useFakeTimers();
+    const emit = vi.fn();
+    const buffer = new LegacyDeltaBuffer(emit);
+    for (const [eventType, event] of events) buffer.add('demo', eventType, event);
+    vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+    expect(emit).toHaveBeenCalledTimes(1);
+    return emit.mock.calls[0][2].treatments;
+  }
+
+  it('sends a create and its update as one create with the last content', () => {
+    // The update moves the dose earlier, so sorted apart it would come before its create.
+    expect(treatmentsAfter(['create', dose('a', 5, 1)], ['update', dose('a', 2, 3)])).toEqual([
+      { _id: 'a', mills: 2, insulin: 3 },
+    ]);
+  });
+
+  it('sends updates of one id as the last of them', () => {
+    expect(treatmentsAfter(['update', dose('a', 5, 1)], ['update', dose('a', 5, 3)])).toEqual([
+      { _id: 'a', mills: 5, insulin: 3, action: 'update' },
+    ]);
+  });
+
+  it('sends a create after an update as a create', () => {
+    expect(treatmentsAfter(['update', dose('a', 5, 1)], ['create', dose('a', 5, 3)])).toEqual([
+      { _id: 'a', mills: 5, insulin: 3 },
+    ]);
+  });
+
+  it.each(['create', 'update'] as const)('sends a %s that is then removed as the removal', (eventType) => {
+    expect(treatmentsAfter([eventType, dose('a', 5, 1)], ['delete', removal('a')])).toEqual([{ _id: 'a', action: 'remove' }]);
+  });
+
+  it.each(['create', 'update'] as const)('sends a removal before the %s that follows it', (eventType) => {
+    expect(treatmentsAfter(['delete', removal('a')], [eventType, dose('a', 5, 1)])).toEqual([
+      { _id: 'a', action: 'remove' },
+      { _id: 'a', mills: 5, insulin: 1 },
+    ]);
+  });
+
+  it('folds each id by itself, oldest dose first', () => {
+    expect(
+      treatmentsAfter(['create', dose('a', 5, 1)], ['create', dose('b', 3, 2)], ['update', dose('a', 5, 4)], ['update', dose('c', 1, 6)]),
+    ).toEqual([
+      { _id: 'c', mills: 1, insulin: 6, action: 'update' },
+      { _id: 'b', mills: 3, insulin: 2 },
+      { _id: 'a', mills: 5, insulin: 4 },
     ]);
   });
 

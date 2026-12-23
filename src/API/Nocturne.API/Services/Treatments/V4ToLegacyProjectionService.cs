@@ -352,7 +352,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .ToHashSet();
         // Clients were told of a group left out here under another id, before the older row was linked to it.
         var byTold = served.ToLookup(c => c.Created || created.Contains(c.Served.Id) || !insertedIds.Contains(c.Served.Id));
-        records.ExceptWith(byTold[false].Select(c => c.Served.RecordId).OfType<Guid>().Where(joined.Contains));
+        var leftOut = byTold[false].Select(c => c.Served).ToList();
+        records.ExceptWith(leftOut.Select(t => t.RecordId).OfType<Guid>().Where(joined.Contains));
+        // Carbs that joined no group clients hold were told of only by the meal left out.
+        var carbsLeftOut = leftOut.Select(t => t.CarbsRecordId).OfType<Guid>().ToHashSet();
+        records.ExceptWith(carbsLeftOut
+            .Union(groups.Where(g => carbsLeftOut.Contains(g.Shown.Id)).SelectMany(g => g.Members.Select(m => m.Id)))
+            .Where(id => write.Inserted.Contains(id) && !joined.Contains(id)));
         var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
         return new ServedCopies(
             records,
@@ -360,7 +366,35 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .. byTold[true],
                 .. emptied.Select(carbs => new ServedChange(LegacyTreatmentTables.Emptied(carbs), Created: false)),
             ],
-            untold);
+            untold)
+        {
+            Groups = RowsOf(groups),
+        };
+    }
+
+    private static IReadOnlyList<IReadOnlyList<Guid>> RowsOf(IEnumerable<ShownCopies> groups) =>
+        [.. groups.Select(g => (IReadOnlyList<Guid>)[.. g.Members.Select(m => m.Id)])];
+
+    /// <inheritdoc />
+    public async Task<ServedRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var none = new HashSet<Guid>();
+        var groups = new List<ShownCopies>();
+        var shown = new List<FetchedRecord>();
+        foreach (var table in LegacyTreatmentTables.All)
+        {
+            var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
+            groups.AddRange(copies);
+            shown.AddRange(copies.Select(g => g.Shown));
+            shown.AddRange(await table.LiveByIdsAsync(
+                db, [.. rows.Except(copies.SelectMany(g => g.Members.Select(m => m.Id)))], ct));
+        }
+
+        shown.AddRange(await PartnersAsync(db, groups.SelectMany(g => g.Members).Concat(shown).ToList(), ct));
+        var served = await ServedAsync(
+            db, [.. shown.DistinctBy(RecordId).Select(row => new ChangedRow(row, Created: false))], started: none, ct);
+        return new ServedRows([.. served.Select(c => c.Served).DistinctBy(t => t.Id)], RowsOf(groups));
     }
 
     /// <summary>

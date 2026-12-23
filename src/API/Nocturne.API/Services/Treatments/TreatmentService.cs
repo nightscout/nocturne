@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
@@ -46,6 +47,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
     private readonly HiddenTreatmentCopies? _hiddenCopies;
+    private readonly OverlappingWrites? _overlapping;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -60,6 +62,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
     /// <param name="hiddenCopies">Told of the record changes of the service's scope; none in tests that link no copies.</param>
+    /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -70,8 +73,10 @@ internal class TreatmentService : ITreatmentService
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
         IServiceProvider? services = null,
-        HiddenTreatmentCopies? hiddenCopies = null)
+        HiddenTreatmentCopies? hiddenCopies = null,
+        OverlappingWrites? overlapping = null)
     {
+        _overlapping = overlapping;
         _hiddenCopies = hiddenCopies;
         _services = services;
         _rejected = rejected;
@@ -397,24 +402,95 @@ internal class TreatmentService : ITreatmentService
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
-        if (linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0))
-        {
-            await _events.OnServedChangedAsync(inserted, reuploads, CancellationToken.None);
-        }
-        else
-        {
-            var changes = await ServedChangesAsync(
-                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], linked, unshown);
-            await _events.OnServedChangedAsync(
-                [.. changes.Where(c => c.Created).Select(c => c.Served)],
-                [.. changes.Where(c => !c.Created).Select(c => c.Served)],
-                CancellationToken.None);
-        }
+        IReadOnlyList<ServedChange> written = [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))];
+        var told = linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0)
+            ? new ToldChanges([.. written.DistinctBy(change => change.Served.Id)])
+            : await ServedChangesAsync(stored, written, linked, unshown);
+        await TellClientsAsync(told, [.. stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows))], CancellationToken.None);
 
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads)
             await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="told"/>, and again what another write changed meanwhile, so that the last event a client
+    /// receives is what reads serve (<see cref="OverlappingWrites"/>).
+    /// </summary>
+    /// <param name="told">What to tell.</param>
+    /// <param name="rows">The rows the write inserted or wrote over.</param>
+    /// <param name="ct">Cancels the first events only.</param>
+    private async Task TellClientsAsync(ToldChanges told, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    {
+        if (_overlapping is null)
+        {
+            await SendAsync(told.Changes, ct);
+            return;
+        }
+
+        Guid[] all =
+        [
+            .. rows
+                .Concat(told.Groups.SelectMany(group => group))
+                .Concat(told.Changes.SelectMany(c => new[] { c.Served.RecordId, c.Served.CarbsRecordId }).OfType<Guid>())
+                .Distinct(),
+        ];
+        _overlapping.Note(all);
+        await SendAsync(AsClientsHold(told, _overlapping), ct);
+        await _overlapping.CorrectAsync([.. all.Except(told.Untold)], async moved =>
+        {
+            var now = await _store.ReadServedRowsAsync(moved, CancellationToken.None);
+            var changes = AsClientsHold(
+                new ToldChanges([.. now.Served.Select(t => new ServedChange(t, Created: false))]) { Groups = now.Groups },
+                _overlapping);
+            if (changes.Count > 0)
+                await SendAsync(changes, CancellationToken.None);
+        });
+    }
+
+    private Task SendAsync(IReadOnlyList<ServedChange> changes, CancellationToken ct) =>
+        _events.OnServedChangedAsync(
+            [.. changes.Where(c => c.Created).Select(c => c.Served)],
+            [.. changes.Where(c => !c.Created).Select(c => c.Served)],
+            ct);
+
+    /// <summary>
+    /// The changes of <paramref name="told"/> without a dose an overlapping write already sent in another treatment,
+    /// each a create only when no such write created it. A v1 client appends every created document, and drops an
+    /// update of one it does not hold.
+    /// </summary>
+    private static List<ServedChange> AsClientsHold(ToldChanges told, OverlappingWrites overlapping)
+    {
+        var copies = told.Groups
+            .SelectMany(group => group.Select(row => (Row: row, Group: group)))
+            .DistinctBy(member => member.Row)
+            .ToDictionary(member => member.Row, member => member.Group);
+        var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().ToHashSet();
+        var changes = new List<ServedChange>();
+        foreach (var change in told.Changes)
+        {
+            if (change.Served is not { Id: { } document, RecordId: { } record })
+            {
+                changes.Add(change);
+                continue;
+            }
+
+            var telling = overlapping.Tell(CopiesOf(record), document, sent, change.Created);
+            if (telling == Telling.Elsewhere)
+                continue;
+
+            var holdsDocument = change.Created || telling != Telling.Unknown;
+            var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
+                && overlapping.Tell(CopiesOf(carbs), document, sent, holdsDocument) == Telling.Elsewhere;
+            changes.Add(new ServedChange(
+                carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
+                telling == Telling.Moved || (change.Created && telling == Telling.Unknown)));
+        }
+
+        return changes;
+
+        IReadOnlyCollection<Guid> CopiesOf(Guid row) => copies.TryGetValue(row, out var group) ? group : [row];
     }
 
     /// <summary>
@@ -436,7 +512,7 @@ internal class TreatmentService : ITreatmentService
     /// clients hold under another id (<see cref="ServedCopies.Untold"/>). The records written beside it that joined
     /// none are sent as the write left them.
     /// </remarks>
-    private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
+    private async Task<ToldChanges> ServedChangesAsync(
         IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, LinkedCopies linked,
         IReadOnlySet<StoredTreatmentRow> unshown)
     {
@@ -466,14 +542,18 @@ internal class TreatmentService : ITreatmentService
         foreach (var change in copies.Changes)
             change.Served.DataSource ??= stored.FirstOrDefault(s => s.NamedBy is { } row && row.Id == change.Served.RecordId)?.Source;
 
-        return
+        return new ToldChanges(
         [
             .. announced
                 .SelectMany((change, i) => Told(stored[i], change))
                 .Concat(copies.Changes)
                 .GroupBy(change => change.Served.Id)
                 .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
-        ];
+        ])
+        {
+            Groups = copies.Groups,
+            Untold = copies.Untold,
+        };
 
         IEnumerable<ServedChange> Told(StoredTreatment treatment, ServedChange change)
         {
@@ -673,7 +753,7 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        await _events.OnServedChangedAsync([], await ServedAfterEditAsync(written), ct);
+        await TellClientsAsync(await ServedAfterEditAsync(written), [], ct);
         await _events.OnUpdatedAsync(written, ct);
     }
 
@@ -681,10 +761,10 @@ internal class TreatmentService : ITreatmentService
     /// What a client is told of the edited treatment <paramref name="written"/>. An edited temp basal is served by its
     /// own row and stays in its duplicate group wherever the edit moves it, so that group is always read.
     /// </summary>
-    private async Task<IReadOnlyList<Treatment>> ServedAfterEditAsync(Treatment written)
+    private async Task<ToldChanges> ServedAfterEditAsync(Treatment written)
     {
         if (_hiddenCopies is null || written is not { EventType: TreatmentTypes.TempBasal, RecordId: { } id })
-            return [written];
+            return new ToldChanges([new ServedChange(written, Created: false)]);
 
         var row = new StoredTreatmentRow(typeof(TempBasal), id);
         var stored = new StoredTreatment.Served(written, id)
@@ -694,9 +774,9 @@ internal class TreatmentService : ITreatmentService
             NamedBy = row,
             UpdatedRows = [id],
         };
-        var changes = await ServedChangesAsync(
+        var told = await ServedChangesAsync(
             [stored], [new ServedChange(written, Created: false)], LinkedCopies.None, new HashSet<StoredTreatmentRow> { row });
-        return [.. changes.Select(change => change.Served)];
+        return told with { Changes = [.. told.Changes.Select(change => change with { Created = false })] };
     }
 
     /// <summary>
