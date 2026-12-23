@@ -299,6 +299,19 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((60, 120));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_resume_that_moves_alone_moves_the_end(bool redate)
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        await (redate ? RedateAsync(tenant, Event("r", Resume, 45)) : PublishAsync(tenant, Event("r", Resume, 45)));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 45));
+    }
+
     [Fact]
     public async Task An_end_a_person_set_stays_when_the_events_do()
     {

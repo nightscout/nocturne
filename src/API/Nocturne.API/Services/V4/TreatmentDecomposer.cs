@@ -3496,8 +3496,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         DateTime? FirstAfter(DateTime start) => sent.Values.Where(at => at > start).Order().Cast<DateTime?>().FirstOrDefault();
 
-        var spans = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
-            StateSpanCategory.PumpMode, [.. starts.Keys], [.. resumes.Keys, .. arrivals], [], ct);
+        IReadOnlyList<StateSpan> spans = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
+            StateSpanCategory.PumpMode, [.. starts.Keys], [], [], ct);
+        if (resumes.Count > 0)
+        {
+            // By window: the read above finds a span by its end only when it starts no earlier than the first of the ends.
+            var ends = resumes.Keys.Concat(arrivals).ToList();
+            var ended = await _stateSpanService.GetStateSpansAroundAsync(
+                StateSpanCategory.PumpMode, ends.Min().AddMilliseconds(-1), ends.Max(), [], 0, ct);
+            spans = [.. spans.Concat(ended).DistinctBy(s => s.Id)];
+        }
+
         var moved = new List<StateSpan>();
         foreach (var span in spans.Where(s =>
             s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true))
