@@ -162,7 +162,7 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task GetFirstDeliveringAfterAsync_reads_the_first_snapshot_not_suspended_after_each_time()
+    public async Task GetFirstDeliveringAfterAsync_reads_the_first_snapshot_that_says_delivering_after_each_time()
     {
         var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
         var ids = await SeedStoredAsync(
@@ -172,7 +172,7 @@ public class PumpSnapshotRepositoryTests : IDisposable
         var read = await _repository.GetFirstDeliveringAfterAsync(
             [t, t.AddMinutes(10), t.AddMinutes(10), t.AddMinutes(20), t.AddMinutes(40)], []);
 
-        read.Select(p => p.Id).Should().BeEquivalentTo([ids[2], ids[3], ids[5]]);
+        read.Select(p => p.Id).Should().BeEquivalentTo([ids[3], ids[5]]);
     }
 
     [Fact]
@@ -215,6 +215,80 @@ public class PumpSnapshotRepositoryTests : IDisposable
         var read = await _repository.GetFirstDeliveringAfterAsync([t], [ids[0]]);
 
         read.Should().ContainSingle().Which.Id.Should().Be(ids[1]);
+    }
+
+    [Fact]
+    public async Task GetNearestReportingAsync_reads_past_the_snapshots_that_do_not_say()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t.AddHours(-3), false, t), (t.AddHours(-2), true, t), (t.AddHours(-2), false, t), (t.AddHours(-1), null, t),
+            (t, true, t), (t.AddHours(1), null, t), (t.AddHours(2), false, t.AddHours(9)), (t.AddHours(3), true, t),
+            (t.AddHours(4), false, t));
+
+        var both = await _repository.GetNearestReportingAsync(t, t, storedBy: t.AddHours(5));
+        var before = await _repository.GetNearestReportingAsync(t, null);
+        var after = await _repository.GetNearestReportingAsync(null, t);
+
+        both.Select(p => p.Id).Should().BeEquivalentTo([ids[1], ids[2], ids[7]]);
+        before.Select(p => p.Id).Should().BeEquivalentTo([ids[1], ids[2]]);
+        after.Select(p => p.Id).Should().BeEquivalentTo([ids[6]]);
+    }
+
+    /// <summary>
+    /// A suspended status, one five minutes later that does not say, and one more: only a later one dated and stored past
+    /// the expiry, with none before it that says, gives the first of the two.
+    /// </summary>
+    [Theory]
+    [InlineData(25, 25, null, true)]
+    [InlineData(24, 25, null, false)]
+    [InlineData(25, 1, null, false)]
+    [InlineData(25, 25, false, false)]
+    [InlineData(25, 25, true, false)]
+    public async Task GetFirstOfSilenceAsync_reads_the_first_snapshot_after_a_status_nothing_confirmed_in_time(
+        int dated, int stored, bool? suspended, bool found)
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t, true, t), (t.AddMinutes(5), null, t), (t.AddHours(dated), suspended, t.AddHours(stored)));
+
+        var first = await _repository.GetFirstOfSilenceAsync(t, t.AddHours(24));
+
+        first?.Id.Should().Be(ids[1]);
+        (first is not null).Should().Be(found);
+        (await _repository.GetFirstOfSilenceAsync(t, t.AddHours(24), storedBy: t.AddHours(2))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetStateChangesAsync_compares_each_snapshot_with_the_newest_before_it_that_says()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        (int Hours, bool? Suspended, bool Changes)[] history =
+        [
+            (0, null, true), (1, false, false), (2, null, false), (3, false, false), (4, true, true), (5, null, true),
+            (6, null, false), (7, true, false), (8, null, true), (31, null, false), (32, null, true), (33, null, false),
+            (34, true, true), (35, false, true), (60, null, false), (61, false, false),
+        ];
+        var ids = await SeedStoredAsync([.. history.Select(h => (t.AddHours(h.Hours), h.Suspended, t.AddHours(h.Hours)))]);
+
+        var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
+        var later = await _repository.GetStateChangesAsync(t.AddHours(20), t.AddHours(32), t.AddHours(34), TimeSpan.FromHours(24));
+
+        changes.Should().BeEquivalentTo(ids.Where((_, i) => history[i].Changes));
+        later.Should().BeEquivalentTo([ids[12]]);
+    }
+
+    [Fact]
+    public async Task GetStateChangesAsync_names_a_snapshot_whose_prior_was_stored_after_it()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t, false, t), (t.AddHours(1), false, t.AddHours(9)), (t.AddHours(2), null, t.AddHours(2)),
+            (t.AddHours(3), false, t.AddHours(3)), (t.AddHours(4), false, t.AddHours(4)));
+
+        var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
+
+        changes.Should().BeEquivalentTo([ids[0], ids[2], ids[3]]);
     }
 
     /// <summary>Seeds snapshots dated and stored as given.</summary>
