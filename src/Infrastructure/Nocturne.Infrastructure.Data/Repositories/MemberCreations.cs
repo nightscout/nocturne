@@ -115,8 +115,14 @@ public static class MemberCreations
     /// <inheritdoc cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>
     internal static async Task<CredentialMaker> LockMakerAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
     {
+        await LockMemberAsync(db, db.TenantId, maker.SubjectId, ct);
+        return await UnderMembershipAsync(db, maker, ct);
+    }
+
+    /// <summary><paramref name="maker"/> against their membership, whose lock the caller holds.</summary>
+    private static async Task<CredentialMaker> UnderMembershipAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
+    {
         var tenantId = db.TenantId;
-        await LockMemberAsync(db, tenantId, maker.SubjectId, ct);
         var membership = await db.TenantMembers.AsNoTracking()
             .Where(m => m.TenantId == tenantId && m.SubjectId == maker.SubjectId)
             .Select(m => new { m.AccessEndsAt })
@@ -171,30 +177,30 @@ public static class MemberCreations
     }
 
     /// <summary>
-    /// The maker that import <paramref name="runId"/>'s record holds for the next token it adopts, read on
-    /// <paramref name="unit"/> under the starter's lock, as <see cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/> takes it. The record is
-    /// read, not the starter's membership: a cap lowers the record (<see cref="CapImportsAsync"/>), and a resumed
-    /// run stamps the end captured at start. Null, taking no lock, for a run that recorded no starter.
+    /// The maker import <paramref name="runId"/> stamps on the next token it adopts: the starter its record holds, by
+    /// the rule and under the lock of <see cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>.
+    /// Null, taking no lock, for a run that recorded no starter.
     /// </summary>
+    /// <remarks>
+    /// The record's end is read under the lock because a cap lowers it (<see cref="CapImportsAsync"/>). It still counts
+    /// beside the membership's end: a starter whose access was lengthened, or who was removed and joined again, adopts
+    /// no token that outlasts what they had at start or were cut to.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    /// <exception cref="MemberAccessChangedException">The starter was read as a member and is one no longer.</exception>
     public static async Task<CredentialMaker?> LockImportStarterAsync(DbUnitOfWork unit, Guid runId, CancellationToken ct)
     {
         var db = unit.Context;
         var tenantId = db.TenantId;
-        var starter = await db.MigrationRuns.AsNoTracking()
-            .Where(r => r.Id == runId && r.TenantId == tenantId)
-            .Select(r => r.StartedBySubjectId)
-            .FirstOrDefaultAsync(ct);
-        if (starter is not { } subjectId)
+        var run = db.MigrationRuns.AsNoTracking().Where(r => r.Id == runId && r.TenantId == tenantId);
+        if (await run.Select(r => r.StartedBySubjectId).FirstOrDefaultAsync(ct) is not { } subjectId)
             return null;
 
         await LockMemberAsync(db, tenantId, subjectId, ct);
-        var end = await db.MigrationRuns.AsNoTracking()
-            .Where(r => r.Id == runId && r.TenantId == tenantId)
-            .Select(r => r.StarterAccessEndsAt)
+        var starter = await run
+            .Select(r => new CredentialMaker(subjectId, r.StarterAccessEndsAt, r.StarterReadAsMember))
             .FirstAsync(ct);
-        // Stryker disable once Boolean : the import stamps only the starter and the end it read, so nothing reads this flag
-        return new CredentialMaker(subjectId, end, ReadAsMember: false);
+        return await UnderMembershipAsync(db, starter, ct);
     }
 
     /// <summary>

@@ -60,7 +60,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         [new() { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }];
 
     private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
-        Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected)
+        Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected,
+        IExcursionTracker? excursions = null)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -85,7 +86,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             Mock.Of<ISecretEncryptionService>(),
             (delivery ?? new Mock<IAlertDeliveryService>()).Object,
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            new AlertRuleRetirement(excursions ?? Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
             relay ?? TestRelayGate.Off);
         return (service, tenant);
@@ -133,6 +134,31 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
         saved.Saved.Should().BeTrue();
         saved.RelayRequirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
+    }
+
+    /// <summary>The alert closes only while the rule is still off, so an owner's "on" that lands first keeps it.</summary>
+    [Fact]
+    public async Task ASaveThatTurnsAStarterOff_ClosesItsAlertAsThatOfARuleThatIsOff()
+    {
+        var excursions = new Mock<IExcursionTracker>();
+        var (service, tenant) = await CreateAsync(excursions: excursions.Object);
+        Guid patient;
+        await using (var db = Context(tenant))
+            patient = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Patient");
+        List<CreateAlertRuleChannelRequest> inApp = [new() { ChannelType = ChannelType.InApp }];
+        await service.SaveAsync(patient, null, Request(inApp), CancellationToken.None);
+        excursions.VerifyNoOtherCalls();
+        await using var read = Context(tenant);
+        var enabled = await read.AlertRules.Where(r => r.IsEnabled).Select(r => r.Id).ToListAsync();
+
+        StarterAlertRuleRequest[] highOff =
+            [.. AllKinds().Where(r => r.Kind != StarterAlertKind.High), new() { Kind = StarterAlertKind.High, IsEnabled = false, Threshold = 250 }];
+        await service.SaveAsync(patient, null, Request(inApp, highOff), CancellationToken.None);
+
+        var turnedOff = (await read.AlertRules.Where(r => !r.IsEnabled).Select(r => r.Id).ToListAsync()).Intersect(enabled)
+            .Should().ContainSingle().Subject;
+        excursions.Verify(e => e.CloseDisabledAsync(turnedOff, It.IsAny<CancellationToken>()), Times.Once);
+        excursions.VerifyNoOtherCalls();
     }
 
     [Fact]
