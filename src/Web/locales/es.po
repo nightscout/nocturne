@@ -21579,9 +21579,8 @@ msgstr "Las actualizaciones en directo no están permitidas para esta vista"
 msgid "current bg"
 msgstr "glucosa actual"
 
-#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
-msgid "glucose chart"
-msgstr "gráfico de glucosa"
+#~ msgid "glucose chart"
+#~ msgstr "gráfico de glucosa"
 
 #: src/lib/test-stubs/RecentEntriesCard.test-stub.svelte
 msgid "recent entries"
@@ -67768,4 +67767,12 @@ msgstr ""
 
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+msgstr ""
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "Next window"
+msgstr ""
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "glucose chart <0/>"
 msgstr ""
