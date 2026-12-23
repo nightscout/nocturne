@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -69,6 +70,15 @@ public class SummaryService : ISummaryService
         _logger = logger;
     }
 
+    /// <summary>
+    /// The readings and treatments the summary lists, and what the properties
+    /// <see cref="ConstructStateAsync"/> reads are built from.
+    /// </summary>
+    private static readonly DDataCollections Collections =
+        DDataCollections.Sgvs
+        | DDataCollections.Treatments
+        | PropertyDDataSources.For(["profile", "bwp", "cage", "sage", "iage", "bage", "upbat"]);
+
     /// <inheritdoc />
     public async Task<SummaryResponse> GetSummaryAsync(
         int hours = 6,
@@ -78,7 +88,7 @@ public class SummaryService : ISummaryService
         var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var ddata = await _ddataService.GetDDataAsync(
             currentTime,
-            DDataCollections.All,
+            Collections,
             cancellationToken
         );
         var sgvs = ProcessSgvs(ddata.Sgvs, hours);

@@ -32,6 +32,13 @@ public static class NightscoutJsonBody
     public static T? ReadObject<T>(JsonElement body) => body.Deserialize<T>(Options);
 
     /// <summary>
+    /// True for <c>[]</c>, which Nightscout answers 200 with an empty list. An array of nulls also reads as no
+    /// documents, and is a malformed upload.
+    /// </summary>
+    public static bool IsEmptyUpload(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Array && body.GetArrayLength() == 0;
+
+    /// <summary>
     /// <see cref="ReadObject{T}(JsonElement)"/> keyed on the document's <c>identifier</c> when it has a non-blank
     /// string one, as Nightscout identifies a document by <c>identifier</c> before <c>_id</c>.
     /// </summary>

@@ -1,9 +1,10 @@
 import { createResendAdapter } from "@resend/chat-sdk-adapter";
+import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
 
 export const resend = {
   name: "resend",
-  displayName: "Resend",
+  displayName: PLATFORM_DISPLAY_NAMES.resend,
   commands: "none",
   webhookMethods: ["POST"],
   channelTypes: { resend_email: "direct" },

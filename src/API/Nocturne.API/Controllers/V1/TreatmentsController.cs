@@ -197,8 +197,9 @@ public class TreatmentsController : ControllerBase
             }
             if (treatmentsToCreate.Count == 0)
             {
-                _logger.LogWarning("No treatments provided for creation");
-                return BadRequest("No treatments provided");
+                return NightscoutJsonBody.IsEmptyUpload(treatments)
+                    ? Ok(Array.Empty<Treatment>())
+                    : BadRequest("No treatments provided");
             }
 
             var resultArray = await CreateOrReplaceAsync(
