@@ -61,7 +61,7 @@ public class MyLifeDecimalCommaTests
     public void ABasalProgramRateKeepsItsSize() => ProgramRates("0,8", "1.5").Should().Equal(0.8, 1.5);
 
     [Fact]
-    public void AnAmbiguousBasalProgramRateIsLeftOut() => ProgramRates("0,8", Ambiguous).Should().Equal(0.8);
+    public void ABasalProgramWithAnAmbiguousRateIsLeftOutWhole() => ProgramRates("0,8", Ambiguous).Should().BeEmpty();
 
     [Fact]
     public void ABolusAmountKeepsItsSize() =>

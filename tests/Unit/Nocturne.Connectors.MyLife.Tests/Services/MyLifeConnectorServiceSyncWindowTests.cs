@@ -12,7 +12,9 @@ using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -397,6 +399,78 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_ABasalProgramThatCannotBeRead_IsNamedAndKeepsItsStoredVersion()
+    {
+        var fixture = new Fixture();
+        fixture.Readouts.Add(new MyLifePumpSettingsReadout
+        {
+            Id = "readout-1",
+            UploadDateTime = new DateTimeOffset(TreatmentWatermark).ToUnixTimeMilliseconds() * 10_000,
+            ActiveBasalProgramName = "Day",
+            BasalPrograms =
+            [
+                new MyLifeBasalProgram
+                {
+                    BasalProgramName = "Day",
+                    BasalProgramEntries = [new MyLifeBasalProgramEntry { BasalRateUnitsPerHour = "x" }],
+                },
+            ],
+        });
+        fixture.Metadata
+            .Setup(m => m.GetStoredBasalSchedulesAsync(
+                DataSources.MyLifeConnector, It.Is<IReadOnlyCollection<string>>(names => names.Single() == "Day"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new BasalSchedule
+                {
+                    ProfileName = "Day",
+                    Timestamp = TreatmentWatermark.AddDays(-1),
+                    Entries = [new ScheduleEntry { TimeAsSeconds = 0, Value = 0.8 }],
+                },
+            ]);
+        var published = new List<Profile>();
+        fixture.Metadata
+            .Setup(m => m.PublishProfilesAsync(
+                It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>((profiles, _, _, _) => published.AddRange(profiles))
+            .ReturnsAsync(true);
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.Profiles] });
+
+        result.UnreadableBasalPrograms.Should().Equal(new UnreadableBasalProgram("Day", true));
+        published.Should().ContainSingle().Which.Store["Day"].Basal!.Select(entry => entry.Value).Should().Equal(0.8);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheStoredVersionsCannotBeRead_SendsNoProfile()
+    {
+        var fixture = new Fixture();
+        fixture.Readouts.Add(new MyLifePumpSettingsReadout
+        {
+            Id = "readout-1",
+            BasalPrograms =
+            [
+                new MyLifeBasalProgram
+                {
+                    BasalProgramName = "Day",
+                    BasalProgramEntries = [new MyLifeBasalProgramEntry { BasalRateUnitsPerHour = "x" }],
+                },
+            ],
+        });
+        fixture.Metadata
+            .Setup(m => m.GetStoredBasalSchedulesAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("The store is down"));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.Profiles] });
+
+        result.Success.Should().BeFalse();
+        fixture.Metadata.Verify(m => m.PublishProfilesAsync(
+            It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public void AStoredConfigurationWithTheRemovedTempBasalSettings_StillLoads()
     {
         using var stored = JsonDocument.Parse(
@@ -572,6 +646,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public List<TempBasal> TempBasals { get; } = [];
 
+        public Mock<IMetadataPublisher> Metadata { get; } = new();
+
         public Fixture(params MyLifeEvent[] events)
             : this(GlucoseWatermark, TreatmentWatermark, null, null, events)
         {
@@ -623,7 +699,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
-            publisher.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
+            publisher.Setup(p => p.Metadata).Returns(Metadata.Object);
 
             var http = new HttpClient(new SoapStubHandler(loginSucceeds: true));
             (_service, _, _) = MyLifeSyncHarness.BuildService(

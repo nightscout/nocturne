@@ -89,6 +89,7 @@ public class MetadataPublisherTests
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance

@@ -60,16 +60,6 @@ public class MyLifeConnectorService(
     }
 
     /// <summary>
-    /// Fetches pump settings from MyLife and maps them to Profile records.
-    /// </summary>
-    public async Task<IEnumerable<Profile>> FetchPumpSettingsProfileAsync(
-        CancellationToken cancellationToken)
-    {
-        var readouts = await FetchPumpSettingsReadoutsAsync(cancellationToken);
-        return MyLifePumpSettingsMapper.MapToProfiles(readouts);
-    }
-
-    /// <summary>
     ///     The run starts at the earlier of the glucose and treatment points, which only an
     ///     open-ended request reads.
     /// </summary>
@@ -232,7 +222,17 @@ public class MyLifeConnectorService(
             {
                 var readouts = await FetchPumpSettingsReadoutsAsync(cancellationToken);
 
-                var profiles = MyLifePumpSettingsMapper.MapToProfiles(readouts);
+                var unreadableNames = MyLifePumpSettingsMapper.UnreadableProgramNames(readouts);
+                var storedVersions = unreadableNames.Count > 0 && Publisher is { IsAvailable: true } publisher
+                    ? await publisher.Metadata.GetStoredBasalSchedulesAsync(ConnectorSource, unreadableNames, cancellationToken)
+                    : [];
+                var profiles = MyLifePumpSettingsMapper.MapToProfiles(
+                    readouts, storedVersions, result.UnreadableBasalPrograms);
+                if (unreadableNames.Count > 0)
+                    _logger.LogWarning(
+                        "[{ConnectorSource}] Left out readings of {Count} basal programs with a rate that cannot be read",
+                        ConnectorSource, unreadableNames.Count);
+
                 await PublishRecordTypeAsync(result, activeTypes,
                     profiles, config, cancellationToken);
 

@@ -1,0 +1,150 @@
+using FluentAssertions;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.MyLife.Mappers;
+using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Connectors.MyLife.Tests.Mappers;
+
+/// <summary>
+/// A basal program with a rate that cannot be read is left out whole: its last version that was read whole stays in
+/// use, and no other program becomes the default.
+/// </summary>
+[Trait("Category", "Unit")]
+public class MyLifeUnreadableBasalProgramTests
+{
+    private static readonly DateTime Start = new(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc);
+
+    private static MyLifeBasalProgram Program(string name, params string?[] rates) => new()
+    {
+        BasalProgramName = name,
+        BasalProgramEntries =
+            [.. rates.Select((rate, hour) => new MyLifeBasalProgramEntry { Hour = hour, BasalRateUnitsPerHour = rate })],
+    };
+
+    private static MyLifePumpSettingsReadout Readout(int day, string active, params MyLifeBasalProgram[] programs) => new()
+    {
+        Id = $"readout-{day}",
+        UploadDateTime = new DateTimeOffset(Start.AddDays(day)).ToUnixTimeMilliseconds() * 10_000,
+        DeviceSerialNumber = "pump-1",
+        ActiveBasalProgramName = active,
+        BasalPrograms = [.. programs],
+    };
+
+    private static BasalSchedule Stored(int day, string name, params double[] rates) => new()
+    {
+        LegacyId = LegacyIdCase.DocumentKey($"readout-{day}", name),
+        Timestamp = Start.AddDays(day),
+        ProfileName = name,
+        Entries = [.. rates.Select((rate, hour) => new ScheduleEntry { Time = $"{hour:D2}:00", TimeAsSeconds = hour * 3600, Value = rate })],
+    };
+
+    private static (Profile Last, List<UnreadableBasalProgram> Unreadable) Map(
+        IReadOnlyList<MyLifePumpSettingsReadout> readouts, params BasalSchedule[] stored)
+    {
+        var unreadable = new List<UnreadableBasalProgram>();
+        return (MyLifePumpSettingsMapper.MapToProfiles(readouts, stored, unreadable)[^1], unreadable);
+    }
+
+    private static IEnumerable<double>? Rates(Profile profile, string name) =>
+        profile.Store.GetValueOrDefault(name)?.Basal!.Select(entry => entry.Value);
+
+    [Theory]
+    [InlineData("1.234,5")]
+    [InlineData("-0.5")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void TheVersionOfAnEarlierReadoutStaysInUseAndTheDefault(string? rate)
+    {
+        var (last, unreadable) = Map(
+        [
+            Readout(0, "Day", Program("Day", "0.8", "0.9"), Program("Sick", "1.5")),
+            Readout(1, "Day", Program("Sick", "1.6"), Program("Day", "0.7", rate)),
+        ]);
+
+        last.DefaultProfile.Should().Be("Day");
+        Rates(last, "Day").Should().Equal(0.8, 0.9);
+        Rates(last, "Sick").Should().Equal(1.6);
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+    }
+
+    [Fact]
+    public void TheNewestOfTheEarlierVersionsIsTaken_AndNoLaterOne()
+    {
+        var broken = Readout(2, "Day", Program("Day", "x"));
+        MyLifePumpSettingsReadout[] readouts =
+        [
+            Readout(3, "Day", Program("Day", "0.3")), broken, Readout(0, "Day", Program("Day", "0.1")), Readout(1, "Day", Program("Day", "0.2")),
+        ];
+        var unreadable = new List<UnreadableBasalProgram>();
+
+        var profile = MyLifePumpSettingsMapper.MapToProfiles(readouts, [], unreadable).Single(p => p.Id == broken.Id);
+
+        Rates(profile, "Day").Should().Equal(0.2);
+        unreadable.Should().BeEmpty("a later readout was read whole");
+    }
+
+    [Fact]
+    public void AStoredVersionStaysInUse_WhenItsReadoutIsNotSentAgain() =>
+        Rates(Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8)).Last, "Day").Should().Equal(0.8);
+
+    [Fact]
+    public void AVersionStoredUnderTheSameReadoutStaysInUse() =>
+        Rates(Map([Readout(1, "Day", Program("Day", "0.5", "x"))], Stored(1, "Day", 0.8, 0.9)).Last, "Day")
+            .Should().Equal(0.8, 0.9);
+
+    [Theory]
+    [InlineData(new[] { "0.5", "x" }, new[] { 0.5 })]
+    [InlineData(new[] { "0.5", "-1" }, new[] { 0.5, -1 })]
+    [InlineData(new[] { "x" }, new double[0])]
+    public void WhatWasOnceStoredOfAnUnreadableProgramIsNoVersionOfIt(string[] rates, double[] once)
+    {
+        var (last, unreadable) = Map(
+            [Readout(1, "Day", Program("Day", rates))], Stored(1, "Day", once), Stored(0, "Day", 0.8));
+
+        Rates(last, "Day").Should().Equal(0.8);
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+    }
+
+    [Fact]
+    public void TheActiveProgramWithNoEarlierVersionIsTheDefaultWithNoRate()
+    {
+        var (last, unreadable) = Map([Readout(0, "Day", Program("Sick", "1.5"), Program("Day", "0.7", "x"))]);
+
+        last.DefaultProfile.Should().Be("Day");
+        Rates(last, "Day").Should().BeEmpty();
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false));
+    }
+
+    [Fact]
+    public void AnotherProgramWithNoEarlierVersionIsNotStored()
+    {
+        var (last, unreadable) = Map([Readout(0, "Day", Program("Sick", "1.5", "x"), Program("Day", "0.7"))]);
+
+        last.Store.Keys.Should().Equal("Day");
+        last.DefaultProfile.Should().Be("Day");
+        unreadable.Should().Equal(new UnreadableBasalProgram("Sick", false));
+    }
+
+    [Fact]
+    public void TheVersionOfAnotherPumpIsNotTaken()
+    {
+        var other = Readout(0, "Day", Program("Day", "2.5"));
+        other.DeviceSerialNumber = "pump-2";
+
+        var (last, _) = Map([other, Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 2.5));
+
+        Rates(last, "Day").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AProgramWithNoEntriesIsNotCalledUnreadable()
+    {
+        var (last, unreadable) = Map([Readout(0, "Day", Program("Day", "0.7"), Program("Empty"))]);
+
+        last.Store.Keys.Should().Equal("Day", "Empty");
+        unreadable.Should().BeEmpty();
+    }
+}
