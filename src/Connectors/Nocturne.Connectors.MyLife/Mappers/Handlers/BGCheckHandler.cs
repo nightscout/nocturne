@@ -1,5 +1,5 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
-using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
 
@@ -17,7 +17,7 @@ internal sealed class BGCheckHandler : IMyLifeHandler
 
     public IEnumerable<IV4Record> Handle(MyLifeEvent ev, MyLifeContext context)
     {
-        if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var glucose))
+        if (!SourceNumber.TryParse(ev.Value, out var glucose))
             return [];
 
         var bgCheck = MyLifeFactory.CreateBGCheck(ev, glucose);

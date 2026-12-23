@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 
 namespace Nocturne.Connectors.Core.Extensions;
 
@@ -141,7 +142,7 @@ public static class ConfigurationExtensions
         }
         else if (property.PropertyType == typeof(double))
         {
-            if (double.TryParse(value, out var doubleValue))
+            if (SourceNumber.TryParse(value, out var doubleValue))
                 property.SetValue(config, doubleValue);
         }
     }
@@ -198,7 +199,7 @@ public static class ConfigurationExtensions
             BindFromAttributes(section, config);
 
             // Bind TimezoneOffset from environment variable (set by Aspire)
-            if (double.TryParse(configuration["TimezoneOffset"], out var timezoneOffset))
+            if (SourceNumber.TryParse(configuration["TimezoneOffset"], out var timezoneOffset))
                 config.TimezoneOffset = timezoneOffset;
 
             // Derive connector prefix for environment variables (e.g., "DEXCOM", "LIBRE")
@@ -208,8 +209,7 @@ public static class ConfigurationExtensions
 
             // Check dynamic environment variable: CONNECT_{CONNECTORNAME}_TIMEZONE_OFFSET
             var timezoneEnvVar = $"CONNECT_{connectorPrefix}_TIMEZONE_OFFSET";
-            var timezoneEnvValue = configuration[timezoneEnvVar];
-            if (!string.IsNullOrEmpty(timezoneEnvValue) && double.TryParse(timezoneEnvValue, out var envTimezoneOffset))
+            if (SourceNumber.TryParse(configuration[timezoneEnvVar], out var envTimezoneOffset))
                 config.TimezoneOffset = envTimezoneOffset;
 
             // Bind connector-specific environment variables using [ConnectorProperty] attribute

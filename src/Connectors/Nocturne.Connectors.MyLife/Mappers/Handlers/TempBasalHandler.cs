@@ -23,7 +23,7 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
         // A program can be set as a percentage with no absolute rate. What the percentage is relative to is not
-        // known, so only 0 % gives a rate.
+        // known, so only 0 % gives a rate, and only when the event names no rate: one that cannot be read is unknown.
         double? rate = null;
         if (
             MyLifeMapperHelpers.TryGetInfoDouble(
@@ -34,7 +34,8 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         )
             rate = ReportedBasalRate.Known(absoluteRate);
         else if (
-            MyLifeMapperHelpers.TryGetInfoDouble(
+            !MyLifeMapperHelpers.HoldsText(info, MyLifeJsonKeys.ValueInUperH)
+            && MyLifeMapperHelpers.TryGetInfoDouble(
                 info,
                 MyLifeJsonKeys.Percentage,
                 out var percentage

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
@@ -126,7 +125,7 @@ internal static class MyLifePumpSettingsMapper
         var result = new List<TimeValue>(entries.Count);
         foreach (var entry in entries)
         {
-            if (!double.TryParse(entry.BasalRateUnitsPerHour, NumberStyles.Any, CultureInfo.InvariantCulture, out var rate))
+            if (!SourceNumber.TryParse(entry.BasalRateUnitsPerHour, out var rate))
                 continue;
 
             var timeAsSeconds = entry.Hour * 3600 + entry.Minute * 60;
