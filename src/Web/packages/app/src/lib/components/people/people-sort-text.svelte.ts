@@ -62,6 +62,10 @@ export function sortColumnName(
       return thresholds?.veryHigh != null ? aboveLabel(thresholds.veryHigh) : "Very high";
     case PeopleSortColumn.Gri:
       return "Glycemia Risk Index";
+    case PeopleSortColumn.GoalsMet:
+      return "Goals met";
+    case PeopleSortColumn.GoalsNotMet:
+      return "Goals not met";
   }
 }
 
