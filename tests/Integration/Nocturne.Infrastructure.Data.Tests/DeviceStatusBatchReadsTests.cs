@@ -1,8 +1,10 @@
+using Nocturne.Core.Constants;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Connectors;
@@ -49,6 +51,19 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             ("watch", At(4)), ("watch", At(5)),
         ], "the phone takes its own two after the window, and every device's first two follow for the null device");
         watch.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task GetMarksAsync_ReadsTheMarksOfADeviceNameLongerThanItsColumn()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(300, 'x');
+        await SeedApsAsync(store.Aps, device, [1, 2]);
+
+        var marks = await store.Aps.GetMarksAsync([device], after: At(0), through: At(3), following: 1, excluded: []);
+
+        marks.Select(m => (m.Device, m.Timestamp)).Should().BeEquivalentTo(
+            [(device[..256], At(1)), (device[..256], At(2))]);
     }
 
     [Fact]
@@ -186,6 +201,49 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         newest.ArrivedAt.Should().Be(At(9), "a report dated before it was stored arrived at its timestamp");
         tooOld.Should().BeNull("a report dated before the instant asked from is not read");
         notStoredYet.Should().BeNull("a row stored after the instant read was not there then");
+    }
+
+    [Fact]
+    public async Task GetWindowAsync_AnswersEveryInstantOfTheWindowAsGetNewestAsyncDoes()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        var (lower, higher) = Ids();
+        var now = DateTime.UtcNow;
+        var longDevice = "CareLink ".PadRight(300, 'x');
+        await reports.BulkCreateAsync(
+        [
+            Report(now.AddMinutes(-9)),
+            Report(now.AddMinutes(-7), SensorState.Ok, id: lower),
+            Report(now.AddMinutes(-7), SensorState.Error, id: higher),
+            Report(now.AddMinutes(-5), state: null),
+            Report(now.AddMinutes(-4), dataSource: "nightscout"),
+            Report(now.AddMinutes(-3), device: "CareLink Guardian"),
+            Report(now.AddMinutes(-3), device: longDevice),
+        ], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Report(now.AddMinutes(2), SensorState.Error)], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Report(now.AddMinutes(1), SensorState.Ok)], WriteOrigin.Live);
+        var deleted = Report(now.AddMinutes(-1));
+        await reports.BulkCreateAsync([deleted], WriteOrigin.Live);
+        await reports.DeleteByCorrelationIdAsync(deleted.CorrelationId!.Value, WriteOrigin.Live);
+        var stored = (await reports.GetWindowAsync(now.AddMinutes(-30), Later)).Select(r => r.Report.CreatedAt).Order().ToList();
+        store.Recorder.Clear();
+
+        var window = await reports.GetWindowAsync(now.AddMinutes(-30), Later);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        DateTime[] instants = [stored[0].AddMilliseconds(-1), .. stored, Later];
+        var found = 0;
+        foreach (var asOf in instants)
+            foreach (var since in new[] { -30, -8, -6, -2, 0 }.Select(m => now.AddMinutes(m)))
+                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), (longDevice, CareLinkSource), ("other", "other") })
+                {
+                    var newest = await reports.GetNewestAsync(device, source, since, asOf);
+                    window.NewestOf(device, source, since, asOf).Should().BeEquivalentTo(newest, $"{device} {source} {since:O} {asOf:O}");
+                    found += newest is null ? 0 : 1;
+                }
+        window.NewestOf(longDevice, CareLinkSource, now.AddMinutes(-30), Later).Should().NotBeNull();
+        found.Should().BeGreaterThan(20);
     }
 
     [Theory]
@@ -609,29 +667,30 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     /// <summary>
-    /// The first resume after each time, strictly after it, of the events a treatment was decomposed into, other
+    /// The first resume after each time, strictly after it, of the events the suspension fold reads, other
     /// than a deleted one, those left out and those stored after the instant read, in one statement.
     /// </summary>
     [Fact]
-    public async Task GetFirstDecomposedAfterAsync_ReadsTheFirstDecomposedResumeAfterEachTime_InOneStatement()
+    public async Task GetFirstKeyedAfterAsync_ReadsTheFirstKeyedResumeAfterEachTime_InOneStatement()
     {
         await using var store = await OpenAsync();
         var suspend = Event(store, At(5), DeviceEventType.PumpSuspend);
-        var uncorrelated = Event(store, At(6), DeviceEventType.PumpResume, correlated: false);
+        var mirrored = Event(store, At(6), DeviceEventType.PumpResume);
+        mirrored.DataSource = DataSources.NocturneRemoteConnector;
         var noLegacyId = Event(store, At(7), DeviceEventType.PumpResume, legacyId: "");
         var deleted = Event(store, At(8), DeviceEventType.PumpResume);
         var left = Event(store, At(9), DeviceEventType.PumpResume);
-        var first = Event(store, At(10), DeviceEventType.PumpResume);
+        var first = Event(store, At(10), DeviceEventType.PumpResume, correlated: false);
         var storedLater = Event(store, At(15), DeviceEventType.PumpResume);
         var second = Event(store, At(20), DeviceEventType.PumpResume);
-        store.Context.DeviceEvents.AddRange(suspend, uncorrelated, noLegacyId, deleted, left, first, storedLater, second);
+        store.Context.DeviceEvents.AddRange(suspend, mirrored, noLegacyId, deleted, left, first, storedLater, second);
         await store.Context.SaveChangesAsync();
         await store.Context.Database.ExecuteSqlAsync($"UPDATE device_events SET deleted_at = now() WHERE id = {deleted.Id}");
         await store.Context.Database.ExecuteSqlAsync(
             $"UPDATE device_events SET sys_created_at = now() + interval '1 hour' WHERE id = {storedLater.Id}");
         store.Recorder.Clear();
 
-        var read = await Events(store).GetFirstDecomposedAfterAsync(
+        var read = await Events(store).GetFirstKeyedAfterAsync(
             DeviceEventType.PumpResume, [At(0), At(10), At(10), At(30)], [left.Id], storedBy: DateTime.UtcNow.AddMinutes(1));
 
         store.Recorder.Count("SELECT").Should().Be(1);
@@ -639,7 +698,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
-    public async Task GetFirstDecomposedAfterAsync_OfResumesDatedTogether_ReadsTheLowerId()
+    public async Task GetFirstKeyedAfterAsync_OfResumesDatedTogether_ReadsTheLowerId()
     {
         await using var store = await OpenAsync();
         var (lower, higher) = Ids();
@@ -647,7 +706,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Event(store, At(10), DeviceEventType.PumpResume, id: higher), Event(store, At(10), DeviceEventType.PumpResume, id: lower));
         await store.Context.SaveChangesAsync();
 
-        var read = await Events(store).GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [At(0)], []);
+        var read = await Events(store).GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [At(0)], []);
 
         read.Should().ContainSingle().Which.Id.Should().Be(lower);
     }
@@ -666,7 +725,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         store.Recorder.Clear();
 
         await Snapshots(store).GetFirstDeliveringAfterAsync([At(0)], except);
-        await Events(store).GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [At(0)], except);
+        await Events(store).GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [At(0)], except);
 
         store.Recorder.Count("SET LOCAL plan_cache_mode").Should().Be(2 * planned);
     }

@@ -2,7 +2,6 @@
   import { Tooltip, getChartContext } from "layerchart";
   import { cn } from "@nocturne/ui/utils";
   import { profileSpanName } from "./view/profile-activation.js";
-  import { GLUCOSE_NEUTRAL_COLOR } from "./colors.js";
   import { BasalDeliveryOrigin, ChartSpanKind } from "./enums.js";
   import {
     formatCarbDisplay,
@@ -14,8 +13,12 @@
     typedPercent,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
-  import { hasReading } from "./marker-hover.js";
-  import { bgCheckTooltipRow, fluidTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+  import {
+    bgCheckTooltipRow,
+    fluidTooltipRow,
+    glucoseTooltipRow,
+    invalidReadingTooltipRow,
+  } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -99,10 +102,10 @@
     {@const activeBasalDelivery = findActiveBasalDelivery(data.time)}
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
+    {@const glucoseRow = glucoseTooltipRow(ctx, data)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
     {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
-    {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -112,11 +115,11 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if hasReading(data) && !hoveredInvalid}
+      {#if glucoseRow}
         <Tooltip.Item
-          label={labels.glucose}
-          value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
-          color={ctx.view.thresholds ? "var(--glucose-in-range)" : GLUCOSE_NEUTRAL_COLOR}
+          label={glucoseRow.label}
+          value={glucoseRow.value}
+          color={glucoseRow.color}
           class="text-popover-foreground font-bold"
         />
       {/if}
@@ -190,6 +193,19 @@
             value={labels.noBasalSchedule}
             color="var(--insulin-basal-unknown)"
           />
+        {:else if activeBasal?.extendedBolusRate != null}
+          <Tooltip.Item
+            label={labels.extendedBolus}
+            value={activeBasal.extendedBolusRate}
+            format="decimal"
+            color="var(--insulin-extended-bolus)"
+          />
+          <Tooltip.Item
+            label={labels.basal}
+            value={activeBasal.scheduledRate}
+            format="decimal"
+            color="var(--insulin-basal)"
+          />
         {:else if activeBasal}
           {@const isAdjusted = isBasalAdjusted(
             activeBasal.origin,
@@ -229,13 +245,14 @@
           <!-- Fallback to delivery spans when basalSeries has no data -->
           {@const isAdjusted =
             activeBasalDelivery.origin === BasalDeliveryOrigin.Algorithm ||
-            activeBasalDelivery.origin === BasalDeliveryOrigin.Manual}
+            activeBasalDelivery.origin === BasalDeliveryOrigin.Manual ||
+            activeBasalDelivery.origin === BasalDeliveryOrigin.ExtendedBolus}
           {@const basalLabel =
             activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
               ? labels.suspended
               : activeBasalDelivery.origin === BasalDeliveryOrigin.Algorithm
                 ? labels.autoBasal
-                : activeBasalDelivery.origin === BasalDeliveryOrigin.Manual
+                : isAdjusted
                   ? labels.tempBasal
                   : labels.basal}
           <Tooltip.Item
@@ -258,13 +275,14 @@
             format="decimal"
             color="var(--insulin-temp-basal)"
           />
-          {#if activeTempBasal.percent != null}
-            <Tooltip.Item
-              label={labels.percent}
-              value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
-              color="var(--muted-foreground)"
-            />
-          {/if}
+        {/if}
+        {#if activeTempBasal?.percent != null}
+          <!-- With no known rate the basal above is the schedule's, which the percentage does not describe. -->
+          <Tooltip.Item
+            label={activeTempBasal.rate != null ? labels.percent : labels.tempBasal}
+            value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
+            color="var(--muted-foreground)"
+          />
         {/if}
       {/if}
       {#if showPumpModes && activePumpMode}

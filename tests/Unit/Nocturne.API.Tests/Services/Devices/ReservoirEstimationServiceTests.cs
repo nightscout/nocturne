@@ -530,7 +530,9 @@ public class ReservoirEstimationServiceTests
     public async Task UpperBound_AWeekOfZeroTempBasalsGivesNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
-        SetupTempBasals(MakeTempBasal(rate: 0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+        var suspend = MakeTempBasal(rate: 1.5, start: Now.AddHours(-10), end: Now.AddHours(-5));
+        suspend.Origin = TempBasalOrigin.Suspended;
+        SetupTempBasals(suspend, MakeTempBasal(rate: 0, start: Now.AddHours(-5), end: Now.AddHours(-1)));
 
         var estimate = await _sut.GetEstimateAsync(null);
 

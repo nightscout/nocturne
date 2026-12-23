@@ -11,11 +11,15 @@ public interface IAlertAcknowledgementService
 {
     /// <summary>
     /// Acknowledges all active alert instances for the specified tenant, halting
-    /// escalation delivery for those instances.
+    /// escalation delivery for those instances. An alert that opened after the acknowledgement was given
+    /// (<see cref="AcknowledgementOrigin.GivenBefore"/>) is left as it is, because nobody has answered it.
     /// </summary>
     /// <param name="tenantId">The tenant whose alerts should be acknowledged.</param>
     /// <param name="acknowledgedBy">Identifier of the user or system performing the acknowledgement.</param>
-    Task AcknowledgeAllAsync(Guid tenantId, string acknowledgedBy, CancellationToken ct);
+    /// <param name="origin">What the client said about where the acknowledgement came from, if anything.</param>
+    /// <returns>The excursions the acknowledgement answers, including those someone had already acknowledged.</returns>
+    Task<IReadOnlyList<Guid>> AcknowledgeAllAsync(
+        Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null);
 
     /// <summary>
     /// The one acknowledgement decision for a single excursion. A caller whose authority includes
@@ -42,6 +46,10 @@ public interface IAlertAcknowledgementService
     /// auto-ack-on-trigger flow which immediately follows an <c>alert_dispatch</c> for the same
     /// excursion the FE has not yet rendered.
     /// </param>
+    /// <param name="origin">
+    /// What the client said about where the acknowledgement came from, if anything. A mute keeps it too, for
+    /// the member who muted.
+    /// </param>
     /// <returns>
     /// Which outcome applied. An excursion someone already acknowledged reads as
     /// <see cref="AlertAcknowledgementOutcome.Acknowledged"/> whoever asks.
@@ -52,7 +60,8 @@ public interface IAlertAcknowledgementService
         string acknowledgedBy,
         AlertAcknowledgementAuthority caller,
         bool broadcast,
-        CancellationToken ct);
+        CancellationToken ct,
+        AcknowledgementOrigin? origin = null);
 
     /// <summary>
     /// Whether an acknowledgement made with <paramref name="caller"/> would acknowledge for everyone

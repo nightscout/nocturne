@@ -491,12 +491,12 @@ fn strings(list: &Value) -> Vec<String> {
 }
 
 /// What a `predicted` leaf reads by its definition (§3): one series, or at each offset within the
-/// horizon where every listed series has a point, their lowest or highest value, with the curve
-/// that supplied it (the first listed of equal values). In offset order; `None` when a series it
-/// names has no points.
+/// horizon where every listed series that was sent has a point, their lowest or highest value, with
+/// the curve that supplied it (the first listed of equal values). In offset order; `None` when no
+/// series it names has points.
 fn selected_points(c: &Case) -> Option<Vec<(String, i64, Decimal)>> {
     let within = whole(c, "within_minutes");
-    let (names, extreme): (Vec<String>, Option<&str>) =
+    let (mut names, extreme): (Vec<String>, Option<&str>) =
         if let Some(list) = field(&c.payload, "min_of") {
             (strings(list), Some("min"))
         } else if let Some(list) = field(&c.payload, "max_of") {
@@ -505,10 +505,11 @@ fn selected_points(c: &Case) -> Option<Vec<(String, i64, Decimal)>> {
             let curve = field(&c.payload, "curve").map_or("default", |c| c.as_str().unwrap());
             (vec![curve.to_owned()], None)
         };
-    let all: Vec<Vec<&Value>> = names.iter().map(|n| series(&c.ctx, n)).collect();
-    if all.iter().any(Vec::is_empty) {
+    names.retain(|n| !series(&c.ctx, n).is_empty());
+    if names.is_empty() {
         return None;
     }
+    let all: Vec<Vec<&Value>> = names.iter().map(|n| series(&c.ctx, n)).collect();
     let Some(extreme) = extreme else {
         let mut points: Vec<(String, i64, Decimal)> = all[0]
             .iter()
@@ -2133,6 +2134,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         glucose_bucket,
         target_low,
         target_high,
+        target_range_holds_until,
         last_carb_at,
         last_bolus_at,
         last_fluid_at,
@@ -2199,6 +2201,10 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("glucose_bucket", glucose_bucket.is_some()),
         ("target_low", target_low.is_some()),
         ("target_high", target_high.is_some()),
+        (
+            "target_range_holds_until",
+            target_range_holds_until.is_some(),
+        ),
         ("last_carb_at", last_carb_at.is_some()),
         ("last_bolus_at", last_bolus_at.is_some()),
         ("last_fluid_at", last_fluid_at.is_some()),

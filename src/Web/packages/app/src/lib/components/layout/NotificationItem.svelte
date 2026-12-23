@@ -16,8 +16,10 @@
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
-  import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+  import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
+  import { metPointsOf } from "#lib/components/alerts/metByText.svelte.js";
   import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
   import type { ProfileManagerReader } from "#lib/utils/missing-therapy-setting.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
@@ -234,6 +236,12 @@
       <p class="text-xs mt-0.5 opacity-75">
         {subtitle}
       </p>
+    {/if}
+    {#if notification.type === InAppNotificationType.AlertFiring}
+      <AlertMetBy
+        points={metPointsOf(notification.metadata?.["metBy"])}
+        class="mt-0.5 opacity-75"
+      />
     {/if}
     {#if (staffWaiting || staffJoined) && staffTeamId}
       <Button

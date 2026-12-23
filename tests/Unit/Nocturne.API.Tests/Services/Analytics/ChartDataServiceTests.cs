@@ -1209,6 +1209,7 @@ public class ChartDataServiceTests
         [InlineData(BasalDeliveryOrigin.Scheduled, ChartColor.InsulinBasal)]
         [InlineData(BasalDeliveryOrigin.Algorithm, ChartColor.InsulinTempBasal)]
         [InlineData(BasalDeliveryOrigin.Manual, ChartColor.InsulinTempBasal)]
+        [InlineData(BasalDeliveryOrigin.ExtendedBolus, ChartColor.InsulinExtendedBolus)]
         [InlineData(BasalDeliveryOrigin.Suspended, ChartColor.PumpModeSuspended)]
         [InlineData(BasalDeliveryOrigin.Inferred, ChartColor.InsulinBasal)]
         public void FillFromBasalOrigin_AllOrigins(BasalDeliveryOrigin origin, ChartColor expected)
@@ -1232,6 +1233,7 @@ public class ChartDataServiceTests
         [Theory]
         [InlineData(BasalDeliveryOrigin.Algorithm, ChartColor.InsulinBolus)]
         [InlineData(BasalDeliveryOrigin.Manual, ChartColor.InsulinBolus)]
+        [InlineData(BasalDeliveryOrigin.ExtendedBolus, ChartColor.InsulinExtendedBolus)]
         [InlineData(BasalDeliveryOrigin.Suspended, ChartColor.PumpModeSuspended)]
         [InlineData(BasalDeliveryOrigin.Inferred, ChartColor.InsulinBasal)]
         public void StrokeFromBasalOrigin_AllOrigins(
@@ -1763,7 +1765,7 @@ public class ChartDataServiceTests
     {
         [Theory]
         [InlineData(TempBasalOrigin.Manual, 1)]
-        [InlineData(TempBasalOrigin.ExtendedBolus, 1)]
+        [InlineData(TempBasalOrigin.ExtendedBolus, 0)]
         [InlineData(TempBasalOrigin.Superbolus, 1)]
         [InlineData(TempBasalOrigin.Algorithm, 0)]
         public void Only_a_temp_the_user_runs_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)
@@ -1779,6 +1781,31 @@ public class ChartDataServiceTests
 
             ChartDataService.MapTempBasalSpans([tempBasal]).Should().HaveCount(bands);
         }
+
+        [Theory]
+        [InlineData(null, -50.0, 0.4, 50.0)]
+        [InlineData(null, -50.0, null, 50.0)]
+        [InlineData(20.0, null, 1.2, 120.0)]
+        public void A_temp_set_as_a_percentage_carries_it_as_the_pump_shows_it_beside_its_rate(
+            double? percent, double? reportedPercent, double? rate, double shown)
+        {
+            var metadata = ChartDataService.MapTempBasalSpans([new TempBasal
+            {
+                StartTimestamp = new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc),
+                Rate = rate,
+                Percent = percent,
+                ReportedPercent = reportedPercent,
+                Origin = TempBasalOrigin.Manual,
+            }]).Single().Metadata!;
+
+            metadata["percent"].Should().Be(shown);
+            metadata.GetValueOrDefault("rate").Should().Be(rate);
+        }
+
+        [Fact]
+        public void A_temp_set_as_a_rate_carries_no_percentage() =>
+            ChartDataService.MapTempBasalSpans([new TempBasal { Rate = 1.2, Origin = TempBasalOrigin.Manual }])
+                .Single().Metadata.Should().BeNull();
 
         [Fact]
         public void A_split_records_later_piece_has_the_same_id_in_every_window_that_holds_it()

@@ -68,6 +68,7 @@
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
@@ -557,6 +558,7 @@
               severity={editor.severity}
               condition={editor.condition}
               {ruleId}
+              busy={saving}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
@@ -586,7 +588,8 @@
             <CardTitle>Alerts this alert replaces</CardTitle>
             <CardDescription>
               While this alert is active, the alerts you select stay in the list but send nothing.
-              When this alert stops, an alert that is still active sends again.
+              When this alert stops, an alert that is still active sends again. If no channel of
+              this alert works, it does not silence the others.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -804,6 +807,7 @@
                       </Button>
                     {/if}
                   </div>
+                  <AlertMetBy points={h.metBy} class="px-2 pb-1.5 text-muted-foreground" />
                   <AlertTimeline
                     timeline={h.timeline}
                     startedAt={h.startedAt}

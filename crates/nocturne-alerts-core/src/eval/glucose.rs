@@ -62,6 +62,11 @@ fn expiry(ctx: &SensorContext, bound: TimeDelta) -> Option<Elapsed> {
     })
 }
 
+/// Whether the newest reading has a value and is known to be fresh at `now`.
+pub(crate) fn reading_is_fresh(ctx: &SensorContext, bound: TimeDelta, now: DateTime<Utc>) -> bool {
+    ctx.latest_value.is_some() && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false())
+}
+
 /// `fact` while the reading is known to be fresh at `env.now`, else why it is
 /// not read: absent, stale, or of an age that a timestamp ahead of the clock
 /// leaves unknown.
@@ -295,13 +300,13 @@ pub(super) fn predicted_met(p: &PredictedPayload, env: &mut Env) -> (Held, Optio
     )
 }
 
-/// Whether the host sent every series `p` selects, with at least one point.
+/// Whether the host sent the series `p` selects, or at least one of those it
+/// combines, with at least one point.
 fn series_present(p: &PredictedPayload, ctx: &SensorContext) -> bool {
+    let present = |curve: ForecastCurve| !ctx.prediction_series(curve).is_empty();
     match p.selection() {
-        CurveSelection::One(curve) => !ctx.prediction_series(curve).is_empty(),
-        CurveSelection::Combined(_, curves) => curves
-            .iter()
-            .all(|&curve| !ctx.prediction_series(curve).is_empty()),
+        CurveSelection::One(curve) => present(curve),
+        CurveSelection::Combined(_, curves) => curves.iter().any(|&curve| present(curve)),
     }
 }
 
@@ -327,6 +332,7 @@ fn first_met(p: &PredictedPayload, ctx: &SensorContext, limit: Decimal) -> Optio
             let series: Vec<(ForecastCurve, &[PredictedPoint])> = curves
                 .iter()
                 .map(|&curve| (curve, ctx.prediction_series(curve)))
+                .filter(|(_, points)| !points.is_empty())
                 .collect();
             shared_offsets(&series, within)
                 .into_iter()
@@ -344,7 +350,7 @@ fn absent_series() -> Held {
 }
 
 /// The offsets within the horizon at which every series has a point, in
-/// order: a combined value exists only where each listed curve does.
+/// order: a combined value exists only where each curve that was sent does.
 fn shared_offsets(series: &[(ForecastCurve, &[PredictedPoint])], within: i32) -> BTreeSet<i32> {
     let offsets = |points: &[PredictedPoint]| -> BTreeSet<i32> {
         points

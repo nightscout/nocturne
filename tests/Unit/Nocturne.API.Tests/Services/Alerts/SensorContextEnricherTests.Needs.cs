@@ -54,7 +54,7 @@ public partial class SensorContextEnricherTests
         [ContextFactWrites.TimeZone] = [nameof(DataNeedsSet.NeedsTenantTimeZone)],
         [ContextFactWrites.SensorState] = [nameof(DataNeedsSet.NeedsSensorState)],
         [ContextFactWrites.ApsDetermination] = [nameof(DataNeedsSet.NeedsApsDetermination)],
-        [ContextFactWrites.TargetRange] = [nameof(DataNeedsSet.NeedsTargetRange)],
+        [ContextFactWrites.TargetRange] = [nameof(DataNeedsSet.NeedsTargetRange), nameof(DataNeedsSet.NeedsGlucoseBucket)],
         [ContextFactWrites.GlucoseSeries] = [nameof(DataNeedsSet.NeedsGlucoseSeries)],
         [ContextFactWrites.Fluid] = [nameof(DataNeedsSet.NeedsFluid)],
     };
@@ -67,16 +67,14 @@ public partial class SensorContextEnricherTests
     };
 
     /// <summary>
-    /// The flags declared beside a fact's own though the engine does not name their fact: a target is the
-    /// schedule entry at the tenant's local time.
+    /// Every flag but the rules an alert-state condition names: they fill no fact, but say which of them are
+    /// deleted, which the host reads and the engine does not.
     /// </summary>
-    private static readonly Dictionary<string, string> DeclaredBeside = new()
-    {
-        [ContextFactWrites.TargetRange] = nameof(DataNeedsSet.NeedsTenantTimeZone),
-    };
-
     private static readonly PropertyInfo[] Flags =
-        typeof(DataNeedsSet).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+    [
+        .. typeof(DataNeedsSet).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(flag => flag.Name != nameof(DataNeedsSet.ReferencedAlertRules)),
+    ];
 
     /// <summary>The categories a condition can name: the engine refuses PumpMode, whose modes pump_state reads.</summary>
     private static IEnumerable<StateSpanCategory> SpanCategories =>
@@ -192,13 +190,12 @@ public partial class SensorContextEnricherTests
         var needed = measured
             .Concat(reads.Where(fact => !AlwaysInTheContext.ContainsKey(fact) && FlagsThatFill[fact].Length == 1)
                 .Select(fact => FlagsThatFill[fact][0]))
-            .Concat(reads.Where(DeclaredBeside.ContainsKey).Select(fact => DeclaredBeside[fact]))
             .ToHashSet();
         var set = Flags.Where(flag => IsSet(declared, flag)).Select(flag => flag.Name).ToList();
         needed.Except(set).Should().BeEmpty(
             "RuleDataNeeds must declare each of these flags for {0}, or its data is never fetched", kind);
         set.Except(needed).Should().BeEmpty(
-            "{0} reads nothing these flags fetch: list one that must stay, with its reason, in DeclaredBeside", kind);
+            "{0} reads nothing these flags fetch", kind);
         reads.Where(fact => !AlwaysInTheContext.ContainsKey(fact) && !FlagsThatFill[fact].Any(needed.Contains))
             .Should().BeEmpty("{0} reads these facts, so a flag that fills each must be needed", kind);
         answers.Should().OnlyContain(answer => answer.Declared == answer.Full,

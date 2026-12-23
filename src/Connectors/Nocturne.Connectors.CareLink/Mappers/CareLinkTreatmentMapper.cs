@@ -83,7 +83,12 @@ public static class CareLinkTreatmentMapper
                 Automatic = automatic,
                 Kind = automatic ? BolusKind.Algorithm : BolusKind.Manual,
                 Duration = bolusType is BolusType.Square or BolusType.Dual
-                    ? marker.ProgrammedDuration
+                    ? Bolus.RanFor(marker.ProgrammedDuration, marker.DeliveredExtendedAmount, marker.ProgrammedExtendedAmount)
+                    : null,
+                // Left out when the extended part is not reported: an immediate part equal to the whole would read
+                // as a bolus that is complete.
+                ImmediateInsulin = bolusType is BolusType.Dual && marker.DeliveredExtendedAmount is not null
+                    ? marker.DeliveredFastAmount
                     : null,
                 SyncIdentifier = $"carelink:insulin:{idPart}:{mills}",
             });

@@ -531,7 +531,10 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             new() { ["a"] = (10, "b"), ["b"] = (12, null) }),
     };
 
-    /// <summary>Every case by every writer. The upstream rewrite writes no pump mode.</summary>
+    /// <summary>
+    /// Every case by every writer. The upstream rewrite writes no pump mode, and a fold hands back the category it read
+    /// (<see cref="StateSpanRepository.UpdateStateSpansAsync"/>).
+    /// </summary>
     public static TheoryData<string, Writer> SettleCasesByWriter()
     {
         var data = new TheoryData<string, Writer>();
@@ -539,7 +542,14 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         {
             foreach (var writer in Enum.GetValues<Writer>())
             {
-                if (writer != Writer.Rewrite || settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode))
+                var written = writer switch
+                {
+                    Writer.Rewrite => settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode),
+                    Writer.Fold => settle.Sent.All(s =>
+                        settle.Seeded.Single(row => row.Key == s.Key).Category == s.Category.ToString()),
+                    _ => true,
+                };
+                if (written)
                     data.Add(name, writer);
             }
         }
@@ -757,10 +767,315 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         row.StartTimestamp = now.AddHours(movedToHours);
         settlement.Take(row, Sent("tt-superseder", row.StartTimestamp, null), SpanEndBy.Person);
 
-        var neighbours = await settlement.SaveAsync(ctx.SaveChangesAsync, CancellationToken.None);
+        var neighbours = await settlement.SaveAsync(CancellationToken.None);
 
         neighbours.Select(s => s.Id).Should().Equal(returned ? [older] : Array.Empty<Guid>());
         (await ReadAsync(older)).EndTimestamp.Should().BeCloseTo(now.AddHours(movedToHours), TimeSpan.FromMilliseconds(1));
+    }
+
+    /// <summary>
+    /// An open span the clamp shows is sent again with an end from before the window. PostgreSQL checks the row an
+    /// update leaves against the read policy, which no longer shows it.
+    /// </summary>
+    [Theory]
+    [InlineData(Writer.Upsert)]
+    [InlineData(Writer.Fold)]
+    [InlineData(Writer.Rewrite)]
+    [InlineData(Writer.Edit)]
+    public async Task ClampedWriter_EndsAVisibleSpanBeforeTheWindow(Writer writer)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var open = Guid.NewGuid();
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(Legacy(open, "tt-open", now.AddDays(-3), null, null));
+        var sent = Sent("tt-open", now.AddDays(-3), now.AddDays(-2));
+        sent.Id = "tt-open";
+
+        await WriteAsync(writer, clamped: true, sent);
+
+        (await ReadAsync(open)).EndTimestamp.Should().Be(now.AddDays(-2));
+        await using var scope = _provider.CreateAsyncScope();
+        (await ClampedRepository(scope).GetStateSpanByIdAsync("tt-open")).Should().BeNull("the write lifts no later read");
+    }
+
+    public enum Release
+    {
+        Resend,
+        Edit,
+        Fold,
+        Delete,
+    }
+
+    /// <summary>
+    /// A clamped write takes away the span that ended a hidden one, which then runs into the window. The write goes
+    /// through, and only a reader with the whole history is told who wrote the span it brought back.
+    /// </summary>
+    [Theory]
+    [InlineData(Release.Resend)]
+    [InlineData(Release.Edit)]
+    [InlineData(Release.Fold)]
+    [InlineData(Release.Delete)]
+    public async Task ClampedWrite_ThatReopensAHiddenSpan_WithholdsItsSourceFromClampedReaders(Release release)
+    {
+        var (hidden, superseder) = await SeedHiddenSpanAsync();
+
+        await ReleaseAsync(release, clamped: true);
+
+        var row = await ReadAsync(hidden);
+        row.Source.Should().Be("hidden-source");
+        row.EndTimestamp.Should().Be(release == Release.Delete ? null : (await ReadAsync(superseder)).StartTimestamp);
+        await using var scope = _provider.CreateAsyncScope();
+        var clamped = ClampedRepository(scope);
+        var read = await clamped.GetStateSpanByIdAsync("tt-hidden");
+        read.Should().NotBeNull("the reopened span is in the window");
+        read!.Source.Should().BeNull();
+        read.Metadata.Should().ContainKey("reason").And.NotContainKey(StateSpanMetadataExtensions.OriginSourceKey);
+        foreach (var spans in await ReadsAsync(clamped))
+            spans.Single(s => s.OriginalId == "tt-hidden").Source.Should().BeNull();
+        (await clamped.GetStateSpansAsync(source: "hidden-source")).Should().BeEmpty("a filter must not tell the source either");
+        (await SourcesAsync(scope)).Should().NotContain("hidden-source");
+
+        await using var owner = _provider.CreateAsyncScope();
+        foreach (var spans in await ReadsAsync(Repository(owner)))
+            spans.Single(s => s.OriginalId == "tt-hidden").Source.Should().Be("hidden-source");
+        (await SourcesAsync(owner)).Should().Contain("hidden-source");
+    }
+
+    /// <summary>A write by an unclamped member reopens the same span, so no clamped credential brought it into the window.</summary>
+    [Theory]
+    [InlineData(Release.Resend)]
+    [InlineData(Release.Delete)]
+    public async Task UnclampedWrite_ThatReopensAHiddenSpan_ShowsItsSource(Release release)
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync();
+
+        await ReleaseAsync(release, clamped: false);
+
+        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeFalse();
+        await using var scope = _provider.CreateAsyncScope();
+        (await ClampedRepository(scope).GetStateSpanByIdAsync("tt-hidden"))!.Source.Should().Be("hidden-source");
+    }
+
+    [Fact]
+    public async Task ClampedWrite_ThatReopensAVisibleSpan_ShowsItsSource()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var superseder = Guid.NewGuid();
+        var visible = Legacy(Guid.NewGuid(), "tt-hidden", now.AddDays(-5), now.AddHours(-20), superseder);
+        visible.Source = "hidden-source";
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(visible, Legacy(superseder, "tt-superseder", now.AddHours(-20), null, null));
+
+        await ReleaseAsync(Release.Delete, clamped: true);
+
+        await using var scope = _provider.CreateAsyncScope();
+        var read = await ClampedRepository(scope).GetStateSpanByIdAsync("tt-hidden");
+        (read!.EndTimestamp, read.Source).Should().Be((null, "hidden-source"));
+    }
+
+    /// <summary>
+    /// The writer now reads the span and writes it. It is answered no source, and what is announced, which no clamped
+    /// credential receives, names it. A fold hands back the source it read past the clamp.
+    /// </summary>
+    [Theory]
+    [InlineData(Writer.Edit)]
+    [InlineData(Writer.Fold)]
+    [InlineData(Writer.Upsert)]
+    public async Task ClampedWriteOfAReopenedSpan_IsAnsweredNoSource_AndStillWithholdsIt(Writer writer)
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync();
+        await ReleaseAsync(Release.Delete, clamped: true);
+        var row = await ReadAsync(hidden);
+        var sent = Sent("tt-hidden", row.StartTimestamp, DateTime.UtcNow.AddHours(-1));
+        sent.Id = "tt-hidden";
+        sent.Source = writer == Writer.Fold ? "hidden-source" : null;
+        var announced = new List<StateSpan>();
+
+        StateSpan? answered;
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var repository = ClampedRepository(scope, Publisher(announced));
+            answered = writer switch
+            {
+                Writer.Edit => await repository.UpdateStateSpanAsync("tt-hidden", sent, WriteOrigin.Live),
+                Writer.Fold => (await repository.UpdateStateSpansAsync([sent], WriteOrigin.Live)).Single(),
+                _ => (await repository.BulkUpsertAsync([sent], WriteOrigin.Live)).Single().Span,
+            };
+        }
+
+        answered!.Source.Should().BeNull();
+        announced.Should().ContainSingle().Which.Source.Should().Be("hidden-source");
+        var after = await ReadAsync(hidden);
+        after.ReopenedIntoWindow.Should().BeTrue();
+        if (writer == Writer.Edit)
+            after.MetadataJson.Should().Contain("hidden-origin", "an edit hands back what the editor could read");
+    }
+
+    /// <summary>The mark is from a reopening whose span has since ended and left the window. An unclamped write brings it back.</summary>
+    [Fact]
+    public async Task AnUnclampedWrite_ThatReopensASpanMarkedLongAgo_ShowsItsSource()
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync();
+        await using (var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
+            await seed.StateSpans.Where(s => s.Id == hidden).ExecuteUpdateAsync(u => u.SetProperty(s => s.ReopenedIntoWindow, true));
+
+        await ReleaseAsync(Release.Delete, clamped: false);
+
+        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A fold ends the visible suspension at its own start, which gives back the hidden one it had ended, and ends that
+    /// one inside the window. The end it computed is stored in either order, and the source is withheld.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClampedFold_ThatTakesAwayTheSupersederOfAHiddenSpan_StoresTheEndItGivesThatSpan(bool hiddenFirst)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var superseder = Suspension("suspend-later", "pump", now.AddDays(-3), null);
+        var hidden = Suspension("suspend-hidden", "hidden-source", now.AddDays(-5), superseder.StartTimestamp);
+        hidden.SupersededById = superseder.Id;
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(superseder, hidden);
+        var end = now.AddHours(-2);
+        var (ended, emptied) = (Resent(hidden), Resent(superseder));
+        (ended.Id, ended.EndTimestamp) = (hidden.LegacyId, end);
+        (emptied.Id, emptied.EndTimestamp) = (superseder.LegacyId, superseder.StartTimestamp);
+
+        await using var scope = _provider.CreateAsyncScope();
+        var answered = await ClampedRepository(scope).UpdateStateSpansAsync(
+            hiddenFirst ? [ended, emptied] : [emptied, ended], WriteOrigin.Live);
+
+        answered.Count(s => s is null).Should().Be(1, "a span the writer could not read is not answered");
+        var row = await ReadAsync(hidden.Id);
+        (row.EndTimestamp, row.ReopenedIntoWindow).Should().Be((end, true));
+    }
+
+    [Fact]
+    public async Task ClampedFold_ThatMovesAHiddenSpanIntoTheWindowByItself_IsRefused()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var hidden = Suspension("suspend-hidden", "hidden-source", now.AddDays(-5), now.AddDays(-3));
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(hidden);
+        var moved = Resent(hidden);
+        (moved.Id, moved.EndTimestamp) = (hidden.LegacyId, now.AddHours(-2));
+
+        await using var scope = _provider.CreateAsyncScope();
+        var write = () => ClampedRepository(scope).UpdateStateSpansAsync([moved], WriteOrigin.Live);
+
+        await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        (await ReadAsync(hidden.Id)).EndTimestamp.Should().Be(now.AddDays(-3));
+    }
+
+    [Fact]
+    public async Task AnUnclampedEnd_OfAReopenedSpan_ShowsItsSourceAgain()
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync();
+        await ReleaseAsync(Release.Delete, clamped: true);
+        var row = await ReadAsync(hidden);
+        var sent = Sent("tt-hidden", row.StartTimestamp, null);
+        sent.Id = "tt-hidden";
+        sent.Metadata = new Dictionary<string, object> { ["reason"] = "changed" };
+
+        await WriteAsync(Writer.Edit, sent);
+        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeTrue("the edit gives no end");
+
+        sent.EndTimestamp = DateTime.UtcNow.AddHours(-1);
+        await WriteAsync(Writer.Edit, sent);
+        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeFalse();
+    }
+
+    /// <summary>A deleted span loses the end its superseder gave it, so the clamp shows it, and a member can restore it.</summary>
+    [Fact]
+    public async Task ClampedRestoreOfASpanItsDeleteReopened_IsAnsweredNoSource()
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync(deleted: true);
+        await ReleaseAsync(Release.Delete, clamped: true);
+        var announced = new List<StateSpan>();
+
+        await using var scope = _provider.CreateAsyncScope();
+        var restored = await ClampedRepository(scope, Publisher(announced)).RestoreAsync(hidden, WriteOrigin.Live);
+
+        restored.Source.Should().BeNull();
+        announced.Should().ContainSingle().Which.Source.Should().Be("hidden-source");
+    }
+
+    private async Task<(Guid Hidden, Guid Superseder)> SeedHiddenSpanAsync(bool deleted = false)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var (hiddenId, superseder) = (Guid.NewGuid(), Guid.NewGuid());
+        var hidden = Legacy(hiddenId, "tt-hidden", now.AddDays(-5), now.AddDays(-3), superseder);
+        hidden.Source = "hidden-source";
+        hidden.MetadataJson = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["reason"] = "sport",
+            [StateSpanMetadataExtensions.OriginSourceKey] = "hidden-origin",
+        });
+        hidden.DeletedAt = deleted ? now.AddDays(-2) : null;
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(hidden, Legacy(superseder, "tt-superseder", now.AddDays(-3), null, null));
+        return (hiddenId, superseder);
+    }
+
+    private async Task ReleaseAsync(Release release, bool clamped)
+    {
+        var moved = Sent("tt-superseder", RecordTime.AtMillisecond(DateTime.UtcNow.AddHours(-2)), null);
+        moved.Id = "tt-superseder";
+        switch (release)
+        {
+            case Release.Resend:
+                await WriteAsync(Writer.Upsert, clamped, moved);
+                break;
+            case Release.Edit:
+                await WriteAsync(Writer.Edit, clamped, moved);
+                break;
+            case Release.Fold:
+                await WriteAsync(Writer.Fold, clamped, moved);
+                break;
+            case Release.Delete:
+                await using (var scope = _provider.CreateAsyncScope())
+                {
+                    var repository = clamped ? ClampedRepository(scope) : Repository(scope);
+                    (await repository.DeleteStateSpanAsync("tt-superseder", WriteOrigin.Live)).Should().NotBeEmpty();
+                }
+
+                break;
+        }
+    }
+
+    private static async Task<List<IEnumerable<StateSpan>>> ReadsAsync(StateSpanRepository repository)
+    {
+        var (from, to) = (DateTime.UtcNow.AddDays(-1), DateTime.UtcNow);
+        const StateSpanCategory category = StateSpanCategory.TemporaryTarget;
+        return
+        [
+            await repository.GetStateSpansAsync(category),
+            await repository.GetStateSpansInCategoriesAsync([category], null, null, null, null, null, 100, 0, true),
+            await repository.GetByCategory(category, from, to),
+            await repository.GetAllCopiesAsync(category, from, to),
+        ];
+    }
+
+    private static async Task<List<string?>> SourcesAsync(AsyncServiceScope scope)
+    {
+        await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        var table = V4RecordTables.All.Single(t => t.Entity == typeof(StateSpanEntity));
+        var since = DateTime.UtcNow.AddYears(-1);
+        const string source = "hidden-source";
+        var owned = await table.CountAsync(db, source, default);
+        (await table.HoldsDataSourceAsync(db, source, default)).Should().Be(owned > 0);
+        (await table.HoldsOwnedRowAsync(db, source, default)).Should().Be(owned > 0);
+        (await table.Timed!.StatsAsync(db, source, since, extent: true, default)).Count.Should().Be(owned);
+        (await table.Timed!.EdgeAsync(db, source, latest: true, default)).HasValue.Should().Be(owned > 0);
+        return
+        [
+            .. (await table.BucketsAsync(db, since, since, default)).Select(b => b.Key),
+            .. (await table.WriterBucketsAsync(db, since, since, shownOnly: true, default)).Select(b => b.Device),
+            owned > 0 ? source : null,
+        ];
     }
 
     private static DateTime? At(double? hours) => hours is { } h ? Origin.AddHours(h) : null;
@@ -807,10 +1122,12 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await seed.StateSpans.Where(s => s.LegacyId == null).ExecuteDeleteAsync();
     }
 
-    private async Task WriteAsync(Writer writer, params StateSpan[] spans)
+    private Task WriteAsync(Writer writer, params StateSpan[] spans) => WriteAsync(writer, clamped: false, spans);
+
+    private async Task WriteAsync(Writer writer, bool clamped, params StateSpan[] spans)
     {
         await using var scope = _provider.CreateAsyncScope();
-        var repository = Repository(scope);
+        var repository = clamped ? ClampedRepository(scope) : Repository(scope);
         switch (writer)
         {
             case Writer.Upsert:

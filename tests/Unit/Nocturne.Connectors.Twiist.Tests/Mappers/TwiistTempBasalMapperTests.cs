@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
@@ -92,21 +93,52 @@ public class TwiistTempBasalMapperTests
     }
 
     [Fact]
-    public void UnreadSuspensions_AreThoseThatStartedBeforeTheHistory()
+    public void PositionReader_GivesASuspensionAPosition_OnlyBeforeTheHistory()
     {
         string IdAt(int minute) => _mapper.MapSuspensions(Doses(("Suspend", minute))).Single().LegacyId!;
 
-        var fromTheOldestDose = _mapper.UnreadSuspensions(Doses(("Suspend", 30), ("Bolus", 10)));
+        var fromTheOldestDose = _mapper.PositionReader(Doses(("Suspend", 30), ("Bolus", 10)));
         fromTheOldestDose(IdAt(9)).Should().NotBeNull();
         fromTheOldestDose(IdAt(10)).Should().BeNull();
 
-        var fromTheLoneResume = _mapper.UnreadSuspensions(Doses(("Bolus", 10), ("Resume", 20)));
+        var fromTheLoneResume = _mapper.PositionReader(Doses(("Bolus", 10), ("Resume", 20)));
         fromTheLoneResume(IdAt(15)).Should().NotBeNull("the Resume shows that a Suspend before it is missing");
         fromTheLoneResume(IdAt(25)).Should().BeNull();
 
-        _mapper.UnreadSuspensions(null)(IdAt(500)).Should().NotBeNull();
-        _mapper.UnreadSuspensions([])(IdAt(500)).Should().NotBeNull();
-        _mapper.UnreadSuspensions(null)($"twiist_tempbasal_{At.Ticks}").Should().BeNull("an interval is reconciled by its time");
+        _mapper.PositionReader(null)(IdAt(500)).Should().NotBeNull();
+        _mapper.PositionReader([])(IdAt(500)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void PositionReader_ReadsAnIntervalByItsStart_AndNoOtherKey()
+    {
+        var positionOf = _mapper.PositionReader(Doses(("Bolus", 10)));
+
+        positionOf($"twiist_tempbasal_{At.Ticks}").Should().Be(new SourcePosition("tempbasal", At.Ticks));
+        positionOf("twiist_tempbasal_x").Should().BeNull();
+        positionOf("twiist_other_1").Should().BeNull();
+    }
+
+    [Fact]
+    public void MapSuspensions_ASecondSuspendBeforeTheResume_KeepsTheFirstStart()
+    {
+        var span = _mapper.MapSuspensions(Doses(("Suspend", 0), ("Suspend", 10), ("Resume", 30)))
+            .Should().ContainSingle().Subject;
+
+        span.StartTimestamp.Should().Be(At);
+        span.EndTimestamp.Should().Be(At.AddMinutes(30));
+    }
+
+    [Fact]
+    public void MapTempBasals_ADeltaBelowTheScheduledRate_IsNeverANegativeRate() =>
+        _mapper.MapTempBasals(BuildBlob((At, At.AddMinutes(5), -1.0)), 0.5).Single().Rate.Should().Be(0);
+
+    [Fact]
+    public void MapTempBasals_AnIntervalThatDoesNotEndAfterItsStart_IsNoBasal()
+    {
+        var blob = BuildBlob((At, At, 0.5), (At, At.AddMinutes(-5), 0.5), (At, At.AddMinutes(5), 0.5));
+
+        _mapper.MapTempBasals(blob, 0.4).Should().ContainSingle().Which.EndTimestamp.Should().Be(At.AddMinutes(5));
     }
 
     [Fact]

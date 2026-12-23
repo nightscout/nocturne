@@ -305,14 +305,14 @@ public class TreatmentPreBolusWriteBackTests
 
     /// <summary>
     /// An edit after which the meal no longer splits leaves upstream the one document the treatment
-    /// now is, without the carbs the earlier write split off. Up to 15.0.6 an edit of the event type
-    /// is refused (<see cref="A_refused_bolus_edit_leaves_the_carbs_it_split_off"/>).
+    /// now is, without the carbs the earlier write split off.
     /// </summary>
     [Theory]
     [InlineData(false, "preBolus removed")]
     [InlineData(true, "preBolus removed")]
     [InlineData(false, "insulin removed")]
     [InlineData(true, "insulin removed")]
+    [InlineData(false, "now a correction")]
     [InlineData(true, "now a correction")]
     public async Task An_edit_that_stops_a_meal_splitting_removes_the_carbs_it_split_off(bool v15_0_8, string edit)
     {
@@ -649,11 +649,9 @@ public class TreatmentPreBolusWriteBackTests
         var upstream = new PreBolusSplittingNightscout(v15_0_8: false);
         var sink = Sink(upstream);
         await sink.OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15)]);
-        var moved = MealBolus(carbs: 60, preBolus: 0);
-        moved.Mills += 60_000;
-        moved.CreatedAt = "2026-09-30T10:01:00.000Z";
+        upstream.FailPostsWith = System.Net.HttpStatusCode.InternalServerError;
 
-        await sink.OnUpdatedAsync(moved);
+        await sink.OnUpdatedAsync(MealBolus(carbs: 60, preBolus: 0));
 
         upstream.Documents.Single(d => KeyOf(d, false) == CarbsKey)["carbs"]!.GetValue<double>().Should().Be(30);
     }

@@ -5,12 +5,13 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { getErroneousReadingsDay } from "#lib/api/generated/erroneousReadings.generated.remote.js";
-  import { toDayString } from "#lib/utils/date-range.js";
+  import { reportToday } from "#lib/reports/report-day.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import { getErroneousReadingsReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
@@ -26,7 +27,11 @@
 
   const params = requireDateParamsContext(14);
 
-  const resource = contextResource(() => getErroneousReadingsReport(params.dateRangeInput), {
+  const readReport = documentAnswers().over(
+    "getErroneousReadingsReport",
+    getErroneousReadingsReport
+  );
+  const resource = contextResource(() => readReport(params.dateRangeInput), {
     errorTitle: "Error loading erroneous readings",
   });
 
@@ -149,7 +154,7 @@
             id="mark-day"
             type="date"
             class="w-auto"
-            max={toDayString()}
+            max={reportToday()}
             value={pickedDate ?? ""}
             onchange={(e) => pick(e.currentTarget.value)}
           />

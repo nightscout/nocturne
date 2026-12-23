@@ -20,6 +20,8 @@ public class TwiistTempBasalMapper(ILogger logger)
 {
     private const string SuspensionKind = "suspend";
 
+    private const string IntervalKind = "tempbasal";
+
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TwiistConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -46,7 +48,7 @@ public class TwiistTempBasalMapper(ILogger logger)
                 ScheduledRate = scheduledRate,
                 Origin = TempBasalOrigin.Algorithm,
                 Device = DataSources.TwiistConnector,
-                LegacyId = LegacyIds.Of("tempbasal", r.Start.Ticks),
+                LegacyId = LegacyIds.Of(IntervalKind, r.Start.Ticks),
             })
             .OrderBy(t => t.StartTimestamp)
             .ToList();
@@ -89,24 +91,33 @@ public class TwiistTempBasalMapper(ILogger logger)
             : null;
 
     /// <summary>
-    /// Reads the position of a stored suspension that started before <paramref name="doses"/> begin, and null for any
-    /// other temp basal. The delivery blob can reach further back than the insulin history, so a suspension in the
-    /// blob's time whose Suspend has left the history is unread, not removed by twiist.
+    /// Reads the position of a stored temp basal, by which one that a package did not read is told from one twiist
+    /// removed. The delivery blob and the insulin history each reach back their own time, and either can come empty,
+    /// so the time of one says nothing of the other's records.
     /// </summary>
     /// <remarks>
-    /// The history begins at its oldest dose, or at <see cref="LoneResume"/>, which shows that a Suspend before it is
-    /// missing. An empty history says nothing of any suspension.
+    /// A delivery interval has its start as its position, so it is judged only between the first and the last interval
+    /// of the blob. A suspension has one only when it started before <paramref name="doses"/> begin: at their oldest
+    /// dose, or at <see cref="LoneResume"/>, which shows that a Suspend before it is missing. An empty history says
+    /// nothing of any suspension.
     /// </remarks>
-    public Func<string, SourcePosition?> UnreadSuspensions(List<TwiistInsulinDose>? doses)
+    public Func<string, SourcePosition?> PositionReader(List<TwiistInsulinDose>? doses)
     {
         var begins = LoneResume(doses) ?? doses?.Min(d => d.StartDate?.ToUniversalTime());
         return legacyId =>
-            LegacyIds.KeyAfter(SuspensionKind, legacyId) is { } key
-            && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var start)
-            && (begins is null || start < begins.Value.Ticks)
-                ? new SourcePosition(SuspensionKind, start)
-                : null;
+            StartOf(IntervalKind, legacyId) is { } interval
+                ? new SourcePosition(IntervalKind, interval)
+                : StartOf(SuspensionKind, legacyId) is { } suspension
+                    && (begins is null || suspension < begins.Value.Ticks)
+                    ? new SourcePosition(SuspensionKind, suspension)
+                    : null;
     }
+
+    private static long? StartOf(string kind, string legacyId) =>
+        LegacyIds.KeyAfter(kind, legacyId) is { } key
+        && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var start)
+            ? start
+            : null;
 
     private static IEnumerable<TwiistInsulinDose> SuspendsAndResumes(List<TwiistInsulinDose>? doses) =>
         (doses ?? [])

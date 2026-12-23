@@ -91,6 +91,7 @@ public static class ActivityStateSpanMapper
             DurationMs = durationMs,
             TotalSleepMs = durationMs,
             Metadata = BuildSleepMetadata(activity),
+            DataSource = activity.DataSource,
         };
         ActivityRouting.KeySleepSession(session, activity.Id);
         return session;
@@ -235,8 +236,8 @@ public static class ActivityStateSpanMapper
             activity.DistanceUnits = GetMetadataString(stateSpan.Metadata, "distanceUnits");
             activity.EnergyUnits = GetMetadataString(stateSpan.Metadata, "energyUnits");
 
-            activity.Distance = GetMetadataDouble(stateSpan.Metadata, "distance");
-            activity.Energy = GetMetadataDouble(stateSpan.Metadata, "energy");
+            activity.Distance = stateSpan.Metadata.TryReadDouble("distance");
+            activity.Energy = stateSpan.Metadata.TryReadDouble("energy");
             activity.Timestamp = GetMetadataLong(stateSpan.Metadata, "timestamp");
             activity.UtcOffset = GetMetadataInt(stateSpan.Metadata, "utcOffset");
 
@@ -333,28 +334,6 @@ public static class ActivityStateSpanMapper
     /// </summary>
     private static string? GetMetadataString(Dictionary<string, object> metadata, string key) =>
         metadata.TryGetValue(key, out var value) ? KeptField.LenientString(value) : null;
-
-    /// <summary>
-    /// Safely extracts a double value from metadata
-    /// </summary>
-    private static double? GetMetadataDouble(Dictionary<string, object> metadata, string key)
-    {
-        if (!metadata.TryGetValue(key, out var value))
-            return null;
-
-        return value switch
-        {
-            double d => d,
-            float f => f,
-            int i => i,
-            long l => l,
-            decimal dec => (double)dec,
-            System.Text.Json.JsonElement je when je.ValueKind == System.Text.Json.JsonValueKind.Number =>
-                je.GetDouble(),
-            string s when double.TryParse(s, out var parsed) => parsed,
-            _ => null
-        };
-    }
 
     /// <summary>
     /// Safely extracts a long value from metadata

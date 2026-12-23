@@ -101,6 +101,39 @@ describe("a layered chart on the page", () => {
     expect(svg.textContent).toContain("11 Oct");
   });
 
+  it("writes the host's words with a reached step's date", async () => {
+    await render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      reachedText: (date: string) => `Reached ${date}`,
+    });
+
+    await expect
+      .poll(() => page.getByTestId("report-layer-reached-date").elements()[0]?.textContent)
+      .toBe("Reached 11 Oct");
+  });
+
+  it("leaves the dates alone where two reached steps are too near for the words", async () => {
+    const near = structuredClone(goalStepsPanel);
+    const rows = near.tracks[0].layers[0].rows;
+    rows[1] = { ...rows[1], timeInRangePercent: rows[0].timeInRangePercent };
+    rows[1].reached = Number(rows[0].reached) + 2 * day;
+    await render(LayeredChart, {
+      panel: panelOf(near),
+      format,
+      reachedText: (date: string) => `Reached ${date}`,
+    });
+
+    await expect
+      .poll(() =>
+        page
+          .getByTestId("report-layer-reached-date")
+          .elements()
+          .map((each) => each.textContent)
+      )
+      .toEqual(["11 Oct", "13 Oct"]);
+  });
+
   it("with a horizon, runs the axis on past the range, marks now, shades the time after it and runs the open step on", async () => {
     const now = goalFrom + 30 * day;
     await render(LayeredChart, {
@@ -466,5 +499,75 @@ describe("a layered chart on the page", () => {
     } finally {
       document.removeEventListener("keydown", count);
     }
+  });
+});
+
+describe("a glucose layer with readings missing", () => {
+  const hour = 3_600_000;
+  const window = { from: 0, to: 24 * hour };
+  const value = (name: string, more = {}) => ({
+    name,
+    label: name,
+    kind: "number",
+    unit: "mg/dL",
+    color: "glucose-in-range",
+    ...more,
+  });
+  const at = (hours: number, startsRun?: "yes") => ({
+    time: hours * hour,
+    glucose: 120,
+    targetLow: 70,
+    targetHigh: 180,
+    set: "A",
+    startsRun,
+  });
+  const panelWith = (mark: string, bindings: Record<string, unknown>) => ({
+    id: "gaps",
+    title: "Glucose",
+    kind: "chart",
+    status: "ok",
+    window,
+    fields: [],
+    rows: [],
+    xKind: "time",
+    summary: "",
+    tracks: [
+      {
+        id: "t",
+        height: 1,
+        layers: [
+          {
+            id: "l",
+            title: "Glucose",
+            mark,
+            bindings: { x: "time", y: ["glucose"], ...bindings },
+            xKind: "time",
+            unit: "mg/dL",
+            side: "left",
+            status: "ok",
+            window,
+            fields: [
+              { name: "time", label: "Time", kind: "time" },
+              value("glucose", { glucoseScale: true, runField: "startsRun" }),
+              value("targetLow"),
+              value("targetHigh"),
+              { name: "set", label: "Set", kind: "category" },
+            ],
+            rows: [at(1), at(2), at(10, "yes"), at(18, "yes"), at(19)],
+          },
+        ],
+      },
+    ],
+  });
+
+  it.each([
+    ["line", {}],
+    ["line", { series: "set" }],
+    ["area", {}],
+    ["band", { edges: ["targetLow", "targetHigh"] }],
+  ])("draws a dot for the lone reading of a %s layer bound with %o", async (mark, bindings) => {
+    await render(LayeredChart, { panel: panelOf(panelWith(mark, bindings)), format });
+
+    await expect.poll(() => page.getByTestId("report-lone-reading").elements().length).toBe(1);
   });
 });

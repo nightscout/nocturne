@@ -12,6 +12,7 @@
     time,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { chartSpanStateLabel } from "../chart-labels.svelte";
@@ -26,12 +27,20 @@
     timestamp: Date;
     glucoseValue: number;
     glucoseColor: string;
+    /** The side of the sensor's range the reading was past, so the value is a stand-in. */
+    outsideSensorRange?: string;
     /** The sensor marked the reading invalid: it has no range and no delta. */
     invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     iob?: number;
@@ -57,6 +66,7 @@
     timestamp,
     glucoseValue,
     glucoseColor,
+    outsideSensorRange,
     invalid = false,
     direction,
     previousGlucoseValue,
@@ -82,6 +92,7 @@
     glucoseUnits,
   }: Props = $props();
 
+  const side = $derived(rangeSideOf(outsideSensorRange));
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
   const aps = useApsPrediction(
@@ -97,16 +108,6 @@
     return "In range";
   });
 
-  // eslint-disable-next-line shadcn/require-static-classes -- the only badge tinted by glucose range; a Badge variant per range would serve this one call site.
-  const rangeBadgeClass = $derived.by(() => {
-    if (!thresholds) return "";
-    if (glucoseValue > thresholds.high)
-      return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
-    if (glucoseValue < thresholds.low)
-      return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
-    return "bg-glucose-in-range/20 text-glucose-in-range border-glucose-in-range/30";
-  });
-
   // Delta from previous reading
   const delta = $derived(
     previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null
@@ -116,7 +117,11 @@
   const basalDisplay = $derived.by(() => {
     if (basalRate == null) return null;
     let text = `${basalRate.toFixed(2)} U/hr`;
-    if (scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm) {
+    if (
+      scheduledBasalRate != null &&
+      (basalOrigin === BasalDeliveryOrigin.Algorithm ||
+        basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
+    ) {
       text += ` (sched: ${scheduledBasalRate.toFixed(2)})`;
     }
     return text;
@@ -138,13 +143,21 @@
             class="text-3xl font-bold text-(--glucose-color)"
             style:--glucose-color={glucoseColor}
           >
-            {bgText(glucoseValue, glucoseUnits)}
+            {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
-          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          {#if !side}
+            <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          {/if}
           {#if rangeStatus}
-            <Badge variant="outline" class={rangeBadgeClass}>
+            <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
+            <Badge
+              variant="outline"
+              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
+              style="--glucose-color: {glucoseColor}"
+            >
               {rangeStatus}
             </Badge>
+            <!-- eslint-enable shadcn/no-restyle -->
           {/if}
         {/if}
         {#if direction}

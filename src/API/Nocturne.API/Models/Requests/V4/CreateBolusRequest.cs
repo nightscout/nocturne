@@ -7,8 +7,20 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateBolusRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BolusController"/>
-public class CreateBolusRequest : IBulkUpsertRequest
+public class CreateBolusRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// When the bolus was delivered.
     /// </summary>
@@ -77,9 +89,15 @@ public class CreateBolusRequest : IBulkUpsertRequest
     public bool Automatic { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Null when it is not known.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
 
     /// <summary>
     /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.

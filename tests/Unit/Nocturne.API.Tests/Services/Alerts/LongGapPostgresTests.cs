@@ -80,6 +80,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime since, CancellationToken _) => Readings.Where(r => r.Timestamp >= since).ToList());
+            canonical.LooksBackOver(() => Readings);
             canonical
                 .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Readings.MaxBy(r => r.Timestamp));
@@ -106,7 +107,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 .Returns(async (AlertRuleSnapshot _, Guid excursion, DateTime owedAt, SensorContext _, Guid _, bool _,
                     IReadOnlyList<AlertMetPoint> _, bool _, CancellationToken ct) =>
                 {
-                    await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, ct);
+                    await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, metBy: [], ct);
                     await Alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
                 });
             var resolution = Mock.Of<IExcursionResolutionHandler>();
@@ -121,7 +122,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 new RustBackedAlertEngine(
                     Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
                     new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
-                Alerts, gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
                 new AcknowledgementEndedHandler(
                     Alerts,
@@ -133,7 +134,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
             var newest = Readings.MaxBy(r => r.Timestamp)!;
             await orchestrator.EvaluateRulesAsync(
-                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: null,
+                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: 1, runsAgain: false,
                 CancellationToken.None);
             if (!DeliveryFails)
                 log.Entries.Where(e => e.Exception is not null).Should().BeEmpty();
@@ -155,7 +156,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             At(minutes);
             var excursion = await ExcursionAsync();
             (await Acknowledgements().AcknowledgeExcursionAsync(
-                Id, excursion.Id, by, AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None))
+                Id, excursion.Id, by, AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None,
+                new AcknowledgementOrigin("Phone app", Now)))
                 .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
         }
 
@@ -244,6 +246,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var excursion = await patient.ExcursionAsync();
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.AcknowledgedBy.Should().BeNull();
+        excursion.AcknowledgedApp.Should().BeNull("the app goes with the acknowledgement it sent");
+        excursion.AcknowledgementGivenAt.Should().BeNull();
         excursion.WatchedUntil.Should().BeNull();
         excursion.EndedAt.Should().BeNull();
         excursion.StartedAt.Should().Be(T0);
@@ -292,11 +296,14 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         patient.Sent.Should().BeEmpty();
     }
 
-    [NativeFact]
-    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap()
+    [NativeTheory]
+    [InlineData(5)]
+    [InlineData(1500)]
+    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap_however_old_the_acknowledgement(int watchedUntil)
     {
         var patient = await AcknowledgedLowAsync();
-        patient.At(50);
+        await patient.EditAsync(e => e.WatchedUntil = T0.AddMinutes(watchedUntil));
+        patient.At(watchedUntil + 45);
         foreach (var late in new[] { 40, 30, 20, 10, 0 })
             patient.Store(60, late);
 

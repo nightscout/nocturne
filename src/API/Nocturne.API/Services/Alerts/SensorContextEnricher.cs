@@ -6,6 +6,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -78,15 +79,24 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
     /// <summary><see cref="EnrichAsync"/> for needs already read from the rules.</summary>
     internal Task<SensorContext> EnrichForAsync(SensorContext baseContext, DataNeedsSet needs, CancellationToken ct)
-        => EnrichInternalAsync(baseContext, needs, _timeProvider.GetUtcNow().UtcDateTime, isReplay: false, ct);
+        => EnrichInternalAsync(
+            baseContext, needs, _timeProvider.GetUtcNow().UtcDateTime, isReplay: false, sensorReports: null, ct);
 
     /// <inheritdoc/>
     public Task<SensorContext> EnrichAsOfAsync(
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,
         DateTime asOf,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports,
         CancellationToken ct)
-        => EnrichInternalAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), asOf, isReplay: true, ct);
+        => EnrichInternalAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), asOf, isReplay: true, sensorReports, ct);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<ArrivedSensorStateReport>> ReadSensorReportsAsync(
+        IEnumerable<AlertRuleSnapshot> rules, DateTime from, DateTime to, CancellationToken ct)
+        => RuleDataNeeds.Walk(rules, _logger).NeedsSensorState
+            ? await _deps.SensorStates.GetWindowAsync(from - SensorStateReports.MaxAge, to, ct)
+            : [];
 
     /// <summary>
     /// Single dispatch path used by both <see cref="EnrichAsync"/> and <see cref="EnrichAsOfAsync"/>.
@@ -99,6 +109,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         DataNeedsSet needs,
         DateTime now,
         bool isReplay,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports,
         CancellationToken ct)
     {
         var enriched = baseContext;
@@ -173,11 +184,21 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             {
                 var activeAlerts = await _deps.Alerts.GetActiveAlertSnapshotsAsync(ct);
                 enriched = enriched with { ActiveAlerts = activeAlerts };
+
+                // When the read fails every rule counts as deleted, so no alert is resolved on a guess.
+                var deleted = await ReadAsync(
+                    "rules an alert-state condition names",
+                    () => _deps.Alerts.GetDeletedRuleIdsAsync(needs.ReferencedAlertRules, ct), ct);
+                enriched = enriched with
+                {
+                    DeletedAlertRules = deleted ?? needs.ReferencedAlertRules,
+                    DeletedAlertRulesUnread = deleted is null,
+                };
             }
         }
 
         var pumpModeSpans = new Lazy<Task<PumpModeSpans?>>(() => ReadAsync("pump modes", () => ReadPumpModeSpansAsync(now, isReplay, ct), ct));
-        enriched = await EnrichLoopingFactsAsync(enriched, needs, now, isReplay, pumpModeSpans, ct);
+        enriched = await EnrichLoopingFactsAsync(enriched, needs, now, isReplay, pumpModeSpans, sensorReports, ct);
         var leafZone = needs.NeedsTenantTimeZone ? await ReadZoneAsync(ct) : default;
         if (needs.NeedsTenantTimeZone && !leafZone.Unread)
             enriched = enriched with { TenantTimeZoneId = leafZone.Id };
@@ -241,6 +262,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
                 if (bucketReading is { } latestValue)
                     enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+                // Replay hands on the instant of the tick before while it is still ahead.
+                if (enriched.TargetRangeHoldsUntil is not { } until || until <= now)
+                {
+                    enriched = enriched with
+                    {
+                        TargetRangeHoldsUntil = await _deps.TargetRanges.BGTargetHoldsUntilAsync(now, ct),
+                    };
+                }
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
@@ -386,7 +415,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// </summary>
     private async Task<SensorContext> EnrichLoopingFactsAsync(
         SensorContext baseCtx, DataNeedsSet needs, DateTime now, bool isReplay,
-        Lazy<Task<PumpModeSpans?>> pumpModeSpans, CancellationToken ct)
+        Lazy<Task<PumpModeSpans?>> pumpModeSpans,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports, CancellationToken ct)
     {
         var enriched = baseCtx;
 
@@ -527,7 +557,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         if (needs.NeedsSensorState)
-            enriched = await WithReportedSensorStateAsync(enriched, now, ct);
+            enriched = await WithReportedSensorStateAsync(enriched, now, sensorReports, ct);
 
         return enriched;
     }
@@ -541,12 +571,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// A context whose reading source lacks a device or a data source reads no report.
     /// </summary>
     private async Task<SensorContext> WithReportedSensorStateAsync(
-        SensorContext context, DateTime now, CancellationToken ct)
+        SensorContext context, DateTime now, IReadOnlyList<ArrivedSensorStateReport>? sensorReports, CancellationToken ct)
     {
         if (context.LatestSource is not { Device: { Length: > 0 } device, DataSource: { Length: > 0 } dataSource })
             return context;
-        var newest = await _deps.SensorStates.GetNewestAsync(
-            device, dataSource, now - SensorStateReports.MaxAge, now, ct);
+        var since = now - SensorStateReports.MaxAge;
+        var newest = sensorReports is null
+            ? await _deps.SensorStates.GetNewestAsync(device, dataSource, since, now, ct)
+            : sensorReports.NewestOf(device, dataSource, since, now);
         return SensorStateReports.StateOf(newest) is var (reported, until)
                && (reported != SensorState.Ok || context.SensorState is null)
             ? context with

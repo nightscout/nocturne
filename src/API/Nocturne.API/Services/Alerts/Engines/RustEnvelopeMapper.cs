@@ -58,20 +58,27 @@ internal static class RustEnvelopeMapper
     /// repeat policy is sent only with <paramref name="opening"/>, a tracker with no active
     /// excursion, so the engine starts the clock of the excursion it opens; the evaluation tracker
     /// carries none of the lifecycle a repeat reads, so this host takes repeats from the sweep
-    /// (<see cref="AlertRepeatCheck"/>).
+    /// (<see cref="AlertRepeatCheck"/>). An auto-resolve tree that reads one of
+    /// <paramref name="deletedRules"/> is sent as switched off (<see cref="RuleReferenceResolver"/>).
     /// </summary>
-    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false) => new()
+    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false, IReadOnlySet<Guid>? deletedRules = null)
     {
-        Renotify = opening ? BuildRenotify(rule.Renotify) : null,
-        Id = rule.Id,
-        ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
-        ConditionParams = ParseJson(rule.ConditionParams),
-        AutoResolveEnabled = rule.AutoResolveEnabled,
-        AutoResolveParams = rule.AutoResolveEnabled ? RuleTrees.AutoResolve(rule.AutoResolveParams) : null,
-        OnUnknown = rule.OnUnknown,
-        GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
-        EnabledAt = rule.EnabledAt,
-    };
+        var autoResolves = rule.AutoResolveEnabled
+            && !(deletedRules is { Count: > 0 }
+                 && RuleReferenceResolver.ReadsDeletedRule(RuleTrees.AutoResolveLeaves(rule.AutoResolveParams), deletedRules));
+        return new RustAlertRule
+        {
+            Renotify = opening ? BuildRenotify(rule.Renotify) : null,
+            Id = rule.Id,
+            ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
+            ConditionParams = ParseJson(rule.ConditionParams),
+            AutoResolveEnabled = autoResolves,
+            AutoResolveParams = autoResolves ? RuleTrees.AutoResolve(rule.AutoResolveParams) : null,
+            OnUnknown = rule.OnUnknown,
+            GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
+            EnabledAt = rule.EnabledAt,
+        };
+    }
 
     public static RustRenotify? BuildRenotify(AlertRenotify? renotify) =>
         renotify is null
@@ -90,7 +97,7 @@ internal static class RustEnvelopeMapper
                 Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
                 Severities = new Dictionary<Guid, AlertRuleSeverity>(supersession.Severities),
                 Open = [.. supersession.Open],
-                Muted = [.. supersession.Muted],
+                Muted = [.. supersession.Unheard],
             };
 
     /// <summary>
@@ -279,6 +286,7 @@ internal static class RustEnvelopeMapper
             GlucoseBucket = ctx.GlucoseBucket is { } gb ? WireEnum(gb) : null,
             TargetLow = ctx.TargetLow,
             TargetHigh = ctx.TargetHigh,
+            TargetRangeHoldsUntil = Utc(ctx.TargetRangeHoldsUntil),
             LastCarbAt = Utc(ctx.LastCarbAt),
             LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),
@@ -480,6 +488,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("glucose_bucket")] public string? GlucoseBucket { get; init; }
         [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
         [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
+        [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
         [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
         [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
         [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }

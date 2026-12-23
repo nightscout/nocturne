@@ -132,6 +132,16 @@ public record SensorContext
     public IReadOnlyDictionary<Guid, ActiveAlertSnapshot> ActiveAlerts { get; init; } =
         new Dictionary<Guid, ActiveAlertSnapshot>();
 
+    /// <summary>
+    /// The rules an alert-state condition of the evaluated rules names that do not exist. It is not sent to
+    /// the engine, which reads each as not firing: the host does not use an auto-resolve or smart-snooze
+    /// tree that names one (docs/alerts/engine-semantics.md §1.4).
+    /// </summary>
+    public IReadOnlySet<Guid> DeletedAlertRules { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Whether <see cref="DeletedAlertRules"/> could not be read, and so holds every rule named.</summary>
+    public bool DeletedAlertRulesUnread { get; init; }
+
     // ----- Looping facts -----
 
     /// <summary>Timestamp of the latest APS cycle (suggested or enacted), or null when none observed.</summary>
@@ -276,6 +286,13 @@ public record SensorContext
 
     /// <summary>The high end of the range <see cref="TargetLow"/> is the low end of.</summary>
     public decimal? TargetHigh { get; init; }
+
+    /// <summary>
+    /// The first instant at which the target range <see cref="GlucoseBucket"/>, <see cref="TargetLow"/>
+    /// and <see cref="TargetHigh"/> are read from can be another with no write: a schedule boundary, or
+    /// the end of a temporary profile switch. The range holds until then. Null when the range was not read.
+    /// </summary>
+    public DateTime? TargetRangeHoldsUntil { get; init; }
 
     /// <summary>Timestamp of the latest carb-bearing treatment, or null when none observed.</summary>
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
@@ -1123,10 +1140,10 @@ public record AlertPayload
     public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
-    /// On an excursion its evaluation opened, what each true <c>predicted</c>,
-    /// <c>eventual_glucose</c> and <c>carbs_required</c> condition of the rule met its comparison
-    /// with: the forecast curve and point, or the loop's value. Absent when there is none, and on a
-    /// dispatch the sweep finishes for an evaluation that did not, which has no evaluation to read.
+    /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
+    /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
+    /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
+    /// instance stores it. Absent when there is none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Alerts.AlertMetPoint>? MetBy { get; init; }
@@ -1136,6 +1153,10 @@ public record AlertPayload
     /// one the engine knows.
     /// </summary>
     public required AlertConditionType? AlertType { get; init; }
+
+    /// <summary>The firing rule's glucose direction. Not part of the payload a channel receives.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Alerts.RuleScopeClass ScopeClass { get; init; } = Alerts.RuleScopeClass.Undirected;
 
     /// <summary>Human-readable name of the <see cref="AlertRule"/> that fired.</summary>
     public required string RuleName { get; init; }

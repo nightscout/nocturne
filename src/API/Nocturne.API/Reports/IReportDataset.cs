@@ -93,6 +93,11 @@ internal enum ReportAggregate
 /// The field each row carries its theme colour in, for a bar or a span of this category; the runner
 /// sends it with the field, so the colour is the data's, never the view's.
 /// </param>
+/// <param name="RunField">
+/// The <see cref="Companion"/> field that says <c>yes</c> in each row a run of this field's values starts at
+/// (<see cref="StartsRunField"/>), so a line of it breaks before the row. Only a chart layer that draws such a
+/// field is sent it.
+/// </param>
 /// <param name="Aggregate">How the field folds onto a panel's grid; null for a field that cannot be folded.</param>
 /// <param name="Setting">
 /// Why the field is not data a derived layer may take (<see cref="ReportSetting"/>): it is drawn as it is, and no
@@ -110,6 +115,7 @@ internal sealed record ReportField(
     ReportMarkerKind? Marker = null,
     bool Step = false,
     string? ColorField = null,
+    string? RunField = null,
     bool Companion = false,
     ReportAggregate? Aggregate = null,
     ReportSetting Setting = ReportSetting.None)
@@ -127,6 +133,9 @@ internal sealed record ReportField(
 
     /// <summary>A row field that says, as <c>yes</c>, that the algorithm gave the row's bolus; a markers layer draws it outlined.</summary>
     public const string AutomaticField = "automatic";
+
+    /// <summary>A row field that says, as <c>yes</c>, that readings are missing before the row's one.</summary>
+    public const string StartsRunField = "startsRun";
 
     /// <summary>
     /// On a layer result: the texture the field is drawn with, because an earlier series on its track has its colour
@@ -492,6 +501,9 @@ internal sealed record ReportDatasetOutput
 
     /// <summary>The range the dataset read, where it differs from the one asked for: whole local days, say.</summary>
     public ReportWindow? Window { get; init; }
+
+    /// <inheritdoc cref="ReportPanelResult.Periods"/>
+    public IReadOnlyList<ReportWindow>? Periods { get; init; }
 
     /// <summary>Every cohort the panel asked for, in order, with its label, shown or not.</summary>
     public IReadOnlyList<ReportCohort> Cohorts { get; init; } = [];

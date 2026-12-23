@@ -17,10 +17,11 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
-  import { elementName } from "#lib/clock-builder/labels.svelte.js";
+  import { shortElementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
+    backgroundImageUrl,
     buildCustomCssString,
     buildStyleString,
     clockBackgroundStyle,
@@ -29,6 +30,7 @@
     getElementColor,
     getFontClass,
     getFontWeightClass,
+    isBackgroundChart,
   } from "#lib/clock-builder/index.js";
   import { faceUnits, renderClockElementValue } from "#lib/components/clock/element-value.js";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
@@ -104,15 +106,16 @@
 
   const readingText = $derived(
     glucoseReadingText(
-      { value: currentBG, direction, status: faceStatus },
+      {
+        value: currentBG,
+        outsideSensorRange: glucose.outsideSensorRange,
+        direction,
+        status: faceStatus,
+      },
       faceUnits(config?.settings),
       !isStale
     )
   );
-
-  function isBackgroundChart(element: ClockElement): boolean {
-    return element.type === "chart" && (element.chartConfig?.asBackground ?? false);
-  }
 
   const backgroundChart = $derived.by(() => {
     const rows = config?.rows ?? [];
@@ -126,8 +129,9 @@
 
   const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
+  const hasImage = $derived(backgroundImageUrl(config?.settings) !== undefined);
   const overlayOpacity = $derived(
-    config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
+    hasImage ? (100 - (config.settings?.backgroundOpacity ?? 100)) / 100 : 0
   );
 
   // Screensaver bouncing state
@@ -277,7 +281,7 @@
 {#snippet placeholder(element: ClockElement)}
   {@const info = elementInfo(element.type)}
   <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
-    {info ? elementName(info.type) : element.type}
+    {info ? shortElementName(info.type) : element.type}
   </span>
 {/snippet}
 
@@ -353,7 +357,7 @@
     </span>
   {/if}
   <!-- Background overlay for image opacity -->
-  {#if config?.settings?.backgroundImage}
+  {#if hasImage}
     <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>
   {/if}
 

@@ -4,12 +4,6 @@ import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import type { SlideEntry, StorySlide } from "./story.js";
 
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer };
-});
-vi.mock("./horizon-wash.js", () => ({ horizonScene: () => "{}" }));
-
 import StoryPlayer from "./StoryPlayer.svelte";
 import { plot, registry } from "./dot-field.svelte.js";
 
@@ -244,8 +238,8 @@ describe("StoryPlayer", () => {
     ]) {
       await userEvent.keyboard("{ArrowRight}");
       await expect.element(next).toBeVisible();
-      // The slide before it fades out for 280 ms, then lets go of its formation.
-      await new Promise((done) => setTimeout(done, 500));
+      // The slide before it lets go of its formation when it has faded out and leaves the page.
+      await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
       expect(registry.regs).toHaveLength(1);
     }
   });

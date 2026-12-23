@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -101,7 +102,7 @@ public class DashboardChartData
 
     // === State spans ===
 
-    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>.</summary>
+    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
     public List<ChartStateSpanDto> PumpModeSpans { get; set; } = new();
 
     /// <summary>
@@ -236,6 +237,12 @@ public class BasalPoint
     /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
+
+    /// <summary>
+    /// The part of <see cref="Rate"/> above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp
+    /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
+    /// </summary>
+    public double? ExtendedBolusRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
@@ -257,6 +264,10 @@ public class GlucosePointDto
     /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 
     /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
     internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
@@ -405,6 +416,7 @@ public class ChartStateSpanDto
     /// <summary>Source state-span category. Null when <see cref="Kind"/> is <see cref="ChartSpanKind.Sleep"/>.</summary>
     public StateSpanCategory? Category { get; set; }
 
+    /// <summary>The state, or an override's own name where it was given one (<see cref="StateSpan.GivenName"/>).</summary>
     public string State { get; set; } = "";
     public long StartMills { get; set; }
     public long? EndMills { get; set; }
@@ -495,6 +507,11 @@ public enum BasalDeliveryOrigin
     /// User-initiated temporary rate
     /// </summary>
     Manual,
+
+    /// <summary>
+    /// An extended bolus delivered as a temp basal: the part above the schedule is bolus insulin
+    /// </summary>
+    ExtendedBolus,
 
     /// <summary>
     /// Delivery suspended (rate = 0)

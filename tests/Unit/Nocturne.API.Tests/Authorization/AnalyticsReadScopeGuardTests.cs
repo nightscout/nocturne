@@ -89,6 +89,18 @@ public partial class AnalyticsReadScopeGuardTests
         StepSeries = [new StepBubbleDto { Time = 1, Steps = 500 }],
     };
 
+    [Theory]
+    [InlineData(new[] { Scope.DevicesRead }, new[] { "pm" })]
+    [InlineData(new[] { Scope.TreatmentsRead }, new string[0])]
+    [InlineData(new[] { Scope.DevicesRead, Scope.TreatmentsRead }, new[] { "pm", "ls" })]
+    public void ChartData_ALoopSuspensionNeedsTheTreatmentsScopeBesideTheLanes(string[] scopes, string[] kept)
+    {
+        var data = OneRecordPerCategory();
+        data.PumpModeSpans.Add(new ChartStateSpanDto { Id = "ls", Category = StateSpanCategory.LoopSuspension });
+
+        ChartDataReadScopeGuard.Redact(data, Granted(scopes)).PumpModeSpans.Select(s => s.Id).Should().Equal(kept);
+    }
+
     [Fact]
     public void ChartData_GlucoseOnlyGrant_KeepsGlucoseAndItsBand()
     {
@@ -1239,6 +1251,7 @@ public partial class AnalyticsReadScopeGuardTests
         LastDay = PeriodWithTreatments(1),
         Last3Days = PeriodWithTreatments(3),
         LastWeek = PeriodWithTreatments(7),
+        Last14Days = PeriodWithTreatments(14),
         LastMonth = PeriodWithTreatments(30),
         Last90Days = PeriodWithTreatments(90),
     };
@@ -1250,7 +1263,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
 
-        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.LastMonth, redacted.Last90Days };
+        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.Last14Days, redacted.LastMonth, redacted.Last90Days };
         periods.Should().OnlyContain(p =>
             p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null
             && p.Analytics != null && p.EntryCount == 12 && p.HasSufficientData);
@@ -1319,7 +1332,7 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     private static PeriodStatistics[] Periods(MultiPeriodStatistics data) =>
-        [data.LastDay, data.Last3Days, data.LastWeek, data.LastMonth, data.Last90Days];
+        [data.LastDay, data.Last3Days, data.LastWeek, data.Last14Days, data.LastMonth, data.Last90Days];
 
     [Fact]
     public void MultiPeriod_GlucoseOnlyGrant_NarrowsTreatmentsAndWarmupsTogetherFromACopy()
@@ -1436,6 +1449,7 @@ public partial class AnalyticsReadScopeGuardTests
             LastDay = new PeriodStatistics { PeriodDays = 1, Analytics = null },
             Last3Days = new PeriodStatistics { PeriodDays = 3 },
             LastWeek = new PeriodStatistics { PeriodDays = 7 },
+            Last14Days = new PeriodStatistics { PeriodDays = 14 },
             LastMonth = new PeriodStatistics { PeriodDays = 30 },
             Last90Days = new PeriodStatistics { PeriodDays = 90 },
         };

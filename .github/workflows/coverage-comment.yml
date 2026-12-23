@@ -41,7 +41,7 @@ jobs:
 
       - name: Download the report
         id: download
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: coverage-report

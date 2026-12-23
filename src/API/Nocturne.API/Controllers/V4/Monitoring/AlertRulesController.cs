@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -11,12 +12,12 @@ using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
-using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -206,6 +207,39 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
+    /// Whether an alert with the given condition could open and close at once, because the given
+    /// auto-resolve condition can be true together with it. It answers for one glucose threshold against
+    /// one, with a limit that names a target read from the profile's target ranges, or from the standard one for a
+    /// caller who cannot read the profile, and is false for any other pair. A rule whose conditions overlap can still be saved.
+    /// </summary>
+    [HttpPost("auto-resolve-overlap")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand]
+    [ProducesResponseType(typeof(AutoResolveOverlapResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AutoResolveOverlapResponse>> CheckAutoResolveOverlap(
+        [FromBody] AutoResolveOverlapRequest request,
+        [FromServices] ITargetRangeResolver targetRanges,
+        CancellationToken ct)
+    {
+        if (!Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.TherapyRead))
+            return Ok(new AutoResolveOverlapResponse { Overlaps = Overlaps([]) });
+
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var entries = (await targetRanges.FindPermanentScheduleAsync(now, ct))?.Entries ?? [];
+        if (await targetRanges.FindBGTargetEntryAsync(now, ct: ct) is { } current)
+            entries = [.. entries, current];
+        return Ok(new AutoResolveOverlapResponse
+        {
+            Overlaps = Overlaps(
+                [.. entries.Select(e => new AutoResolveOverlap.TargetRange(e.Low.ToDecimal(), e.High.ToDecimal()))]),
+        });
+
+        bool Overlaps(IReadOnlyCollection<AutoResolveOverlap.TargetRange> targets) =>
+            AutoResolveOverlap.Between(
+                JsonSerializer.Serialize(request.Condition), JsonSerializer.Serialize(request.AutoResolve), targets);
+    }
+
+    /// <summary>
     /// How much of the given condition tree, as a rule's body, needs the glucose forecast: whether the
     /// rule cannot fire while the forecast is off, or only its forecast conditions stop.
     /// </summary>
@@ -296,6 +330,10 @@ public class AlertRulesController : ControllerBase
             if (await _referenceService.CheckSupersedesAsync(
                     null, request.Severity ?? AlertRuleSeverity.Warning, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
+            if (request.IsEnabled
+                && await RejectMissingAuxiliaryTargetsAsync(
+                    request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
+                return missing;
 
             var channels = await ToWritesAsync(request.Channels ?? [], db, token);
             ruleId = await rules.CreateAsync(
@@ -420,6 +458,10 @@ public class AlertRulesController : ControllerBase
                 return this.BadRequestProblem("Cyclical alert_state reference detected.");
             if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
+            if (request.IsEnabled
+                && await RejectMissingAuxiliaryTargetsAsync(
+                    request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
+                return missing;
 
             if (!await rules.UpdateAsync(id, write, token))
                 return NotFound();
@@ -490,34 +532,32 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
-    /// Toggle an alert rule enabled/disabled. A rule is not turned on with channels that
-    /// <see cref="RelayChannelRequirements.Refuses"/>.
+    /// Turn an alert rule on or off. A rule already in the state asked for is not written again. Every
+    /// "off" closes the alert the rule has open, so a repeat finishes a close that failed. A rule is not
+    /// turned on with channels that <see cref="RelayChannelRequirements.Refuses"/>.
     /// </summary>
-    [HttpPatch("{id:guid}/toggle")]
+    [HttpPut("{id:guid}/enabled")]
     [RequireScope(Scope.AlertsReadWrite)]
     [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<AlertRuleResponse>> ToggleRule(Guid id, CancellationToken ct)
-    {
-        if (await _alerts.GetRuleAsync(id, ct) is { IsEnabled: false } off
-            && await RejectRelayOnlyUrgentLowAsync(
-                off.Rule.Severity, off.Rule.ScopeClass, off.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
-            return relayOnly;
+    public Task<ActionResult<AlertRuleResponse>> SetRuleEnabled(
+        Guid id, [FromBody] SetAlertRuleEnabledRequest request, CancellationToken ct) =>
+        SetEnabledAsync(id, _ => request.Enabled, ct);
 
-        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var db = unit.Context;
-
-        if (await new AlertRuleRepository(unit, _time).ToggleEnabledAsync(id, ct) is not { } wasEnabled)
-            return NotFound();
-
-        await _rearm.SaveAndClearAsync(unit, id, ct);
-        if (wasEnabled)
-            await _retirement.CloseAsync([id], db.TenantId, CancellationToken.None);
-
-        return Ok(await ReadBackAsync(id, ct));
-    }
+    /// <summary>
+    /// Toggle an alert rule enabled/disabled. Deprecated: a repeated call undoes the first, so send the
+    /// state with <c>PUT /api/v4/alert-rules/{id}/enabled</c> instead.
+    /// </summary>
+    [HttpPatch("{id:guid}/toggle")]
+    [Obsolete("Use SetRuleEnabled, which says the state to set.")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<AlertRuleResponse>> ToggleRule(Guid id, CancellationToken ct) =>
+        SetEnabledAsync(id, rule => !rule.IsEnabled, ct);
 
     /// <summary>
     /// Keep a channel that stops when the access of the member who added it ends: the caller
@@ -543,19 +583,27 @@ public class AlertRulesController : ControllerBase
         var states = await AlertChannelStates.LoadAsync(
             [channel], _tenantAccessor.TenantId, _time.GetUtcNow().UtcDateTime, _members, _contextFactory, _relay, ct);
         if (!states.Of(channel).TypedIn)
-            return this.BadRequestProblem(KeepMemberChannelDetail);
+            return this.BadRequestProblem(AlertRuleChannelWriter.KeepMemberChannelDetail);
 
         if (HttpContext?.GetSubjectId() is not { } subjectId)
             return this.BadRequestProblem(KeepWithoutMemberDetail);
 
-        if (!await _rules.RestampChannelAsync(ruleId, channelId, subjectId, HttpContext.CallerAccessEndsAt(), ct))
+        // Under the lock of a save, which would otherwise write the stop it read over the new one.
+        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
+        var accessEndsAt = HttpContext.CallerAccessEndsAt();
+        var kept = await unit.CommitAsync(async token =>
+        {
+            var rules = new AlertRuleRepository(unit, _time);
+            await rules.LockRelationsAsync(token);
+            var found = await rules.RestampChannelAsync(ruleId, channelId, subjectId, accessEndsAt, token);
+            await unit.Context.SaveChangesAsync(token);
+            return found;
+        }, ct: ct);
+        if (!kept)
             return NotFound();
 
         return Ok(await ReadBackAsync(ruleId, ct));
     }
-
-    private const string KeepMemberChannelDetail =
-        "Only a channel with a typed-in destination can be kept. A channel to a member sends again when that member has access.";
 
     private const string KeepWithoutMemberDetail = "Only a member can keep a channel.";
 
@@ -626,6 +674,36 @@ public class AlertRulesController : ControllerBase
 
     #region Helpers
 
+    private async Task<ActionResult<AlertRuleResponse>> SetEnabledAsync(
+        Guid id, Func<AlertRuleRecord, bool> target, CancellationToken ct)
+    {
+        if (await _alerts.GetRuleAsync(id, ct) is not { } rule)
+            return NotFound();
+
+        var enabled = target(rule);
+        if (enabled && rule.IsEnabled)
+            return Ok(await ToResponseAsync(rule, ct));
+
+        if (enabled
+            && await RejectRelayOnlyUrgentLowAsync(
+                rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
+            return relayOnly;
+
+        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
+
+        if (await new AlertRuleRepository(unit, _time).SetEnabledAsync(id, enabled, ct) is not { } wasEnabled)
+            return NotFound();
+
+        if (wasEnabled != enabled)
+            await _rearm.SaveAndClearAsync(unit, id, ct);
+
+        // Also when the rule was off already: the close of the request that turned it off can have failed.
+        if (!enabled)
+            await _retirement.CloseAsync([id], unit.Context.TenantId, CancellationToken.None);
+
+        return Ok(await ReadBackAsync(id, ct));
+    }
+
     /// <inheritdoc cref="AlertRuleChannelWriter.ResolveAndValidateAsync"/>
     /// <returns>A 400 problem on the first offender, or null when all are valid.</returns>
     private async Task<ActionResult?> ResolveAndValidateChannelsAsync(
@@ -654,17 +732,23 @@ public class AlertRulesController : ControllerBase
             ct);
 
     /// <summary>
-    /// What a save of the stored rule would reject. A rule the engine cannot take at all is logged
-    /// and listed without issues, so one such rule does not fail the whole list. The result is null
-    /// then, which tells a rule that could not be checked from one with no issues.
+    /// What a save of the stored rule would reject, given every rule of the tenant. A rule the engine
+    /// cannot take at all is logged and listed without issues, so one such rule does not fail the whole
+    /// list. The result is null then, which tells a rule that could not be checked from one with no issues.
     /// </summary>
-    private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule)
+    private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule, IReadOnlySet<Guid> tenantRuleIds)
     {
         try
         {
-            return _conditionValidator.Validate(
-                rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
-                rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify);
+            return
+            [
+                .. _conditionValidator.Validate(
+                    rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
+                    rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify),
+                .. RuleReferenceResolver.MissingAuxiliaryTargets(
+                    rule.AutoResolveEnabled ? rule.AutoResolveParams : null, rule.ClientConfiguration,
+                    id => !tenantRuleIds.Contains(id)),
+            ];
         }
         catch (RustAlertEngineException ex)
         {
@@ -688,15 +772,15 @@ public class AlertRulesController : ControllerBase
         var tenantId = _tenantAccessor.TenantId;
         var now = _time.GetUtcNow().UtcDateTime;
         var allRules = tenantRules ?? rules;
-        var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule));
+        var ruleIds = allRules.Select(r => r.Rule.Id).ToHashSet();
+        var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule, ruleIds));
         var states = await AlertChannelStates.LoadAsync(
             allRules.Concat(rules).SelectMany(r => r.Channels), tenantId, now, _members, _contextFactory, _relay, ct);
         var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states);
         var holds = (await _alerts.GetHeldRuleStatesAsync(ct)).ToDictionary(h => h.AlertRuleId, AlertHold.Of);
-        var ruleIds = allRules.Select(r => r.Rule.Id).ToHashSet();
         var relation = allRules.ToDictionary(r => r.Rule.Id, r => r.Rule.Supersedes ?? []);
         var responses = rules
-            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule), covering, ruleIds, relation))
+            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation))
             .ToList();
         foreach (var response in responses.Where(r => r.IsEnabled))
             response.Hold = holds.GetValueOrDefault(response.Id);
@@ -710,72 +794,10 @@ public class AlertRulesController : ControllerBase
         foreach (var channel in judged)
             channel.Response.State = channel.Verdict.State;
 
-        if (HttpContext?.HasScope(Scope.AlertsReadWrite) != true)
-        {
-            return responses;
-        }
-
-        await DescribeChannelPeopleAsync(judged, tenantId, ct);
-
-        var inApp = responses
-            .SelectMany(r => r.Channels)
-            .Where(c => c.ChannelType == ChannelType.InApp)
-            .ToList();
-        if (inApp.Count == 0)
-        {
-            return responses;
-        }
-
-        var recipients = await InAppRecipients.ListAsync(_members, tenantId, now, ct);
-        foreach (var channel in inApp)
-        {
-            Guid? subjectId = Guid.TryParse(channel.Destination, out var parsed) ? parsed : null;
-            string? name = null;
-            var canReceive = subjectId is { } id && recipients.TryGetValue(id, out name);
-            channel.Recipient = new InAppRecipientResponse
-            {
-                SubjectId = subjectId,
-                Name = name,
-                CanReceive = canReceive,
-            };
-        }
+        if (HttpContext?.HasScope(Scope.AlertsReadWrite) == true)
+            await AlertChannelDescriptions.DescribeAsync(judged, tenantId, now, _members, _subjects, ct);
 
         return responses;
-    }
-
-    /// <summary>A stored channel, its response, and whether it delivers.</summary>
-    private sealed record JudgedChannel(
-        AlertRuleChannelSnapshot Channel, AlertRuleChannelResponse Response, AlertChannelVerdict Verdict);
-
-    /// <summary>
-    /// Sets the member a channel without a recipient goes to, and who added a stamped channel and
-    /// when it stops, each named as <see cref="PeopleNames.OfAsync"/> names them.
-    /// </summary>
-    private async Task DescribeChannelPeopleAsync(
-        IReadOnlyList<JudgedChannel> judged,
-        Guid tenantId,
-        CancellationToken ct)
-    {
-        var named = judged
-            .SelectMany(d => new[]
-            {
-                d.Verdict.State == AlertChannelState.NoRecipient ? d.Verdict.MemberSubjectId : null,
-                d.Verdict.TypedIn ? d.Channel.AddedBySubjectId : null,
-            })
-            .OfType<Guid>()
-            .ToHashSet();
-        var names = await PeopleNames.OfAsync(_members, _subjects, tenantId, named, ct);
-
-        foreach (var (channel, response, verdict) in judged)
-        {
-            response.MemberName = verdict is { State: AlertChannelState.NoRecipient, MemberSubjectId: { } member }
-                ? names.GetValueOrDefault(member)
-                : null;
-            response.TypedIn = verdict.TypedIn;
-            if (!verdict.TypedIn) continue;
-            response.AddedByName = channel.AddedBySubjectId is { } adder ? names.GetValueOrDefault(adder) : null;
-            response.StopsAt = channel.StopsAt;
-        }
     }
 
     /// <summary>
@@ -870,6 +892,18 @@ public class AlertRulesController : ControllerBase
         AlertConditionType type, RequestTrees trees, bool autoResolveEnabled, AlertRenotify? renotify) =>
         ConditionProblem(_conditionValidator.Validate(
             type, trees.ConditionParams, autoResolveEnabled, trees.AutoResolveParams, trees.ClientConfiguration, renotify));
+
+    /// <summary>
+    /// <see cref="RejectInvalidConditions"/> for an auto-resolve tree or smart-snooze conditions that name,
+    /// through <c>alert_state</c>, a rule the tenant does not have, so they would do nothing. Called under
+    /// <see cref="AlertRuleRepository.LockRelationsAsync"/>. A rule left off is not refused, so a client that
+    /// sends the whole rule back can still turn it off.
+    /// </summary>
+    private async Task<ActionResult?> RejectMissingAuxiliaryTargetsAsync(
+        string? autoResolveParams, string? clientConfiguration, CancellationToken ct) =>
+        await _referenceService.FindMissingAuxiliaryTargetsAsync(autoResolveParams, clientConfiguration, ct) is { } missing
+            ? ConditionProblem(missing)
+            : null;
 
     /// <summary>
     /// Returns a <c>400</c> when a channel waits for a level the rule's repeats never reach: each
@@ -969,6 +1003,21 @@ public class AutoResolveSuggestionRequest
 {
     /// <summary>A condition node as a rule stores it: its type, and its payload under that name.</summary>
     public object? Condition { get; set; }
+}
+
+public class AutoResolveOverlapRequest
+{
+    /// <summary>The rule's condition node: its type, and its payload under that name.</summary>
+    public object? Condition { get; set; }
+
+    /// <summary>The auto-resolve condition node, in the same shape.</summary>
+    public object? AutoResolve { get; set; }
+}
+
+public class AutoResolveOverlapResponse
+{
+    /// <summary>Whether one glucose value can meet both conditions.</summary>
+    public bool Overlaps { get; set; }
 }
 
 public class ForecastUseRequest
@@ -1141,6 +1190,14 @@ public class CreateAlertRuleRequest
     /// <summary>The <see cref="AlertPreset.Id"/> the rule is made from, so that it is linked with
     /// the rules of the presets it supersedes or is superseded by.</summary>
     public string? Preset { get; set; }
+}
+
+public class SetAlertRuleEnabledRequest
+{
+    /// <summary>Whether the rule is on. Required, so that a body without it turns nothing off.</summary>
+    [Required]
+    [JsonRequired]
+    public bool Enabled { get; set; }
 }
 
 public class UpdateAlertRuleRequest

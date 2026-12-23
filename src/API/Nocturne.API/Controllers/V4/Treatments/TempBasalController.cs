@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -31,7 +32,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// with it. <see cref="TempBasal.PatientDeviceId"/> is
 /// preserved unless <see cref="TempBasal.Device"/> changes, which attributes the span afresh.
 /// <see cref="TempBasal.ScheduledRate"/> is replaced by the request like <see cref="TempBasal.Rate"/>,
-/// so an update that omits it clears it.
+/// so an update that omits it clears it. <see cref="TempBasal.ReportedPercent"/> stays while the rate does.
 /// <see cref="TempBasal.CorrelationId"/> falls back to the existing value if the request does not supply one.
 /// </remarks>
 /// <seealso cref="ITempBasalRepository"/>
@@ -111,6 +112,7 @@ public class TempBasalController(
         IReadOnlyList<CreateTempBasalRequest> requests, IReadOnlyList<TempBasal> models, CancellationToken ct)
     {
         var written = new List<TempBasal>(requests.Count);
+        HistoryClampRefusalException? refused = null;
         foreach (var index in Enumerable.Range(0, requests.Count).OrderBy(i => requests[i].Timestamp))
         {
             if (requests[index].IsCancel)
@@ -129,9 +131,13 @@ public class TempBasalController(
             {
                 // Left out of the response, per the remarks on CreateBulk.
             }
+            catch (HistoryClampRefusalException ex)
+            {
+                refused = ex;
+            }
         }
 
-        return [.. written];
+        return written.Count == 0 && refused is not null ? throw refused : [.. written];
     }
 
     /// <inheritdoc/>

@@ -75,6 +75,7 @@ public class AlertSnoozeServiceTests
         contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         _broadcast.Object,
         _alarmRelay.Object,
         new AlertRenotifier(
@@ -383,6 +384,21 @@ public class AlertSnoozeServiceTests
     }
 
     [Fact]
+    public async Task Resume_sends_the_alert_whose_snooze_lapsed_whatever_else_is_open()
+    {
+        await SeedAsync();
+        var lapsed = await SeedAsync(lapsed: true);
+        await SeedAsync();
+
+        (await CreateService().ResumeAsync(lapsed.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            lapsed.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.ExcursionId == lapsed.ExcursionId), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Resume_of_a_rule_with_repeats_runs_the_repeat_clock_from_the_re_notification()
     {
         var seeded = await SeedAsync(lapsed: true, renotify: """{"interval_minutes":10}""");
@@ -483,6 +499,24 @@ public class AlertSnoozeServiceTests
             seeded.InstanceId,
             It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.Is<AlertPayload>(p => p.GlucoseValue == 61m),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A stale reading and one with no value give a re-notification neither a value nor their time.</summary>
+    [Theory]
+    [InlineData(30, 61)]
+    [InlineData(2, 0)]
+    public async Task Resume_with_no_current_value_carries_the_time_it_is_sent(double minutesAgo, double mgdl)
+    {
+        var seeded = await SeedAsync(lapsed: true);
+        LatestReading(minutesAgo, mgdl);
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            seeded.InstanceId,
+            It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.GlucoseValue == null && p.ReadingTimestamp == Now),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

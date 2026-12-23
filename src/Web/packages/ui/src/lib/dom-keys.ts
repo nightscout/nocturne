@@ -8,6 +8,8 @@ export const Key = {
   Escape: "Escape",
   Space: " ",
   Tab: "Tab",
+  Delete: "Delete",
+  Backspace: "Backspace",
   Shift: "Shift",
   Home: "Home",
   End: "End",

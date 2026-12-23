@@ -898,6 +898,18 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
+  it('is sent the full data with its readings and treatments oldest first', async () => {
+    const newestFirst = [{ _id: 'b', mills: 2000 }, { _id: 'a', mills: 1000 }];
+    admitting(FULL_GRANT, { '/api/v2/ddata': { ...DDATA, sgvs: newestFirst, treatments: newestFirst } });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN);
+
+    const oldestFirst = [...newestFirst].reverse();
+    expect(initialUpdates).toEqual([{ ...DDATA, sgvs: oldestFirst, treatments: oldestFirst }]);
+    await server.stop();
+  });
+
   it('adds the status to the full data when authorize asks for it, without the REST status block for a token', async () => {
     const status = { status: 'ok', name: 'Nocturne' };
     const fetchMock = admitting(FULL_GRANT, {
@@ -2842,6 +2854,18 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     expect(alarmEmit).toHaveBeenNthCalledWith(1, 'urgent_alarm', expect.objectContaining(engineAlarm));
     expect(alarmEmit).toHaveBeenNthCalledWith(2, 'alarm', expect.objectContaining({ level: 1, group: engineAlarm.group }));
     expect(tenantEmit).not.toHaveBeenCalled();
+    server.getIO()!.close();
+  });
+
+  it('relays the all-clear of the overlay to the web tenant room only, never /alarm', async () => {
+    const server = await startedServer();
+    const { translator, tenantEmit, alarmEmit } = relayTo(server);
+    const clear = { clear: true, title: 'All Clear', group: 'default' };
+
+    translator.handleOverlayClearAlarm(clear);
+
+    expect(tenantEmit).toHaveBeenCalledExactlyOnceWith('clear_alarm', clear);
+    expect(alarmEmit).not.toHaveBeenCalled();
     server.getIO()!.close();
   });
 

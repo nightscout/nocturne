@@ -83,6 +83,20 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_ReadsEachOfSeveralEditsFromItsOwnStart()
+    {
+        const long hour = 3_600_000;
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [Sensitivity(From + 8 * hour, 65), Sensitivity(From + 4 * hour, 50), Sensitivity(From - 24 * hour, 35)]);
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        new[] { 1, 5, 9 }.Select(h => timeline.SnapshotAt(From + h * hour).FindSensitivityAt(From + h * hour))
+            .Should().Equal(35, 50, 65);
+    }
+
+    [Fact]
     public async Task BuildAsync_SplitsWhereANewCarbRatioVersionTakesEffect()
     {
         SetupSpans(new ProfileSpan("Rhys", From, To, null));
@@ -163,14 +177,13 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildAsync_ReadsAnActivationsOwnDia()
+    public async Task BuildAsync_ReadsTheDiaOfAnActivationsOwnSchedulesAsTheLookupAtItsStartDoes()
     {
-        _therapySettings.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4);
+        _therapySettings.Setup(t => t.GetDIAAsync(From, null, It.IsAny<CancellationToken>())).ReturnsAsync(7);
+        _therapySettings.Setup(t => t.GetDIAAsync(From, "Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(4);
         SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot
         {
             Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 1.1 }],
-            Insulin = new TreatmentInsulinContext { InsulinName = "Fiasp", Dia = 7, Peak = 55 },
         }));
 
         var timeline = await _sut.BuildAsync(From, To);
@@ -188,23 +201,6 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         var timeline = await _sut.BuildAsync(From, To);
 
         timeline.SnapshotAt(From).Dia.Should().Be(4.5);
-    }
-
-    [Fact]
-    public async Task BuildAsync_ReadsAnActivationsOwnDia_WhenItsInsulinCarriesNone()
-    {
-        _therapySettings.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4);
-        SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot
-        {
-            Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 1.1 }],
-            Dia = 6,
-            Insulin = new TreatmentInsulinContext { InsulinName = "Fiasp", Dia = 0, Peak = 55 },
-        }));
-
-        var timeline = await _sut.BuildAsync(From, To);
-
-        timeline.SnapshotAt(From).Dia.Should().Be(6);
     }
 
     [Fact]

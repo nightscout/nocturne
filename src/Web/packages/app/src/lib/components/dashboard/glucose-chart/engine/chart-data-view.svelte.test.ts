@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { BasalDeliveryOrigin, type DashboardChartData } from "@nocturne/api-client";
+import {
+  BasalDeliveryOrigin,
+  StateSpanCategory,
+  type DashboardChartData,
+} from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
@@ -174,7 +178,7 @@ describe("createStaticChartView", () => {
     expect(finders.findBasalValue([], date(30))).toBeUndefined();
     expect(finders.findSeriesValue(engine.glucoseData, date(4))?.sgv).toBe(105);
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
-    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
+    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
   });
 
@@ -376,6 +380,21 @@ describe("createStaticChartView", () => {
     const dto = { pumpModeSpans: OPEN_MODE, lastPumpSyncMills: at(0) };
     expect(engineFor(dto).pumpModeLastKnownMills).not.toBeNull();
     expect(engineFor(dto, undefined, TO + 24 * 60 * MINUTE).pumpModeLastKnownMills).toBeNull();
+  });
+
+  it("does not read the loop as off once its suspension ended", () => {
+    const ended = {
+      startMills: at(120),
+      endMills: at(180),
+      state: "Off",
+      category: StateSpanCategory.LoopSuspension,
+    };
+    expect(engineFor({ pumpModeSpans: [ended] }).currentPumpMode).toBeUndefined();
+    expect(
+      engineFor({
+        pumpModeSpans: [ended, { startMills: at(0), endMills: at(60), state: "Manual" }],
+      }).currentPumpMode
+    ).toBe("Manual");
   });
 
   it("keeps tracker markers inside the window, in time order", () => {

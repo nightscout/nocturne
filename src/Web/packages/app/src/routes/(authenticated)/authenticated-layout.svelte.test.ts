@@ -75,6 +75,7 @@ type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   return {
     opening: null,
+    reportTimeZone: null,
     tenantless: true,
     dataSourceLabels: [],
     isAuthenticated: true,
@@ -391,6 +392,19 @@ describe("authenticated layout", () => {
     await expect.element(page.getByText("page content")).toBeVisible();
     expect(probe.seenAtInit).toBe(1);
     initialize.mockRestore();
+  });
+
+  it("tells the realtime store whether the reader may see live data as that changes", async () => {
+    const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    const seeing = (canViewRealtimeData: boolean) =>
+      layoutData({ tenantless: false, canViewRealtimeData });
+
+    const screen = await render(AuthenticatedLayoutHarness, { props: { data: seeing(true) } });
+    const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+    expect(store.awaitsFirstRead("boluses")).toBe(true);
+
+    await screen.rerender({ data: seeing(false) });
+    expect(store.awaitsFirstRead("boluses")).toBe(false);
   });
 
   it("gives the realtime store the reader's scopes as they change", async () => {

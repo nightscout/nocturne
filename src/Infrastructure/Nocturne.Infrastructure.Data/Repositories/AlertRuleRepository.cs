@@ -285,7 +285,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct)
+    public virtual async Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -295,7 +295,10 @@ public class AlertRuleRepository : IAlertRuleRepository
             return null;
 
         var wasEnabled = entity.IsEnabled;
-        entity.IsEnabled = !wasEnabled;
+        if (wasEnabled == enabled)
+            return wasEnabled;
+
+        entity.IsEnabled = enabled;
         StampEnabled(entity, wasEnabled, Now);
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);

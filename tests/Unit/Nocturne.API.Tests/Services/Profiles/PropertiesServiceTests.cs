@@ -2183,6 +2183,26 @@ public class PropertiesServiceTests
         Assert.NotNull(current["combobolustreatment"]); // Should have combo bolus treatment
     }
 
+    /// <summary>Nightscout adds the <c>relative</c> a combo bolus was sent with, and works out none from its insulin.</summary>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(0.8, 0.8)]
+    public async Task GetAllPropertiesAsync_ComboBolus_AddsOnlyTheRelativeItWasSentWith(double? relative, double added)
+    {
+        var testDData = CreateTestDDataWithTempBasalAndComboBolus();
+        testDData.Treatments.RemoveAll(t => t.EventType == "Temp Basal");
+        var combo = testDData.Treatments.Single(t => t.EventType == "Combo Bolus");
+        (combo.Insulin, combo.Duration, combo.Relative) = (4, 60, relative);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(testDData);
+
+        var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
+
+        var current = (Dictionary<string, object>)((Dictionary<string, object>)result["basal"])["current"];
+        Convert.ToDouble(current["totalbasal"]).Should().BeApproximately(Convert.ToDouble(current["basal"]) + added, 1e-9);
+    }
+
     [Theory]
     [InlineData(-50, 0.5)]
     [InlineData(50, 1.5)]

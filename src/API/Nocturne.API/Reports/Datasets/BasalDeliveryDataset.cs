@@ -35,7 +35,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             Color: ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
         new("scheduled", "Scheduled basal", ReportFieldKind.Number, "U/h", "The rate the basal schedule called for, an override's scale included.",
             Scope.TherapyRead, ChartColor.InsulinScheduledBasal, Step: true, Aggregate: ReportAggregate.Last, Setting: ReportSetting.Profile) { NullEnds = true },
-        new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, Suspended, Inferred or Unknown."),
+        new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, ExtendedBolus, Suspended, Inferred or Unknown."),
     ];
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
@@ -130,17 +130,20 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
     {
         if (series.Count == 0)
             return [];
-        static string N(double value) => ReportFacts.Number(value, "0.##");
+        static ReportNumber N(double value) => new(value, "0.##");
         var rates = series.Select(p => p.Rate).OfType<double>().ToList();
         var facts = new List<ReportFact>
         {
-            new("Lowest delivered", N(rates.Min()), "U/h", About: ["delivered"]),
-            new("Highest delivered", N(rates.Max()), "U/h", About: ["delivered"]),
+            ReportFacts.Figure("Lowest delivered", rates.Min(), "U/h", "0.##").Of("delivered"),
+            ReportFacts.Figure("Highest delivered", rates.Max(), "U/h", "0.##").Of("delivered"),
         };
         var scheduled = series.Where(p => p.ScheduledRate is not null).Select(p => p.ScheduledRate!.Value).ToList();
         if (therapy && scheduled.Count > 0)
         {
-            facts.Add(new ReportFact("Scheduled", scheduled.Min() == scheduled.Max() ? N(scheduled.Min()) : $"{N(scheduled.Min())}-{N(scheduled.Max())}", "U/h",
+            facts.Add(new ReportFact("Scheduled", scheduled.Min() == scheduled.Max()
+                    ? ReportText.Of($"{N(scheduled.Min())}")
+                    : ReportText.Of($"{N(scheduled.Min())}-{N(scheduled.Max())}"),
+                "U/h",
                 About: ["scheduled"]));
             facts.Add(ReportFacts.Count("Above schedule", series.Count(p => p.ScheduledRate is { } s && p.Rate > s), "changes").Of("delivered", "scheduled").AgainstSettings());
             facts.Add(ReportFacts.Count("Below schedule", series.Count(p => p.ScheduledRate is { } s && p.Rate < s), "changes").Of("delivered", "scheduled").AgainstSettings());

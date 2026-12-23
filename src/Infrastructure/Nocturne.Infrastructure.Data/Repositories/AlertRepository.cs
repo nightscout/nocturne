@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -139,6 +140,20 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<Guid>> GetDeletedRuleIdsAsync(
+        IReadOnlyCollection<Guid> ruleIds, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var named = ruleIds.ToList();
+
+        var stored = await context.AlertRules.AsNoTracking()
+            .Where(r => named.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+        return named.Except(stored).ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(
         string managedBy, CancellationToken ct)
     {
@@ -185,7 +200,7 @@ public class AlertRepository : IAlertRepository
     /// <inheritdoc/>
     /// <remarks>See <see cref="AdvisoryLockExtensions"/>.</remarks>
     public virtual async Task<OpenedInstance?> EnsureInstanceAsync(
-        Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct)
+        Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         return await context.ExecuteInTransactionAsync<OpenedInstance?>(async token =>
@@ -214,6 +229,7 @@ public class AlertRepository : IAlertRepository
                 AlertExcursionId = excursionId,
                 Status = "triggered",
                 TriggeredAt = triggeredAt,
+                MetBy = AlertMetPoints.ToJson(metBy)?.GetRawText(),
             };
             context.AlertInstances.Add(entity);
             await context.SaveChangesAsync(token);
@@ -619,6 +635,54 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await MutedInstances(context)
+            .AsNoTracking()
+            .Where(i => context.AlertExcursions.OfCondition().Where(AwaitsItsSend).Any(e => e.Id == i.AlertExcursionId))
+            .OrderBy(i => i.TriggeredAt)
+            .Select(i => new MutedAlert(i.AlertExcursionId, i.AlertExcursion!.AlertRuleId, i.Id))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> OweMutedOpeningAsync(MutedAlert alert, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var owedAt = NocturneDbContext.AtStoredPrecision(at);
+
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so no answer, silence, hysteresis
+                // or close lands between this check and the writes below.
+                var excursion = context.AlertExcursions.OfCondition().Where(e => e.Id == alert.ExcursionId);
+                if (await excursion.Where(AwaitsItsSend)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || await MutedInstances(context).Where(i => i.Id == alert.InstanceId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null), token) == 0)
+                    return false;
+
+                await excursion.ExecuteUpdateAsync(s => s
+                    .SetProperty(e => e.OpenedOwedAt, owedAt)
+                    .SetProperty(e => e.RenotifyFrom, e => e.RenotifyFrom == null ? null : owedAt), token);
+                return true;
+            },
+            standsWithoutCheck: owed => !owed,
+            ct: ct);
+    }
+
+    private static readonly Expression<Func<AlertExcursionEntity, bool>> AwaitsItsSend =
+        e => e.EndedAt == null && e.AcknowledgedAt == null && e.SilencedAt == null
+             && e.HysteresisStartedAt == null && e.OpenedOwedAt == null;
+
+    private static IQueryable<AlertInstanceEntity> MutedInstances(NocturneDbContext context) =>
+        context.AlertInstances.OfCondition()
+            .Where(i => i.ResolvedAt == null && i.SuppressionReason != null && i.SnoozedUntil == null);
+
+    /// <inheritdoc/>
     public virtual async Task<bool> SilenceExcursionAsync(
         Guid excursionId, ExcursionSilence silence, CancellationToken ct)
     {
@@ -637,6 +701,32 @@ public class AlertRepository : IAlertRepository
                 return true;
             },
             standsWithoutCheck: silenced => !silenced,
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RecordUnheardSupersederAsync(
+        Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        if (await AlertExcursionEventLog.SaysSupersederUnheardAsync(context, excursionId, higherRuleId, ct))
+            return;
+
+        await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so two checks write one event and
+                // no silence lands between the read of the last event and the write.
+                if (await context.AlertExcursions.OfCondition()
+                        .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || !await AlertExcursionEventLog.AddSupersederUnheardAsync(
+                        context, excursionId, NocturneDbContext.AtStoredPrecision(at), higherRuleId, token))
+                    return false;
+                await context.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: recorded => !recorded,
             ct: ct);
     }
 

@@ -78,6 +78,7 @@ public class WriteBackFingerprintTests
             WriteBackFingerprint.Of(plain),
             WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, Quality = "a" }),
             WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, SensorStatus = "a" }),
+            WriteBackFingerprint.Of(new Entry { Mills = 1, Sgv = 120, OutsideSensorRange = "a" }),
             WriteBackFingerprint.Of(new Entry { Mills = 2, Sgv = 120 }),
         ];
 

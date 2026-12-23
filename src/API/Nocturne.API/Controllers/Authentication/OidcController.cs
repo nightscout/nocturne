@@ -84,7 +84,7 @@ public class OidcController : ControllerBase
     }
 
     /// <summary>
-    /// Get the sign-in choices: each enabled OIDC provider, with Nocturne Relay as one choice for each upstream provider it offers.
+    /// Get the sign-in choices: each enabled OIDC provider whose client secret can be read, with Nocturne Relay as one choice for each upstream provider it offers.
     /// </summary>
     /// <returns>List of <see cref="OidcProviderInfo"/> for display on the login page.</returns>
     /// <remarks>
@@ -102,7 +102,7 @@ public class OidcController : ControllerBase
     [ProducesResponseType(typeof(List<OidcProviderInfo>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<OidcProviderInfo>>> GetProviders()
     {
-        var providers = await _providerService.GetEnabledProvidersAsync();
+        var providers = (await _providerService.GetEnabledProvidersAsync()).Where(p => !p.ClientSecretUnreadable).ToList();
         var direct = providers.Where(p => !p.IsNocturneRelay).ToList();
 
         var result = new List<OidcProviderInfo>();
@@ -310,7 +310,7 @@ public class OidcController : ControllerBase
                 {
                     await _auditService.LogAsync(AuthAuditEventType.FailedAuth, result.SubjectId, success: false,
                         ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-                        errorMessage: "not_a_member",
+                        errorMessage: SignInRefusal.NotAMember.ToWireString(),
                         detailsJson: NotAMemberDetails(result));
                 }
 
@@ -323,10 +323,13 @@ public class OidcController : ControllerBase
                 result.ErrorDescription
             );
 
-            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
-                ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-                errorMessage: result.ErrorDescription,
-                detailsJson: JsonSerializer.Serialize(new { method = "oidc" }));
+            if (!result.RefusalAudited)
+            {
+                await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
+                    ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
+                    errorMessage: result.ErrorDescription,
+                    detailsJson: JsonSerializer.Serialize(new { method = "oidc" }));
+            }
 
             return RedirectToError(result.Error ?? "callback_failed");
         }
@@ -1015,14 +1018,14 @@ public class OidcController : ControllerBase
             ? JsonSerializer.Serialize(new
             {
                 method = "oidc",
-                reason = "not_a_member",
+                reason = SignInRefusal.NotAMember.ToWireString(),
                 providerId = result.ProviderId,
                 externalIdentityDigest = digest,
             })
             : JsonSerializer.Serialize(new
             {
                 method = "oidc",
-                reason = "not_a_member",
+                reason = SignInRefusal.NotAMember.ToWireString(),
                 providerId = result.ProviderId,
             });
 

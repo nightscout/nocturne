@@ -1055,6 +1055,7 @@ internal class MigrationJob
         public MigrationFailureCause? AbandonedAfter { get; init; }
         public DateTime? NewestMigratedData { get; init; }
         public Dictionary<string, PagedPull> Pulls { get; init; } = [];
+        public IReadOnlyCollection<ImportedRow> Rows { get; init; } = [];
         public double Progress { get; init; }
         public string? Operation { get; init; }
         public MigrationPhase Phase { get; init; }
@@ -1078,6 +1079,7 @@ internal class MigrationJob
         AbandonedAfter = _abandonedAfter,
         NewestMigratedData = _newestMigratedData,
         Pulls = new(_pulls),
+        Rows = _rows.Notes,
         Progress = _progressPercentage,
         Operation = _currentOperation,
         Phase = _phase,
@@ -1159,6 +1161,7 @@ internal class MigrationJob
         job._newestMigratedData = saved.NewestMigratedData;
         foreach (var (name, pull) in saved.Pulls)
             job._pulls[name] = pull;
+        job._rows = new ImportedRows(saved.Rows);
         job._progressPercentage = saved.Progress;
         job._currentOperation = saved.Operation;
         job._phase = saved.Phase;
@@ -2078,7 +2081,7 @@ internal class MigrationJob
     /// Stores one page as what an import read (<see cref="NightscoutImport"/>), less the copies of a record
     /// whose own <c>_id</c> the read has served (<see cref="NightscoutDocumentReader{T}.Applies"/>).
     /// </summary>
-    private static async Task<DecompositionResult> StoreAsync<T>(
+    private async Task<DecompositionResult> StoreAsync<T>(
         Func<T[], CancellationToken, Task<DecompositionResult>> decompose, NightscoutDocumentReader<T> reader,
         T[] page, CancellationToken ct) where T : class
     {
@@ -2086,7 +2089,7 @@ internal class MigrationJob
         if (applying.Length == 0)
             return new DecompositionResult();
 
-        using var import = NightscoutImport.Begin();
+        using var import = NightscoutImport.Begin(_rows);
         return await decompose(applying, ct);
     }
 
@@ -2224,6 +2227,8 @@ internal class MigrationJob
     }
 
     private readonly Dictionary<string, PagedPull> _pulls = [];
+
+    private ImportedRows _rows = new();
 
     /// <summary>
     /// The read of each paged collection, which both passes share and the last one drops. A job resumed from its
@@ -2991,7 +2996,8 @@ internal class MigrationJob
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
-    /// or under its name and type.
+    /// or under its name and type. A name or type as long as its column may be the cut of another, so such a food is
+    /// held under its id alone.
     /// </summary>
     internal static async Task<bool> FoodImportBlockedAsync(
         NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
@@ -3002,7 +3008,8 @@ internal class MigrationJob
                 && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
                     || (await dbContext.HeldKeysAsync<FoodEntity>(
                         RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
-            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+            || (name.Length < ColumnLengths.Food.Name - 1 && type.Length < ColumnLengths.Food.Type - 1
+                && await held.AnyAsync(f => f.Name == name && f.Type == type, ct));
     }
 
     /// <summary>

@@ -43,6 +43,42 @@ public class ReportGridTests
     }
 
     [Fact]
+    public void A_fold_reads_any_number_type_and_leaves_out_a_value_that_is_not_finite()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(0, ("bolus", 1.5m)), Row(60_000, ("bolus", 2f)), Row(120_000, ("bolus", double.NaN)),
+            new Dictionary<string, object?> { ["time"] = double.PositiveInfinity, ["bolus"] = 9.0 },
+        ];
+        var bolus = Field("bolus", ReportAggregate.Sum);
+
+        ReportGrid.FoldRows(rows, "time", [bolus], null, [], ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which["bolus"].Should().Be(3.5);
+        ReportGrid.Values(rows, "time", bolus, ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which.Value.Should().Be(3.5);
+    }
+
+    [Theory]
+    [InlineData(10, "yes")]
+    [InlineData(20, "yes")]
+    [InlineData(21, null)]
+    public void A_slot_starts_a_run_only_after_a_gap_of_a_step_or_more(int step, string? starts)
+    {
+        const long minute = 60_000;
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(5 * minute, ("g", 1.0)),
+            Row(25 * minute, ("g", 2.0), (ReportField.StartsRunField, "yes")),
+            Row(26 * minute, ("g", 2.0)),
+        ];
+
+        var folded = ReportGrid.FoldRows(
+            rows, "time", [Field("g", ReportAggregate.Mean)], null, [ReportField.StartsRunField], ReportXKind.Time, step, 0, Hour);
+
+        folded.Select(r => r[ReportField.StartsRunField]).Should().Equal(new object?[] { null, starts });
+    }
+
+    [Fact]
     public void A_step_field_holds_its_value_into_the_slots_after_it_with_none()
     {
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = [Row(0, ("rate", 0.8)), Row(3 * Hour + 1, ("rate", 1.2))];

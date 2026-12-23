@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -12,6 +13,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -107,46 +109,83 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         }
     }
 
-    /// <inheritdoc cref="PersonsDeleteOfAsync"/>
-    protected override Task<DuplicateDelete> UserDeleteOfAsync(
+    /// <inheritdoc />
+    protected override Task OnOutrankedAsync(IReadOnlyCollection<Guid> outranked, CancellationToken ct) =>
+        TrackerRepicks.TellAsync(ContextFactory, _reactor, outranked, Logger, ct);
+
+    /// <inheritdoc cref="PersonsDeletesOfAsync"/>
+    protected override Task<IReadOnlyList<(IQueryable<DeviceEventEntity> Rows, DuplicateDelete Duplicates)>> UserDeletesOfAsync(
         NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct) =>
-        PersonsDeleteOfAsync(ctx, rows, ct);
+        PersonsDeletesOfAsync(ctx, rows, ct);
 
     /// <summary>
-    /// What a person deleting <paramref name="rows"/> does to the other copies of those changes. A change
-    /// the precedence covers (<see cref="DeviceEventPrecedence.Covers"/>) that Nocturne also inferred
-    /// still happened when a person deletes their entry of it, so when every other live copy is an
-    /// inference (<see cref="DeviceEventPrecedence.IsInferred"/>) it is promoted in place of the entry.
+    /// The deletes that together are a person's delete of <paramref name="rows"/>, by what each does to the other
+    /// copies of its changes. A change the precedence covers (<see cref="DeviceEventPrecedence.Covers"/>) that
+    /// Nocturne also inferred still happened when a person deletes their entry of it, so when every other live copy
+    /// is an inference (<see cref="DeviceEventPrecedence.IsInferred"/>) it is promoted in place of the entry.
     /// A copy another source recorded means the change is gone whoever recorded it, so every copy goes,
-    /// as it does for every other kind. Deleting the inference itself deletes it alone.
+    /// as it does for every other kind. Deleting the inference itself deletes it alone. Each change is decided by
+    /// its own duplicate group, whatever else the delete takes.
     /// </summary>
     /// <remarks>
     /// A batch that reclassifies its treatments deletes as many changes as it holds, so the groups are read
     /// planned for them (<see cref="ArrayFilterPlans"/>). Inside the delete's open transaction that plans the rest
     /// of it too, the delete of the same rows first.
     /// </remarks>
-    internal static async Task<DuplicateDelete> PersonsDeleteOfAsync(
+    internal static async Task<IReadOnlyList<(IQueryable<DeviceEventEntity> Rows, DuplicateDelete Duplicates)>> PersonsDeletesOfAsync(
         NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct)
     {
-        var deleted = await rows.Select(e => new { e.EventType, e.IsInferred, e.DataSource }).ToListAsync(ct);
-        if (!deleted.All(e => DeviceEventPrecedence.Covers(DeviceEventMapper.EventTypeOf(e.EventType))))
-            return DuplicateDelete.EveryCopy;
-        if (deleted.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)))
-            return DuplicateDelete.PromoteSurvivor;
+        var deleted = await rows.Select(e => new { e.Id, e.EventType, e.IsInferred, e.DataSource }).ToListAsync(ct);
+        var covered = deleted.Where(e => DeviceEventPrecedence.Covers(DeviceEventMapper.EventTypeOf(e.EventType))).ToList();
+        if (covered.Count == 0)
+            return [(rows, DuplicateDelete.EveryCopy)];
 
-        var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
-        return await ctx.ReadPlannedForAsync(ids.Length, async token =>
-        {
-            var mates = await DuplicateGroupPrimaries.GroupMatesAsync(ctx, RecordType.DeviceEvent, ids, token);
-            var stillToPlan = ids.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : mates.Length;
-            var others = await ctx.ReadPlannedForAsync(stillToPlan, inner => DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
-                .Where(e => mates.Contains(e.Id))
-                .Select(e => new { e.IsInferred, e.DataSource })
-                .ToListAsync(inner), token);
-            return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
-                ? DuplicateDelete.PromoteSurvivor
-                : DuplicateDelete.EveryCopy;
-        }, ct);
+        var recorded = covered.Where(e => !DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)).Select(e => e.Id).ToHashSet();
+        var deletedIds = deleted.Select(e => e.Id).ToHashSet();
+        Guid[] ids = [.. covered.Select(e => e.Id)];
+        var alone = recorded.Count == 0
+            ? [.. ids]
+            : await ctx.ReadPlannedForAsync(ids.Length, async token =>
+            {
+                var groups = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.DeviceEvent, ids, token))
+                    .GroupBy(l => l.CanonicalId, l => l.RecordId)
+                    .Select(g => g.ToHashSet())
+                    .ToList();
+                Guid[] mates = [.. groups.SelectMany(g => g).Where(id => !deletedIds.Contains(id)).Distinct()];
+                var stillToPlan = ids.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : mates.Length;
+                var recordedMates = (await ctx.ReadPlannedForAsync(stillToPlan, inner => DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
+                        .Where(e => mates.Contains(e.Id))
+                        .Select(e => new { e.Id, e.IsInferred, e.DataSource })
+                        .ToListAsync(inner), token))
+                    .Where(e => !DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
+                    .Select(e => e.Id)
+                    .ToHashSet();
+                var gone = groups
+                    .Where(g => g.Overlaps(recorded) && g.Overlaps(recordedMates))
+                    .SelectMany(g => g)
+                    .ToHashSet();
+                return ids.Where(id => !gone.Contains(id)).ToHashSet();
+            }, ct);
+
+        if (alone.Count == 0)
+            return [(rows, DuplicateDelete.EveryCopy)];
+        if (alone.Count == deleted.Count)
+            return [(rows, DuplicateDelete.PromoteSurvivor)];
+
+        Guid[] promoting = [.. alone];
+        return
+        [
+            (rows.Where(e => promoting.Contains(e.Id)), DuplicateDelete.PromoteSurvivor),
+            (rows.Where(e => !promoting.Contains(e.Id)), DuplicateDelete.EveryCopy),
+        ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        Guid[] own = [.. ids];
+        return [.. own, .. await DuplicateGroupPrimaries.GroupMatesAsync(ctx, RecordType.DeviceEvent, own, ct)];
     }
 
     /// <inheritdoc />
@@ -155,16 +194,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         ReactToLiveDeleteAsync(deleted, promoted, ct);
 
     /// <inheritdoc />
-    public async Task<int> WithdrawBySyncIdentifierAsync(
-        string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx,
-            ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
-                .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
-            $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
-    }
+    /// <remarks>The inferred sensor starts that detection turned off hides are still inference's to withdraw.</remarks>
+    protected override IQueryable<DeviceEventEntity> Withdrawable(IQueryable<DeviceEventEntity> rows) =>
+        DuplicateGroupPrimaries.GroupCopies(rows);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<DeviceEvent>> GetAllCopiesAsync(
@@ -201,31 +233,31 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+    public async Task<IReadOnlyList<StoredArrival>> GetKeyedArrivalsAsync(
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            Decomposed(ctx, eventTypes).Where(e => e.Timestamp >= from),
+            Keyed(ctx, eventTypes).Where(e => e.Timestamp >= from),
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
             storedAfter, count, ct);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+    public async Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var events = Decomposed(ctx, eventTypes);
+        var events = Keyed(ctx, eventTypes);
         if (storedBy is { } by)
             events = events.Where(e => e.SysCreatedAt <= by);
-        var entities = await events
+        var timeline = events
             .Where(e => e.Timestamp >= from && e.Timestamp <= through)
             .Concat(events
-                .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
-            .ToListAsync(ct);
+                .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)));
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(token => timeline.ToListAsync(token), ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
@@ -236,7 +268,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// can be as many as a backfill's events, so the probe is planned for its arrays (<see cref="ArrayFilterPlans"/>).
     /// Elsewhere it reads every candidate and picks them out.
     /// </remarks>
-    public async Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+    public async Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default)
     {
@@ -248,7 +280,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         var excluded = except.Distinct().ToArray();
         if (!ctx.Database.IsNpgsql())
         {
-            var events = Decomposed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
+            var events = Keyed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
             if (storedBy is { } by)
                 events = events.Where(e => e.SysCreatedAt <= by);
             var candidates = (await events.ToListAsync(ct)).OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();
@@ -258,7 +290,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
         var tenant = ctx.TenantId;
         var type = eventType.ToString();
-        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(lifted => ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
             return await ctx.DeviceEvents.FromSql(LiveRows.Apply(tenant, $"""
@@ -267,7 +299,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
                     CROSS JOIN LATERAL (
                         SELECT e.id FROM device_events e
                         WHERE LIVE_ROWS(e) AND e.event_type = {type} AND e."timestamp" > a.at
-                          AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                          AND e.legacy_id <> '' AND e.data_source IS DISTINCT FROM {PumpSuspensionEvents.MirroredSource}
                           AND NOT (e.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY e."timestamp", e.id
@@ -275,16 +307,27 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
                 """,
                 // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 "e")).AsNoTracking().ToListAsync(token);
-        }, ct: ct);
+        }, ct: lifted), ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
-    /// <summary>The live events of <paramref name="eventTypes"/> a treatment was decomposed into, hidden copies included.</summary>
-    private static IQueryable<DeviceEventEntity> Decomposed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetByLegacyIdsPastClampAsync(
+        IEnumerable<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(token => LoadByLegacyIdsAsync(ctx, legacyIds, token), ct);
+    }
+
+    /// <summary><see cref="PumpSuspensionEvents.Reads"/> in SQL, but for the type of the event.</summary>
+    public static readonly Expression<Func<DeviceEventEntity, bool>> ReadByTheSuspensionFold =
+        e => e.LegacyId != null && e.LegacyId != "" && e.DataSource != PumpSuspensionEvents.MirroredSource;
+
+    /// <summary>The live events of <paramref name="eventTypes"/> the suspension fold may read, hidden copies included.</summary>
+    private static IQueryable<DeviceEventEntity> Keyed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
     {
         var typeNames = eventTypes.Select(t => t.ToString()).ToList();
-        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)
-            && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
+        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)).Where(ReadByTheSuspensionFold);
     }
 
     /// <inheritdoc />
@@ -416,6 +459,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
         if (asOf is { } cutoff)
@@ -442,6 +486,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
 
@@ -460,6 +505,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         return await DuplicateGroupPrimaries.ReadSurvivorsAsync(
             ctx, RecordType.DeviceEvent,

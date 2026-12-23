@@ -48,6 +48,7 @@ export function noBasalScheduleLabel(shared: boolean): string {
 export function glucoseChartLabels(shared = false): ChartLabels {
   return {
     glucose: "Glucose",
+    forecast: "Forecast",
     bolus: "Bolus",
     carbs: "Carbs",
     iob: "IOB",
@@ -56,6 +57,7 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     basal: "Basal",
     autoBasal: "Auto basal",
     tempBasal: "Temp basal",
+    extendedBolus: "Extended bolus",
     scheduled: "Scheduled",
     scheduledBasal: "Scheduled basal",
     suspended: "Suspended",
@@ -74,6 +76,10 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     fingerstickBg: "Fingerstick BG",
     fluid: "Fluid",
     sensorError: "Sensor error",
+    // @wc-include
+    belowSensorRange: "LOW",
+    // @wc-include
+    aboveSensorRange: "HIGH",
     excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
     veryHigh: "Very high",

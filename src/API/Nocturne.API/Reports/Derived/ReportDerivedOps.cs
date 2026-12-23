@@ -113,9 +113,11 @@ internal static class ReportDerivedOps
     internal static string? RatioUnit(string? a, string? b) =>
         a == b ? null : b is null ? a : $"{a ?? "1"}/{b}";
 
-    internal static string N(double value, string format = "0.##") => value.ToString(format, CultureInfo.InvariantCulture);
+    internal const string NumberFormat = "0.##";
 
-    internal static string WithUnit(double value, string? unit, string format = "0.##") =>
+    internal static string N(double value, string format = NumberFormat) => value.ToString(format, CultureInfo.InvariantCulture);
+
+    internal static string WithUnit(double value, string? unit, string format = NumberFormat) =>
         unit is null ? N(value, format) : $"{N(value, format)} {unit}";
 
     /// <summary>The rows of a series over the grid, one per slot with a value.</summary>
@@ -217,9 +219,9 @@ internal sealed class DifferenceOp : PairedOp
         return new(
             ReportDerivedOps.Rows(input.Keys, ("value", values)),
             [
-                new ReportFact("Mean difference", ReportDerivedOps.N(mean), unit),
-                new ReportFact("Smallest", ReportDerivedOps.N(present.Min()), unit),
-                new ReportFact("Largest", ReportDerivedOps.N(present.Max()), unit),
+                ReportFacts.Figure("Mean difference", mean, unit, ReportDerivedOps.NumberFormat),
+                ReportFacts.Figure("Smallest", present.Min(), unit, ReportDerivedOps.NumberFormat),
+                ReportFacts.Figure("Largest", present.Max(), unit, ReportDerivedOps.NumberFormat),
                 ReportFacts.Count("Slots", present.Count),
             ],
             sentence,
@@ -262,9 +264,9 @@ internal sealed class RatioOp : PairedOp
         return new(
             ReportDerivedOps.Rows(input.Keys, ("value", values)),
             [
-                new ReportFact("Mean ratio", ReportDerivedOps.N(mean), unit),
-                new ReportFact("Smallest", ReportDerivedOps.N(present.Min()), unit),
-                new ReportFact("Largest", ReportDerivedOps.N(present.Max()), unit),
+                ReportFacts.Figure("Mean ratio", mean, unit, ReportDerivedOps.NumberFormat),
+                ReportFacts.Figure("Smallest", present.Min(), unit, ReportDerivedOps.NumberFormat),
+                ReportFacts.Figure("Largest", present.Max(), unit, ReportDerivedOps.NumberFormat),
                 ReportFacts.Count("Slots", present.Count),
                 ReportFacts.Count("Slots with b at 0", zeros),
             ],
@@ -316,9 +318,9 @@ internal sealed class ScatterOp : PairedOp
             return new(rows, facts, few, $"{b.Label} against {a.Label}: {few}");
         }
         var slopeUnit = ReportDerivedOps.RatioUnit(b.Field.Unit, a.Field.Unit);
-        facts.Insert(0, new ReportFact("r", ReportDerivedOps.N(rValue, "0.00")));
-        facts.Add(new ReportFact("Slope", ReportDerivedOps.N(line.Slope, "0.###"), slopeUnit));
-        facts.Add(new ReportFact("Intercept", ReportDerivedOps.N(line.Intercept), b.Field.Unit));
+        facts.Insert(0, ReportFacts.Figure("r", rValue, format: "0.00"));
+        facts.Add(ReportFacts.Figure("Slope", line.Slope, slopeUnit, "0.###"));
+        facts.Add(ReportFacts.Figure("Intercept", line.Intercept, b.Field.Unit, ReportDerivedOps.NumberFormat));
         var sentence = $"{b.Label} against {a.Label}: r = {ReportDerivedOps.N(rValue, "0.00")} over {ReportFacts.Plural(pairs.Count, "pair")}. "
             + $"The least-squares line has a slope of {ReportDerivedOps.WithUnit(line.Slope, slopeUnit, "0.###")} "
             + $"and an intercept of {ReportDerivedOps.WithUnit(line.Intercept, b.Field.Unit)}.";
@@ -385,9 +387,9 @@ internal sealed class LagCorrelationOp : PairedOp
         return new(
             rows,
             [
-                new ReportFact("Largest r", ReportDerivedOps.N(best, "0.00")),
-                new ReportFact("At lag", (strongest.Lag > 0 ? "+" : string.Empty) + strongest.Lag.ToString(CultureInfo.InvariantCulture), "min"),
-                new ReportFact("r at lag 0", atZero.R is { } zero ? ReportDerivedOps.N(zero, "0.00") : "–"),
+                ReportFacts.Figure("Largest r", best, format: "0.00"),
+                ReportFacts.Figure("At lag", strongest.Lag, "min", "0", signed: true),
+                ReportFacts.Figure("r at lag 0", atZero.R, format: "0.00"),
                 ReportFacts.Count("Pairs at that lag", strongest.Pairs),
             ],
             sentence,
@@ -457,7 +459,7 @@ internal sealed class RollingMeanOp : SingleOp
             : $"{input.SourceA.Label}: no values in this range.";
         return new(
             ReportDerivedOps.Rows(input.Keys, ("value", mean)),
-            overall is { } o ? [new ReportFact("Mean", ReportDerivedOps.N(o), unit), new ReportFact("Window", minutes.ToString(CultureInfo.InvariantCulture), "min")] : [],
+            overall is { } o ? [ReportFacts.Figure("Mean", o, unit, ReportDerivedOps.NumberFormat), ReportFacts.Count("Window", minutes, "min")] : [],
             sentence,
             sentence);
     }
@@ -548,7 +550,7 @@ internal sealed class TrendOp : SingleOp
                 + $"{(unit is null ? "" : $" {unit}")} in each, so the line is level.";
             return new(
                 ReportDerivedOps.Rows(input.Keys, [.. columns]),
-                [new ReportFact("Slope", "0", slopeUnit), ReportFacts.Count("Slots", line.N)],
+                [ReportFacts.Figure("Slope", 0, slopeUnit), ReportFacts.Count("Slots", line.N)],
                 flat,
                 flat);
         }
@@ -558,8 +560,8 @@ internal sealed class TrendOp : SingleOp
         return new(
             ReportDerivedOps.Rows(input.Keys, [.. columns]),
             [
-                new ReportFact("Slope", ReportDerivedOps.N(line.Slope, "0.###"), slopeUnit),
-                new ReportFact("r²", ReportDerivedOps.N(r2, "0.00")),
+                ReportFacts.Figure("Slope", line.Slope, slopeUnit, "0.###"),
+                ReportFacts.Figure("r²", r2, format: "0.00"),
                 ReportFacts.Count("Slots", line.N),
             ],
             sentence,
@@ -609,7 +611,7 @@ internal sealed class BandSdOp : SingleOp
         return new(
             ReportDerivedOps.Rows(input.Keys, ("mean", mean), ("low", low), ("high", high)),
             meanSd is { } v
-                ? [new ReportFact("Mean SD", ReportDerivedOps.N(v), unit), new ReportFact("Window", minutes.ToString(CultureInfo.InvariantCulture), "min")]
+                ? [ReportFacts.Figure("Mean SD", v, unit, ReportDerivedOps.NumberFormat), ReportFacts.Count("Window", minutes, "min")]
                 : [],
             sentence,
             sentence);

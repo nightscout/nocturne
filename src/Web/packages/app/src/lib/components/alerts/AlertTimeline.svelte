@@ -31,6 +31,7 @@
     [AlertTimelineEntryKind.AcknowledgementEnded]: BellRing,
     [AlertTimelineEntryKind.Superseded]: BellOff,
     [AlertTimelineEntryKind.SupersessionEnded]: BellRing,
+    [AlertTimelineEntryKind.SupersederUnheard]: BellRing,
     [AlertTimelineEntryKind.Seen]: Eye,
   };
 </script>

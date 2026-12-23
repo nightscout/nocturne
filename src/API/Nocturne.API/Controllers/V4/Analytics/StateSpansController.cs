@@ -36,6 +36,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Treatments")]
 [Route("api/v4/state-spans")]
 [Authorize]
+[SendsTreatmentsUpstream]
 public class StateSpansController : ControllerBase
 {
     // Writes are gated per record by StateSpanWriteScopeGuard rather than by a single declared
@@ -393,13 +394,14 @@ public class StateSpansController : ControllerBase
     /// Update an existing state span
     /// </summary>
     /// <remarks>
-    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written
-    /// and the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the
-    /// span has only because a later span started is not a reason to refuse in the categories where a later span
-    /// ends an open one (`Override`, `TemporaryTarget`, `PumpMode` and `Motion`): the span opens, and ends again at
-    /// the next span that follows it. In any other category, send an end. Sending such a stored end back counts as
-    /// leaving it out. An edit that would leave a `DataExclusion` span with no end is refused with
-    /// `400 Bad Request` and the code `state_span_data_exclusion_without_end`.
+    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written and
+    /// the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the span has
+    /// only because a later span started is not a reason to refuse in the categories where a later span ends an open
+    /// one (`Override`, `TemporaryTarget`, `PumpMode`, `Motion` and `LoopSuspension`): the span opens, and ends again
+    /// at the next span that follows it, for a `LoopSuspension` the next one with the state `Running`. In any other
+    /// category, send an end. Sending such a stored end back counts as leaving it out. An edit that would leave a
+    /// `DataExclusion` span with no end is refused with `400 Bad Request` and the code
+    /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
     [RemoteCommand]
@@ -440,6 +442,7 @@ public class StateSpansController : ControllerBase
             Metadata = request.Metadata ?? existing.Metadata,
             OriginalId = existing.OriginalId,
         };
+        DropUploadedDurationOf(updated, existing);
 
         try
         {
@@ -454,6 +457,20 @@ public class StateSpansController : ControllerBase
         {
             return DataExclusionWithoutEnd();
         }
+    }
+
+    /// <summary>
+    /// Leaves out the length <paramref name="updated"/> was uploaded with when the edit gave it another end or start.
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    private static void DropUploadedDurationOf(StateSpan updated, StateSpan existing)
+    {
+        if (updated.EndTimestamp is not { } end || end - updated.StartTimestamp == existing.EndTimestamp - existing.StartTimestamp)
+            return;
+
+        updated.Metadata = updated.Metadata?
+            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .ToDictionary(field => field.Key, field => field.Value);
     }
 
     /// <summary>

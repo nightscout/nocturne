@@ -108,6 +108,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         FindQuery find, int count, int skip, CancellationToken ct,
         bool descending = true, ReadSortField sort = ReadSortField.Time)
     {
+        find = find.WithStoredDevice();
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await GetModifiedAfterAsync(find, count, skip, after, sort, descending, ct);
 
@@ -153,6 +154,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// <inheritdoc />
     public async Task<long> CountMatchingAsync(FindQuery find, CancellationToken ct)
     {
+        find = find.WithStoredDevice();
         if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return 0;
 
@@ -531,22 +533,17 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             if (overrideSpan.Metadata.TryGetValue("name", out var name))
                 ds.Override.Name = name.ToString();
 
-            if (overrideSpan.Metadata.TryGetValue("multiplier", out var multiplier) &&
-                double.TryParse(multiplier.ToString(), out var multiplierValue))
-                ds.Override.Multiplier = multiplierValue;
+            if (overrideSpan.Metadata.TryReadDouble("multiplier") is { } multiplier)
+                ds.Override.Multiplier = multiplier;
 
-            if (overrideSpan.Metadata.TryGetValue("currentCorrectionRange.minValue", out var minVal) &&
-                overrideSpan.Metadata.TryGetValue("currentCorrectionRange.maxValue", out var maxVal))
+            if (overrideSpan.Metadata.TryReadDouble("currentCorrectionRange.minValue") is { } min &&
+                overrideSpan.Metadata.TryReadDouble("currentCorrectionRange.maxValue") is { } max)
             {
-                if (double.TryParse(minVal.ToString(), out var min) &&
-                    double.TryParse(maxVal.ToString(), out var max))
+                ds.Override.CurrentCorrectionRange = new CorrectionRange
                 {
-                    ds.Override.CurrentCorrectionRange = new CorrectionRange
-                    {
-                        MinValue = min,
-                        MaxValue = max,
-                    };
-                }
+                    MinValue = min,
+                    MaxValue = max,
+                };
             }
         }
 

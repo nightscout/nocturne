@@ -4,7 +4,12 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
 
   const realtimeStore = getRealtimeStore();
 
@@ -55,6 +60,8 @@
     </div>
   {:else if realtimeStore.readFailed("carbIntakes")}
     <ReadFailed compact message="Could not load the recent meals." />
+  {:else if realtimeStore.awaitsFirstRead("carbIntakes")}
+    <ReadPending />
   {:else}
     <EmptyState art="apple" size="compact" title="No recent meals" />
   {/if}

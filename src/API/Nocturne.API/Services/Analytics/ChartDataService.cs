@@ -97,11 +97,13 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken = default
     )
     {
+        var tempBasals = await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken);
         return await _basalSeriesBuilder.BuildAsync(
-            await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken),
+            tempBasals,
             startTime,
             endTime,
-            await ScheduledBasal.OverridesAsync(_stateSpanRepository, startTime, endTime, cancellationToken),
+            await ScheduledBasal.OverridesAsync(
+                _stateSpanRepository, ScheduledBasal.ReadStart(tempBasals, startTime), endTime, cancellationToken),
             cancellationToken
         );
     }
@@ -187,6 +189,7 @@ public class ChartDataService : IChartDataService
                 Direction = r.Direction?.ToWireString(),
                 DataSource = r.DataSource ?? r.Device,
                 StartsRun = runStarts[i],
+                OutsideSensorRange = r.OutsideSensorRange,
             })
             .ToList();
     }
@@ -357,9 +360,24 @@ public class ChartDataService : IChartDataService
                 StartMills = piece.Tb.StartMills,
                 EndMills = piece.Tb.EndMills,
                 Color = ChartColor.InsulinTempBasal,
-                Metadata = null,
+                Metadata = PercentageOf(piece.Tb),
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// The percentage a temp basal was set to as a pump shows it (50 is half), beside its rate where that is known;
+    /// null for one set as a rate.
+    /// </summary>
+    private static Dictionary<string, object>? PercentageOf(TempBasal tempBasal)
+    {
+        if ((tempBasal.ReportedPercent ?? tempBasal.Percent) is not { } percent)
+            return null;
+
+        var metadata = new Dictionary<string, object> { ["percent"] = 100 + percent };
+        if (tempBasal.DeliveredRate() is { } rate)
+            metadata["rate"] = rate;
+        return metadata;
     }
 
     /// <summary>

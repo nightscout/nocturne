@@ -13,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { BEYOND_CLOCK_SKEW_FIELD, DEFAULT_KEY, LegacyDeltaBuffer, compatibleEvent, legacyFamily, legacyFamilies, ddataDocuments, type LegacyFamily, type StorageEventType } from './legacy-delta.js';
+import { BEYOND_CLOCK_SKEW_FIELD, DEFAULT_KEY, LegacyDeltaBuffer, compatibleEvent, legacyFamily, legacyFamilies, ddataDocuments, oldestFirst, type LegacyFamily, type StorageEventType } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -951,8 +951,9 @@ class SocketIOServer {
     credential: ClientCredential,
     withStatus: boolean,
   ): Promise<void> {
-    const data = await this.readAsClient(tenantSlug, credential, '/api/v2/ddata');
-    if (!isRecord(data)) return;
+    const served = await this.readAsClient(tenantSlug, credential, '/api/v2/ddata');
+    if (!isRecord(served)) return;
+    const data = oldestFirst(served);
     if (withStatus) {
       const status = await this.readAsClient(tenantSlug, credential, '/api/v1/status');
       if (isRecord(status)) data.status = socketStatus(status);
@@ -1194,6 +1195,11 @@ class SocketIOServer {
 
   broadcastClearAlarm(clear: unknown, tenantSlug?: string): void {
     this.broadcastToBothNamespaces('clear_alarm', clear, tenantSlug);
+  }
+
+  /** Clears the web app's alarm overlay while an engine alarm sounds, which `/alarm` clients hold too. */
+  broadcastOverlayClearAlarm(clear: unknown, tenantSlug?: string): void {
+    this.emitTarget(tenantSlug)?.emit('clear_alarm', clear);
   }
 
   broadcastNotification(notification: unknown, tenantSlug?: string): void {

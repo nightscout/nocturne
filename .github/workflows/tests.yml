@@ -3,6 +3,8 @@ name: Tests
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -18,9 +20,9 @@ permissions:
   contents: read
 
 env:
-  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. A pull
-  # request's report leaves the app out rather than show it without the browser suite.
-  APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
+  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. The report
+  # of a pull request or a merge group leaves the app out rather than show it without the browser suite.
+  APP_COVERAGE: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
 # codeql.yml do the same.
@@ -30,7 +32,9 @@ env:
 #
 # Pushes to main share a group: a run that has started always finishes, and a newer push replaces
 # the one that waits, so in a burst of merges some main commits get no run and no coverage baseline
-# (see "Main's baseline"). A manual run has a group of its own, so no push replaces it.
+# (see "Main's baseline"). A manual run and a merge group have a group of their own: the queue's
+# groups are tested side by side, and one that returns on the same base gets its old ref again, so the
+# ref would make it wait for the old run.
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,7 +42,11 @@ concurrency:
 jobs:
   # Which parts of the tree the change touches, so a docs-only pull request skips the heavy jobs.
   # A skipped job reports as skipped, which satisfies a required check; `tests-passed` at the end is
-  # the one check of this workflow to require. Pushes to main and manual runs test everything.
+  # the one check of this workflow to require. A merge group tests what a pull request would, by the
+  # files between it and its base, which is main or the group ahead of it in the queue. Manual runs
+  # test everything. A push to main tests everything except the jobs without a cache or a coverage
+  # report to leave behind that the merge queue ran and passed on the same commit; a push that did
+  # not come through the queue tests everything.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,19 +57,22 @@ jobs:
     outputs:
       draft: ${{ steps.run.outputs.draft }}
       skip: ${{ steps.run.outputs.skip }}
-      dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
-      guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
-      web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
-      e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
-      migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
-      crates: ${{ steps.filter.outputs.crates == 'true' || github.event_name != 'pull_request' }}
-      alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || github.event_name != 'pull_request' }}
-      desktop: ${{ steps.filter.outputs.desktop == 'true' || github.event_name != 'pull_request' }}
-      composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
-      sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
-      slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
-      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
-      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
+      dotnet: ${{ steps.filter.outputs.dotnet == 'true' || steps.scope.outputs.all == 'true' }}
+      guards: ${{ steps.filter.outputs.guards == 'true' || steps.scope.outputs.all == 'true' }}
+      web: ${{ steps.filter.outputs.web == 'true' || steps.scope.outputs.all == 'true' }}
+      e2e: ${{ steps.filter.outputs.e2e == 'true' || steps.scope.outputs.all == 'true' }}
+      migrations: ${{ steps.filter.outputs.migrations == 'true' || steps.scope.outputs.all == 'true' }}
+      crates: ${{ steps.filter.outputs.crates == 'true' || steps.scope.outputs.all == 'true' }}
+      alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || steps.scope.outputs.all == 'true' }}
+      desktop: ${{ steps.filter.outputs.desktop == 'true' || steps.scope.outputs.all == 'true' }}
+      composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || steps.scope.outputs.all == 'true' }}
+      sdk: ${{ steps.filter.outputs.sdk == 'true' || steps.scope.outputs.all == 'true' }}
+      slots: ${{ steps.filter.outputs.slots == 'true' || steps.scope.outputs.all == 'true' }}
+      setup: ${{ steps.filter.outputs.setup == 'true' || steps.scope.outputs.all == 'true' }}
+      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || steps.scope.outputs.all == 'true' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || steps.scope.outputs.all == 'true' }}
+      # The jobs the merge queue already passed on this commit (main only, otherwise empty).
+      passed: ${{ steps.queue.outputs.passed || '[]' }}
     steps:
       - uses: actions/checkout@v5
       - name: Must this run do the work?
@@ -73,6 +84,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         run: bash .github/scripts/pull-request-run.sh
+      - id: scope
+        run: echo "all=${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}" >> "$GITHUB_OUTPUT"
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/queue-passed.sh tests.yml tests-passed
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: steps.run.outputs.skip != 'true'
@@ -98,10 +116,11 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
-            # Some guards read files under src/Web, deploy and scripts, and CLAUDE.md. A change there runs them without
-            # the full suites.
+            # Some guards read files under src/Web, deploy and scripts, the workflows, and CLAUDE.md. A change there
+            # runs them without the full suites.
             guards:
               - *dotnet
+              - '.github/workflows/**'
               - 'CLAUDE.md'
               - 'scripts/**'
               - 'src/Web/**'
@@ -155,6 +174,17 @@ jobs:
               - '.github/workflows/tests.yml'
               - 'scripts/lib/**'
               - 'scripts/test-gate.sh'
+            # The setup script, what starts it, and the files that own the versions it reads.
+            setup:
+              - '.github/workflows/tests.yml'
+              - '.claude/settings.json'
+              - '.claude/hooks/**'
+              - '.devcontainer/**'
+              - 'scripts/setup*.sh'
+              - 'scripts/lib/slots.sh'
+              - 'global.json'
+              - 'Directory.Packages.props'
+              - 'src/Web/package.json'
             # What the Home Assistant app's Dockerfile builds on: its own files, the API and web
             # images, and the files Dockerfile.web copies to the web image that the app image
             # copies from it again (the manifests, the server and the report image worker).
@@ -221,8 +251,9 @@ jobs:
     env:
       BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
-      # Directory.Packages.props); a push to main only warns, like the release builds.
-      NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' }}
+      # Directory.Packages.props), nor may a merge group; a push to main only warns, like the
+      # release builds.
+      NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -236,7 +267,7 @@ jobs:
       # assembly below carries it to the test jobs.
       - name: Cache cargo
         if: env.BUILD_TESTS == 'true'
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -307,7 +338,8 @@ jobs:
       # obj of the test projects, plus the static web asset content roots an assembly that hosts the
       # API in Development serves from (its *.staticwebassets.runtime.json), one of them under the
       # API's obj. The outputs repeat the same assemblies many times over, which zstd's long window
-      # collapses: about 2 GB packs to under 150 MB.
+      # collapses. The archive is tested before the upload, so one cut off here fails this job and
+      # not each job that unpacks it.
       - name: Package the test assemblies
         if: env.BUILD_TESTS == 'true'
         run: |
@@ -327,6 +359,7 @@ jobs:
           cp -R "$collector"/*/build/netstandard2.0/. .coverlet/
           tar -cf - tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
             | zstd -T0 -3 --long=30 -q -o "$RUNNER_TEMP/dotnet-build.tar.zst"
+          zstd -t --long=30 -q "$RUNNER_TEMP/dotnet-build.tar.zst"
       - uses: actions/upload-artifact@v6
         if: env.BUILD_TESTS == 'true'
         with:
@@ -410,7 +443,7 @@ jobs:
   # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
   guards:
     needs: [changes, build]
-    if: needs.changes.outputs.guards == 'true'
+    if: needs.changes.outputs.guards == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'guards')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -447,7 +480,7 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -482,7 +515,7 @@ jobs:
         with:
           toolchain: stable
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -527,6 +560,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src/Web/packages/desktop/src-tauri -> target
+          save-if: ${{ github.event_name != 'merge_group' }}
       - uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
         with:
           tool: cargo-llvm-cov
@@ -571,7 +605,7 @@ jobs:
         with:
           install: src/Web
       - id: client
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -698,7 +732,7 @@ jobs:
       # The key and paths of portal-pages.yml's WebAssembly build, so a pull request restores the
       # cache main's portal deploy saved. Sources, not just the lockfile: see the alerts-ffi-parity job.
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -717,7 +751,7 @@ jobs:
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Cache the wasm-bindgen CLI
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: crates/target/tools
           key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
@@ -735,7 +769,7 @@ jobs:
   # check reads this commit's strings, not the catalog the sync job last committed. Errors fail.
   ui-copy:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'ui-copy')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -841,7 +875,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -883,7 +917,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -967,7 +1001,7 @@ jobs:
   # its line can go. A job of its own, as its process starts the same containers and hosts as a shard.
   integration-api-quarantine:
     needs: [changes, build]
-    if: needs.changes.outputs.dotnet == 'true'
+    if: needs.changes.outputs.dotnet == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'integration-api-quarantine')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1021,6 +1055,8 @@ jobs:
         working-directory: e2e
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
+          # GitHub scopes a cache to the ref that saved it, so no later run could read a merge group's.
+          E2E_BUILDX_CACHE_READ_ONLY: ${{ github.event_name == 'merge_group' && '1' || '' }}
         run: node scripts/stack.ts build
       - name: Save the images
         run: |
@@ -1044,17 +1080,19 @@ jobs:
           retention-days: 1
 
   # The Home Assistant app image, built over the images job's API and web images so a pull request
-  # that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
+  # or a merge group that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
   # that is published in docker-publish.yml. Nothing is pushed or started, and the default docker
   # driver builds it because a docker-container builder cannot see the images loaded here.
   home-assistant-image:
     needs: [changes, images]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.homeAssistant == 'true'
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+      && needs.changes.outputs.homeAssistant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1074,7 +1112,7 @@ jobs:
   # at any commit. It builds its own images, so it does not wait for `images`.
   image-digests:
     needs: changes
-    if: needs.changes.outputs.imageDigests == 'true'
+    if: needs.changes.outputs.imageDigests == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'image-digests')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -1105,7 +1143,7 @@ jobs:
   # specs and the Playwright web specs.
   e2e:
     needs: [changes, images]
-    if: needs.changes.outputs.e2e == 'true'
+    if: needs.changes.outputs.e2e == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -1113,7 +1151,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: e2e
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1156,7 +1194,7 @@ jobs:
   # commit starts on it: migrations apply and every row reads back (e2e/scripts/migration-upgrade.ts).
   migration-upgrade:
     needs: [changes, images]
-    if: needs.changes.outputs.migrations == 'true'
+    if: needs.changes.outputs.migrations == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'migration-upgrade')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1164,7 +1202,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1196,7 +1234,7 @@ jobs:
   # migrations are all declared overlap-safe and the previous image broke beside them.
   migration-overlap:
     needs: [changes, images]
-    if: needs.changes.outputs.migrations == 'true'
+    if: needs.changes.outputs.migrations == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'migration-overlap')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -1204,7 +1242,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1234,7 +1272,8 @@ jobs:
           retention-days: 7
 
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
-  # request's sticky comment, and applies the patch coverage gate. A pull request has no app
+  # request's sticky comment, and applies the patch coverage gate, which a merge group has to pass
+  # too, on the lines it adds to its base. A pull request or a merge group has no app
   # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
   # a read-only token, so its comment is posted by coverage-comment.yml from the uploaded report.
   coverage:
@@ -1264,7 +1303,7 @@ jobs:
       # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
       # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
       # globs below find each family by its file name at any depth rather than by that folder.
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
           path: coverage-input
@@ -1349,7 +1388,7 @@ jobs:
       - name: Report
         id: report
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
           BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
         run: |
@@ -1415,7 +1454,7 @@ jobs:
   # stays tracked.
   compose-bundle-drift:
     needs: changes
-    if: needs.changes.outputs.composeBundle == 'true'
+    if: needs.changes.outputs.composeBundle == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'compose-bundle-drift')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1497,7 +1536,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1551,7 +1590,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1581,6 +1620,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: sdk/rust/out -> target
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Type-check the crate
         working-directory: sdk/rust/out
         run: cargo check
@@ -1589,7 +1629,7 @@ jobs:
   # Git Bash on Windows, where every fork is far slower.
   slots:
     needs: changes
-    if: needs.changes.outputs.slots == 'true'
+    if: needs.changes.outputs.slots == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'slots (windows-latest)')
     strategy:
       fail-fast: false
       matrix:
@@ -1602,6 +1642,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
+
+  # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
+  setup-script:
+    needs: changes
+    if: needs.changes.outputs.setup == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'setup-script')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/setup.test.sh
 
   # The one check of this workflow to require: green when every job it needs passed or was skipped for
   # want of relevant changes. The film builds are in video.yml.
@@ -1642,6 +1692,7 @@ jobs:
       - sdk-tolerant-models
       - sdk-rust
       - slots
+      - setup-script
       - coverage
     if: ${{ !cancelled() && (needs.changes.outputs.skip != 'true'
       || needs.changes.outputs.draft == 'true' && github.event.action == 'converted_to_draft') }}

@@ -172,6 +172,21 @@ public class ActivityRecordRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AReadingOfALongDeviceNameSentAgainIsUnchanged()
+    {
+        var reading = Reading(Id, 72);
+        reading.Device = "watch-".PadRight(300, 'x');
+
+        await Repository(_tenant).WriteHealthSeriesAsync([(0, reading)], []);
+        var again = await Repository(_tenant).WriteHealthSeriesAsync([(0, reading)], []);
+
+        again.HeartRateWrites.Unchanged.Select(u => u.Index).Should().Equal(0);
+        again.HeartRateWrites.Updated.Should().BeEmpty();
+        await using var db = _db.CreateContext(_tenant);
+        (await db.HeartRates.SingleAsync()).Device.Should().Be(reading.Device[..255]);
+    }
+
+    [Fact]
     public async Task AnIdIsDeletedByUserOnlyInItsOwnTenantAndNotWhenSwept()
     {
         await StoreAsync(_otherTenant, Heart(Id), deletedByUser: true);

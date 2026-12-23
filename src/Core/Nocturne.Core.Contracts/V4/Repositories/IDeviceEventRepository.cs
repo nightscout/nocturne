@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="DeviceEvent"/>
 /// <seealso cref="DeviceEventType"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, IDeviceAttributionWriter, ISyncKeyedRepository<DeviceEvent>
+public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, IDeviceAttributionWriter, ISyncKeyedRepository<DeviceEvent>, IRepeatableCreateRepository<DeviceEvent>
 {
     /// <summary>
     /// Returns unattributed events (<c>PatientDeviceId == null</c>) of the given types within the time
@@ -88,12 +88,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <summary>
-    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
-    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
-    /// to it, a copy another source reported survives and becomes its group's primary.
-    /// </summary>
-    /// <returns>Number of records deleted.</returns>
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
@@ -120,32 +115,40 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
-    /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
-    /// hides included.
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> the
+    /// pump-suspension fold may read (<see cref="PumpSuspensionEvents.Reads"/>), which carry a legacy id, the copies
+    /// deduplication hides included.
     /// </summary>
-    Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+    Task<IReadOnlyList<StoredArrival>> GetKeyedArrivalsAsync(
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The events <see cref="GetDecomposedArrivalsAsync"/> reads dated from <paramref name="from"/> through
+    /// The events <see cref="GetKeyedArrivalsAsync"/> reads dated from <paramref name="from"/> through
     /// <paramref name="through"/>, with those at the first date after <paramref name="through"/>, in one query:
     /// the events at the first date after any instant in the window are among them. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The first event of <paramref name="eventType"/> that <see cref="GetDecomposedArrivalsAsync"/> reads dated
+    /// The first event of <paramref name="eventType"/> that <see cref="GetKeyedArrivalsAsync"/> reads dated
     /// after each of <paramref name="after"/>, other than those of <paramref name="except"/>, in one query. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="ILegacyKeyedRepository{TRecord}.GetByLegacyIdsAsync"/>, with those the caller's history clamp
+    /// hides: a fold decides what it writes from them and answers none.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetByLegacyIdsPastClampAsync(IEnumerable<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
     /// Runs the reactions a live delete through this repository runs, for one that went around it: the
@@ -232,4 +235,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime since,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// <paramref name="ids"/> with the other copies of the same events deduplication linked them to, deleted ones
+    /// included: those a delete or a restore of one takes with it.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }

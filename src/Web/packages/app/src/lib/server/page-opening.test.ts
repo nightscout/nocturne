@@ -20,6 +20,10 @@ const reads = vi.hoisted(() => {
     overviews: named("getAvailableYears", "getEHbA1cTimeline", "getYearSummary"),
     glucose: named("getAll"),
     labs: named("getAll"),
+    lows: named("getSuggestions"),
+    uploads: named("getRejectedUploads"),
+    nights: named("getSingleNightByDate"),
+    day: named("getDayInReviewData"),
     profiles: named("getActiveSchedules"),
     statistics: named(
       "getAidSystemMetrics",
@@ -46,6 +50,7 @@ const reads = vi.hoisted(() => {
       "getBasalAnalysisReport",
       "getDailyBasalBolusReport",
       "getDataQualityReport",
+      "getErroneousReadingsReport",
       "getHourlyDeliveryReport",
       "getInsulinDeliveryReport",
       "getReadingCount",
@@ -62,6 +67,10 @@ vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => reads.over
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => reads.statistics);
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop);
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => reads.profiles);
+vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => reads.lows);
+vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => reads.uploads);
+vi.mock("#lib/api/generated/sleepReports.generated.remote.js", () => reads.nights);
+vi.mock("#routes/(authenticated)/reports/day-in-review/data.remote.js", () => reads.day);
 vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => reads.labs);
 vi.mock("#lib/api/generated/sensorGlucoses.generated.remote.js", () => reads.glucose);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
@@ -81,8 +90,12 @@ const INSULIN_DELIVERY: RouteId = "/(authenticated)/reports/insulin-delivery";
 const open = (
   routeId: RouteId,
   search = "",
-  { isDataRequest = false, viewer = { isAuthenticated: true, isShareHost: false } } = {}
-) => startPageOpening(viewer, routeId, new URLSearchParams(search), isDataRequest);
+  {
+    isDataRequest = false,
+    viewer = { isAuthenticated: true, isShareHost: false },
+    params = {},
+  } = {}
+) => startPageOpening(viewer, routeId, new URLSearchParams(search), isDataRequest, params);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 1, 14, 12) });
@@ -141,6 +154,37 @@ describe("the reads a page opens with", () => {
     ],
     ["comparison", "", { getReportsToday: {} }],
     ["ehba1c", "", { getAvailableYears: {}, getLabResults: {}, getEHbA1cTimelines: {} }],
+    ["data-quality", "", { getCompressionLowSuggestions: {}, getRejectedUploads: { limit: 1 } }],
+    ["data-quality/compression-lows", "", { getCompressionLowSuggestions: {} }],
+    ["data-quality/rejected-uploads", "", { getRejectedUploads: { limit: 25, offset: 0 } }],
+    [
+      "data-quality/erroneous-readings",
+      "",
+      { getErroneousReadingsReport: { days: 14, ...FORTNIGHT } },
+    ],
+    [
+      "data-quality/cgm-comparison",
+      "",
+      { getReportRange: { days: 14, ...FORTNIGHT }, getRangeAnalytics: WINDOW },
+    ],
+    // It is already the 15th for the patient, whose days start at 10:00 UTC the day before.
+    ...[
+      ["", "2026-02-15"],
+      ["?date=2026-01-10&time=08:30", "2026-01-10"],
+      ["?date=2026-01-10T08:30", "2026-01-10"],
+      ["?date=yesterday", "2026-02-15"],
+    ].map(([search, date]): [string, string, Record<string, object>] => [
+      "day-in-review",
+      search,
+      {
+        getDayInReviewData: { date },
+        getChartData: {
+          startTime: Date.parse(`${date}T00:00:00+14:00`),
+          endTime: Date.parse(`${date}T00:00:00+14:00`) + 24 * 60 * 60_000,
+          intervalMinutes: 5,
+        },
+      },
+    ]),
     [
       "readings",
       "",
@@ -154,6 +198,8 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["steps", "", { getActogramRange: FORTNIGHT }],
+    // A link that names only a number of days asks for the days it stands for, as the page does.
+    ["treatments", "?days=7&isDefault=false", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["battery", "", { getBatteryReportData: { ...SEVEN_DAYS, cycleLimit: 50 } }],
@@ -196,6 +242,17 @@ describe("the reads a page opens with", () => {
         .map(([name, arg]) => openingKey(name, arg))
         .sort()
     );
+  });
+
+  it("are the night's own on the page of one night", async () => {
+    const opening = await open("/(authenticated)/reports/sleep/[date]", "", {
+      params: { date: "2026-02-10" },
+    });
+
+    expect(Object.keys(opening?.answers ?? {})).toEqual([
+      openingKey("getSingleNightByDate", { date: "2026-02-10" }),
+    ]);
+    expect(reads.nights.getSingleNightByDate).toHaveBeenCalledExactlyOnceWith("2026-02-10");
   });
 
   it.each([

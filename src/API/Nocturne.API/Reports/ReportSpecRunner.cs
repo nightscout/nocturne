@@ -225,7 +225,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var bound = panel.Bindings!.Columns ?? [];
         var colours = bound.Select(name => catalogue.Single(f => f.Name == name).ColorField).OfType<string>()
             .Where(name => catalogue.Any(f => f.Name == name));
-        var companions = catalogue.Where(f => f.Companion).Select(f => f.Name);
+        var companions = catalogue.Where(f => f.Companion && f.Name != ReportField.StartsRunField).Select(f => f.Name);
         var fields = bound.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(name => !omitted.Contains(name))
             .Select(name => Labelled(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
@@ -243,6 +243,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             Bindings = panel.Bindings,
             Status = ReportPanelStatus.Ok,
             Window = output.Window ?? new ReportWindow(from.ToUnixTimeMilliseconds(), to.ToUnixTimeMilliseconds()),
+            Periods = output.Periods,
             Fields = fields,
             Rows = [.. output.Rows.Select(row => (IReadOnlyDictionary<string, object?>)names.ToDictionary(n => n, n => row.GetValueOrDefault(n)))],
             Thresholds = output.Thresholds ?? (fields.Any(f => f.GlucoseScale) ? ReportThresholds.Of(null, useMmol) : null),
@@ -619,7 +620,12 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var colours = boundNames.Select(n => catalogue.FirstOrDefault(f => f.Name == n)?.ColorField).OfType<string>();
         var drawnNames = layer.Mark == ReportMark.Spans ? boundNames : valueNames;
         var companions = catalogue.Where(f => f.Companion).Select(f => f.Name)
-            .Where(n => n != ReportField.SentenceField || dataset.RowSentenceAbout is not { } about || ReportAbout.DrawnBy(about, drawnNames));
+            .Where(n => n switch
+            {
+                ReportField.SentenceField => dataset.RowSentenceAbout is not { } about || ReportAbout.DrawnBy(about, drawnNames),
+                ReportField.StartsRunField => catalogue.Any(f => f.RunField == n && drawnNames.Contains(f.Name)),
+                _ => true,
+            });
         var fields = boundNames.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(n => !omitted.Contains(n))
             .Select(n => Labelled(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
@@ -739,21 +745,14 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
     internal static IReadOnlyList<ReportMarker> Markers(
         IEnumerable<IReadOnlyDictionary<string, object?>> rows, ReportLayerBindings bindings, IReadOnlyList<ReportField> fields)
     {
-        static double? Number(object? value) => value switch
-        {
-            double d => d,
-            int i => i,
-            long l => l,
-            _ => null,
-        };
         var marked = (bindings.Y ?? []).Select(n => fields.FirstOrDefault(f => f.Name == n)).OfType<ReportField>().Where(f => f.Marker is not null).ToList();
         var markers = new List<ReportMarker>();
         foreach (var row in rows)
         {
-            if (Number(row.GetValueOrDefault(bindings.X!)) is not { } at)
+            if (SourceNumber.Of(row.GetValueOrDefault(bindings.X!)) is not { } at)
                 continue;
             foreach (var field in marked)
-                if (Number(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
+                if (SourceNumber.Of(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
                     markers.Add(new ReportMarker((long)at, field.Marker!.Value, ScaledRounding.Round(amount, 2),
                         Equals(row.GetValueOrDefault(ReportField.AutomaticField), "yes")));
         }

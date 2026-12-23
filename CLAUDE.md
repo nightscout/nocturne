@@ -7,6 +7,8 @@ and how to write a comment.
 ## Commands
 
 ```bash
+scripts/setup.sh                   # toolchain and first build of a new Linux machine; seconds when ready
+                                   # cloud sessions and the devcontainer start it by themselves
 aspire start                       # the whole stack; in a worktree: aspire run --isolated
 aspire describe                    # URLs; also: aspire logs nocturne-api
 aspire resource nocturne-api restart   # after a new migration; other API edits hot-reload
@@ -62,6 +64,7 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - Caching tenant data: `src/API/Nocturne.API/Services/Caching/ITenantCache.cs` (`ITenantCache`); HTTP caching: `tests/Unit/Nocturne.API.Tests/Controllers/ResponseCachePolicyTests.cs` (`ResponseCachePolicyTests`)
 - Database work at startup: `src/API/Nocturne.API/Services/Database/DatabaseStartup.cs` (`DatabaseStartup`)
 - A new record table: `src/Infrastructure/Nocturne.Infrastructure.Data/Entities/IWriterStamped.cs` (`IWriterStamped`)
+- Writing onto a stored bolus, carb intake, BG check or device event, or a new column of one: `src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/PersonEdits.cs` (`PersonEdits`)
 - A migration: `src/Infrastructure/Nocturne.Infrastructure.Data/MigrationOverlapAttributes.cs` (`OverlapSafeAttribute`)
 - A migration, scheduled job or startup pass that writes records: `src/Infrastructure/Nocturne.Infrastructure.Data/WriteBackEffectAttribute.cs` (`WriteBackEffectAttribute`)
 - An index or key on an existing table: `src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/ConcurrentIndexBuilder.cs` (`ConcurrentIndexBuilder`), `tests/Unit/Nocturne.Infrastructure.Data.Tests/Migrations/UniqueIndexDeduplicationGuardTests.cs` (`UniqueIndexDeduplicationGuardTests`)

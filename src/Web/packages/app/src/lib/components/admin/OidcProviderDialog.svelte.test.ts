@@ -138,6 +138,19 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Enabled")).toBeVisible();
   });
 
+  it("offers to keep the stored secret only when it can be read", async () => {
+    const { rerender } = await render(
+      OidcProviderDialog,
+      default_props({ open: true, editingProvider: make_provider() })
+    );
+    const secret = page.getByLabelText("Client secret");
+    await expect.element(secret).toHaveAttribute("placeholder", "Leave blank to keep existing");
+
+    await rerender({ editingProvider: make_provider({ clientSecretUnreadable: true }) });
+
+    await expect.element(secret).toHaveAttribute("placeholder", "");
+  });
+
   it("leaves email matching to the issuer default on a new provider", async () => {
     const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
     await render(OidcProviderDialog, default_props({ open: true, onSave }));

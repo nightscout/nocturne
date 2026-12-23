@@ -75,16 +75,6 @@ internal static class ReportGrid
     public static double Rounded(double value, ReportField field) =>
         ScaledRounding.Round(value, field.Unit switch { "mg/dL" => 0, "mmol/L" or "%" => 1, _ => 4 }, MidpointRounding.AwayFromZero);
 
-    private static double? Number(object? value) => value switch
-    {
-        double d when double.IsFinite(d) => d,
-        float f when float.IsFinite(f) => f,
-        int i => i,
-        long l => l,
-        decimal m => (double)m,
-        _ => null,
-    };
-
     private static double? Fold(ReportField field, IEnumerable<double?> members)
     {
         var all = members.ToList();
@@ -105,7 +95,9 @@ internal static class ReportGrid
     /// <summary>
     /// The rows folded slot by slot, and by <paramref name="series"/> where given: each of
     /// <paramref name="fields"/> by its aggregate, the series and <paramref name="carried"/> fields from the
-    /// slot's first row. Only slots with a row are given; rows outside the range are left out.
+    /// slot's first row. Only slots with a row are given; rows outside the range are left out. A slot starts a run
+    /// (<see cref="ReportField.StartsRunField"/>) only after a gap of a step or more
+    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>).
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FoldRows(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -120,12 +112,17 @@ internal static class ReportGrid
         TimeZoneInfo? zone = null)
     {
         var groups = new SortedDictionary<(string Series, long Slot), List<IReadOnlyDictionary<string, object?>>>();
-        foreach (var row in rows.OrderBy(r => Number(r.GetValueOrDefault(xName)) ?? double.MaxValue))
+        var afterShortGap = new HashSet<IReadOnlyDictionary<string, object?>>(ReferenceEqualityComparer.Instance);
+        double? before = null;
+        foreach (var row in rows.OrderBy(r => SourceNumber.Of(r.GetValueOrDefault(xName)) ?? double.MaxValue))
         {
-            if (Number(row.GetValueOrDefault(xName)) is not { } x)
+            if (SourceNumber.Of(row.GetValueOrDefault(xName)) is not { } x)
                 continue;
             if (kind == ReportXKind.Time && (x < fromMills || x >= toMills))
                 continue;
+            if (kind == ReportXKind.Time && x - before < step * 60_000L)
+                afterShortGap.Add(row);
+            before = x;
             var key = (series is null ? string.Empty : row.GetValueOrDefault(series)?.ToString() ?? string.Empty, Slot(kind, x, step, fromMills, zone));
             if (!groups.TryGetValue(key, out var list))
                 groups[key] = list = [];
@@ -137,9 +134,11 @@ internal static class ReportGrid
         {
             var row = new Dictionary<string, object?> { [xName] = slot };
             foreach (var field in fields)
-                row[field.Name] = Fold(field, members.Select(m => Number(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
+                row[field.Name] = Fold(field, members.Select(m => SourceNumber.Of(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
             foreach (var name in carried.Append(series).OfType<string>())
-                row[name] = members[0].GetValueOrDefault(name);
+                row[name] = name == ReportField.StartsRunField && afterShortGap.Contains(members[0])
+                    ? null
+                    : members[0].GetValueOrDefault(name);
             folded.Add(row);
         }
         return folded;
@@ -161,16 +160,16 @@ internal static class ReportGrid
         TimeZoneInfo? zone = null)
     {
         var slots = new SortedDictionary<long, List<double?>>();
-        foreach (var row in rows.OrderBy(r => Number(r.GetValueOrDefault(xName)) ?? double.MaxValue))
+        foreach (var row in rows.OrderBy(r => SourceNumber.Of(r.GetValueOrDefault(xName)) ?? double.MaxValue))
         {
-            if (Number(row.GetValueOrDefault(xName)) is not { } x)
+            if (SourceNumber.Of(row.GetValueOrDefault(xName)) is not { } x)
                 continue;
             if (kind == ReportXKind.Time && (x < fromMills || x >= toMills))
                 continue;
             var slot = Slot(kind, x, step, fromMills, zone);
             if (!slots.TryGetValue(slot, out var list))
                 slots[slot] = list = [];
-            list.Add(Number(row.GetValueOrDefault(field.Name)));
+            list.Add(SourceNumber.Of(row.GetValueOrDefault(field.Name)));
         }
         return slots.ToDictionary(s => s.Key, s => Fold(field, s.Value));
     }

@@ -118,6 +118,7 @@ public class TenantlessDemoSubjectCoverageTests
         {
             ["AvatarController.Get"] = "serves any subject's picture by id to anyone; with no id it falls back to the caller's own subject, which for a demo session is the demo account's own picture",
 
+            ["DevAdminController.AddMember"] = DevOnly,
             ["DevAdminController.CreateTenant"] = DevOnly,
             ["DevAdminController.DeleteTenant"] = DevOnly,
             ["DevAdminController.EnterRecoveryMode"] = DevOnly,

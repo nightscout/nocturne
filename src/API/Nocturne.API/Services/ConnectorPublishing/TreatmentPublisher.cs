@@ -101,10 +101,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Logger.LogError(ex, "Failed to publish treatments for {Source}", source);
             return false;
         }
-        catch (MealCarbsUnansweredException ex)
+        catch (RecordUnansweredException ex)
         {
             Logger.LogWarning(
-                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds the carbs of a meal among them",
+                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete",
                 list.Count, source);
             return false;
         }
@@ -492,6 +492,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default)
         => _treatmentService.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit,
+        CancellationToken cancellationToken = default)
+        => _treatmentService.GetClosedSpansFromSourceAsync(source, from, before, after, limit, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(

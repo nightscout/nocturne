@@ -399,7 +399,7 @@ public class DataSourceService : IDataSourceService
     )
     {
         var sources = await GetActiveDataSourcesAsync(cancellationToken);
-        return sources.FirstOrDefault(s => s.DeviceId == deviceId || s.Id == deviceId);
+        return sources.FirstOrDefault(s => s.DeviceId == ColumnText.DeviceOrApp(deviceId) || s.Id == deviceId);
     }
 
     /// <inheritdoc />
@@ -996,7 +996,7 @@ public class DataSourceService : IDataSourceService
 
             var sources = await GetActiveDataSourcesAsync(cancellationToken);
             var source = sources.FirstOrDefault(s =>
-                s.Id == dataSourceId || s.DeviceId == dataSourceId
+                s.Id == dataSourceId || s.DeviceId == ColumnText.DeviceOrApp(dataSourceId)
             );
 
             source ??= await FindStoredSourceAsync(dataSourceId, cancellationToken);
@@ -1112,6 +1112,25 @@ public class DataSourceService : IDataSourceService
         _demoPurge.HoldsDataAsync(cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>The connectors page asks for every connector there is, and a tenant has rows from a few of them.</remarks>
+    public async Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(
+        IReadOnlyCollection<string> dataSources,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var withRows = await _sourceData.SourcesWithStatsAsync(dataSources, cancellationToken);
+        var stats = new Dictionary<string, DataSourceStats>();
+        foreach (var dataSource in dataSources.Distinct())
+        {
+            stats[dataSource] = withRows.Contains(dataSource)
+                ? await GetDataSourceStatsAsync(dataSource, cancellationToken)
+                : DataSourceStats.Empty(dataSource);
+        }
+
+        return stats;
+    }
+
+    /// <summary>The statistics of one data source, aggregated across all tables.</summary>
     public async Task<DataSourceStats> GetDataSourceStatsAsync(
         string dataSource,
         CancellationToken cancellationToken = default
@@ -1136,8 +1155,12 @@ public class DataSourceService : IDataSourceService
         var treatments = _sourceData.TreatmentDataTypes.Select(Of).ToList();
         var totalTreatments = treatments.Sum(t => t.Count);
         var treatments24h = treatments.Sum(t => t.CountLast24Hours);
-        var lastTreatmentTime = await GetLatestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
-        var firstTreatmentTime = await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
+        var lastTreatmentTime = totalTreatments > 0
+            ? await GetLatestTreatmentTimestampBySourceAsync(dataSource, cancellationToken)
+            : null;
+        var firstTreatmentTime = totalTreatments > 0
+            ? await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken)
+            : null;
 
         return new DataSourceStats(
             dataSource,
