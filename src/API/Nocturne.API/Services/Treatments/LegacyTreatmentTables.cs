@@ -188,6 +188,10 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
+    /// <summary>The live records among <paramref name="ids"/>, non-primary copies left out.</summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     /// <summary>Projects a record this table owns that is not part of a meal pairing.</summary>
     Treatment Project(object record, CarbFoodIndex foods);
 
@@ -491,6 +495,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        LiveAsync(context, e => ids.Contains(e.Id), ct);
+
     private async Task<IReadOnlyList<FetchedRecord>> LiveAsync(
         NocturneDbContext context, Expression<Func<TEntity, bool>> filter, CancellationToken ct)
     {
@@ -755,6 +764,11 @@ internal sealed class LegacyStateSpanTable(
             .Where(r => r.Value.Id != r.Key)
             .ToDictionary(r => r.Key, r => r.Value.Id);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await ReachedAsync(context, ids, ct)).Where(r => r.Value.Id == r.Key).Select(r => Fetched(r.Value))];
+
     /// <summary>
     /// The span a by-id read, edit or delete naming each of <paramref name="recordIds"/> reaches, keyed by
     /// the id named (<see cref="DuplicateGroupServing.ReachedSpansAsync"/> over the spans this table serves).
@@ -799,6 +813,11 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     public Task<IReadOnlyList<ShownCopies>> CopiesAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> rows, IReadOnlySet<Guid> inserted, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ShownCopies>>([]);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await Rows(context).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Select(Fetched)];
 
     /// <inheritdoc />
     public string RecordType => nameof(ProfileActivation);
@@ -1521,11 +1540,20 @@ internal static class LegacyTreatmentTables
     /// </summary>
     internal static Treatment Emptied(CarbIntake carbs)
     {
-        var treatment = AssembleWritten([carbs]).Single();
+        var treatment = WithoutCarbs(AssembleWritten([carbs]).Single());
         treatment.EventType = TreatmentTypes.CarbCorrection;
-        treatment.Carbs = treatment.Fat = treatment.Protein = null;
-        treatment.AbsorptionTime = treatment.CarbTime = null;
         return treatment;
+    }
+
+    /// <summary>A copy of <paramref name="treatment"/> with no carbs in it.</summary>
+    internal static Treatment WithoutCarbs(Treatment treatment)
+    {
+        var left = treatment.ShallowCopy();
+        left.CarbsRecordId = null;
+        left.Carbs = left.Fat = left.Protein = null;
+        left.AbsorptionTime = left.CarbTime = null;
+        left.FoodType = null;
+        return left;
     }
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>
@@ -1653,6 +1681,7 @@ internal static class LegacyTreatmentTables
             Id = bolus.Id.ToString(),
             LegacyId = bolus.LegacyId,
             RecordId = bolus.Id,
+            CarbsRecordId = carb.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
             EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties)

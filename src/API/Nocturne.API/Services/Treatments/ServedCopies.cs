@@ -22,6 +22,16 @@ internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
 internal sealed record ServedChange(Treatment Served, bool Created);
 
+/// <summary>What clients are to be told of a write, each treatment once.</summary>
+internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)
+{
+    /// <summary>The rows of each duplicate group that was read.</summary>
+    public IReadOnlyList<IReadOnlyList<Guid>> Groups { get; init; } = [];
+
+    /// <inheritdoc cref="ServedCopies.Untold"/>
+    public IReadOnlySet<Guid> Untold { get; init; } = new HashSet<Guid>();
+}
+
 /// <summary>What a <see cref="CopyWrite"/> changed of the treatments reads serve, for the duplicate groups that were read.</summary>
 /// <param name="Records">
 /// The rows whose treatments <paramref name="Changes"/> speaks for. A written treatment named by one of them
@@ -34,7 +44,14 @@ internal sealed record ServedChange(Treatment Served, bool Created);
 /// written beside such a row are still to be told of.
 /// </param>
 internal sealed record ServedCopies(
-    IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold);
+    IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold)
+{
+    /// <summary>The rows of each duplicate group that was read.</summary>
+    public IReadOnlyList<IReadOnlyList<Guid>> Groups { get; init; } = [];
+}
+
+/// <summary>The treatments reads serve some rows as, and the rows of each duplicate group they are in.</summary>
+internal sealed record ServedRows(IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups);
 
 /// <summary>What reads serve for the treatments a write stored.</summary>
 /// <param name="Served">The treatment served for each, in order, or <c>null</c> when reads serve nothing for it.</param>

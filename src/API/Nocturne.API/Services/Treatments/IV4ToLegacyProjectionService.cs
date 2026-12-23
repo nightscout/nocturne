@@ -91,6 +91,12 @@ internal interface IV4ToLegacyProjectionService
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
     /// <summary>
+    /// The treatments the live records of <paramref name="rows"/> are served as now, and those of the records written
+    /// with them, each once. A row the caller cannot read is left out.
+    /// </summary>
+    Task<ServedRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
     /// read per span table.
     /// </summary>

@@ -14,7 +14,10 @@ namespace Nocturne.API.Services.Realtime;
 /// the id it keeps. It is sent as deleted only from a broadcast category its new form does not ride.
 /// The order of sends is safe on a category move because the two categories are separate groups.
 /// </remarks>
-internal sealed class StateSpanRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
+/// <param name="broadcast">The sends.</param>
+/// <param name="corrections">None in tests of one write.</param>
+internal sealed class StateSpanRecordChangeSubscriber(
+    ISignalRBroadcastService broadcast, StoredRecordCorrections? corrections = null) : IRecordChangeSubscriber
 {
     public RecordChangeStage Stage => RecordChangeStage.Announce;
 
@@ -25,25 +28,46 @@ internal sealed class StateSpanRecordChangeSubscriber(ISignalRBroadcastService b
             if (change.Origin != WriteOrigin.Live || !change.HasRecords || change.RecordType != typeof(StateSpan))
                 continue;
 
-            bool IsHidden(StateSpan span) => span.RecordId is { } id && change.Hidden.Contains(id);
-            var created = change.Created.Cast<StateSpan>().Where(span => !IsHidden(span)).ToList();
-            var updated = change.Updated.Cast<StateSpan>().Where(span => !IsHidden(span)).ToList();
-            var hidden = change.Created.Concat(change.Updated).Cast<StateSpan>().Where(IsHidden)
-                .Concat(change.Replaced.Cast<StateSpan>());
-            var kept = created.Concat(updated)
-                .Select(span => (span.Id, Category: StateSpanBroadcast.CategoryOf(span.Category)))
-                .ToHashSet();
+            if (corrections is null)
+            {
+                await SendAsync(change);
+                continue;
+            }
 
-            foreach (var span in created)
-                await broadcast.StateSpanCreatedAsync(span);
-
-            foreach (var span in updated)
-                await broadcast.StateSpanUpdatedAsync(span);
-
-            foreach (var span in change.Deleted.Cast<StateSpan>().Concat(hidden)
-                         .DistinctBy(span => (span.Id, StateSpanBroadcast.CategoryOf(span.Category)))
-                         .Where(span => !kept.Contains((span.Id, StateSpanBroadcast.CategoryOf(span.Category)))))
-                await broadcast.StateSpanDeletedAsync(span);
+            Guid[] rows =
+            [
+                .. change.Created.Concat(change.Updated).Concat(change.Deleted).Cast<StateSpan>()
+                    .Select(span => span.RecordId).OfType<Guid>()
+                    .Union(change.Hidden),
+            ];
+            await corrections.SendAsync(
+                change.RecordType, rows, () => SendAsync(change),
+                (record, shown) => shown
+                    ? broadcast.StateSpanUpdatedAsync((StateSpan)record)
+                    : broadcast.StateSpanDeletedAsync((StateSpan)record));
         }
+    }
+
+    private async Task SendAsync(RecordTypeChange change)
+    {
+        bool IsHidden(StateSpan span) => span.RecordId is { } id && change.Hidden.Contains(id);
+        var created = change.Created.Cast<StateSpan>().Where(span => !IsHidden(span)).ToList();
+        var updated = change.Updated.Cast<StateSpan>().Where(span => !IsHidden(span)).ToList();
+        var hidden = change.Created.Concat(change.Updated).Cast<StateSpan>().Where(IsHidden)
+            .Concat(change.Replaced.Cast<StateSpan>());
+        var kept = created.Concat(updated)
+            .Select(span => (span.Id, Category: StateSpanBroadcast.CategoryOf(span.Category)))
+            .ToHashSet();
+
+        foreach (var span in created)
+            await broadcast.StateSpanCreatedAsync(span);
+
+        foreach (var span in updated)
+            await broadcast.StateSpanUpdatedAsync(span);
+
+        foreach (var span in change.Deleted.Cast<StateSpan>().Concat(hidden)
+                     .DistinctBy(span => (span.Id, StateSpanBroadcast.CategoryOf(span.Category)))
+                     .Where(span => !kept.Contains((span.Id, StateSpanBroadcast.CategoryOf(span.Category)))))
+            await broadcast.StateSpanDeletedAsync(span);
     }
 }

@@ -10,6 +10,8 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -38,10 +40,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly List<(string Action, string Id)> _writeBack = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
+    private readonly Dictionary<Guid, IV4Record> _v4 = [];
     private readonly INocturneDbContextFactory _contexts;
     private readonly ITreatmentFoodService _foods;
     private readonly IDataEventSink<Treatment> _events;
-    private readonly ITreatmentService _service;
+    private readonly RecentWrites _recent = new(TimeProvider.System);
+    private readonly ISignalRBroadcastService _broadcast;
     private int _uploads;
 
     public HiddenCopyAnnouncementTests()
@@ -53,6 +57,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Callback<string, object>((_, payload) => ReceiveUpdate(((StorageDocumentEvent)payload).Doc)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
             .Callback(() => _sent.Add(("delete", ""))).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageCreateAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => ReceiveV4(payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageUpdateAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => ReceiveV4(payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageDeleteAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => _v4.Remove((Guid)payload.GetType().GetProperty("id")!.GetValue(payload)!))
+            .Returns(Task.CompletedTask);
 
         var writeBack = new Mock<IDataEventSink<Treatment>>();
         writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
@@ -68,8 +79,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _foods = foods.Object;
         _contexts = _db.CreateContext(TenantId).AsFactory();
         _events = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
-        _service = Writer();
+        _broadcast = broadcast.Object;
     }
+
+    /// <summary>The service of a request of its own.</summary>
+    private ITreatmentService Service => Writer();
 
     /// <summary>A request's treatment service, in which <paramref name="between"/> runs once at the step it names.</summary>
     private ITreatmentService Writer(Between? between = null)
@@ -78,7 +92,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var linker = new InterruptedLinker(DeduplicationModules.Linker(contexts), between);
         var audit = new TestAuditActor { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
         var hiddenCopies = new HiddenTreatmentCopies();
-        var changes = new SubscribersPublisher(hiddenCopies, new InterruptedAnnouncement(between));
+        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+        var changes = new SubscribersPublisher(
+            hiddenCopies, new InterruptedAnnouncement(between),
+            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
@@ -91,7 +108,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             deviceEvent: events, bolusCalculation: calculations, foods: _foods, audit: audit);
         return WritingTreatmentService.Over(
             decomposer, tempBasals, boluses, carbs, checks, notes, events, calculations, contexts, _foods,
-            _events, hiddenCopies);
+            between is null ? _events : new InterruptedSend(_events, between), hiddenCopies, overlapping);
     }
 
     public void Dispose() => _db.Dispose();
@@ -156,7 +173,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [MemberData(nameof(Doses))]
     public async Task Two_copies_in_one_write_are_created_once(string eventType)
     {
-        await _service.CreateTreatmentsAsync([Dose(eventType, Pump), Detailed(Dose(eventType, OtherPump))]);
+        await Service.CreateTreatmentsAsync([Dose(eventType, Pump), Detailed(Dose(eventType, OtherPump))]);
 
         _sent.Should().ContainSingle().Which.Action.Should().Be("create");
         await HoldsWhatReadsServeAsync();
@@ -285,7 +302,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             left.EventType.Should().Be("Carb Correction");
         }
 
-        (await _service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Id.Should().Be(bolus);
+        (await Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Id.Should().Be(bolus);
     }
 
     /// <summary>The re-send changes the hidden bolus too, so the write reports that row as hidden again.</summary>
@@ -350,7 +367,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Temp Basal")]
     public async Task A_dose_taken_over_before_its_event_is_still_created(string eventType)
     {
-        var writer = Writer(new Between(Step.BeforeTheEvent, () => UploadAsync(Dose(eventType, Pump))));
+        var writer = Writer(new Between(WriteStep.BeforeTheEvent, () => UploadAsync(Dose(eventType, Pump))));
 
         await writer.CreateTreatmentsAsync([Dose(eventType, Relay)]);
 
@@ -368,7 +385,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         string? announced = null;
         var writer = Writer(new Between(
-            Step.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Pump))));
+            WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Pump))));
 
         await writer.CreateTreatmentsAsync([Detailed(Dose("Correction Bolus", OtherPump))]);
 
@@ -387,7 +404,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     public async Task A_meal_stored_first_and_linked_last_is_not_sent_under_a_second_id(string linkedFirst, string storedFirst)
     {
         string? announced = null;
-        var writer = Writer(new Between(Step.BeforeTheLink, async () => announced = await UploadAsync(Meal(linkedFirst))));
+        var writer = Writer(new Between(WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Meal(linkedFirst))));
         var meal = Meal(storedFirst);
         meal.AbsorptionTime = 180;
 
@@ -403,7 +420,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         string? announced = null;
         var writer = Writer(new Between(
-            Step.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Relay))));
+            WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Relay))));
 
         await writer.CreateTreatmentsAsync([Meal(Pump)]);
 
@@ -489,10 +506,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         Forget();
 
         if (patch)
-            await _service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(
+            await Service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(
                 new { duration = 60, created_at = start.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") }));
         else
-            await _service.UpdateTreatmentAsync(
+            await Service.UpdateTreatmentAsync(
                 relayed, Lasting(Dose("Temp Basal", Pump, start.ToUnixTimeMilliseconds()), relayed, minutes: 60));
 
         _sent.Should().Equal(("update", relayed));
@@ -512,7 +529,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Correction Bolus", Pump, At + 6 * hour));
         Forget();
 
-        var answered = (await _service.CreateTreatmentsAsync(
+        var answered = (await Service.CreateTreatmentsAsync(
         [
             Dose("Correction Bolus", OtherPump, At + 6 * hour),
             Resent(Meal(OtherPump), key, carbs: 30),
@@ -575,6 +592,92 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), Relay, Pump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), Pump, OtherPump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), Pump, OtherPump)]
+    [InlineData("Carb Correction", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Temp Basal", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheEvent), Relay, Pump)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    public async Task Two_overlapping_writes_leave_what_reads_serve(string eventType, string step, string first, string second)
+    {
+        var other = Detailed(Dose(eventType, second));
+        var writer = Writer(new Between(Enum.Parse<WriteStep>(step), () => UploadAsync(other), LastModelOf(eventType)));
+
+        await writer.CreateTreatmentsAsync([Dose(eventType, first)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The bolus is served under the meal's id and the carbs apart, which the other write announces first.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.BeforeTheEvent))]
+    [InlineData(nameof(WriteStep.BeforeTheSend))]
+    public async Task A_meal_whose_bolus_alone_is_taken_over_before_its_event_sends_its_carbs_once(string step)
+    {
+        var writer = Writer(new Between(
+            Enum.Parse<WriteStep>(step), () => UploadAsync(Dose("Correction Bolus", Pump)), typeof(CarbIntake)));
+
+        await writer.CreateTreatmentsAsync([Meal(Relay)]);
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>
+    /// The meal is stored first and linked last, while the linked bolus has sent nothing: the meal sends its carbs
+    /// apart, and the bolus is then served as that meal.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_sent_apart_are_not_sent_again_by_the_event_of_the_other_source()
+    {
+        var linked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mealSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? bolus = null;
+        var bolusWriter = Writer(new Between(WriteStep.BeforeTheEvent, () =>
+        {
+            linked.SetResult();
+            return mealSent.Task;
+        }));
+        var mealWriter = Writer(new Between(WriteStep.BeforeTheLink, () =>
+        {
+            bolus = bolusWriter.CreateTreatmentsAsync([Dose("Correction Bolus", Relay)]);
+            return Task.WhenAny(linked.Task, bolus);
+        }));
+
+        await mealWriter.CreateTreatmentsAsync([Meal(Pump)]);
+        _sent.Should().ContainSingle("the bolus has sent nothing yet").Which.Action.Should().Be("create");
+        mealSent.SetResult();
+        await bolus!;
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsShownRecordsAsync();
+    }
+
+    [Fact]
+    public async Task An_edit_that_another_edit_overtakes_leaves_the_later_one()
+    {
+        var dose = Dose("Correction Bolus", Pump);
+        var key = dose.Id;
+        await UploadAsync(dose);
+        var later = Dose("Correction Bolus", Pump);
+        later.Insulin = 3;
+        var earlier = Dose("Correction Bolus", Pump);
+        earlier.Insulin = 2.5;
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => UploadAsync(Resent(later, key))));
+
+        await writer.CreateTreatmentsAsync([Resent(earlier, key)]);
+
+        HoldsOnce(insulin: 3, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
+
     /// <summary>A storage delete makes AAPS invalidate the dose it uploaded itself.</summary>
     [Fact]
     public async Task No_write_that_hides_a_copy_sends_a_delete()
@@ -634,7 +737,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     private async Task<string> UploadAsync(Treatment treatment) =>
-        (await _service.CreateTreatmentsAsync([treatment])).Single().Id!;
+        (await Service.CreateTreatmentsAsync([treatment])).Single().Id!;
 
     /// <summary>Stores the one carb intake under <paramref name="legacyId"/>, as written with the uploads' credential.</summary>
     private async Task KeyCarbsAsync(string? legacyId)
@@ -665,13 +768,43 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private async Task HoldsWhatReadsServeAsync(string? only = null)
     {
-        var served = (await _service.GetTreatmentsAsync(find: null, count: 100)).ToList();
+        var served = (await Service.GetTreatmentsAsync(find: null, count: 100)).ToList();
         if (only is not null)
             served.Should().ContainSingle().Which.Id.Should().Be(only);
 
         var documents = served.Select(Wire).ToList();
         _v1.Select(d => d.Json).Should().BeEquivalentTo(documents, "a v1 client applied each delta");
         _v3.Values.Should().BeEquivalentTo(documents, "a v3 client applied each storage event");
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>A V4 list holds the records reads show, as they are stored.</summary>
+    private async Task HoldsShownRecordsAsync()
+    {
+        await using var db = _db.CreateContext(TenantId);
+        IV4Record[] shown =
+        [
+            .. (await db.Boluses.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusMapper.ToDomainModel),
+            .. (await db.CarbIntakes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(CarbIntakeMapper.ToDomainModel),
+            .. (await db.TempBasals.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(TempBasalMapper.ToDomainModel),
+            .. (await db.Notes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(NoteMapper.ToDomainModel),
+        ];
+        _v4.Keys.Should().BeEquivalentTo(shown.Select(record => record.Id), "a V4 list applied each event");
+        _v4.Values.Select(DosesOf).Should().BeEquivalentTo(shown.Select(DosesOf));
+    }
+
+    private static (Guid Id, double? Dose) DosesOf(IV4Record record) => (record.Id, record switch
+    {
+        Bolus bolus => bolus.Insulin,
+        CarbIntake carbs => carbs.Carbs,
+        TempBasal temp => temp.Rate,
+        _ => null,
+    });
+
+    private void ReceiveV4(object payload)
+    {
+        var record = (IV4Record)payload.GetType().GetProperty("doc")!.GetValue(payload)!;
+        _v4[record.Id] = record;
     }
 
     private static string Wire(object document) => JsonSerializer.Serialize(document, document.GetType());
@@ -695,42 +828,18 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _v3[id] = Wire(document);
     }
 
-    private enum Step { BeforeTheLink, BeforeTheEvent }
-
-    /// <summary>What another request does while a write is at <paramref name="Step"/>, once.</summary>
-    private sealed record Between(Step Step, Func<Task> Act)
+    /// <summary>Stands between the read of what a treatment event sends and its send.</summary>
+    private sealed class InterruptedSend(IDataEventSink<Treatment> sink, Between between) : IDataEventSink<Treatment>
     {
-        private bool _done;
-
-        public async Task ReachedAsync(Step step)
+        public async Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
         {
-            if (step != Step || _done)
-                return;
-            _done = true;
-            await Act();
+            await between.ReachedAsync(WriteStep.BeforeTheSend);
+            await sink.OnServedChangedAsync(created, updated, ct);
         }
-    }
 
-    /// <summary>Stands between a write's commit and its links.</summary>
-    private sealed class InterruptedLinker(IDuplicateLinker linker, Between? between) : IDuplicateLinker
-    {
-        public async Task<DeduplicationBatchResult> DeduplicateBatchAsync(
-            RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default)
-        {
-            if (between is not null)
-                await between.ReachedAsync(Step.BeforeTheLink);
-            return await linker.DeduplicateBatchAsync(recordType, records, ct);
-        }
-    }
+        public Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default) => sink.OnCreatedAsync(items, ct);
 
-    /// <summary>Stands between a write's links and its treatment events.</summary>
-    private sealed class InterruptedAnnouncement(Between? between) : IRecordChangeSubscriber
-    {
-        public RecordChangeStage Stage => RecordChangeStage.Announce;
-
-        public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct) =>
-            between is not null && batch.Changes.Any(change => change.Created.Count > 0)
-                ? between.ReachedAsync(Step.BeforeTheEvent)
-                : Task.CompletedTask;
+        public Task OnUpdatedAsync(Treatment item, CancellationToken ct = default) => sink.OnUpdatedAsync(item, ct);
     }
 }

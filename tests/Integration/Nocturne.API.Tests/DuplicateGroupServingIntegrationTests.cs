@@ -659,6 +659,27 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         second.Updated.Should().HaveCount(takesOver ? 1 : 0);
     }
 
+    /// <summary>The second source's upload is stored, linked and sent after the first read what it sends.</summary>
+    [Theory]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps)]
+    [InlineData(DataSources.TidepoolConnector, DataSources.AndroidAps)]
+    public async Task Two_overlapping_temporary_targets_leave_a_client_with_the_one_reads_serve(string firstSource, string secondSource)
+    {
+        var client = new ClientDocuments();
+        var other = new ClientDocuments
+        {
+            BeforeTheFirstSend = () => UploadToAsync(client, TemporaryTarget("5f00000000000000000000f2", secondSource)),
+            Documents = client.Documents,
+        };
+
+        await UploadToAsync(other, TemporaryTarget("5f00000000000000000000f1", firstSource));
+
+        var served = (await ServedSpansAsync()).Should().ContainSingle().Subject;
+        var held = client.Documents.Should().ContainSingle().Subject;
+        held.Id.Should().Be(served.Id);
+        held.DataSource.Should().Be(served.DataSource);
+    }
+
     /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
     [Fact]
     public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
@@ -791,6 +812,34 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         await ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told).CreateTreatmentsAsync([upload]);
         return told;
     });
+
+    private Task UploadToAsync(IDataEventSink<Treatment> sink, Treatment upload) => InScopeAsync(s =>
+        ActivatorUtilities.CreateInstance<TreatmentService>(s, sink).CreateTreatmentsAsync([upload]));
+
+    /// <summary>A v1 client: it appends each created document, and drops an update of one it does not hold.</summary>
+    private sealed class ClientDocuments : IDataEventSink<Treatment>
+    {
+        public List<Treatment> Documents { get; init; } = [];
+
+        public Func<Task>? BeforeTheFirstSend { get; set; }
+
+        public async Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+        {
+            if (BeforeTheFirstSend is { } act)
+            {
+                BeforeTheFirstSend = null;
+                await act();
+            }
+
+            Documents.AddRange(created);
+            foreach (var update in updated)
+            {
+                if (Documents.FindIndex(held => held.Id == update.Id) is >= 0 and var at)
+                    Documents[at] = update;
+            }
+        }
+    }
 
     /// <summary>What a client is told a write changed.</summary>
     private sealed class ServedChanges : IDataEventSink<Treatment>
