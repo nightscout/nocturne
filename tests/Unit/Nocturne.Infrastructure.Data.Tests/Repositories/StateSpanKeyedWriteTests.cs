@@ -289,6 +289,62 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         _held.Count.Should().Be(0);
     }
 
+    /// <summary>
+    /// An activity the history clamp refuses is left out, named and logged under its source, or under the API when it
+    /// has none, and the rest of its batch is stored.
+    /// </summary>
+    [Theory]
+    [InlineData(Tandem, Tandem)]
+    [InlineData(null, "api")]
+    public async Task An_activity_the_history_clamp_refuses_is_left_out_and_the_rest_are_stored(string? source, string loggedAs)
+    {
+        using var db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new RefusingKey());
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(db.CreateContext), Mock.Of<IDuplicateLinker>(), new TestAuditActor { IsSystem = true }, _warnings);
+        var stored = Span(Tandem, "Exercise", Start, End);
+        stored.OriginalId = "stored";
+        var refused = Span(source, "Exercise", Start, End);
+
+        var written = await repository.CreateActivitiesAsStateSpansAsync([stored, refused], WriteOrigin.Live);
+
+        written.Select(s => s.OriginalId).Should().Equal("stored");
+        var rejection = written.Rejected.Should().ContainSingle().Subject;
+        (rejection.Index, rejection.Reason).Should().Be((1, new HistoryClampRefusalException().Message));
+        rejection.Record.Should().BeSameAs(refused);
+        _warnings.Messages.Should().ContainSingle().Which.Should()
+            .Contain(nameof(StateSpan)).And.Contain($"from {loggedAs}:").And.Contain(rejection.Reason);
+    }
+
+    /// <summary>Refuses a save of the span stored under <see cref="Key"/>, as the clamp refuses one it hides.</summary>
+    private sealed class RefusingKey : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<StateSpanEntity>().Any(e => e.Entity.LegacyId == Key)
+                ? throw new HistoryClampRefusalException()
+                : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    /// <summary>The history clamp shows a live span still open, or ended at or after the start of its window.</summary>
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(-1, false, false)]
+    [InlineData(null, true, false)]
+    public void A_span_is_in_the_window_when_live_and_open_or_ended_no_earlier_than_its_start(
+        int? endedMinutesAfterStart, bool deleted, bool expected)
+    {
+        var row = new StateSpanEntity
+        {
+            EndTimestamp = endedMinutesAfterStart is { } minutes ? Start.AddMinutes(minutes) : null,
+            DeletedAt = deleted ? Start : null,
+        };
+
+        StateSpanRepository.AnyInWindow([row], Start + Nocturne.Core.Models.Authorization.HistoryClamp.Window).Should().Be(expected);
+    }
+
     public static TheoryData<string?> Claimable => [null, DataSources.MongoDbImport, DataSources.NightscoutApiImport];
 
     [Theory]

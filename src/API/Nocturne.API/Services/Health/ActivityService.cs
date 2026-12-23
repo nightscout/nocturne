@@ -12,6 +12,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Health;
@@ -341,6 +342,10 @@ public class ActivityService : IActivityService
                     cancellationToken
                 );
                 results.AddRange(stored);
+                // An activity the history clamp refuses is left out of the answer, so what was stored beside it
+                // is still announced. A write that stored nothing answers the refusal.
+                if (stored.Rejected.Count > 0 && results.Count == 0)
+                    throw new HistoryClampRefusalException();
                 created.AddRange(stored.Created);
                 updated.AddRange(stored.Updated);
             }

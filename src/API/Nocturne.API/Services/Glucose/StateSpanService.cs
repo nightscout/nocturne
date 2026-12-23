@@ -166,6 +166,16 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansAroundAsync(category, from, through, followingSources, following, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansAroundPastClampAsync(category, from, through, followingSources, following, cancellationToken);
+
+    /// <inheritdoc />
     public Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
         => _repository.GetResetPumpModeSpanAsync(key, cancellationToken);
 
@@ -182,6 +192,15 @@ public class StateSpanService : IStateSpanService
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
         IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
         => _repository.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedOrEndingPastClampAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
@@ -373,6 +392,7 @@ public class StateSpanService : IStateSpanService
         {
             Updated = Stored(createdSpans.Updated),
             Unchanged = Stored(createdSpans.Unchanged),
+            Rejected = [.. createdSpans.Rejected.Select(r => new BulkWriteRejection<Activity>(r.Index, activityList[r.Index], r.Reason))],
         };
 
         List<Activity> Stored(IEnumerable<StateSpan> spans) =>

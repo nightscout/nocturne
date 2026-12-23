@@ -174,6 +174,18 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="GetStateSpansAroundAsync"/>, the spans the caller's history clamp hides included. They decide
+    /// what a fold writes and are never part of an answer.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
     /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, or the first
     /// suspension (<see cref="PumpModeLines"/>), open or ended, that starts after each of
@@ -183,6 +195,17 @@ public interface IStateSpanRepository
     /// after a time: a duplicate starts within the dedup window of the visible span it copies, found in its place.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="GetStateSpansKeyedOrEndingAsync"/>, the spans the caller's history clamp hides included. They
+    /// decide what a fold writes and are never part of an answer.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
