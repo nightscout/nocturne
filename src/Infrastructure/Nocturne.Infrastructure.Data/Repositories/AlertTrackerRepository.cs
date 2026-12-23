@@ -289,6 +289,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         Guid excursionId,
         ExcursionAnswer read,
         DateTime endedAt,
+        DateTime mutedBy,
         bool renotify,
         DateTime? renotifyFrom,
         CancellationToken ct = default)
@@ -297,6 +298,9 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         var db = lease.Context;
         var at = NocturneDbContext.AtStoredPrecision(endedAt);
         var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
+
+        // The mute the evaluation read as the answer ends whatever its age: a clock put back dates it ahead.
+        var mutesEnd = !read.ForEveryone && read.At > mutedBy ? read.At : mutedBy;
 
         // Clearing the acknowledgement first holds the excursion's row, so no acknowledgement or close
         // lands between this check and the writes below.
@@ -310,9 +314,12 @@ public class AlertTrackerRepository : IAlertTrackerRepository
 
         await db.AlertExcursionEvents
             .Where(e => e.AlertExcursionId == excursionId && e.EndedAt == null
-                        && (e.Kind == AlertExcursionEventKind.Acknowledged || e.Kind == AlertExcursionEventKind.Muted))
+                        && (e.Kind == AlertExcursionEventKind.Acknowledged
+                            || (e.Kind == AlertExcursionEventKind.Muted && e.OccurredAt <= mutesEnd)))
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, at), ct);
-        await db.AlertExcursionMutes.Where(m => m.AlertExcursionId == excursionId).ExecuteDeleteAsync(ct);
+        await db.AlertExcursionMutes
+            .Where(m => m.AlertExcursionId == excursionId && m.CreatedAt <= mutesEnd)
+            .ExecuteDeleteAsync(ct);
 
         var instances = db.AlertInstances.OfCondition()
             .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null);

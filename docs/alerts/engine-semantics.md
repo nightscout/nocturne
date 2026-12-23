@@ -2140,7 +2140,8 @@ What it holds depends on what the rule's body reads:
 | none of those | `HeldSince` (§6.4), the first evaluation that could not judge the rule | `now` |
 
 - A reading is **usable** when it has a value, is fresh by the rule's bound and its sensor's state is
-  ok or absent, as `threshold` reads it. An instant after `now` is read as `now`.
+  ok or absent, as `threshold` reads it, and the host received it at most 30 minutes after it was
+  taken (`LatestReceivedAt`, below). An instant after `now` is read as `now`.
 - The start of the hold is not the measure for glucose. The hold starts only once the last reading is
   stale, so the bound would come 12 minutes late by default and a rule could move it; and a `hold`
   rule over readings alone is not evaluated in an outage at all (§5.1), so there may be no hold to
@@ -2148,14 +2149,17 @@ What it holds depends on what the rule's body reads:
 - A rule that reads no glucose gets no gap from the glucose stopping. It has one only where it was
   held. An evaluation that did not happen is no evidence that its facts were missing. A rule that
   reads the time since data stopped (`signal_loss`, `staleness`), and nothing in the first two rows,
-  is such a rule: the outage is what it watches.
+  is such a rule: the outage is what it watches. Nor does one whose `on_unknown` is `met` or `not_met`:
+  it is never held, since its author said what a missing fact means, so missing facts are an answer and
+  not a gap.
 - An evaluation whose root is unknown moves nothing, whatever `on_unknown` makes of it. Nor does one
   that knows its root without a usable reading (or determination) where the rule has one of the first
   two rows, as when `signal_loss` holds an `or` true through an outage.
 - With no `watched_until`, a gap in the first two rows runs from the acknowledgement. That is an
   acknowledgement no judged evaluation has followed yet, or a state stored before the field existed.
-  In doubt the alert is sent: an old state that has been acknowledged for more than 30 minutes is sent
-  once more, on the first evaluation after the upgrade that finds its condition true.
+  In doubt the alert is sent: an old state of a rule in the first two rows that has been acknowledged for
+  more than 30 minutes is sent once more, on the first evaluation after the upgrade that finds its
+  condition true.
 - The acknowledgement itself must be more than 30 minutes old by `now`. Somebody who acknowledged the
   alert inside the gap, knowing there were no readings, is not told again until as long has passed.
 
@@ -2191,11 +2195,18 @@ only once the first has had that time to answer. The host sends that instant as 
 **Readings that arrive late.** A reading that fills the gap before the rule is judged on a newer one
 ends it by its own time: judged at 12:00, then at 12:33 on a reading of 12:20, the gap is 20 minutes.
 When a batch arrives at once, a host evaluates only its newest. So `evaluate` takes `arrivals`, a list
-of `{at, received_at}`: the usable readings after the last one the rule was judged on, in any order.
-A gap is then the longest stretch between two readings in a row. A reading counts only if it was
-received at most 30 minutes after it was taken: one that came later tells what happened, not what
-anybody saw. So after an uploader was offline for 45 minutes the batch fills the gap, and after five
-hours it does not.
+of `{at, received_at}`: the readings with a value that the host stored together with the one it judges, in
+any order. A gap is then the longest stretch between two readings in a row. A host sends no other
+reading: one that arrived earlier had its own evaluation, and if that did not move `watched_until` the
+rule could not be judged on it, so it fills nothing.
+
+A reading counts, in `arrivals` or as the one judged, only if it was received at most 30 minutes after it
+was taken: one that came later tells what happened, not what anybody saw. So after an uploader was
+offline for 45 minutes its readings fill the gap, and after five hours they do not, in one batch or one
+at a time. An outage of up to 60 minutes can be filled so, since its second half arrives in time.
+Known limits: an uploader that sends its newest reading first, on its own, ends the acknowledgement
+before the readings that would fill the gap arrive; and under a source whose every reading arrives more
+than 30 minutes late nothing is measured, so no gap ends an acknowledgement.
 
 A host sends `arrivals` only where the readings can have been on another screen while they were
 missing here, as a server's are. A host that receives the sensor itself sends none: a sensor that
@@ -2222,9 +2233,11 @@ written in the transaction of its tracker decision, only while the excursion sti
 acknowledgement the evaluation read: an acknowledgement that lands meanwhile stands. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
-that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one,
-and ending it deletes the excursion's mutes. Such an alert was never acknowledged for everyone, so the
-host keeps its count and its level, and sends it at that level. An acknowledgement the host made itself as it sent an
+that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
+Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+stands. Such an alert was never acknowledged for everyone, so the
+host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
+those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
 
 ---

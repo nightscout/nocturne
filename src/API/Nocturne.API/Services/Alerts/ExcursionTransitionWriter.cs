@@ -289,7 +289,8 @@ internal static class ExcursionTransitionWriter
             if (!answer!.Ended)
                 await repository.WatchExcursionAsync(answered, prior!.Answer!, answer.WatchedUntil, ct);
             else if (await repository.EndAcknowledgementAsync(
-                         answered, prior!.Answer!, now, answer.Renotify, answer.RenotifyFrom, ct) is { } instance)
+                         answered, prior!.Answer!, now, now - RustAlertEngine.LongGap(), answer.Renotify,
+                         answer.RenotifyFrom, ct) is { } instance)
                 transition = transition with { Renotify = new OwedRenotification(instance, now) };
             if (answer.Ended)
                 logger.LogInformation(

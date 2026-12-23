@@ -17,7 +17,7 @@ use crate::model::{ConditionKind, Node};
 /// The longest gap an acknowledgement outlasts.
 pub const LONG_GAP: TimeDelta = TimeDelta::minutes(30);
 
-/// A usable reading a host stored after the one the rule was last judged on.
+/// A usable reading a host stored together with the one it judges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "WireArrival")]
 pub struct Arrival {
@@ -45,8 +45,8 @@ impl TryFrom<WireArrival> for Arrival {
 /// What one evaluation judged a rule on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Judged {
-    /// The usable reading, or the loop's usable determination, by its own
-    /// time; `None` without one.
+    /// The usable reading that arrived in time, or the loop's usable
+    /// determination, by its own time; `None` without one.
     At(Option<DateTime<Utc>>),
     /// Facts with no time of their own: only a hold, from its start, says
     /// that they were missing.
@@ -68,7 +68,12 @@ impl Judged {
                 || leaf.kind() == ConditionKind::Predicted
                 || leaf.payload().limit_fact() == Some(LimitFact::LatestGlucose)
         }) {
-            Judged::At(usable_reading_at(ctx, glucose_freshness, now))
+            Judged::At(
+                usable_reading_at(ctx, glucose_freshness, now).filter(|&at| {
+                    ctx.latest_received_at
+                        .is_none_or(|received| arrived_in_time(at, received.min(now)))
+                }),
+            )
         } else if leaves
             .iter()
             .any(|leaf| judges_determination_freshness(leaf.kind()))
@@ -78,6 +83,13 @@ impl Judged {
             Judged::Held(held_since)
         }
     }
+}
+
+/// Whether a reading taken at `at` shows that somebody could watch then. One
+/// received more than [`LONG_GAP`] later tells what happened, not what anybody
+/// saw.
+fn arrived_in_time(at: DateTime<Utc>, received_at: DateTime<Utc>) -> bool {
+    received_at.signed_duration_since(at) <= LONG_GAP
 }
 
 /// The stretch from the start of a gap to where it ends.
@@ -114,7 +126,7 @@ impl Gap {
         }
         let mut counted: Vec<DateTime<Utc>> = arrivals
             .iter()
-            .filter(|a| a.received_at.signed_duration_since(a.at) <= LONG_GAP)
+            .filter(|a| arrived_in_time(a.at, a.received_at))
             .map(|a| a.at)
             .filter(|&at| at > self.from && at < self.to)
             .collect();

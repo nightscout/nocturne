@@ -339,9 +339,9 @@ public class StaleRuleDecisionSeamTests
             inner.WatchExcursionAsync(excursionId, read, watchedUntil, ct);
 
         public Task<Guid?> EndAcknowledgementAsync(
-            Guid excursionId, ExcursionAnswer read, DateTime endedAt, bool renotify, DateTime? renotifyFrom,
+            Guid excursionId, ExcursionAnswer read, DateTime endedAt, DateTime mutedBy, bool renotify, DateTime? renotifyFrom,
             CancellationToken ct = default) =>
-            inner.EndAcknowledgementAsync(excursionId, read, endedAt, renotify, renotifyFrom, ct);
+            inner.EndAcknowledgementAsync(excursionId, read, endedAt, mutedBy, renotify, renotifyFrom, ct);
 
         public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default) =>
             inner.ClearHysteresisAsync(excursionId, renotifyFrom, ct);

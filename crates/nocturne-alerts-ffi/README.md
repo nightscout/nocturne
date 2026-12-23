@@ -262,9 +262,10 @@ sends the alert again, at level 0. A snoozed or silent excursion has no
 `acknowledged_at` and `watched_until` in the request's tracker, and is made by
 `evaluate` alone: `nocturne_alerts_tracker_process` knows no reading and never
 ends an acknowledgement. The request may carry `arrivals`,
-`[{"at": "…", "received_at": "…"}]`, the usable readings after `watched_until`
-(after `acknowledged_at` without one), so a batch that arrives late fills the
-gap. A host that receives the sensor itself leaves it out. Additive, so
+`[{"at": "…", "received_at": "…"}]`, the usable readings stored together with
+the context's reading, so a batch that arrives late fills the gap. A reading
+received more than 30 minutes after it was taken does not count, there or in the
+context (`latest_received_at`). A host that receives the sensor itself leaves it out. Additive, so
 `schema_version` stays 1.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads

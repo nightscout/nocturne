@@ -122,7 +122,7 @@ struct EvaluateRequest {
     /// §6.5.6); absent or null, no rule is silent.
     #[serde(default)]
     supersession: Option<Supersession>,
-    /// The usable readings since the one the rule was last judged on
+    /// The usable readings stored together with the context's
     /// (engine-semantics.md §6.5.8); absent or null, none.
     #[serde(default)]
     arrivals: Option<Vec<Arrival>>,

@@ -49,6 +49,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         public readonly List<SensorGlucose> Readings = [];
         public readonly List<AlertPayload> Sent = [];
         public readonly HashSet<DndScope> Dnd = [];
+        public SensorStateSnapshot? Sensor;
         public bool DeliveryFails;
 
         private SuppliedContextFactory Contexts => new(Context);
@@ -85,7 +86,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             var enricher = new Mock<ISensorContextEnricher>();
             enricher
                 .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => c with { ActiveDndScopes = Dnd });
+                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => c with { ActiveDndScopes = Dnd, SensorState = Sensor });
             var delivery = new Mock<IAlertDeliveryService>();
             delivery
                 .Setup(d => d.RenotifyAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
@@ -317,27 +318,57 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
         await patient.AcknowledgeAsync(306);
         await patient.ReadAsync(310);
-        patient.At(330);
-        patient.Store(0);
+        patient.At(350);
+        patient.Store(0, late: 20);
         await patient.ReadAsync(350);
         patient.Sent.Should().HaveCount(2);
     }
 
     [NativeFact]
-    public async Task An_acknowledgement_stored_before_the_gap_was_measured_is_judged_by_the_readings_since()
+    public async Task Five_hours_of_stored_readings_sent_one_at_a_time_do_not_fill_it()
     {
-        var watched = await AcknowledgedLowAsync();
-        await watched.EditAsync(e => e.WatchedUntil = null);
-        await watched.ReadAsync(32);
-        (await watched.ExcursionAsync()).AcknowledgedAt.Should().NotBeNull("the reading at 5 minutes arrived on time");
-        watched.Sent.Should().BeEmpty();
+        var patient = await AcknowledgedLowAsync();
+        for (var taken = 10; taken <= 305; taken += 5)
+        {
+            patient.At(305);
+            patient.Store(60, 305 - taken);
+            await patient.EvaluateAsync();
+        }
 
-        var unwatched = await SeedAsync();
-        await unwatched.ReadAsync(0);
-        await unwatched.AcknowledgeAsync(1);
-        await unwatched.ReadAsync(32);
-        (await unwatched.ExcursionAsync()).AcknowledgedAt.Should().BeNull();
-        unwatched.Sent.Should().ContainSingle();
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().BeNull();
+        patient.Sent.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task Readings_on_time_from_a_sensor_in_error_do_not_fill_it()
+    {
+        var patient = await AcknowledgedLowAsync();
+        patient.Sensor = new SensorStateSnapshot(SensorState.Error, T0.AddMinutes(10));
+        for (var minute = 10; minute <= 120; minute += 5)
+            await patient.ReadAsync(minute);
+        patient.Sent.Should().BeEmpty();
+
+        patient.Sensor = null;
+        await patient.ReadAsync(125);
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().BeNull();
+        patient.Sent.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task An_old_acknowledgement_stored_before_the_gap_was_measured_is_sent_once()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.EditAsync(e => e.WatchedUntil = null);
+        await patient.ReadAsync(30);
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().NotBeNull("it is not more than 30 minutes old");
+
+        await patient.EditAsync(e => e.WatchedUntil = null);
+        await patient.ReadAsync(35);
+        await patient.ReadAsync(40);
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().BeNull();
+        patient.Sent.Should().ContainSingle();
     }
 
     [NativeFact]
@@ -403,7 +434,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         await patient.EditAsync(e => e.AcknowledgedAt = T0.AddMinutes(304));
 
         (await patient.Trackers.EndAcknowledgementAsync(
-            read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), renotify: true, renotifyFrom: null))
+            read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), T0.AddMinutes(275), renotify: true, renotifyFrom: null))
             .Should().BeNull();
         await patient.Trackers.WatchExcursionAsync(read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305));
 
@@ -418,20 +449,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
     {
         var patient = await SeedAsync();
         await patient.ReadAsync(0);
-        patient.At(1);
-        await using (var db = patient.Context())
-        {
-            var excursion = await db.AlertExcursions.SingleAsync();
-            var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
-            db.Subjects.Add(member);
-            db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id, AlertExcursionId = excursion.Id, CreatedAt = patient.Now,
-            });
-            (await db.AlertInstances.SingleAsync()).RenotifyCount = 2;
-            await db.SaveChangesAsync();
-            await db.AlertExcursionMutes.ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, patient.Now));
-        }
+        await MuteAsync(patient, 1);
+        await patient.EditAsync(e => e.Instances.Single().RenotifyCount = 2);
         await patient.ReadAsync(5);
         patient.Sent.Should().BeEmpty();
 
@@ -441,6 +460,44 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         await using var after = patient.Context();
         (await after.AlertExcursionMutes.AnyAsync()).Should().BeFalse();
         (await after.AlertInstances.SingleAsync()).RenotifyCount.Should().Be(2, "nobody acknowledged it for everyone");
+    }
+
+    [NativeFact]
+    public async Task A_mute_made_inside_the_gap_stands()
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteAsync(patient, 1);
+        await patient.ReadAsync(5);
+        var inside = await MuteAsync(patient, 300);
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().ContainSingle();
+        await using (var after = patient.Context())
+            (await after.AlertExcursionMutes.SingleAsync()).SubjectId.Should().Be(inside);
+        await patient.ReadAsync(310);
+        patient.Sent.Should().ContainSingle();
+    }
+
+    /// <summary>A new member's mute at <paramref name="minutes"/>; returns the member.</summary>
+    private static async Task<Guid> MuteAsync(Patient patient, double minutes)
+    {
+        patient.At(minutes);
+        await using var db = patient.Context();
+        var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
+        var mute = new AlertExcursionMuteEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id,
+            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id, CreatedAt = patient.Now,
+        };
+        db.Subjects.Add(member);
+        db.AlertExcursionMutes.Add(mute);
+        await db.SaveChangesAsync();
+        // The save stamps the wall clock's time.
+        await db.AlertExcursionMutes.Where(m => m.Id == mute.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, patient.Now));
+        return member.Id;
     }
 
     [NativeFact]

@@ -119,7 +119,7 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>
-    /// Ends the excursion's acknowledgement and its members' mutes after a long gap
+    /// Ends the excursion's acknowledgement and its members' older mutes after a long gap
     /// (docs/alerts/engine-semantics.md §6.5.8), while the excursion still holds the answer the
     /// evaluation read: one that landed since stands. Their events on the alarm's timeline are marked
     /// ended.
@@ -127,6 +127,7 @@ public interface IAlertTrackerRepository
     /// <param name="excursionId">The open excursion.</param>
     /// <param name="read">Its answer as the evaluation read it.</param>
     /// <param name="endedAt">When the evaluation ended it.</param>
+    /// <param name="mutedBy">A mute made after this was made inside the gap, or landed since, and stands.</param>
     /// <param name="renotify">
     /// Whether the alert is sent again. The send is then recorded at <paramref name="endedAt"/> and holds
     /// the excursion's opening owed, so the sweep finishes a run that dies.
@@ -140,6 +141,7 @@ public interface IAlertTrackerRepository
         Guid excursionId,
         ExcursionAnswer read,
         DateTime endedAt,
+        DateTime mutedBy,
         bool renotify,
         DateTime? renotifyFrom,
         CancellationToken ct = default);

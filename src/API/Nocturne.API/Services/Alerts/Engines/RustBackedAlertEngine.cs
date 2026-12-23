@@ -130,24 +130,28 @@ internal sealed class RustBackedAlertEngine(
         };
     }
 
+    /// <summary>How long one batch of readings can take to store.</summary>
+    private static readonly TimeSpan BatchSpread = TimeSpan.FromMinutes(1);
+
     /// <summary>
-    /// The usable readings between the one an answered alert's rule was last judged on and the
-    /// context's, which can fill the gap between them (docs/alerts/engine-semantics.md §6.5.8): an
-    /// uploader that was offline sends them in one batch, and only its newest is evaluated. Read only
-    /// when that gap is over <see cref="RustAlertEngine.LongGap"/>, and not for one over
-    /// <see cref="AlertReadings.UsableReadingLookback"/>, which readings that count cannot fill unless
-    /// they arrived on time and went unevaluated for all of it.
+    /// The readings with a value that were stored with the context's, which can fill the gap since the
+    /// reading an answered alert's rule was last judged on (docs/alerts/engine-semantics.md §6.5.8): an
+    /// uploader that was offline sends them in one batch, and only its newest is evaluated. A reading
+    /// stored before the batch had an evaluation of its own, which could not judge the rule on it. Read
+    /// only when the gap is over <see cref="RustAlertEngine.LongGap"/>, and not when it is over
+    /// <see cref="AlertReadings.UsableReadingLookback"/>, which no batch that counts can fill.
     /// </summary>
     private async Task<List<RustArrival>?> ReadArrivalsAsync(
         ExcursionAnswer? answer, SensorContext context, CancellationToken ct)
     {
-        if (answer is null || context.LatestTimestamp is not { } newest)
+        if (answer is null || context is not { LatestTimestamp: { } newest, LatestReceivedAt: { } receivedAt })
             return null;
         var since = answer.WatchedUntil ?? answer.At;
         if (newest - since <= RustAlertEngine.LongGap() || newest - since > AlertReadings.UsableReadingLookback)
             return null;
         return (await canonicalGlucose.GetRecentAsync(since, ct))
-            .Where(r => r.Timestamp > since && r.Timestamp < newest && AlertReadings.HasValue(r))
+            .Where(r => r.Timestamp > since && r.Timestamp < newest
+                        && r.CreatedAt >= receivedAt - BatchSpread && AlertReadings.HasValue(r))
             .Select(r => new RustArrival(
                 DateTime.SpecifyKind(r.Timestamp, DateTimeKind.Utc), DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc)))
             .ToList();

@@ -221,7 +221,7 @@ public sealed record RustTrackerState
     public DateTime? WatchedUntil { get; init; }
 }
 
-/// <summary>A usable reading that arrived after the one the rule was last judged on.</summary>
+/// <summary>A usable reading the host stored together with the context's.</summary>
 /// <param name="At">When it was taken.</param>
 /// <param name="ReceivedAt">When the host stored it.</param>
 public sealed record RustArrival(
@@ -261,8 +261,8 @@ public sealed record RustEvaluateRequest
     public RustSupersession? Supersession { get; init; }
 
     /// <summary>
-    /// The usable readings since the one the rule was last judged on, which can fill the gap to the
-    /// context's reading (docs/alerts/engine-semantics.md §6.5.8); null or empty, none.
+    /// The usable readings stored together with the context's, which can fill the gap before it
+    /// (docs/alerts/engine-semantics.md §6.5.8); null or empty, none.
     /// </summary>
     public List<RustArrival>? Arrivals { get; init; }
 }

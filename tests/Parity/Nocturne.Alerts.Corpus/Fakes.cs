@@ -160,7 +160,7 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
     }
 
     public Task<Guid?> EndAcknowledgementAsync(
-        Guid excursionId, ExcursionAnswer read, DateTime endedAt, bool renotify, DateTime? renotifyFrom,
+        Guid excursionId, ExcursionAnswer read, DateTime endedAt, DateTime mutedBy, bool renotify, DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         if (Holding(excursionId, read) is not { } state)
