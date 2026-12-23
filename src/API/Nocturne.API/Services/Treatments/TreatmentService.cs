@@ -119,6 +119,10 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    public Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetToEditAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetLatestTreatmentOfTypeAsync(
         string eventType, long fromMills, long toMills, CancellationToken cancellationToken = default) =>
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
@@ -814,6 +818,9 @@ internal class TreatmentService : ITreatmentService
         await _events.OnDeletedAsync(deletion.Served, cancellationToken);
         if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
             await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
+        // Upstream holds a meal as one document, which still has the carbs.
+        if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, cancellationToken) is { } left)
+            await _events.OnUpdatedAsync(left, cancellationToken);
 
         return true;
     }

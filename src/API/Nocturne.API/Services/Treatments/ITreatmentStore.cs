@@ -27,6 +27,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     Task<Treatment?> GetLatestOfTypeAsync(string eventType, long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
+    Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
@@ -217,6 +220,9 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 {
     /// <summary>A deletion whose upstream copies stay.</summary>
     public TreatmentDeletion(Treatment? served) : this(served, []) { }
+
+    /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
+    public string? LeftId { get; init; }
 }
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>

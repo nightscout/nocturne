@@ -155,6 +155,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
 
     /// <inheritdoc />
+    public async Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
 
@@ -354,7 +358,7 @@ internal class TreatmentReadService : ITreatmentStore
     }
 
     /// <summary>
-    /// The treatments reads serve under the ids of the batch's uploads with <c>isValid: false</c>, by
+    /// The treatments the ids of the batch's uploads with <c>isValid: false</c> name (<see cref="GetToEditAsync"/>), by
     /// batch index: one of those that names a live treatment deletes it, and its delete is announced as
     /// the treatment that was served.
     /// </summary>
@@ -366,7 +370,7 @@ internal class TreatmentReadService : ITreatmentStore
         {
             if (treatments[i] is { IsValid: false } treatment
                 && (treatment.Id ?? treatment.SyncIdentifier) is { Length: > 0 } id
-                && await GetByIdAsync(id, ct) is { } found)
+                && await GetToEditAsync(id, ct) is { } found)
                 served[i] = found;
         }
 

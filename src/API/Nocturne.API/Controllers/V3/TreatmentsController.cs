@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -186,7 +187,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         Treatment? existingTreatment = null;
         if (!string.IsNullOrEmpty(treatment.Id))
         {
-            existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
+            existingTreatment = await _treatmentService.GetTreatmentToEditAsync(
                 treatment.Id,
                 cancellationToken
             );
@@ -333,7 +334,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
-            var stored = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
+            id = await ReplacedTreatmentId.OfAsync(_treatmentService, id, treatment.Id, cancellationToken);
+            var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
@@ -473,7 +475,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if (await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken) is not { } stored)
+        if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
             return await TreatmentMissingAsync(id, cancellationToken);
 
         if (UnwrittenUpdateAnswer(

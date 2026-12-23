@@ -92,6 +92,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return await AssembleAsync(db, rows, ct, pairedWithin: StartOf);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetProjectedTogetherAsync(
+        IReadOnlyCollection<IV4Record> records, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await AssembleAsync(db, LegacyTreatmentTables.Fetched(records), ct);
+    }
+
     private static DateTime StartOf(FetchedRecord row) => row.Record switch
     {
         IV4Record record => record.Timestamp,
