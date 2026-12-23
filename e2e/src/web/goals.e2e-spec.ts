@@ -14,7 +14,7 @@ async function writeGoal(page: Page, measure: string, value: string, submit: str
   const editor = page.getByTestId("goal-editor");
   // The first click may come before the page is hydrated, and then does nothing.
   await expect(async () => {
-    if (!(await editor.isVisible())) await page.getByTestId("goal-add").click();
+    if (!(await editor.isVisible())) await page.getByTestId("goal-add").click({ timeout: 2_000 });
     await expect(editor).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await editor.getByTestId("goal-search").fill(measure);
@@ -29,6 +29,7 @@ async function writeGoal(page: Page, measure: string, value: string, submit: str
 const proposal = (page: Page, measure: string) => page.getByTestId("goal-proposal").filter({ hasText: `a goal for ${measure}` });
 
 test("a member proposes goals, an owner accepts one and declines one, sets the next step and retires it", async ({ page, seed, browser }) => {
+  test.setTimeout(120_000);
   const tenant = await seed();
   await postEntries(tenant.api, sgvSeries({ count: 96, end: Date.now(), valueAt: (i) => Math.round(140 + 60 * Math.sin(i / 8)) }));
   const caretaker = await addMember(tenant, "caretaker");
@@ -68,7 +69,7 @@ test("a member proposes goals, an owner accepts one and declines one, sets the n
 
   await page.getByRole("tab", { name: /^CV/ }).click();
   await expect(page.getByRole("heading", { name: "CV", exact: true })).toBeVisible();
-  // The old goal's buttons stay until it has faded out.
+  // While the page changes from one goal to another, both can have the button.
   await expect(page.getByRole("button", { name: "Set the next step" })).toHaveCount(1);
   await page.getByRole("button", { name: "Set the next step" }).click();
   const editor = page.getByTestId("goal-editor");

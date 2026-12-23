@@ -1133,6 +1133,8 @@ public class DevAdminController : ControllerBase
 
     // ── Members ─────────────────────────────────────────────────────────────
 
+    private const int MaxUsernameLength = 100;
+
     /// <summary>
     /// Add a new user to a tenant with one of its roles, by the role's slug, to test what a second member sees and may
     /// do. The user has no credential: sign in as them with the login link, or with <c>POST dev-only/auth/login</c> and
@@ -1149,8 +1151,8 @@ public class DevAdminController : ControllerBase
         CancellationToken ct)
     {
         var username = request.Username?.Trim();
-        if (string.IsNullOrEmpty(username))
-            return Problem(detail: "Send a username.", statusCode: StatusCodes.Status400BadRequest);
+        if (string.IsNullOrEmpty(username) || username.Length > MaxUsernameLength)
+            return Problem(detail: $"Send a username of 1 to {MaxUsernameLength} characters.", statusCode: StatusCodes.Status400BadRequest);
 
         await using var db = await _contexts.CreateAsync(ct);
         var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);

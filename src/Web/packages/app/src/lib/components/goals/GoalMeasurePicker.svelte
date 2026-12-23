@@ -174,7 +174,7 @@
       <!-- A goal in force is marked on the row; its sentence is for a screen reader. -->
       <p
         id={reasonId}
-        class={inForce ? "sr-only" : "px-2.25 pb-2 text-xs text-pretty"}
+        class={inForce ? "sr-only" : "px-2 pb-2 text-xs text-pretty"}
         data-testid="goal-unavailable"
       >
         {reason}
@@ -246,13 +246,13 @@
   <div class="space-y-4" bind:this={list}>
     {#if searching}
       {#if foundPresets.length + foundFacts.length === 0}
-        <p class="px-2.25 py-4 text-sm text-muted-foreground" data-testid="goal-search-none">
+        <p class="px-2 py-4 text-sm text-muted-foreground" data-testid="goal-search-none">
           No measure has that name. Try a different word.
         </p>
       {/if}
       {#if foundPresets.length > 0}
         <section class="space-y-1" aria-labelledby="goal-found-presets">
-          <h3 id="goal-found-presets" class="px-2.25 text-xs font-medium text-muted-foreground">
+          <h3 id="goal-found-presets" class="px-2 text-xs font-medium text-muted-foreground">
             Consensus goals
           </h3>
           {@render presetList(foundPresets)}
@@ -260,7 +260,7 @@
       {/if}
       {#if foundFacts.length > 0}
         <section class="space-y-1" aria-labelledby="goal-found-measures">
-          <h3 id="goal-found-measures" class="px-2.25 text-xs font-medium text-muted-foreground">
+          <h3 id="goal-found-measures" class="px-2 text-xs font-medium text-muted-foreground">
             Measures
           </h3>
           <ul>
@@ -273,7 +273,7 @@
     {:else}
       {#each first as { set, choices } (set.id)}
         <section class="space-y-1" aria-labelledby="goal-set-{set.id}">
-          <div class="px-2.25">
+          <div class="px-2">
             <h3 id="goal-set-{set.id}" class="text-sm font-medium">{presetSetHeading(set)}</h3>
             <p class="text-xs text-muted-foreground">{presetSource(set)}</p>
           </div>
@@ -282,14 +282,14 @@
       {/each}
 
       <section class="space-y-1" aria-labelledby="goal-all-measures">
-        <h3 id="goal-all-measures" class="px-2.25 text-sm font-medium">All measures</h3>
+        <h3 id="goal-all-measures" class="px-2 text-sm font-medium">All measures</h3>
         {#each sections as section (section.id)}
           {#snippet groups()}
             {#each section.groups as group (group.id)}
               <section class="space-y-1" aria-labelledby="goal-group-{section.id}-{group.id}">
                 <h4
                   id="goal-group-{section.id}-{group.id}"
-                  class="px-2.25 text-xs font-medium text-muted-foreground"
+                  class="px-2 text-xs font-medium text-muted-foreground"
                 >
                   {signalGroupLabel(group.id)}
                 </h4>
@@ -309,7 +309,7 @@
         {#snippet otherSets()}
           {#each others as { set, choices } (set.id)}
             <section class="space-y-1" aria-labelledby="goal-set-{set.id}">
-              <div class="px-2.25">
+              <div class="px-2">
                 <h4 id="goal-set-{set.id}" class="text-xs font-medium text-muted-foreground">
                   {presetSetHeading(set)}
                 </h4>

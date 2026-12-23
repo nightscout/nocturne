@@ -66,6 +66,8 @@ public class DevAddMemberIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         }
         using (var blank = await AddAsync(site.TenantId, new { username = "  " }))
             blank.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var tooLong = await AddAsync(site.TenantId, new { username = new string('k', 101) }))
+            tooLong.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using (var tenant = await AddAsync(Guid.NewGuid(), new { username = "Kim" }))
             tenant.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
