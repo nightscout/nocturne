@@ -93,6 +93,53 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
             () => !_treatments.IsEmpty || !_spans.IsEmpty, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(50))).Should().BeFalse();
     }
 
+    /// <summary>
+    /// The write of a history-clamped writer deletes the span under the reader of no one, and is announced as the writer
+    /// reads: the override it opens is told of while it runs, and not when it ends again before the writer's window.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClampedWritersReclassify_TellsOfTheOverrideItOpens_OnlyWhenTheWriterCanReadIt(bool endsBeforeTheWindow)
+    {
+        var now = DateTime.UtcNow;
+        var running = await PostAsync(Running, now.AddHours(-40));
+        var next = await PostAsync(Next, now.AddHours(-30));
+        if (endsBeforeTheWindow)
+            await PostAsync("later", now.AddHours(-28));
+        var clamped = await CreateHistoryClampedClientAsync();
+        await ListenAsync();
+        var note = new JsonObject
+        {
+            ["_id"] = next.Key,
+            ["eventType"] = "Note",
+            ["created_at"] = Iso(now.AddHours(-30)),
+            ["notes"] = Next,
+            ["data_source"] = Uploader,
+        };
+
+        var response = await clamped.PostAsJsonAsync("/api/v1/treatments", new[] { note });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await EndOfAsync(running.Key)).Should().Be(endsBeforeTheWindow ? await StartOfAsync(Key("later")) : null);
+        (await Eventually.HoldsWithinAsync(
+            () => _treatments.Any(t => t.Reason == Running) && _spans.Any(s => s.OriginalId == running.Key),
+            TimeSpan.FromSeconds(endsBeforeTheWindow ? 1 : 10), TimeSpan.FromMilliseconds(50))).Should().Be(!endsBeforeTheWindow);
+        if (endsBeforeTheWindow)
+        {
+            _treatments.Should().NotContain(t => t.Reason == Running);
+            _spans.Should().NotContain(s => s.OriginalId == running.Key);
+        }
+    }
+
+    private Task<DateTime?> EndOfAsync(string key) => SpanAsync(key, span => span.EndTimestamp);
+
+    private Task<DateTime?> StartOfAsync(string key) => SpanAsync(key, span => span.StartTimestamp);
+
+    private Task<DateTime?> SpanAsync(string key, Func<StateSpan, DateTime?> read) =>
+        WithTenantScopeAsync(async services =>
+            read((await services.GetRequiredService<Nocturne.Core.Contracts.Glucose.IStateSpanService>().GetStateSpanByIdAsync(key))!));
+
     private readonly string _run = Guid.NewGuid().ToString("N");
 
     private string Uploader => $"uploader-{_run}";

@@ -21,7 +21,7 @@ public static class ReopenedSpans
     /// Called once the delete has committed and been published. Uncancellable, and a failed read is only logged, since
     /// neither undoes the delete.
     /// </remarks>
-    /// <param name="db">The context the delete ran on.</param>
+    /// <param name="db">The context the spans are read through, whose history clamp decides which are told of.</param>
     /// <param name="reopened">The ids the delete collected.</param>
     /// <param name="changes">Told of the spans, when there is one.</param>
     /// <param name="logger">Told of a failed read, when there is one.</param>

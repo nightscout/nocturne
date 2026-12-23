@@ -4320,8 +4320,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// After a delete's commit: hands what went to <paramref name="announce"/>, settles the profile activations
-    /// around those removed, and, for a live delete, announces the state spans it opened again and runs the
-    /// device-event reaction.
+    /// around those removed, and, for a live delete, runs the device-event reaction.
     /// </summary>
     private async Task SettleAfterDeleteAsync(
         Removals removed, Func<Removals, WriteOrigin, CancellationToken, Task> announce, WriteOrigin origin, CancellationToken ct)
@@ -4330,7 +4329,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         await _profileActivationWriter.ResettleAfterRemovalAsync([.. removed.Activations], ct);
         if (origin == WriteOrigin.Live)
         {
-            await AnnounceReopenedAsync(removed.ReopenedSpans);
             await _repositories.DeviceEvents.ReactToDeleteAsync(
                 removed.DeletedOf(typeof(V4Models.DeviceEvent)), removed.PromotedOf(typeof(V4Models.DeviceEvent)), ct);
         }
@@ -4346,12 +4344,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Announces what a delete made around the repositories took, which report their own: of a live one, the rows that
-    /// went and those reads show in their place, as this decomposer's context reads them, so a history-clamped writer
-    /// announces none its clamp hides. A delete whose rows were not materialised
-    /// (<see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>), or whose read fails, names only the tables.
+    /// Announces what a delete made around the repositories took (<see cref="AnnounceTakenAsync"/>) and, of a live one,
+    /// the state spans it opened again, both as this decomposer's context reads them, so a history-clamped writer
+    /// announces none its clamp hides.
     /// </summary>
     private async Task AnnounceRemovedAsync(Removals removed, WriteOrigin origin, CancellationToken ct)
+    {
+        await AnnounceTakenAsync(removed, origin);
+        if (origin == WriteOrigin.Live)
+            await AnnounceReopenedAsync(removed.ReopenedSpans);
+    }
+
+    /// <summary>
+    /// Announces what a delete made around the repositories took, which report their own: of a live one, the rows that
+    /// went and those reads show in their place. A delete whose rows were not materialised
+    /// (<see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>), or whose read fails, names only the tables.
+    /// </summary>
+    private async Task AnnounceTakenAsync(Removals removed, WriteOrigin origin)
     {
         if (_changes is null || removed.Written.Count == 0)
             return;
