@@ -557,7 +557,7 @@ public class StateSpansController : ControllerBase
 
     private ObjectResult DataExclusionWithoutEnd() => this.ProblemWithCode(
         StateSpanProblemCodes.DataExclusionWithoutEnd,
-        "A DataExclusion span needs an end. Without one, statistics leave out every later reading.",
+        "A span that is, or is stored as, a DataExclusion needs an end. Without one, statistics leave out every later reading.",
         StatusCodes.Status400BadRequest,
         "Bad Request");
 
