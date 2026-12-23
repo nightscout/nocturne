@@ -130,9 +130,40 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         var after = (await PumpAsync(id))!;
         (after.Id, after.Reservoir, after.DataSource).Should().Be((before.Id, 60d, Source));
         after.UpstreamFingerprint.Should().NotBeNull().And.NotBe(before.UpstreamFingerprint)
-            .And.NotBe(IDecomposedDeviceStatusKeys.RewriteUnderWay, "the rewrite is finished");
+            .And.NotBe(IDecomposedDeviceStatusKeys.WriteUnderWay, "the rewrite is finished");
         (await HasUploaderAsync(id)).Should().BeFalse("the source no longer has that section");
         _statuses.Writes.Should().BeEmpty("a pull is not written back");
+    }
+
+    /// <summary>
+    /// A late status is read by the reconcile alone. Its first write is finished once its extras are stored too, and
+    /// one that stopped after the snapshots is written again.
+    /// </summary>
+    [Fact]
+    public async Task A_late_device_status_whose_write_stopped_after_its_snapshots_is_written_again()
+    {
+        await ImportStatusAsync();
+        var late = MongoObjectId.NewObjectId();
+        _statuses.Add(late, _at.AddMinutes(1), Status);
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        var written = (await PumpAsync(late))!;
+        written.UpstreamFingerprint.Should().NotBeNull().And.NotBe(IDecomposedDeviceStatusKeys.WriteUnderWay);
+        (await ExtrasAsync()).Should().BeTrue();
+
+        await ReadAsync(async db =>
+        {
+            await db.DeviceStatusExtras.Where(e => e.CorrelationId == written.CorrelationId).ExecuteDeleteAsync();
+            return await db.PumpSnapshots.Where(p => p.Id == written.Id).ExecuteUpdateAsync(
+                p => p.SetProperty(e => e.UpstreamFingerprint, IDecomposedDeviceStatusKeys.WriteUnderWay));
+        });
+        (await ExtrasAsync()).Should().BeFalse();
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+
+        (await ExtrasAsync()).Should().BeTrue();
+        (await PumpAsync(late)).Should().Match<PumpSnapshotEntity>(
+            p => p.Id == written.Id && p.UpstreamFingerprint == written.UpstreamFingerprint);
+
+        Task<bool> ExtrasAsync() => ReadAsync(db => db.DeviceStatusExtras.AnyAsync(e => e.CorrelationId == written.CorrelationId));
     }
 
     [Fact]

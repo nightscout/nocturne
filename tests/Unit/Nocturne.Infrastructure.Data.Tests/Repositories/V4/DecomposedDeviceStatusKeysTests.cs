@@ -130,18 +130,20 @@ public class DecomposedDeviceStatusKeysTests : IDisposable
     }
 
     [Fact]
-    public async Task AFinishedRewriteStampsOnlyTheSnapshotsItMarked()
+    public async Task AFinishedWriteStampsOnlyTheSnapshotsItMarked()
     {
-        const string underWay = IDecomposedDeviceStatusKeys.RewriteUnderWay;
+        const string underWay = IDecomposedDeviceStatusKeys.WriteUnderWay;
         await StoreAsync(_tenant,
-            Aps("id", fingerprint: underWay), Pump("id"), Uploader("id", fingerprint: "old"), Pump("other", fingerprint: underWay));
+            Aps("id", fingerprint: underWay), Pump("id"), Uploader("id", fingerprint: "old"), Pump("other", fingerprint: underWay),
+            Pump("second", fingerprint: underWay));
 
-        await Keys().FinishRewriteAsync(Connector, "id", "new");
+        await Keys().FinishWriteAsync(
+            Connector, new Dictionary<string, string> { ["id"] = "new", ["second"] = "newer" });
 
         await using var db = _db.CreateContext(_tenant);
         (await db.ApsSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("new");
         (await db.PumpSnapshots.ToDictionaryAsync(s => s.LegacyId!, s => s.UpstreamFingerprint))
-            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["id"] = null, ["other"] = underWay });
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["id"] = null, ["other"] = underWay, ["second"] = "newer" });
         (await db.UploaderSnapshots.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("old");
     }
 
