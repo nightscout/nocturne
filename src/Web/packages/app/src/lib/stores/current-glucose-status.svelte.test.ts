@@ -104,6 +104,7 @@ function setHidden(hidden: boolean) {
 function startLoading(enabled?: () => boolean) {
   summary.ready = false;
   summary.loading = true;
+  summary.current = undefined;
   startWithReading(undefined, enabled);
 }
 
@@ -136,8 +137,19 @@ beforeEach(() => {
   });
 });
 
+/** Ends the reads a case left open: an answer that lands a day later drops them. */
+function forgetOpenReads() {
+  vi.setSystemTime(Date.now() + 24 * 3_600_000);
+  source.currentEntry = { sgv: 120 };
+  Object.assign(summary, { ready: true, loading: false, current: {} });
+  const end = $effect.root(() => keepSummaryFresh(source, () => true));
+  flushSync();
+  end();
+}
+
 afterEach(() => {
   while (roots.length) roots.pop()!();
+  forgetOpenReads();
   vi.restoreAllMocks();
   vi.useRealTimers();
   summary.ready = true;
@@ -571,19 +583,21 @@ describe("keepSummaryFresh with no event", () => {
 
   it("refreshes again when the refresh for an end came before it", async () => {
     const answer = openRefreshes();
+    // Further ahead than any other case's server, so the difference is not known yet.
+    const serverNow = () => Date.now() + 48 * 3_600_000;
     startLoading();
     await vi.advanceTimersByTimeAsync(3000);
-    const end = Date.now() + 60_000;
+    const end = serverNow() + 60_000;
     const basal = { holdsUntilMills: end };
-    land(Date.now(), { basal });
+    land(serverNow(), { basal });
 
-    // The slow first answer makes the server's clock look 3 seconds ahead.
+    // The slow first answer makes the server's clock look 3 seconds further ahead.
     await vi.advanceTimersByTimeAsync(57_000 + CHANGE_SETTLE_MS);
     expect(summary.refresh).toHaveBeenCalledTimes(1);
-    expect(Date.now()).toBeLessThan(end);
-    await answer(Date.now(), { basal });
+    expect(serverNow()).toBeLessThan(end);
+    await answer(serverNow(), { basal });
 
-    await vi.advanceTimersByTimeAsync(end - Date.now() + CHANGE_SETTLE_MS);
+    await vi.advanceTimersByTimeAsync(end - serverNow() + CHANGE_SETTLE_MS);
     expect(summary.refresh).toHaveBeenCalledTimes(2);
   });
 
