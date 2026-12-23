@@ -28,7 +28,8 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     /// Optional reference to the registered <see cref="PatientDevice"/> that produced the reading.
     /// Must resolve to one of the caller's registered devices. When omitted on create, the server
     /// attempts attribution from <see cref="Device"/> and <see cref="DataSource"/>; when omitted on
-    /// update, the existing link is preserved. Send the empty GUID
+    /// update, the existing link is preserved. A create that updates a stored reading keeps its link when
+    /// the server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the reading came from no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>

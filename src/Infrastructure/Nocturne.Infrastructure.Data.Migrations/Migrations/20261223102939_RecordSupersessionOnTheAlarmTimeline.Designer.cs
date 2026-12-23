@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223102558_AddOutsideSensorRange")]
-    partial class AddOutsideSensorRange
+    [Migration("20261223102939_RecordSupersessionOnTheAlarmTimeline")]
+    partial class RecordSupersessionOnTheAlarmTimeline
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -289,11 +289,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<string>("AcknowledgedApp")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("acknowledged_app");
-
                     b.Property<DateTime?>("AcknowledgedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("acknowledged_at");
@@ -302,10 +297,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("acknowledged_by");
-
-                    b.Property<DateTime?>("AcknowledgementGivenAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("acknowledgement_given_at");
 
                     b.Property<Guid>("AlertRuleId")
                         .HasColumnType("uuid")
@@ -422,6 +413,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
+
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -12261,11 +12257,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
                         .HasColumnName("noise");
-
-                    b.Property<string>("OutsideSensorRange")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("outside_sensor_range");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")

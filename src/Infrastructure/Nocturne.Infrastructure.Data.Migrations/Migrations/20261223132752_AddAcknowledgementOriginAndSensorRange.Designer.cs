@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223101837_AddAcknowledgementOrigin")]
-    partial class AddAcknowledgementOrigin
+    [Migration("20261223132752_AddAcknowledgementOriginAndSensorRange")]
+    partial class AddAcknowledgementOriginAndSensorRange
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -422,6 +422,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
+
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -12261,6 +12266,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
                         .HasColumnName("noise");
+
+                    b.Property<string>("OutsideSensorRange")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outside_sensor_range");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")

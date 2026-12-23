@@ -65,7 +65,7 @@ public static class ReplayScenarioRunner
         var alertRule = ScenarioConversions.ToAlertRule(rule);
         return new AlertRuleSnapshot(
             alertRule.Id, Guid.Empty, alertRule.Name, alertRule.ConditionType, alertRule.ConditionParams,
-            AlertRuleSeverity.Warning, "{}", 0, alertRule.AutoResolveEnabled, alertRule.AutoResolveParams,
+            rule.Severity ?? AlertRuleSeverity.Warning, "{}", 0, alertRule.AutoResolveEnabled, alertRule.AutoResolveParams,
             OnUnknown: alertRule.OnUnknown, GlucoseFreshnessMinutes: alertRule.GlucoseFreshnessMinutes,
             Supersedes: rule.Supersedes);
     }

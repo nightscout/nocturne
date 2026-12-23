@@ -150,7 +150,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
 
             var result = await _syncService.TriggerSyncAsync(
                 reader.ConnectorId, SyncRequest.Recorrection(from, now), cancellationToken);
-            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result), result.UnreadBefore));
+            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result), result.UnreadBefore, result.ItemsUnreadable));
         }
 
         return Ok(outcomes);
@@ -220,7 +220,9 @@ public record TimelineConnector(string ConnectorId, string DisplayName, DateTime
 /// With <see cref="RecorrectOutcomeKind.CutShort"/>, the time before which the stored records it did not reach
 /// were last changed at the source, or null when the source did not say.
 /// </param>
-public record RecorrectOutcome(string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null);
+/// <param name="Unreadable">How many records the source sent that could not be read. A stored copy of one keeps its time.</param>
+public record RecorrectOutcome(
+    string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null, int Unreadable = 0);
 
 /// <summary>How one connector's re-correction re-sync ended.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RecorrectOutcomeKind>))]

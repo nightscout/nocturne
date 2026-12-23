@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.ChartData;
 /// Builds basal delivery series from TempBasal records and profile-inferred rates.
 /// Gaps in TempBasal coverage are filled from <see cref="ScheduledBasal"/>,
 /// stepping at its exact boundaries; when no TempBasal records exist the
-/// entire series is inferred from it.
+/// entire series is inferred from it. Time neither covers starts with a point of no rate.
 /// </summary>
 public interface IBasalSeriesBuilder
 {

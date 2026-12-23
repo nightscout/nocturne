@@ -3,6 +3,7 @@
    * One window's chart. The caller mounts it once per window, so the engine is made once, in this
    * script.
    */
+  import { page } from "$app/state";
   import type { Snippet } from "svelte";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
@@ -88,6 +89,7 @@
   <GlucoseChartShell
     {engine}
     heightClass="h-64"
+    shared={!!page.data.isShareHost}
     legend={insulin ? undefined : GLUCOSE_ONLY}
     {selectionDomain}
     {onSelectionChange}

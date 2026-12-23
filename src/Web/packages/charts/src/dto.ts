@@ -33,7 +33,8 @@ export interface TimeSeriesPointDto {
 
 export interface BasalPointDto {
   timestamp?: number;
-  rate?: number;
+  /** Absent where no basal rate is known, which the chart draws as a gap. */
+  rate?: number | undefined;
   scheduledRate?: number | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;

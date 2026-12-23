@@ -14,7 +14,7 @@ use nocturne_alerts_core::lifecycle::{Action, SnoozePolicy};
 use nocturne_alerts_core::renotify::Renotify;
 use nocturne_alerts_core::supersession::Supersession;
 
-use crate::envelope::{WireTracker, ok, read_request, tracker_json};
+use crate::envelope::{WireTracker, ok, read_request, superseded_by_json, tracker_json};
 
 #[derive(Deserialize)]
 struct ProcessRequest {
@@ -97,11 +97,11 @@ fn restore(
     Ok(tracker)
 }
 
-fn respond(transition: Transition, tracker: &ExcursionTracker, rule: Uuid) -> Value {
-    ok(json!({
-        "transition": transition.to_json(),
-        "tracker": tracker_json(tracker, rule),
-    }))
+fn respond(transition: Transition, tracker: &ExcursionTracker, rule: Uuid) -> Map<String, Value> {
+    let mut response = Map::new();
+    response.insert("transition".into(), transition.to_json());
+    response.insert("tracker".into(), tracker_json(tracker, rule));
+    response
 }
 
 /// One evaluation's `condition_met` (and, awaiting re-arm, its
@@ -112,14 +112,14 @@ pub(crate) fn process(request_json: &str) -> Result<Value, String> {
     let mut tracker = restore(req.tracker.as_ref(), req.now, rule)?;
     let transition =
         tracker.process_evaluation(rule, req.condition_met, req.auto_resolve_met, req.now);
-    let transition = tracker.silence_opening(
-        rule,
-        transition,
-        &req.supersession.unwrap_or_default(),
-        req.now,
-    );
+    let supersession = req.supersession.unwrap_or_default();
+    let transition = tracker.silence_opening(rule, transition, &supersession, req.now);
     tracker.start_renotify_clock(rule, transition, req.renotify.as_ref(), req.now);
-    Ok(respond(transition, &tracker, rule))
+    let mut response = respond(transition, &tracker, rule);
+    if transition.silent {
+        superseded_by_json(&supersession, rule, &mut response);
+    }
+    Ok(ok(Value::Object(response)))
 }
 
 /// Closes the excursion, if there is one, from any state (§6.2).
@@ -131,7 +131,7 @@ pub(crate) fn force_close(request_json: &str) -> Result<Value, String> {
     let rule = Uuid::nil();
     let mut tracker = restore(req.tracker.as_ref(), req.now, rule)?;
     let transition = tracker.force_close(rule, reason, req.now);
-    Ok(respond(transition, &tracker, rule))
+    Ok(ok(Value::Object(respond(transition, &tracker, rule))))
 }
 
 /// Closes an excursion whose hysteresis window has elapsed (§6.1).
@@ -141,7 +141,7 @@ pub(crate) fn close_elapsed_hysteresis(request_json: &str) -> Result<Value, Stri
     let rule = Uuid::nil();
     let mut tracker = restore(req.tracker.as_ref(), req.now, rule)?;
     let transition = tracker.close_elapsed_hysteresis(rule, req.now);
-    Ok(respond(transition, &tracker, rule))
+    Ok(ok(Value::Object(respond(transition, &tracker, rule))))
 }
 
 /// One action on the open excursion's lifecycle (§6.5). A refusal is a
@@ -161,6 +161,13 @@ pub(crate) fn act(request_json: &str) -> Result<Value, String> {
         response.insert("malformed_policy".into(), true.into());
     }
     response.insert("tracker".into(), tracker_json(&tracker, rule));
+    if tracker
+        .state(rule)
+        .is_some_and(|s| s.lifecycle.silenced_since.is_some())
+        && let Some(supersession) = req.action.supersession()
+    {
+        superseded_by_json(supersession, rule, &mut response);
+    }
     Ok(ok(Value::Object(response)))
 }
 

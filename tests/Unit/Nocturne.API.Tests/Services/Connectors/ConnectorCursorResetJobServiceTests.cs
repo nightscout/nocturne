@@ -470,13 +470,12 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
                 : Task.FromResult(new SyncResult { Success = true });
         }
 
-        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenant, CancellationToken ct) =>
+        public Task<TenantConnectorNames?> ListConnectorNamesAsync(Guid tenant, CancellationToken ct) =>
             Task.FromResult(tenant == tenantId
-                ? new TenantConnectorsDto(tenantId, "home",
-                [
-                    new TenantConnectorSummary("nightscout", true, null, null, null),
-                    new TenantConnectorSummary("dexcom", false, null, null, ConnectorSyncReason.Failed),
-                ])
+                ? new TenantConnectorNames(tenantId, "home", ["nightscout", "dexcom"])
                 : null);
+
+        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenant, CancellationToken ct) =>
+            throw new NotSupportedException("A reset needs the names only.");
     }
 }

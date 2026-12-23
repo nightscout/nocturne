@@ -310,7 +310,16 @@ public class ChartDataService : IChartDataService
     }
 
     /// <summary>
-    /// The later of the newest pump status's pump clock (its upload time when it reports none) and
+    /// When the pump of a status was last in contact: the status's pump clock, or its upload time when it
+    /// reports none. A pump clock ahead of the upload is wrong, since the pump cannot have reported later.
+    /// </summary>
+    internal static long PumpContactMills(PumpSnapshot pump) =>
+        UploaderTimestamp.ParseUtcDateTime(pump.Clock) is { } clock
+            ? Math.Min(clock.ToMills(), pump.Mills)
+            : pump.Mills;
+
+    /// <summary>
+    /// The later of the newest pump status's contact (<see cref="PumpContactMills"/>) and
     /// the end of the newest temp basal, or the start of an open one. A pump running its scheduled
     /// basal has no temp basal to show for it, which AAPS leaves for long stretches while its
     /// devicestatus keeps reporting the pump every loop, so the temp basals alone date the pump's
@@ -328,9 +337,7 @@ public class ChartDataService : IChartDataService
 
         if (latestPump is not null)
         {
-            var contact = UploaderTimestamp.ParseUtcDateTime(latestPump.Clock) is { } clock
-                ? clock.ToMills()
-                : latestPump.Mills;
+            var contact = PumpContactMills(latestPump);
             if (latest is null || contact > latest)
                 latest = contact;
         }

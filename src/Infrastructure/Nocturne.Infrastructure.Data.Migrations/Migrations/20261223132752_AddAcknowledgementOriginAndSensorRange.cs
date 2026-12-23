@@ -7,11 +7,18 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
     [OverlapSafe]
-    public partial class AddAcknowledgementOrigin : Migration
+    public partial class AddAcknowledgementOriginAndSensorRange : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<string>(
+                name: "outside_sensor_range",
+                table: "sensor_glucose",
+                type: "character varying(16)",
+                maxLength: 16,
+                nullable: true);
+
             migrationBuilder.AddColumn<string>(
                 name: "acknowledged_app",
                 table: "alert_excursions",
@@ -29,6 +36,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropColumn(
+                name: "outside_sensor_range",
+                table: "sensor_glucose");
+
             migrationBuilder.DropColumn(
                 name: "acknowledged_app",
                 table: "alert_excursions");

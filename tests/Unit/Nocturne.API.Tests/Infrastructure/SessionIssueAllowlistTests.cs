@@ -305,7 +305,8 @@ public partial class SessionIssueAllowlistTests
     public void OnlyTheAllowlistDoesIt(string fence)
     {
         Fences[fence].Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{Fences[fence].Rule}; allowlist a new member in {fence} deliberately, with its reason");
+            $"{Fences[fence].Rule}; send a person's sign-in through SignInCompletion, and allowlist any other member "
+            + $"in {fence} with its reason: the proof it holds, or why it is not a person's sign-in");
     }
 
     [Theory]

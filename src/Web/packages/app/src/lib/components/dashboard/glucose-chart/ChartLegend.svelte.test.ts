@@ -251,6 +251,22 @@ describe("ChartLegend", () => {
       expect(page.getByText(name).elements()).toHaveLength(0);
   });
 
+  it("names no pump mode when there is no mode data", async () => {
+    await render(ChartLegend, createDefaultProps());
+
+    await expect.element(page.getByText("Profile")).toBeVisible();
+    expect(page.getByText("Automatic").elements()).toHaveLength(0);
+  });
+
+  it("shows how old a mode is that is not known to be current", async () => {
+    await render(
+      ChartLegend,
+      createDefaultProps({ currentPumpMode: "Automatic", currentPumpModeAge: "3h ago" })
+    );
+
+    await expect.element(page.getByText("Automatic, 3h ago")).toBeVisible();
+  });
+
   it("words the pump modes, current, listed and printed", async () => {
     const { container } = await render(
       ChartLegend,
