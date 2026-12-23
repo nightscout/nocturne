@@ -1,6 +1,10 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Middleware;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Multitenancy;
@@ -12,9 +16,12 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -324,5 +331,76 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var keep = () => setup.Service.KeepChannelAsync(setup.Owner, null, channel.Id, CancellationToken.None);
 
         await keep.Should().ThrowAsync<ConflictRefusedException>();
+    }
+
+    /// <summary>The endpoints, called by the owner through a membership that ends at <paramref name="accessEndsAt"/>.</summary>
+    private static SetupAlertsController Controller(Setup setup, DateTime? accessEndsAt)
+    {
+        var scopes = new HashSet<string> { Scope.FullAccess };
+        var access = new TenantMemberAccess(scopes, false, accessEndsAt);
+        var http = new DefaultHttpContext
+        {
+            Items = { ["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = setup.Owner, TenantId = setup.Tenant } },
+        };
+        new RequestMembership(setup.Owner, setup.Tenant, new MembershipFacts(Guid.CreateVersion7(), access, access, null)).StoreOn(http);
+        return new SetupAlertsController(setup.Service) { ControllerContext = new ControllerContext { HttpContext = http } };
+    }
+
+    [Fact]
+    public async Task A_channel_kept_through_the_endpoint_stops_when_the_access_of_the_caller_ends()
+    {
+        var setup = await CreateAsync();
+        await SaveStoppedAsync(setup, await MemberAsync(setup.Tenant, "Sitter"));
+        var ends = DateTime.UtcNow.AddDays(2);
+
+        var answer = await Controller(setup, ends).KeepSetupChannel((await ShownAsync(setup)).Id, CancellationToken.None);
+
+        answer.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<AlertSetupStatus>()
+            .Which.Channels.Should().ContainSingle().Which.State.Should().Be(AlertChannelState.Active);
+        (await StoredAsync(setup.Tenant)).Values.Should().HaveCount(4).And.AllSatisfy(c =>
+        {
+            c.AddedBySubjectId.Should().Be(setup.Owner);
+            c.StopsAt.Should().BeCloseTo(ends, TimeSpan.FromMilliseconds(1));
+        });
+    }
+
+    [Fact]
+    public async Task Keeping_a_channel_no_starter_rule_has_answers_404()
+    {
+        var setup = await CreateAsync();
+
+        var answer = await Controller(setup, null).KeepSetupChannel(Guid.NewGuid(), CancellationToken.None);
+
+        answer.Result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_finds_the_channel_it_replaced_gone()
+    {
+        var setup = await CreateAsync();
+        await SaveStoppedAsync(setup, setup.Owner);
+        var shown = await ShownAsync(setup);
+
+        Task<AlertSetupStatus> keep;
+        await using (var unit = await DbUnitOfWork.OpenAsync(new SuppliedContextFactory(() => Context(setup.Tenant))))
+        {
+            await using var saving = await unit.Context.Database.BeginTransactionAsync();
+            var writer = new AlertRuleRepository(unit, TimeProvider.System);
+            await writer.LockRelationsAsync(CancellationToken.None);
+            foreach (var rule in (await writer.GetStarterRulesAsync(CancellationToken.None)).Values)
+                await writer.ReplaceChannelsAsync(
+                    rule.Rule.Id,
+                    [new AlertRuleChannelWrite(ChannelType.DiscordChannel, DiscordChannelId, setup.Owner, Yesterday, null)],
+                    kept: null, CancellationToken.None);
+            await unit.Context.SaveChangesAsync();
+
+            keep = setup.Service.KeepChannelAsync(setup.Owner, null, shown.Id, CancellationToken.None);
+            await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, keep);
+            await saving.CommitAsync();
+        }
+
+        await ((Func<Task>)(() => keep)).Should().ThrowAsync<KeyNotFoundException>();
+        (await ShownAsync(setup)).State.Should().Be(AlertChannelState.Stopped);
     }
 }

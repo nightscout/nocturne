@@ -167,11 +167,22 @@ public class AlertSetupService(
     public async Task<AlertSetupStatus> KeepChannelAsync(
         Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
     {
-        await using var db = await contexts.CreateAsync(ct);
+        await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
+            await unit.CommitAsync(token => RestampStoppedAsync(unit, callerId, callerAccessEndsAt, channelId, token), ct);
+
+        return await GetAsync(callerId, ct);
+    }
+
+    private async Task RestampStoppedAsync(
+        DbUnitOfWork unit, Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
+    {
+        var db = unit.Context;
         if (await RoutingAsync(db, ct) == AlertRouting.LeftForRecipient)
             throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
-        var stored = (await rules.GetStarterRulesAsync(ct)).Values.SelectMany(r => r.Channels).ToList();
+        var writer = new AlertRuleRepository(unit, time);
+        await writer.LockRelationsAsync(ct);
+        var stored = (await writer.GetStarterRulesAsync(ct)).Values.SelectMany(r => r.Channels).ToList();
         var named = stored.FirstOrDefault(c => c.Id == channelId) ?? throw new KeyNotFoundException();
         var key = ChannelDestinations.Key(named.ChannelType, named.Destination);
         var copies = stored.Where(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key).ToList();
@@ -182,9 +193,9 @@ public class AlertSetupService(
             throw new InputRefusedException(AlertRuleChannelWriter.KeepMemberChannelDetail);
 
         foreach (var copy in copies.Where(c => states.Of(c).State == AlertChannelState.Stopped))
-            await rules.RestampChannelAsync(copy.AlertRuleId, copy.Id, callerId, callerAccessEndsAt, ct);
+            await writer.RestampChannelAsync(copy.AlertRuleId, copy.Id, callerId, callerAccessEndsAt, ct);
 
-        return await GetAsync(callerId, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -569,11 +580,11 @@ public class AlertSetupService(
 
     private async Task<AlertRouting> RoutingAsync(NocturneDbContext db, CancellationToken ct) =>
         (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship switch
-            {
-                PatientRelationship.Helper => AlertRouting.LeftForRecipient,
-                PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
-                _ => AlertRouting.ToYou,
-            };
+        {
+            PatientRelationship.Helper => AlertRouting.LeftForRecipient,
+            PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
+            _ => AlertRouting.ToYou,
+        };
 
     private async Task<string> UnitsAsync(Guid callerId, CancellationToken ct)
     {
