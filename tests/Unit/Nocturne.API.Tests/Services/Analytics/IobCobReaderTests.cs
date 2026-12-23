@@ -665,7 +665,7 @@ public class IobCobReaderTests
 
         open.Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
         expired.Should().ContainSingle().Which.EndTimestamp.Should().Be(Utc(start + 24 * Hour));
-        after.Iob.Iob.Should().BeGreaterThanOrEqualTo(before.Iob.Iob);
+        (after.Iob.Iob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.Iob ?? 0);
         (after.Iob.BasalIob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.BasalIob ?? 0);
     }
 
