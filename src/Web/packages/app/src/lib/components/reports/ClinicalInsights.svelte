@@ -207,7 +207,7 @@
               </p>
               {#if showClinicalNotes && insight.clinicalNote}
                 <details class="pt-1">
-                  <DisclosureSummary class="text-xs">For healthcare providers</DisclosureSummary>
+                  <DisclosureSummary size="xs">For healthcare providers</DisclosureSummary>
                   <p
                     class="mt-2 rounded-md border bg-background/50 p-2.5 text-xs leading-relaxed text-muted-foreground"
                   >

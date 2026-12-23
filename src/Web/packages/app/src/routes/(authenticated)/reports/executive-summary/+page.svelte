@@ -274,9 +274,7 @@
                 This estimates what your lab {a1cLabel()} would be based on your average glucose.
               </p>
               <details class="text-xs">
-                <DisclosureSummary class="text-xs text-primary hover:text-primary hover:underline">
-                  Clinical details
-                </DisclosureSummary>
+                <DisclosureSummary size="xs">Clinical details</DisclosureSummary>
                 <p class="mt-2 text-muted-foreground">
                   Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59)
                   / 1.59. Based on mean glucose of {bgOr(stats?.mean)} {bgLabel()} over

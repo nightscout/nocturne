@@ -363,6 +363,7 @@
 >
   {#snippet children({ data })}
     {#if timeHref}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the host's own address, resolved by it -->
       <a href={timeHref(data?.time)} class="underline underline-offset-2">{time(data?.time)}</a>
     {:else}
       {time(data?.time)}

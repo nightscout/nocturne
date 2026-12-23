@@ -764,8 +764,8 @@
             <Separator />
 
             <details>
-              <DisclosureSummary class="text-xs font-medium tracking-wide uppercase">
-                Diagnostic info
+              <DisclosureSummary size="xs">
+                <span class="font-medium tracking-wide uppercase">Diagnostic info</span>
               </DisclosureSummary>
               <pre class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{
                 diagnosticInfo

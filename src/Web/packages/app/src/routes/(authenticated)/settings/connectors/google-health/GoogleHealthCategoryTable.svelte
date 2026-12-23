@@ -35,10 +35,10 @@
     expanded = event.currentTarget.open;
   }}
 >
-  <DisclosureSummary
-    class="w-full gap-3 px-4 py-3 text-base font-medium text-foreground focus-visible:ring-inset"
-  >
-    <span class="flex-1">{category.kind ? categoryLabel(category.kind) : ""}</span>
+  <DisclosureSummary variant="row">
+    <span class="flex-1 text-base font-medium">
+      {category.kind ? categoryLabel(category.kind) : ""}
+    </span>
     <span class="tabular-nums text-sm text-muted-foreground">
       {selectedCount}/{types.length} selected
     </span>

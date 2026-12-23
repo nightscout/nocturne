@@ -94,48 +94,53 @@
 {/snippet}
 
 <details class="border-b last:border-0" bind:open>
-  <DisclosureSummary
-    class="grid w-full grid-cols-[1.25rem_minmax(5rem,auto)_1fr] gap-x-3 gap-y-1 px-3 py-2 text-foreground select-text hover:bg-muted/50 focus-visible:ring-inset @lg:grid-cols-[1.25rem_7rem_1fr_auto]"
-  >
-    <span class="font-medium tabular-nums">{span}</span>
-    <span class="tabular-nums">
-      {#if figure.observed != null}
-        <span class={low ? "text-muted-foreground" : "font-semibold"} data-testid="observed-value">
-          {format(figure.observed)}
-        </span>
-        <span class="text-muted-foreground">{unit}, profile {value(figure.profile)}</span>
-        {#if comparing}
-          <span class="text-muted-foreground">
-            · compared {value(compared?.observed)}{#if compared?.observed != null}
-              (n = {compared.n ?? 0}, {confidenceLabel(compared.confidence)})
-            {/if}
-          </span>
-        {/if}
-        {#if figure.towardsMoreInsulin}
+  <DisclosureSummary variant="row">
+    <span
+      class="grid min-w-0 flex-1 grid-cols-[minmax(5rem,auto)_1fr] items-center gap-x-3 gap-y-1 @lg:grid-cols-[7rem_1fr_auto]"
+    >
+      <span class="font-medium tabular-nums">{span}</span>
+      <span class="tabular-nums">
+        {#if figure.observed != null}
           <span
-            class="ml-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-foreground"
+            class={low ? "text-muted-foreground" : "font-semibold"}
+            data-testid="observed-value"
           >
-            <Stethoscope class="size-3.5 shrink-0 text-info" aria-hidden="true" />
-            More insulin than your profile
+            {format(figure.observed)}
           </span>
+          <span class="text-muted-foreground">{unit}, profile {value(figure.profile)}</span>
+          {#if comparing}
+            <span class="text-muted-foreground">
+              · compared {value(compared?.observed)}{#if compared?.observed != null}
+                (n = {compared.n ?? 0}, {confidenceLabel(compared.confidence)})
+              {/if}
+            </span>
+          {/if}
+          {#if figure.towardsMoreInsulin}
+            <span
+              class="ml-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-foreground"
+            >
+              <Stethoscope class="size-3.5 shrink-0 text-info" aria-hidden="true" />
+              More insulin than your profile
+            </span>
+          {/if}
+        {:else}
+          <span class="text-muted-foreground">
+            {unavailableText(figure.unavailableReason, section)}
+          </span>
+          <span class="text-muted-foreground">· profile {value(figure.profile)}</span>
         {/if}
-      {:else}
-        <span class="text-muted-foreground">
-          {unavailableText(figure.unavailableReason, section)}
-        </span>
-        <span class="text-muted-foreground">· profile {value(figure.profile)}</span>
-      {/if}
-    </span>
-    <span class="col-start-3 flex flex-wrap items-center gap-2 @lg:col-start-auto">
-      <span class="text-xs text-muted-foreground tabular-nums">n = {figure.n ?? 0}</span>
-      {#if figure.observed != null}
-        {@render badge(figure.confidence)}
-      {/if}
+      </span>
+      <span class="col-start-2 flex flex-wrap items-center gap-2 @lg:col-start-auto">
+        <span class="text-xs text-muted-foreground tabular-nums">n = {figure.n ?? 0}</span>
+        {#if figure.observed != null}
+          {@render badge(figure.confidence)}
+        {/if}
+      </span>
     </span>
   </DisclosureSummary>
 
   {#if open}
-    <div class="space-y-3 px-3 pt-1 pb-4 text-sm @lg:pl-11">
+    <div class="space-y-3 px-3 pt-1 pb-4 text-sm @lg:pl-9.5">
       {#if figure.towardsMoreInsulin}
         <p class="flex items-start gap-2 rounded-md border border-info/40 bg-info/10 px-3 py-2">
           <Stethoscope class="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
