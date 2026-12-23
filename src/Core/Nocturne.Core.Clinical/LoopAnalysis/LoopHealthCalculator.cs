@@ -217,7 +217,8 @@ public static class LoopHealthCalculator
                     && TempOf(inputs, piece.Start)?.OriginEvidence
                         is TempBasalOriginEvidence.Reported or TempBasalOriginEvidence.Snapshot or TempBasalOriginEvidence.OtherDevice)
                     grid.AddTime(closed, piece.Start, piece.End);
-                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp or NetInsulinOrigin.ManualTemp or NetInsulinOrigin.Suspend)
+                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp or NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus
+                    or NetInsulinOrigin.Suspend)
                     grid.AddTime(pump, piece.Start, piece.End);
             }
         }
@@ -281,7 +282,7 @@ public static class LoopHealthCalculator
                 grid.AddTime(suspended, piece.Start, piece.End);
             else if (delivered == 0 && piece.Origin == NetInsulinOrigin.AlgorithmTemp)
                 grid.AddTime(algorithm, piece.Start, piece.End);
-            else if (delivered == 0 && piece.Origin == NetInsulinOrigin.ManualTemp)
+            else if (delivered == 0 && piece.Origin is (NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus))
                 grid.AddTime(manual, piece.Start, piece.End);
         }
 
