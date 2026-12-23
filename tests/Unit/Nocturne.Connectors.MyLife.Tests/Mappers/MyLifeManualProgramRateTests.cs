@@ -83,7 +83,63 @@ public class MyLifeManualProgramRateTests
             [Rate("0.8", -60), Percentage(50, 0, 60), Rate("0.7", 20, temporary: true), Rate("0.6", 40)];
 
         OriginAt(20, events).Should().Be(TempBasalOrigin.Algorithm);
-        OriginAt(40, events).Should().Be(TempBasalOrigin.Manual);
+        OriginAt(40, events).Should().Be(TempBasalOrigin.Scheduled, "the pump runs no temporary rate any more");
+    }
+
+    [Fact]
+    public void TheScheduleAfterTheAlgorithmStopsIsNotOfTheProgramItTookOver()
+    {
+        MyLifeEvent[] events =
+        [
+            Rate("0.8", -60), Percentage(50, 0, 1440), Rate("0.4", 0),
+            Rate("0.7", 60, temporary: true), Rate("0.2", 70, temporary: true),
+            Rate("1.0", 300), Rate("1.2", 480),
+        ];
+
+        OriginAt(0, events).Should().Be(TempBasalOrigin.Manual);
+        OriginAt(60, events).Should().Be(TempBasalOrigin.Algorithm);
+        OriginAt(300, events).Should().Be(TempBasalOrigin.Scheduled);
+        OriginAt(480, events).Should().Be(TempBasalOrigin.Scheduled);
+    }
+
+    [Fact]
+    public void AnUnmarkedRateAfterAMarkedOneStopsAProgramThatNamesTheSameRate() =>
+        OriginAt(40, Absolute("0.5", 0, 60), Rate("0.7", 20, temporary: true), Rate("0.5", 40))
+            .Should().Be(TempBasalOrigin.Scheduled);
+
+    [Fact]
+    public void AMarkedRateAtTheStartOfAProgramCountsToo() =>
+        OriginAt(20, Rate("0.8", -60), Percentage(50, 0, 60), Rate("0.4", 0, temporary: true), Rate("0.6", 20))
+            .Should().Be(TempBasalOrigin.Scheduled);
+
+    [Fact]
+    public void AnUnmarkedRateBesideAMarkedOneAtTheStartDoesNotStopTheProgram()
+    {
+        // The program names its rate, so the two rates of its start are not joined to it.
+        var records = MyLifeStateSpanMapper.MapTempBasals(
+            [Absolute("0.5", 0, 60), Rate("0.7", 0, temporary: true), Rate("0.5", 0)], false, 0);
+
+        records.Select(t => (t.Rate, t.Origin)).Should().BeEquivalentTo(new (double?, TempBasalOrigin)[]
+        {
+            (0.5, TempBasalOrigin.Manual), (0.7, TempBasalOrigin.Algorithm), (0.5, TempBasalOrigin.Manual),
+        });
+    }
+
+    [Fact]
+    public void AMarkedRateFromBeforeAProgramSaysNothingAboutIt() =>
+        OriginAt(
+                50, Rate("0.8", -60), Percentage(50, 0, 60), Rate("0.7", 20, temporary: true),
+                Percentage(150, 30, 60), Rate("1.5", 50))
+            .Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void AnUnreadableRateAfterAMarkedOneLeavesTheNextToStopTheProgram()
+    {
+        MyLifeEvent[] events =
+            [Percentage(50, 0, 60), Rate("0.7", 10, temporary: true), Rate("\"none\"", 20), Rate("0.6", 40)];
+
+        OriginAt(20, events).Should().Be(TempBasalOrigin.Scheduled);
+        OriginAt(40, events).Should().Be(TempBasalOrigin.Scheduled);
     }
 
     [Fact]
@@ -119,7 +175,7 @@ public class MyLifeManualProgramRateTests
 
     [Fact]
     public void TheOrderOfTheEventsDoesNotMatter() =>
-        OriginAt(20, Rate("0.8", 20), Percentage(50, 0, 60), Rate("0.8", -60)).Should().Be(TempBasalOrigin.Scheduled);
+        OriginAt(20, Rate("0.6", 20), Percentage(50, 0, 60), Rate("0.8", -60)).Should().Be(TempBasalOrigin.Manual);
 
     [Fact]
     public void ARateThatCannotBeReadIsNotCountedAsSetByAPerson() =>

@@ -11,14 +11,16 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 ///     set was running.
 /// </summary>
 /// <remarks>
-///     mylife sends no event when a person stops a program early, but the pump then reports its schedule again. Two
+///     mylife sends no event when a person stops a program early, but the pump then reports its schedule again. Three
 ///     rates show that. A program that names its rate delivers no other one, and a program set as a percentage does
-///     not give the rate the schedule had before it. From such a rate on, the program counts as stopped. Every other
-///     rate inside the program counts as the program's: a new schedule segment changes the rate of a percentage.
+///     not give the rate the schedule had before it. After a marked rate, an unmarked one means that no temporary
+///     rate is in force, whether the mark was the algorithm's or the program's. From such a rate on, the program
+///     counts as stopped. Every other unmarked rate inside the program counts as the program's: a new schedule
+///     segment changes the rate of a percentage.
 ///     Two cases stay open, because the mapper does not know the profile. A program stopped in another schedule
-///     segment than it started in is not seen to stop, so the schedule counts as set by the person until the next
-///     rate. A percentage of a new segment can equal the schedule rate before the program, and then counts as a stop.
-///     A marked rate says nothing here: it is the algorithm's whether or not a program runs.
+///     segment than it started in is not seen to stop, so the schedule counts as set by the person until a rate that
+///     shows the stop, or the program's end. A percentage of a new segment can equal the schedule rate before the
+///     program, and then counts as a stop.
 /// </remarks>
 internal static class ManualProgramRates
 {
@@ -29,6 +31,7 @@ internal static class ManualProgramRates
     {
         var ofPrograms = new HashSet<MyLifeEvent>();
         TempBasal? program = null;
+        var markedSinceStart = false;
         double? scheduleRate = null;
 
         // A program comes before a rate of the same instant, which is the first the pump reported under it.
@@ -42,10 +45,17 @@ internal static class ManualProgramRates
             if (ev.EventTypeId == MyLifeEventType.TempBasal)
             {
                 program = TempBasalHandler.ProgramOf(ev);
+                markedSinceStart = false;
                 continue;
             }
 
-            if (BasalRateHandler.IsMarkedTemporary(ev) || BasalRateHandler.RateOf(ev) is not { } rate)
+            if (BasalRateHandler.IsMarkedTemporary(ev))
+            {
+                markedSinceStart = true;
+                continue;
+            }
+
+            if (BasalRateHandler.RateOf(ev) is not { } rate)
                 continue;
 
             var at = MyLifeMapperHelpers.FromInstantTicks(ev.EventDateTime).UtcDateTime;
@@ -57,9 +67,10 @@ internal static class ManualProgramRates
             }
 
             var atStart = at == program.StartTimestamp;
-            var isOfProgram = program.Rate is { } programRate
-                ? IsSameRate(rate, programRate)
-                : atStart || scheduleRate is not { } before || !IsSameRate(rate, before);
+            var isOfProgram = (atStart || !markedSinceStart)
+                && (program.Rate is { } programRate
+                    ? IsSameRate(rate, programRate)
+                    : atStart || scheduleRate is not { } before || !IsSameRate(rate, before));
 
             if (isOfProgram)
             {
