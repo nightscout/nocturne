@@ -87,7 +87,7 @@ public class ConnectorHealthEnabledStateTests
         var statuses = await Service(connectorConfig).GetConnectorStatusesAsync();
 
         var dexcom = statuses.Should().ContainSingle().Subject;
-        (dexcom.Id, dexcom.State, dexcom.LastErrorAt).Should().Be(("dexcom", "Error", error));
+        (dexcom.Id, dexcom.Status, dexcom.LastErrorAt).Should().Be(("dexcom", ConnectionStatus.Error, error));
         connectorConfig.Verify(
             s => s.GetConfigurationAsync(It.Is<string>(name => name != "dexcom"), It.IsAny<CancellationToken>()), Times.Never);
     }
