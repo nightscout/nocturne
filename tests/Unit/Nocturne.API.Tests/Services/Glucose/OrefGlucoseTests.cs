@@ -99,12 +99,21 @@ public class OrefGlucoseTests
             .Should().Equal(0, 5.5, 10.6, 30, 35.2);
     }
 
+    [Fact]
+    public void OfTwoReadingsAsNearToFiveMinutes_TheNewerIsKept() =>
+        OrefGlucose.EveryFiveMinutes(Sampled(2, _ => 100, 12))
+            .Select(r => (Now - r.Date) / 60_000)
+            .Should().Equal(0, 4, 8, 12);
+
     private static double Eventual(
         double glucose, double iob, double activity = 0, double delta = 0, double? shortAverage = null, double? longAverage = null) =>
         OrefGlucose.Eventual(
             new GlucoseStatus
             {
-                Glucose = glucose, Delta = delta, ShortAvgDelta = shortAverage ?? delta, LongAvgDelta = longAverage ?? delta,
+                Glucose = glucose,
+                Delta = delta,
+                ShortAvgDelta = shortAverage ?? delta,
+                LongAvgDelta = longAverage ?? delta,
             },
             new IobData { Iob = iob, Activity = activity },
             sensitivity: 50);

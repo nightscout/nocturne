@@ -58,4 +58,22 @@ public class OrefLibraryForecastTests
         result!.Iob.Should().BeApproximately(iob, 0.0005);
         result.Activity.Should().BeApproximately(activity, 0.00005);
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void AFallOfTwoEachMinute_ForecastsTheSameWhateverTheSensor(int sensorMinutes)
+    {
+        if (!OrefService.IsAvailable())
+            return;
+
+        var readings = Enumerable.Range(0, 45 / sensorMinutes + 1)
+            .Select(i => new GlucoseReading { Sgv = 100 + 2 * i * sensorMinutes, Date = Ago(i * sensorMinutes) });
+        var status = OrefGlucose.StatusOf(OrefGlucose.EveryFiveMinutes(readings), Now.ToUnixTimeMilliseconds())!;
+
+        var forecast = OrefService.GetPredictions(Profile(), status, new IobData(), new CurrentTemp { Rate = 1 }, Now);
+
+        // 30 minutes ahead; read as 2 mg/dL in five minutes, the fall gave 95.6.
+        forecast!.PredictedBg![6].Should().BeApproximately(77.9, 0.05);
+    }
 }
