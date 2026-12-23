@@ -121,7 +121,7 @@ public sealed class AlertOrchestratorSupersededPassTests
         var context = CanonicalAlertEvaluator.ContextFor(Reading(0, 60), default) with { SleepSessionUnknown = true };
 
         var outcome = await Orchestrator().EvaluateRulesAsync(
-            [First, Second], new HashSet<Guid> { First.Id, Second.Id }, context, _decisions.BeginRead().Sequence, CancellationToken.None);
+            [First, Second], new HashSet<Guid> { First.Id, Second.Id }, context, _decisions.BeginRead().Sequence, runsAgain: false, CancellationToken.None);
 
         outcome.Should().Be(AlertPassOutcome.Failed, "the sweep then evaluates the reading again");
         _evaluated.Select(e => e.Rule).Should().BeEquivalentTo([First.Id, Second.Id]);
