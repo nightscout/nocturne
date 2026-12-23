@@ -323,10 +323,13 @@ public class OidcController : ControllerBase
                 result.ErrorDescription
             );
 
-            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
-                ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-                errorMessage: result.ErrorDescription,
-                detailsJson: JsonSerializer.Serialize(new { method = "oidc" }));
+            if (!result.RefusalAudited)
+            {
+                await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
+                    ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
+                    errorMessage: result.ErrorDescription,
+                    detailsJson: JsonSerializer.Serialize(new { method = "oidc" }));
+            }
 
             return RedirectToError(result.Error ?? "callback_failed");
         }

@@ -7,7 +7,8 @@ let group: DiabetesPopulation;
 let set_args: unknown[];
 let range_writes: unknown[];
 let set_impl: () => Promise<unknown>;
-let therapy_settings: { profileName: string; isDefault?: boolean; isExternallyManaged?: boolean }[];
+let therapy_settings: { id: string; profileName: string; isDefault?: boolean }[];
+let uploaded: string[];
 let default_profile_name: string | undefined;
 let summary_error: Error | undefined;
 
@@ -58,9 +59,13 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
         ? remoteQueryError(summary_error)
         : remoteQuery(() => ({
             therapySettings: therapy_settings,
+            origins: therapy_settings.map(({ profileName }) => ({
+              profileName,
+              isEditable: !uploaded.includes(profileName),
+            })),
             defaultProfileName: default_profile_name,
           })),
-    createTargetRangeSchedule: remoteCommand((args) => {
+    editProfile: remoteCommand((args) => {
       range_writes.push(args);
       return Promise.resolve({});
     }),
@@ -81,7 +86,11 @@ describe("TargetGroupCard", () => {
     set_args = [];
     range_writes = [];
     set_impl = () => Promise.resolve({});
-    therapy_settings = [{ profileName: "Default" }, { profileName: "Weekend" }];
+    therapy_settings = [
+      { id: "d1", profileName: "Default" },
+      { id: "w1", profileName: "Weekend" },
+    ];
+    uploaded = [];
     default_profile_name = "Weekend";
     summary_error = undefined;
   });
@@ -131,17 +140,18 @@ describe("TargetGroupCard", () => {
     await expect
       .poll(() => range_writes)
       .toEqual([
-        expect.objectContaining({
+        {
           profileName: "Weekend",
-          dataSource: "manual",
-          entries: [{ time: "00:00", low: 63, high: 140 }],
-        }),
+          versionId: "w1",
+          glucoseUnits: "mg/dl",
+          targetRange: [{ time: "00:00", low: 63, high: 140 }],
+        },
       ]);
     await expect.poll(() => suggestion().elements().length).toBe(0);
   });
 
-  it("says why the range cannot change when another app manages the default profile", async () => {
-    therapy_settings = [{ profileName: "Weekend", isExternallyManaged: true }];
+  it("says why the range cannot change when the default profile was not entered here", async () => {
+    uploaded = ["Weekend"];
     await renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
@@ -149,7 +159,7 @@ describe("TargetGroupCard", () => {
     await expect
       .element(page.getByRole("button", { name: "Use the consensus range" }))
       .toBeDisabled();
-    await expect.element(page.getByText(/Another app manages your default profile/)).toBeVisible();
+    await expect.element(page.getByText(/was not entered in Nocturne/)).toBeVisible();
   });
 
   it("offers no write when there is no profile to write to", async () => {
@@ -172,7 +182,10 @@ describe("TargetGroupCard", () => {
     ["the name differs in case", () => (default_profile_name = "weekend")],
     ["the profiles do not load", () => (summary_error = new Error("down"))],
   ])("offers no write and says why when %s", async (_, arrange) => {
-    therapy_settings = [{ profileName: "Default" }, { profileName: "Weekend", isDefault: true }];
+    therapy_settings = [
+      { id: "d1", profileName: "Default" },
+      { id: "w1", profileName: "Weekend", isDefault: true },
+    ];
     arrange();
     await renderCard();
 

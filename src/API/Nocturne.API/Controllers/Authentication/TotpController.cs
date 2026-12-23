@@ -344,10 +344,13 @@ public class TotpController : ControllerBase
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             result.SubjectId,
             SignInMethod.Totp,
+            result.Primary,
             admission,
             new SecondFactorProof.CodeVerified(result),
             new SessionContext(DeviceDescription: "TOTP", IpAddress: ip, UserAgent: ua)));
 
+        if (outcome is SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved })
+            return Problem(detail: CodeNotAccepted, statusCode: 400, title: "Bad Request");
         if (outcome is not SignInOutcome.SignedIn signedIn)
             return Problem(detail: NotAMember, statusCode: 403, title: "Forbidden");
 
@@ -356,6 +359,8 @@ public class TotpController : ControllerBase
         if (request.TrustDevice
             && await _trustedDevices.TrustAsync(
                 result.SubjectId,
+                result.AuthenticatorId,
+                signedIn.Session.RefreshToken,
                 Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName],
                 ua, HttpContext.RequestAborted) is { } grant)
         {

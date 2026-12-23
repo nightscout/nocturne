@@ -56,7 +56,7 @@ public class SessionService : ISessionService
             subjectInfo, permissions, roles, oidcSessionId, handedOff: context.LoginCodeId.HasValue);
         var refreshToken = await _refreshTokenService.CreateRefreshTokenAsync(
             subjectId, oidcSessionId, context.DeviceDescription,
-            context.IpAddress, context.UserAgent, context.LoginCodeId);
+            context.IpAddress, context.UserAgent, context.LoginCodeId, context.Proof);
         var expiresIn = (int)_jwtService.GetAccessTokenLifetime().TotalSeconds;
 
         return new SessionTokenPair(accessToken, refreshToken, expiresIn, subjectId);
