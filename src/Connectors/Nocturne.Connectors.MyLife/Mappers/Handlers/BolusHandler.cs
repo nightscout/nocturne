@@ -59,7 +59,7 @@ internal sealed class BolusHandler : IMyLifeHandler
         {
             var batch = new DecompositionBatch
             {
-                Id = Guid.CreateVersion7(),
+                Id = LegacyIds.GroupOf(MyLifeMapperHelpers.BuildEventKey(ev)),
                 Source = LegacyIds.Prefix,
                 SourceRecordId = MyLifeMapperHelpers.BuildEventKey(ev),
             };

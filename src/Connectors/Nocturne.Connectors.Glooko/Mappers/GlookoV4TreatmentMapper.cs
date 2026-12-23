@@ -353,7 +353,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     {
                         var batch = new DecompositionBatch
                         {
-                            Id = Guid.CreateVersion7(),
+                            Id = LegacyIds.GroupOf(V2BolusId("bolus", bolusDate, bolus)),
                             Source = LegacyIds.Prefix,
                             SourceRecordId = V2BolusId("bolus", bolusDate, bolus),
                         };
@@ -537,7 +537,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 {
                     var batch = new DecompositionBatch
                     {
-                        Id = Guid.CreateVersion7(),
+                        Id = LegacyIds.GroupOf(V3BolusId("v3_bolus", rawTimestamp, bolus)),
                         Source = LegacyIds.Prefix,
                         SourceRecordId = V3BolusId("v3_bolus", rawTimestamp, bolus),
                     };

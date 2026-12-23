@@ -93,10 +93,17 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
                 List<Guid> promoted = [];
-                if (hidden)
+                var left = TreatmentGroups.LeftBy(ctx, [existing]);
+                if (hidden || left.Count > 0)
                     await ctx.ExecuteInTransactionJudgedByCommitAsync(
                         token => ctx.WriteWithHistoryClampLiftedAsync(
-                            lifted => SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted), token),
+                            async lifted =>
+                            {
+                                var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted);
+                                await TreatmentGroups.MoveAsync(ctx, left, lifted);
+                                return saved;
+                            },
+                            token),
                         standsWithoutCheck: _ => false,
                         ct: ct);
                 else
@@ -124,7 +131,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// carries. That id is the key the row was first answered and written back under; a resend
     /// that names the row only by its sync key, under another id, would otherwise move it, and
     /// write-back would look for the row's copy upstream under a key that copy never had. A row the
-    /// history clamp hides also keeps its correlation id (<see cref="V4RepositoryBase{TModel,TEntity}.KeepCorrelationId"/>).
+    /// history clamp hides also keeps its correlation id, and so does one whose record comes with none
+    /// (<see cref="V4RepositoryBase{TModel,TEntity}.KeepCorrelationId"/>).
     /// </summary>
     private void WriteSyncUpsert(TEntity existing, TModel model, bool hidden)
     {
@@ -133,7 +141,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         ApplySyncUpsert(existing, model);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
-        if (hidden)
+        if (hidden || existing.CorrelationId is null)
             KeepCorrelationId(existing, storedCorrelationId);
     }
 
@@ -191,6 +199,29 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             ct);
 
         return [.. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
+    }
+
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredKeysAsync" />
+    public async Task<IEnumerable<TModel>> OfStoredKeysAsync(
+        IReadOnlyCollection<TModel> records, CancellationToken ct = default)
+    {
+        var keyed = records
+            .Select(record => (Record: record, Entity: ToEntity(record)))
+            .Where(r => r.Entity.SyncKey() is not null)
+            .ToList();
+        if (keyed.Count == 0)
+            return [];
+
+        var sources = keyed.Select(r => r.Entity.DataSource!).Distinct().ToList();
+        var syncIds = keyed.Select(r => r.Entity.SyncIdentifier!).Distinct().ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var held = (await ctx.Set<TEntity>().AsNoTracking()
+                .Where(e => sources.Contains(e.DataSource!) && syncIds.Contains(e.SyncIdentifier!))
+                .Select(e => new { e.DataSource, e.SyncIdentifier })
+                .ToListAsync(ct))
+            .Select(e => SoftDeleteDedupExtensions.SyncKey(e.DataSource, e.SyncIdentifier))
+            .ToHashSet();
+        return [.. keyed.Where(r => held.Contains(r.Entity.SyncKey())).Select(r => r.Record)];
     }
 
     /// <summary>

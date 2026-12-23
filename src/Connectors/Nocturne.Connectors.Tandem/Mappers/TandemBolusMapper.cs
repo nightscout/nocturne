@@ -61,7 +61,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
 
             var (timestamp, utcOffset) = _clock.Resolve(completed);
-            var correlationId = Guid.CreateVersion7();
+            var correlationId = LegacyIds.GroupOf("bolus", bolusKey);
 
             // Record every contributing event's sequence number for provenance, as process_bolus.py does.
             var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolex }

@@ -39,6 +39,14 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <param name="ct">Cancellation token.</param>
     Task<IReadOnlyList<DateTime>> GetUpsertTargetTimestampsAsync(
         IReadOnlyCollection<T> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="records"/> whose (DataSource, SyncIdentifier) a live row the reader sees
+    /// holds, so a create updates that row in place.
+    /// </summary>
+    /// <param name="records">The records about to be created.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<T>> OfStoredKeysAsync(IReadOnlyCollection<T> records, CancellationToken ct = default);
 }
 
 /// <summary>
