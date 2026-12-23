@@ -70,7 +70,8 @@ public static class RoleSeeds
         [Viewer] = [Scope.GlucoseRead, Scope.ReportsRead, Scope.DeviceNotify, Scope.DeviceActuate],
         [Follower] =
         [
-            Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.AlertsRead,
+            Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead,
+            Scope.TherapyRead, Scope.AlertsRead,
             Scope.DeviceNotify, Scope.DeviceActuate,
         ],
         [Denied] = [],

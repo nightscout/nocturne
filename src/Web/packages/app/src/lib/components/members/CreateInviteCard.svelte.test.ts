@@ -59,7 +59,13 @@ describe("CreateInviteCard", () => {
           name: "Follower",
           slug: "follower",
           isSystem: true,
-          permissions: ["glucose.read", "treatments.read", "devices.read", "alerts.read"],
+          permissions: [
+            "glucose.read",
+            "treatments.read",
+            "devices.read",
+            "therapy.read",
+            "alerts.read",
+          ],
           accessLevel: RoleAccessLevel.ReadOnly,
           canGrant: true,
         },
@@ -69,7 +75,7 @@ describe("CreateInviteCard", () => {
 
     await expect
       .element(page.getByRole("checkbox", { name: "Follower" }))
-      .toHaveAccessibleDescription(/cannot change them.*it stops for them only/);
+      .toHaveAccessibleDescription(/Cannot change them.*it stops for them only/);
     await expect
       .element(page.getByRole("checkbox", { name: "Caretaker" }))
       .not.toHaveAccessibleDescription();

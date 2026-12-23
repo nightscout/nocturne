@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     public partial class AddFollowerRole : Migration
     {
         private const string Permissions =
-            """["glucose.read", "treatments.read", "devices.read", "alerts.read", "device.notify", "device.actuate"]""";
+            """["glucose.read", "treatments.read", "devices.read", "therapy.read", "alerts.read", "device.notify", "device.actuate"]""";
 
         /// <summary>
         /// Gives the built-in Follower role to every tenant that has no role of that slug, or of that name in any

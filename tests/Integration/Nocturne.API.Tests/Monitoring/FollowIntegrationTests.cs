@@ -24,6 +24,8 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     private const string Trusted = "/api/v4/glucose/sensor/trusted";
     private const string Rules = "/api/v4/alert-rules";
     private const string Windows = "/api/v4/alerts/dnd/windows";
+    private const string Profile = "/api/v4/profile";
+    private const string PatientRecord = "/api/v4/patient-record";
 
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
@@ -114,6 +116,25 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         var others = (await FollowAsync(_owner))["openAlerts"]!["items"]!.AsArray().Single()!;
         others["mutedByCaller"]!.GetValue<bool>().Should().BeFalse("a follower mutes for themselves only");
         others["acknowledgedAt"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_follower_reads_the_therapy_category_that_a_viewer_does_not_and_changes_nothing_in_it()
+    {
+        using var follower = await MemberAsync("Therapy Follower", RoleSeeds.Permissions[RoleSeeds.Follower]);
+        using var viewer = await MemberAsync("Therapy Viewer", RoleSeeds.Permissions[RoleSeeds.Viewer]);
+
+        foreach (var url in new[] { $"{Profile}/settings", PatientRecord, "/api/v4/body-weight", "/api/v1/profile" })
+        {
+            (await follower.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.OK, url);
+            (await viewer.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden, url);
+        }
+
+        (await follower.PutAsJsonAsync(PatientRecord, new { preferredName = "Changed" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await follower.DeleteAsync($"{Profile}/by-name/Default")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await follower.PostAsJsonAsync("/api/v1/profile", new { defaultProfile = "Default" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

@@ -168,7 +168,8 @@ describe("sharing guided page", () => {
   });
 
   it.each([
-    [["glucose.read", "treatments.read", "devices.read", "alerts.read"], 1],
+    [["glucose.read", "treatments.read", "devices.read", "therapy.read", "alerts.read"], 1],
+    [["glucose.read", "treatments.read", "devices.read", "alerts.read"], 0],
     [["glucose.read"], 0],
   ])(
     "offers the Follower role while it holds what its words say (%j)",
