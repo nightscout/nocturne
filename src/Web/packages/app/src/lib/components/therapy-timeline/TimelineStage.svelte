@@ -445,7 +445,7 @@
     </dl>
     {#if readingAt === null}
       <p class="absolute inset-x-0 top-0 leading-4 text-muted-foreground">
-        Point at or tap the lanes to read the values at a time.
+        Point at the lanes, or select a time in them, to read the values.
       </p>
     {/if}
   </div>

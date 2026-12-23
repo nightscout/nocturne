@@ -315,7 +315,7 @@ describe("therapy timeline stage", () => {
 
     stage.dispatchEvent(new PointerEvent("pointerleave"));
     await expect
-      .element(screen.getByText("Point at or tap the lanes to read the values at a time."))
+      .element(screen.getByText("Point at the lanes, or select a time in them, to read the values."))
       .toBeInTheDocument();
   });
 
@@ -327,7 +327,7 @@ describe("therapy timeline stage", () => {
         { mills: from + 10 * hour, average: 200, min: 190, max: 210, startsRun: true },
       ],
     });
-    const HINT = "Point at or tap the lanes to read the values at a time.";
+    const HINT = "Point at the lanes, or select a time in them, to read the values.";
 
     async function stage(overrides = {}) {
       const screen = await render(
