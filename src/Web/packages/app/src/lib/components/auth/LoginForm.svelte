@@ -32,7 +32,7 @@
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
   import SignInProviderLogo from "./SignInProviderLogo.svelte";
-  import { describePasskeyError } from "./passkey-errors";
+  import { describePasskeyError } from "./passkey-errors.svelte";
   import {
     offerPasskeyInAutofill,
     runPasskeyAssertion,
@@ -44,7 +44,7 @@
   import { isLastUsed, isLastUsedChoice, withLastUsedFirst } from "./last-sign-in";
   import { choiceKey, choiceSignInAddress } from "./provider-choice";
   import { hardNavigate } from "#lib/navigation/hard-navigate.js";
-  import { signInMethodLabels } from "./labels";
+  import { signInMethodLabels } from "./labels.svelte";
 
   interface Props {
     returnUrl?: string;
@@ -360,7 +360,7 @@
         Waiting for passkey...
       {:else}
         <Fingerprint class="mr-2 h-5 w-5" />
-        {signInMethodLabels.passkey}
+        {signInMethodLabels().passkey}
         {#if passkeyLastUsed}{@render lastUsedBadge()}{/if}
       {/if}
     </Button>
@@ -374,7 +374,7 @@
     onclick={() => switchMode("username")}
   >
     <User class="mr-2 h-4 w-4" />
-    {signInMethodLabels.username}
+    {signInMethodLabels().username}
   </Button>
 {/snippet}
 
@@ -415,7 +415,7 @@
     onclick={() => switchMode("recovery")}
     disabled={isLoading}
   >
-    {signInMethodLabels.recoveryCode}
+    {signInMethodLabels().recoveryCode}
   </Button>
 {/snippet}
 

@@ -7,6 +7,10 @@
  */
 import { getRequestEvent, query } from "$app/server";
 import { getOriginalHost } from "#lib/server/request-host.js";
+import {
+  baseDomainMissing,
+  instanceNameInvalid,
+} from "#lib/api/sign-in-messages.svelte.js";
 import { z } from "zod";
 
 /**
@@ -49,12 +53,12 @@ export const buildTenantRedirectUrl = query(
     const trimmedSlug = slug.trim().toLowerCase();
 
     if (!trimmedSlug || !/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]?$/.test(trimmedSlug)) {
-      return { error: "Please enter a valid instance slug (letters, digits, hyphens)." };
+      return { error: instanceNameInvalid() };
     }
 
     const baseDomain = process.env.BASE_DOMAIN;
     if (!baseDomain) {
-      return { error: "Server misconfigured: BASE_DOMAIN not set." };
+      return { error: baseDomainMissing() };
     }
 
     return {

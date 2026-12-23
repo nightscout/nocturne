@@ -4,6 +4,13 @@ import { z } from "zod";
 import { error, invalid, redirect } from "@sveltejs/kit";
 import { deviceApprove } from "#lib/api/generated/oAuths.generated.remote.js";
 import { describeSubmitError } from "#lib/forms/submit-error.js";
+import {
+  appNotLoaded,
+  authorizationInvalid,
+  authorizationUnexpected,
+  deviceCodeInvalid,
+  deviceCodeMissing,
+} from "#lib/api/sign-in-messages.svelte.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
 async function fetchDeviceInfo(userCode: string) {
@@ -23,13 +30,13 @@ async function fetchDeviceInfo(userCode: string) {
 /** Get device code info for the device authorization page */
 export const getDeviceInfo = query(
   z.object({
-    userCode: z.string().min(1, "User code is required"),
+    userCode: z.string().min(1),
   }),
   async ({ userCode }) => {
     try {
       return await fetchDeviceInfo(userCode);
     } catch {
-      throw error(400, "Invalid or expired device code");
+      throw error(400, deviceCodeInvalid());
     }
   }
 );
@@ -37,7 +44,7 @@ export const getDeviceInfo = query(
 /** Get client info for the consent page */
 export const getClientInfo = query(
   z.object({
-    clientId: z.string().min(1, "Client ID is required"),
+    clientId: z.string().min(1),
     scope: z.string(),
   }),
   async ({ clientId, scope }) => {
@@ -48,7 +55,7 @@ export const getClientInfo = query(
       return await apiClient.oAuth.getClientInfo(clientId, scope);
     } catch (err) {
       console.error("Error fetching client info:", err);
-      throw error(400, "Could not load the details of this app.");
+      throw error(400, appNotLoaded());
     }
   }
 );
@@ -58,7 +65,7 @@ export const getClientInfo = query(
 // ============================================================================
 
 const deviceLookupSchema = z.object({
-  user_code: z.string().min(1, "User code is required"),
+  user_code: z.string().min(1, { error: () => deviceCodeMissing() }),
 });
 
 /** Form handler to look up a device code */
@@ -67,13 +74,13 @@ export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => 
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
   } catch {
     invalid(
-      issue.user_code("Invalid or expired device code. Please check the code and try again.")
+      issue.user_code(deviceCodeInvalid())
     );
   }
 });
 
 const deviceApproveSchema = z.object({
-  user_code: z.string().min(1, "User code is required"),
+  user_code: z.string().min(1, { error: () => deviceCodeMissing() }),
 });
 
 /** Form handler to approve a device authorization request */
@@ -84,7 +91,7 @@ export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) =
   } catch (err) {
     console.error("Error approving device:", err);
     invalid(
-      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
+      issue.user_code(describeSubmitError(err, deviceCodeInvalid()))
     );
   }
 });
@@ -97,7 +104,7 @@ export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
   } catch (err) {
     console.error("Error denying device:", err);
     invalid(
-      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
+      issue.user_code(describeSubmitError(err, deviceCodeInvalid()))
     );
   }
 });
@@ -172,7 +179,7 @@ export const consentForm = form(consentSchema, async (data, issue) => {
 
   if (response.status === 400) {
     const errorBody = await response.json().catch(() => null);
-    invalid(issue.client_id(errorBody?.errorDescription ?? "Invalid authorization request."));
+    invalid(issue.client_id(errorBody?.errorDescription ?? authorizationInvalid()));
     return;
   }
 
@@ -180,6 +187,6 @@ export const consentForm = form(consentSchema, async (data, issue) => {
 
   throw error(
     502,
-    `The authorization server sent an unexpected response (status ${response.status}).`
+    authorizationUnexpected(response.status)
   );
 });

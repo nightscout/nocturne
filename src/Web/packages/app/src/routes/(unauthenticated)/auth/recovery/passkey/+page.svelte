@@ -26,7 +26,7 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.js";
+  } from "#lib/components/auth/passkey-errors.svelte.js";
   import { runPasskeyAssertion } from "#lib/components/auth/passkey-login.js";
   import {
     completePasskeySignIn,

@@ -31,7 +31,7 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.js";
+  } from "#lib/components/auth/passkey-errors.svelte.js";
   import { FormError, describeSubmitError } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";

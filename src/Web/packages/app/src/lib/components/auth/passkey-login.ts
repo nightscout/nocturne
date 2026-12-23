@@ -8,7 +8,7 @@ import {
   startAuthentication,
   type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
-import { parseCeremonyOptions } from "./passkey-errors";
+import { parseCeremonyOptions } from "./passkey-errors.svelte";
 
 /** What every passkey-options endpoint answers with. */
 export interface CeremonyOptionsResponse {

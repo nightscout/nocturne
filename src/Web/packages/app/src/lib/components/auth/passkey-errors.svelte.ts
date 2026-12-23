@@ -25,6 +25,7 @@ export function parseCeremonyOptions<T = Record<string, unknown>>(
   raw: string | null | undefined
 ): T {
   if (!raw || raw.trim() === "") {
+    // @wc-ignore
     throw new CeremonyOptionsError("The server returned no passkey options");
   }
 
@@ -32,10 +33,12 @@ export function parseCeremonyOptions<T = Record<string, unknown>>(
   try {
     parsed = JSON.parse(raw);
   } catch {
+    // @wc-ignore
     throw new CeremonyOptionsError("The passkey options could not be read");
   }
 
   if (typeof parsed !== "object" || parsed === null) {
+    // @wc-ignore
     throw new CeremonyOptionsError("The passkey options were not an object");
   }
 
@@ -49,26 +52,26 @@ export function parseCeremonyOptions<T = Record<string, unknown>>(
 /** Which ceremony failed — the wording differs between the two. */
 export type PasskeyCeremony = "login" | "register";
 
-const CANCELLED: Record<PasskeyCeremony, string> = {
+const cancelled = (): Record<PasskeyCeremony, string> => ({
   login:
     "No passkey was used — try again, or sign in with a recovery code or your authenticator app.",
   register: "No passkey was created — try again when your device prompts you.",
-};
+});
 
-const ALREADY_REGISTERED =
+const alreadyRegistered = () =>
   "This device already has a passkey for that account. Try signing in with it instead.";
 
-const CANNOT_BE_USED = "That passkey can't be used here. Try another sign-in method.";
+const cannotBeUsed = () => "That passkey can't be used here. Try another sign-in method.";
 
-const CLOSED_EARLY = "The passkey prompt closed before it finished. Please try again.";
+const closedEarly = () => "The passkey prompt closed before it finished. Please try again.";
 
-const BLOCKED =
+const blocked = () =>
   "Your browser blocked the passkey prompt for this address. Check the address is correct and try again.";
 
-const UNSUPPORTED =
+const unsupported = () =>
   "This device can't be used to create a passkey. Use an authenticator app or a recovery code instead.";
 
-const OPTIONS_FAILED = "We couldn't start the passkey step. Please try again in a moment.";
+const optionsFailed = () => "We couldn't start the passkey step. Please try again in a moment.";
 
 /**
  * @param err The thrown value.
@@ -80,7 +83,7 @@ export function describePasskeyError(
   ceremony: PasskeyCeremony,
   fallback = "We couldn't complete that step. Please try again."
 ): string {
-  if (err instanceof CeremonyOptionsError) return OPTIONS_FAILED;
+  if (err instanceof CeremonyOptionsError) return optionsFailed();
 
   if (err && typeof err === "object" && "name" in err) {
     const { name } = err;
@@ -88,16 +91,16 @@ export function describePasskeyError(
       // Cancelled, dismissed, or timed out — indistinguishable by design, so
       // the platform doesn't reveal whether a credential exists.
       case "NotAllowedError":
-        return CANCELLED[ceremony];
+        return cancelled()[ceremony];
       case "InvalidStateError":
-        return ceremony === "register" ? ALREADY_REGISTERED : CANNOT_BE_USED;
+        return ceremony === "register" ? alreadyRegistered() : cannotBeUsed();
       case "AbortError":
-        return CLOSED_EARLY;
+        return closedEarly();
       case "SecurityError":
-        return BLOCKED;
+        return blocked();
       case "NotSupportedError":
       case "ConstraintError":
-        return UNSUPPORTED;
+        return unsupported();
     }
   }
 

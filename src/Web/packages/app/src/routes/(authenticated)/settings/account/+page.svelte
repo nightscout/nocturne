@@ -50,12 +50,12 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.js";
+  } from "#lib/components/auth/passkey-errors.svelte.js";
   import { describeSubmitError, errorStatus, isSignInRequired } from "#lib/forms/submit-error.js";
   import {
     describeTotpSetupError,
     describeTotpSetupStartError,
-  } from "#lib/components/account/totp-errors.js";
+  } from "#lib/components/account/totp-errors.svelte.js";
   import {
     readRecoveredMethod,
     withoutRecoveredMethod,

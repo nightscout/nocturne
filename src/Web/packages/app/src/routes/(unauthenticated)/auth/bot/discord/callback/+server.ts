@@ -4,6 +4,12 @@ import { z } from "zod";
 import { platformHandle } from "@nocturne/bot";
 import { signDiscordLinkClaim, verifyDiscordLinkState } from "#lib/server/bot/oauth-state.js";
 import { getDiscordOAuthConfig } from "#lib/server/bot/platform-credentials.js";
+import {
+  discordCredentialsMissing,
+  discordLinkExpired,
+  discordLinkIncomplete,
+  discordRefused,
+} from "#lib/api/sign-in-messages.svelte.js";
 
 const DiscordTokenSchema = z.object({ access_token: z.string().optional() });
 const DiscordUserSchema = z.object({
@@ -21,12 +27,12 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   if (!code || !state) {
-    throw error(400, "Missing code or state parameter.");
+    throw error(400, discordLinkIncomplete());
   }
 
   const payload = verifyDiscordLinkState(state);
   if (!payload) {
-    throw error(400, "Invalid or expired state.");
+    throw error(400, discordLinkExpired());
   }
 
   const { applicationId: clientId, clientSecret } = await getDiscordOAuthConfig(fetch);
@@ -34,7 +40,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   if (!clientId || !clientSecret || !baseDomain) {
     throw error(
       500,
-      "Discord OAuth2 not configured. Set Discord credentials in Platform > Administration > Integrations (or DISCORD_APPLICATION_ID / DISCORD_CLIENT_SECRET) and set BASE_DOMAIN."
+      discordCredentialsMissing()
     );
   }
 
@@ -58,11 +64,11 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
       tokenResponse.status,
       await tokenResponse.text().catch(() => "")
     );
-    throw error(502, "Discord token exchange failed.");
+    throw error(502, discordRefused());
   }
   const accessToken = DiscordTokenSchema.safeParse(await tokenResponse.json()).data?.access_token;
   if (!accessToken) {
-    throw error(502, "Discord did not return an access token.");
+    throw error(502, discordRefused());
   }
 
   // Fetch the Discord user profile (identify scope)
@@ -70,11 +76,11 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!userResponse.ok) {
-    throw error(502, "Failed to fetch Discord user profile.");
+    throw error(502, discordRefused());
   }
   const discordUser = DiscordUserSchema.safeParse(await userResponse.json()).data;
   if (!discordUser?.id) {
-    throw error(502, "Discord user profile missing id.");
+    throw error(502, discordRefused());
   }
 
   const claim = signDiscordLinkClaim(payload, {
