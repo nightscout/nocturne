@@ -2385,7 +2385,10 @@ public partial class TandemE2eSyncTests
             ITimezoneTimelineService? timezoneTimeline = null,
             bool honoursEventCodes = false,
             bool ownerStateFaults = false,
-            string? leavesUnanswered = null)
+            string? leavesUnanswered = null,
+            string region = "US",
+            string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+            bool ignoreZeroUnitBasal = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2397,8 +2400,9 @@ public partial class TandemE2eSyncTests
             {
                 Email = "email@example.com",
                 Password = "password",
-                Region = "US",
-                PumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+                Region = region,
+                PumpSerialNumber = pumpSerialNumber,
+                IgnoreZeroUnitBasal = ignoreZeroUnitBasal,
                 TimezoneOffset = timezoneOffset,
                 TimeZoneId = timeZoneId,
             };

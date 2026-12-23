@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Nocturne.Connectors.Tandem.Models;
+using Nocturne.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Tandem.EventParser;
@@ -5,6 +8,7 @@ using Nocturne.Connectors.Tandem.Mappers;
 using Nocturne.Connectors.Tandem.Tests.EventParser;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.Tandem.Tests.Mappers;
 
@@ -132,4 +136,164 @@ public class TandemMapperTests
         basals[1].Rate.Should().Be(0.5);
         basals[1].EndTimestamp.Should().Be(windowEnd);
     }
+
+    private static TandemPumpEvent Ev(int code, int sequence, string properties, int group = 0, string at = "2026-05-14T10:00:00") =>
+        TandemEventDecoder.Decode(JsonSerializer.Deserialize<TandemPumpLogEvent>(
+            $$$"""{"eventCode": {{{code}}}, "sequenceGroup": {{{group}}}, "sequenceNumber": {{{sequence}}}, "pumpDateTime": "{{{at}}}", "eventProperties": {{{properties}}}}""")!);
+
+    private static readonly TandemPumpClock Clock = TandemPumpClock.Of(Time, [], []);
+
+    [Theory]
+    [InlineData(1, 0, 401)]
+    [InlineData(2, 0, 39)]
+    [InlineData(0, 39, 39)]
+    [InlineData(0, 40, 40)]
+    [InlineData(0, 400, 400)]
+    [InlineData(0, 450, 401)]
+    public void A_reading_outside_40_to_400_is_39_or_401_and_one_at_either_limit_is_as_measured(int status, int display, double mgdl)
+    {
+        var reading = Ev(399, 1, $$"""{"glucoseValueStatus": {{status}}, "currentGlucoseDisplayValue": {{display}}}""");
+
+        var glucose = new TandemCgmMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([reading])
+            .Should().ContainSingle().Subject;
+
+        glucose.Mgdl.Should().Be(mgdl);
+        glucose.TrendRate.Should().BeNull("the event gives no rate");
+    }
+
+    private static TandemBolusResult MapBolus(params TandemPumpEvent[] events) =>
+        new TandemBolusMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map(events);
+
+    private const string Completion = """{"bolusId": 7, "completionStatus": 3, "insulinDelivered": 2, "insulinRequested": 2}""";
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    [InlineData(6, true)]
+    public void A_bolus_the_pump_decided_on_is_automatic(int options, bool automatic) =>
+        MapBolus(Ev(65, 1, $$"""{"bolusId": 7, "options": {{options}}, "standardPercent": 100}"""), Ev(20, 2, Completion))
+            .Boluses.Should().ContainSingle().Which.Automatic.Should().Be(automatic);
+
+    [Theory]
+    [InlineData(0, BolusType.Square)]
+    [InlineData(25, BolusType.Dual)]
+    [InlineData(null, BolusType.Dual)]
+    public void An_extended_bolus_is_square_only_when_the_pump_says_nothing_is_given_at_once(int? percentNow, BolusType type)
+    {
+        List<TandemPumpEvent> events = [Ev(20, 2, Completion), Ev(21, 3, Completion)];
+        if (percentNow is { } percent)
+            events.Add(Ev(65, 1, $$"""{"bolusId": 7, "options": 5, "standardPercent": {{percent}}, "duration": 120}"""));
+
+        MapBolus([.. events]).Boluses.Should().ContainSingle().Which.BolusType.Should().Be(type);
+    }
+
+    [Fact]
+    public void A_correction_with_no_bg_or_carbs_entered_has_neither_and_no_duration_and_is_linked_to_its_calculation()
+    {
+        var result = MapBolus(
+            Ev(64, 1, """{"bolusId": 7, "bolusType": 3, "carbAmount": 0, "bg": 0, "iob": 1.5}"""),
+            Ev(65, 2, """{"bolusId": 7, "options": 4, "standardPercent": 100, "duration": 0}"""),
+            Ev(20, 3, Completion));
+
+        var bolus = result.Boluses.Should().ContainSingle().Subject;
+        var calculation = result.BolusCalculations.Should().ContainSingle().Subject;
+        bolus.Duration.Should().BeNull();
+        calculation.BloodGlucoseInput.Should().BeNull();
+        calculation.CarbInput.Should().BeNull();
+        calculation.CorrelationId.Should().NotBeNull().And.Be(bolus.CorrelationId);
+    }
+
+    [Fact]
+    public void A_calculation_known_only_by_its_last_message_keeps_its_carb_insulin()
+    {
+        var result = MapBolus(
+            Ev(66, 1, """{"bolusId": 7, "foodBolusSize": 2.5, "correctionBolusSize": 0, "totalBolusSize": 2.5}"""), Ev(20, 2, Completion));
+
+        result.BolusCalculations.Should().ContainSingle().Which.InsulinRecommendationForCarbs.Should().Be(2.5);
+    }
+
+    [Fact]
+    public void A_bolus_that_was_requested_and_not_completed_gives_no_record()
+    {
+        var result = MapBolus(Ev(64, 1, """{"bolusId": 7, "bolusType": 3, "carbAmount": 45, "bg": 151, "iob": 1.5}"""));
+
+        result.Boluses.Should().BeEmpty();
+        result.WithoutAmount.Should().BeEmpty();
+        result.CarbIntakes.Should().BeEmpty();
+        result.BolusCalculations.Should().BeEmpty();
+    }
+
+    private static List<double?> RatesOf(bool ignoreZero, params TandemPumpEvent[] events) =>
+        [.. new TandemBasalMapper(NullLogger.Instance, Clock, TandemTestPump.Bare)
+            .Map(events, new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc), ignoreZero).Spans.Select(span => span.Rate)];
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(10, 0.01)]
+    [InlineData(50, 0.05)]
+    public void Ignoring_zero_basal_leaves_out_only_rates_under_a_hundredth_of_a_unit(int milliunits, double? kept)
+    {
+        var rates = RatesOf(ignoreZero: true, Ev(279, 1, $$"""{"commandedRateSource": 1, "commandedRate": {{milliunits}}}"""));
+
+        rates.SingleOrDefault().Should().Be(kept);
+        rates.Should().HaveCount(kept is null ? 0 : 1);
+    }
+
+    [Fact]
+    public void A_known_rate_replaced_within_the_second_is_kept() =>
+        RatesOf(
+            ignoreZero: false,
+            Ev(279, 1, """{"commandedRateSource": 1, "commandedRate": 1000}"""),
+            Ev(279, 2, """{"commandedRateSource": 2, "commandedRate": 500}""")).Should().Equal(1.0, 0.5);
+
+    private static DeviceStatus StatusOf(params TandemPumpEvent[] events) =>
+        new TandemDeviceStatusMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map(events).Should().ContainSingle().Subject;
+
+    [Theory]
+    [InlineData(14, 0, 0)]
+    [InlineData(14, 192, 25)]
+    [InlineData(15, 128, 50)]
+    [InlineData(17, 0, 100)]
+    public void The_battery_is_read_from_its_two_bytes_and_the_voltage_from_millivolts(int high, int low, int percent)
+    {
+        var pump = StatusOf(Ev(81, 1, $$"""{"batteryChargePercentMSBRaw": {{high}}, "batteryChargePercentLSBRaw": {{low}}, "batteryLipoMilliVolts": 3850}""")).Pump!;
+
+        pump.Battery!.Percent.Should().Be(percent);
+        pump.Battery.Voltage.Should().Be(3.85);
+        pump.Iob!.Iob.Should().BeNull("the event gives no insulin on board");
+    }
+
+    [Fact]
+    public void The_newest_status_is_the_last_the_pump_logged_whatever_its_clock_or_number()
+    {
+        var status = StatusOf(
+            Ev(81, 900, """{"iob": 1}""", group: 0, at: "2026-05-14T12:00:00"),
+            Ev(81, 5, """{"iob": 2}""", group: 1, at: "2026-05-14T09:00:00"),
+            Ev(81, 4, """{"iob": 3}""", group: 1, at: "2026-05-14T10:00:00"));
+
+        status.Pump!.Iob!.Iob.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(5, """{"alarmId": 2}""", SystemEventType.Alarm, "OCCLUSION_ALARM")]
+    [InlineData(6, """{"malfId": 9}""", SystemEventType.Hazard, "Malfunction")]
+    [InlineData(171, """{"dalertId": 3}""", SystemEventType.Warning, "CGM Alert (CGM Low)")]
+    [InlineData(460, """{"dalertId": 3}""", SystemEventType.Warning, "Libre CGM Alert (CGM Low)")]
+    public void An_alarm_a_malfunction_and_a_cgm_alert_are_told_as_what_they_are(
+        int code, string properties, SystemEventType type, string description)
+    {
+        var record = new TandemSystemEventMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([Ev(code, 1, properties)])
+            .Should().ContainSingle().Subject;
+
+        record.EventType.Should().Be(type);
+        record.Description.Should().Be(description);
+    }
+
+    [Theory]
+    [InlineData("""{"insulinVolume": 180, "v2Volume": 0}""", "180")]
+    [InlineData("""{"insulinVolume": 0, "v2Volume": 200}""", "200")]
+    public void A_cartridge_fill_tells_its_volume_whichever_field_the_pump_fills(string properties, string units) =>
+        new TandemDeviceEventMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([Ev(33, 1, properties)])
+            .Should().ContainSingle().Which.Notes.Should().Be($"Cartridge Filled ({units}u filled)");
 }
