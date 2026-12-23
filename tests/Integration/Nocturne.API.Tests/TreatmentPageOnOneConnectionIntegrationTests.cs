@@ -69,8 +69,8 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         foreach (var bolus in await db.Boluses.AsNoTracking().ToListAsync())
         {
             Link(db, groups, RecordType.Bolus, bolus.Id, bolus.Timestamp, out var copy);
-            (bolus.Id, bolus.LegacyId, bolus.SyncIdentifier, bolus.CorrelationId, bolus.DataSource, bolus.IsDuplicate) =
-                (copy, $"copy-{copy}", null, null, "copies", true);
+            (bolus.Id, bolus.LegacyId, bolus.SyncIdentifier, bolus.CorrelationId, bolus.DataSource) =
+                (copy, $"copy-{copy}", null, null, "copies");
             db.Boluses.Add(bolus);
         }
 
@@ -79,7 +79,7 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         foreach (var target in targets)
         {
             Link(db, groups, RecordType.StateSpan, target.Id, target.StartTimestamp, out var copy);
-            (target.Id, target.LegacyId, target.Source, target.IsDuplicate) = (copy, $"copy-{copy}", "copies", true);
+            (target.Id, target.LegacyId, target.Source) = (copy, $"copy-{copy}", "copies");
             db.StateSpans.Add(target);
         }
 
@@ -88,6 +88,12 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
             Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CarbIntakeId = id, Portions = 1, Carbs = 5, Note = "toast",
         }));
         await db.SaveChangesAsync();
+
+        // A save leaves the flag out (IDuplicateFlagged).
+        (await db.Boluses.Where(b => b.DataSource == "copies").ExecuteUpdateAsync(set => set.SetProperty(b => b.IsDuplicate, true)))
+            .Should().BePositive();
+        (await db.StateSpans.Where(span => span.Source == "copies").ExecuteUpdateAsync(set => set.SetProperty(span => span.IsDuplicate, true)))
+            .Should().Be(targets.Count);
     }
 
     private void Link(
