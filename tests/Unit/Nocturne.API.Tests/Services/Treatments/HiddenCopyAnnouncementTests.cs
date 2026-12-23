@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
@@ -8,6 +9,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -25,6 +27,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly long At = new DateTimeOffset(2026, 3, 14, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+    private static readonly Guid Credential = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
     private const string Pump = DataSources.MyLifeConnector;
     private const string OtherPump = DataSources.AndroidAps;
     private const string ThirdPump = DataSources.Trio;
@@ -73,7 +76,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         var contexts = _contexts;
         var linker = new InterruptedLinker(DeduplicationModules.Linker(contexts), between);
-        var audit = new TestAuditActor();
+        var audit = new TestAuditActor { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
         var hiddenCopies = new HiddenTreatmentCopies();
         var changes = new SubscribersPublisher(hiddenCopies, new InterruptedAnnouncement(between));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
@@ -250,8 +253,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     /// <summary>No delete is sent, so until its next read a client holds the document of the carbs with no dose.</summary>
-    [Fact]
-    public async Task A_resent_meal_without_its_carbs_sends_no_second_dose()
+    /// <param name="keyed">Whether the carbs are stored under the meal's id, under one of their own, or under none.</param>
+    [Theory]
+    [InlineData("meal")]
+    [InlineData("own")]
+    [InlineData("none")]
+    public async Task A_resent_meal_without_its_carbs_sends_no_second_dose(string keyed)
     {
         var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
         var meal = Meal(OtherPump);
@@ -259,6 +266,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(meal);
         var held = _v1.Select(d => d.Id).ToList();
         var carbs = held.Single(id => id != bolus);
+        if (keyed != "meal")
+            await KeyCarbsAsync(keyed == "own" ? "carbs-of-their-own" : null);
         Forget();
 
         await UploadAsync(Resent(Dose("Correction Bolus", OtherPump), key));
@@ -626,6 +635,16 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private async Task<string> UploadAsync(Treatment treatment) =>
         (await _service.CreateTreatmentsAsync([treatment])).Single().Id!;
+
+    /// <summary>Stores the one carb intake under <paramref name="legacyId"/>, as written with the uploads' credential.</summary>
+    private async Task KeyCarbsAsync(string? legacyId)
+    {
+        await using var db = await _contexts.CreateAsync();
+        (await db.CarbIntakes.ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.LegacyId, legacyId)
+            .SetProperty(c => c.WriterGrantId, Credential))).Should().Be(1);
+        db.ChangeTracker.Clear();
+    }
 
     private void Forget()
     {
