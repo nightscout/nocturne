@@ -107,10 +107,10 @@ public class NightscoutTreatmentWriteBackSink(
     public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
         !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;
 
-    public async Task<bool> HoldsAnothersAsync(string key, CancellationToken ct = default) =>
-        await ResolveIfReadyAsync(ct) is not { } config
-        || await FindOwnAsync(config, key, ct) is not { } held
-        || held.Any(copy => !IsWritten(copy, key));
+    public async Task<bool?> HoldsAnothersAsync(string key, CancellationToken ct = default) =>
+        await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held
+            ? held.Any(copy => !IsWritten(copy, key))
+            : null;
 
     /// <remarks>
     /// In that order, so a failure between the two leaves both documents, and the next edit removes the one left
@@ -126,7 +126,11 @@ public class NightscoutTreatmentWriteBackSink(
         treatment = await AsHeldUpstreamAsync(treatment, ct);
         var absorbed = new List<UpstreamCopy>();
         foreach (var key in absorbedKeys)
-            absorbed.AddRange((await FindOwnAsync(config, key, ct) ?? []).Where(copy => IsWritten(copy, key)));
+        {
+            if (await FindOwnAsync(config, key, ct) is not { } held)
+                return;
+            absorbed.AddRange(held.Where(copy => IsWritten(copy, key)));
+        }
 
         foreach (var copy in absorbed.Where(IsInItsWay).ToList())
         {

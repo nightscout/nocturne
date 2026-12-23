@@ -10,9 +10,9 @@ public interface ITreatmentUpstream : IDataEventSink<Treatment>, ITreatmentUpstr
 
     /// <summary>
     /// Whether upstream holds the record <paramref name="key"/> names, its legacy id or else its uuid, in a document
-    /// write-back did not create. True when upstream cannot say, so nothing is taken for ours.
+    /// write-back did not create. Null when upstream cannot say: nothing may then be sent that depends on it.
     /// </summary>
-    Task<bool> HoldsAnothersAsync(string key, CancellationToken ct = default);
+    Task<bool?> HoldsAnothersAsync(string key, CancellationToken ct = default);
 
     /// <summary>
     /// Sends <paramref name="treatment"/> as an update, and once it is accepted removes the documents write-back

@@ -24,7 +24,8 @@ namespace Nocturne.API.Services.Treatments;
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
 /// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
 /// document another client created keep it, and the bolus goes without them. Records under one legacy id share the
-/// document of that id, so it carries the dose of each, also when they are served as treatments of their own.
+/// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
+/// of them joined another meal.
 /// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
@@ -32,7 +33,6 @@ internal sealed class V4TreatmentWrites(
     LegacyTreatmentRepositories repositories,
     IWriteBackSentRecords sentRecords,
     ITenantAccessor tenant,
-    ILogger<V4TreatmentWrites> logger,
     ITreatmentUpstream? upstream = null)
 {
     /// <summary>
@@ -41,15 +41,19 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
+    /// <summary>A treatment to send, with the rows it carries the content of and the keys of the documents it takes the place of.</summary>
+    private sealed record Part(Treatment Treatment, IReadOnlyList<Row> Rows, params string[] Absorbs)
+    {
+        public string? Key => Treatment.LegacyId ?? Treatment.RecordId?.ToString();
+    }
+
     /// <summary>A document to write.</summary>
     /// <param name="Key">What upstream finds it by.</param>
     /// <param name="Rows">The rows whose content it carries.</param>
     /// <param name="Absorbs">The keys of the documents it takes the place of.</param>
     private sealed record Outgoing(string Key, Treatment Treatment, IReadOnlyList<Row> Rows, HashSet<string> Absorbs);
 
-    /// <summary>
-    /// Sends what was kept. The writes have committed, so a failure is logged rather than answered for them.
-    /// </summary>
+    /// <summary>Sends what was kept.</summary>
     public async Task SendAsync(V4TreatmentChanges changes)
     {
         if (upstream is null)
@@ -62,11 +66,6 @@ internal sealed class V4TreatmentWrites(
             if (await upstream.IsReadyAsync(CancellationToken.None))
                 await SendKeptAsync(upstream, changes, CancellationToken.None);
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(
-                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", changes.Written.Count, changes.Deleted.Count);
-        }
         finally
         {
             gate.Release();
@@ -75,17 +74,9 @@ internal sealed class V4TreatmentWrites(
 
     private async Task SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
-        foreach (var id in changes.CarbsWithFoods.Keys)
-        {
-            if (await repositories.CarbIntakes.GetByIdAsync(id, ct) is { } carbs && V4TreatmentChanges.RowOf(carbs) is { } row)
-                changes.Written.TryAdd(id, row);
-        }
-
-        foreach (var id in changes.Deleted.Keys)
-            changes.Written.TryRemove(id, out _);
-
+        await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
-        var outgoing = await ApartAsync(to, OnePerKey(rows, await ServedAsync(rows, ct)), changes, ct);
+        var outgoing = OnePerKey(await ApartAsync(to, Parts(rows, await ServedAsync(rows, ct)), changes, ct));
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, changes, ct);
 
         var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
@@ -101,17 +92,53 @@ internal sealed class V4TreatmentWrites(
         }
     }
 
-    /// <summary>What each key's document carries, from the treatments its rows are served as.</summary>
-    private static List<Outgoing> OnePerKey(IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served) =>
+    /// <summary>
+    /// Takes the meal halves the action wrote as they are stored now: another action may have written them since, and
+    /// its send may have come first.
+    /// </summary>
+    private async Task ReadAgainAsync(V4TreatmentChanges changes, CancellationToken ct)
+    {
+        foreach (var id in changes.Deleted.Keys)
+            changes.Written.TryRemove(id, out _);
+
+        await AgainAsync(typeof(Bolus), [], repositories.Boluses.GetByIdsAsync);
+        await AgainAsync(typeof(CarbIntake), changes.CarbsWithFoods.Keys, repositories.CarbIntakes.GetByIdsAsync);
+
+        async Task AgainAsync<T>(Type model, IEnumerable<Guid> more, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<T>>> read)
+            where T : class, IV4Record
+        {
+            List<Guid> ids = [.. changes.Written.Values.Where(r => r.Model == model).Select(r => r.Id).Union(more)];
+            if (ids.Count == 0)
+                return;
+
+            var stored = (await read(ids, ct)).ToDictionary(record => record.Id);
+            foreach (var id in ids)
+            {
+                if (stored.TryGetValue(id, out var record) && V4TreatmentChanges.RowOf(record) is { } row)
+                    changes.Written[id] = row;
+                else
+                    changes.Written.TryRemove(id, out _);
+            }
+        }
+    }
+
+    private static List<Part> Parts(IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served) =>
     [
         .. rows.Zip(served)
             .Where(part => part.Second is not null)
             .GroupBy(part => part.Second!.Id, part => (Row: part.First, Treatment: part.Second!))
-            .Select(parts => (parts.First().Treatment, Rows: parts.Select(p => p.Row).OrderBy(Precedence).ToList()))
-            .GroupBy(part => part.Treatment.LegacyId ?? part.Treatment.RecordId?.ToString(), StringComparer.Ordinal)
-            .Where(same => same.Key is not null)
-            .Select(same => new Outgoing(
-                same.Key!, Together([.. same.OrderBy(part => Precedence(part.Rows[0]))]), [.. same.SelectMany(part => part.Rows)], [])),
+            .Select(parts => new Part(parts.First().Treatment, [.. parts.Select(p => p.Row).OrderBy(Precedence)]))
+            .Where(part => part.Key is { Length: > 0 }),
+    ];
+
+    /// <summary>What each key's document carries.</summary>
+    private static List<Outgoing> OnePerKey(IEnumerable<Part> parts) =>
+    [
+        .. parts.GroupBy(part => part.Key!, StringComparer.Ordinal).Select(same => new Outgoing(
+            same.Key,
+            Together([.. same.OrderBy(part => Precedence(part.Rows[0]))]),
+            [.. same.SelectMany(part => part.Rows)],
+            [.. same.SelectMany(part => part.Absorbs)])),
     ];
 
     private static int Precedence(Row row)
@@ -127,15 +154,15 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// The first treatment, with the dose of each other one it lacks. A bolus and carbs with different times go as the
-    /// two documents write-back splits a meal with a <see cref="Treatment.PreBolus"/> into.
+    /// two documents write-back splits a meal with a <see cref="Treatment.PreBolus"/> into, which it does up to a day.
     /// </summary>
-    private static Treatment Together(IReadOnlyList<(Treatment Treatment, List<Row> Rows)> same)
+    private static Treatment Together(IReadOnlyList<Part> same)
     {
         if (same.Count == 1)
             return same[0].Treatment;
 
         var whole = same[0].Treatment.ShallowCopy();
-        foreach (var (other, _) in same.Skip(1).Where(part => part.Rows.Any(r => r.Model == typeof(CarbIntake)) && whole.Carbs is null))
+        foreach (var other in same.Skip(1).Where(part => part.Rows.Any(r => r.Model == typeof(CarbIntake)) && whole.Carbs is null).Select(part => part.Treatment))
         {
             whole.Carbs = other.Carbs;
             whole.Fat ??= other.Fat;
@@ -153,35 +180,39 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// <paramref name="outgoing"/> with each meal whose carbs have a document another client created as its bolus alone,
-    /// and as those carbs when the action wrote them. Any other meal absorbs the document its carbs had.
+    /// <paramref name="parts"/> with each meal whose carbs keep a document of their own as its bolus alone: one another
+    /// client created, or one under a legacy id a record outside the meal holds too. Those carbs are a part of their
+    /// own when that document has to be written. Any other meal absorbs the document its carbs had, and one that
+    /// upstream cannot say it of is not sent.
     /// </summary>
-    private static async Task<List<Outgoing>> ApartAsync(
-        ITreatmentUpstream to, List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
+    private static async Task<List<Part>> ApartAsync(ITreatmentUpstream to, List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
     {
-        var result = new List<Outgoing>();
-        foreach (var item in outgoing)
+        var result = new List<Part>();
+        foreach (var part in parts)
         {
-            if (item.Rows.FirstOrDefault(r => r.Model == typeof(CarbIntake) && r.Key != item.Key) is not { } carbs
-                || item.Rows.FirstOrDefault(r => r.Model == typeof(Bolus)) is not { } bolus)
+            if (part.Rows.FirstOrDefault(r => r.Model == typeof(CarbIntake) && r.Key != part.Key) is not { } carbs
+                || part.Rows.FirstOrDefault(r => r.Model == typeof(Bolus)) is not { } bolus
+                || changes.Created.ContainsKey(carbs.Id))
             {
-                result.Add(item);
+                result.Add(part);
                 continue;
             }
 
-            var apart = !changes.Created.ContainsKey(carbs.Id)
-                && (DataSources.IsNightscoutConnector(carbs.DataSource) || await to.HoldsAnothersAsync(carbs.Key, ct));
-            if (!apart)
+            var shared = parts.Any(other => other != part && other.Key == carbs.Key)
+                || changes.Deleted.Values.Any(r => r.Key == carbs.Key && DataSources.IsNightscoutConnector(r.DataSource));
+            var apart = shared || DataSources.IsNightscoutConnector(carbs.DataSource) ? true : await to.HoldsAnothersAsync(carbs.Key, ct);
+            if (apart is null)
+                continue;
+
+            if (apart is false)
             {
-                if (!changes.Created.ContainsKey(carbs.Id))
-                    item.Absorbs.Add(carbs.Key);
-                result.Add(item);
+                result.Add(part with { Absorbs = [carbs.Key] });
                 continue;
             }
 
-            result.Add(item with { Treatment = HalfOf(item.Treatment, bolus), Rows = [.. item.Rows.Where(r => r != carbs)] });
-            if (changes.Written.ContainsKey(carbs.Id))
-                result.Add(new Outgoing(carbs.Key, HalfOf(item.Treatment, carbs), [carbs], []));
+            result.Add(new Part(HalfOf(part.Treatment, bolus), [.. part.Rows.Where(r => r != carbs)]));
+            if (shared || changes.Written.ContainsKey(carbs.Id))
+                result.Add(new Part(HalfOf(part.Treatment, carbs), [carbs]));
         }
 
         return result;
@@ -189,7 +220,7 @@ internal sealed class V4TreatmentWrites(
         Treatment HalfOf(Treatment meal, Row half)
         {
             var treatment = LegacyTreatmentTables.AssembleWritten(
-                [(IV4Record)half.Record, .. outgoing.SelectMany(o => o.Rows).Select(r => r.Record).OfType<Note>()])[0];
+                [(IV4Record)half.Record, .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<Note>()])[0];
             treatment.SrvCreated = meal.SrvCreated;
             treatment.SrvModified = meal.SrvModified;
             if (half.Model == typeof(CarbIntake))

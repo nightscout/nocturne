@@ -11,7 +11,8 @@ namespace Nocturne.API.Attributes;
 /// </summary>
 /// <remarks>
 /// The send has a scope of its own, reading as the caller, so an upstream that is slow or gone holds the answer for
-/// <see cref="AnswerWithin"/> at most and the send goes on after it.
+/// <see cref="AnswerWithin"/> at most and the send goes on after it. One still going when the API stops is lost, as is
+/// any the upstream refused: the next edit of the treatment sends it.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
@@ -48,6 +49,14 @@ public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
     private static async Task SendAsync(IServiceScopeFactory scopes, TenantReader reader, V4TreatmentChanges changes)
     {
         await using var scope = TenantJobScope.OpenFor(scopes, reader, AuditEndpoint);
-        await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(changes);
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(changes);
+        }
+        catch (Exception ex)
+        {
+            scope.ServiceProvider.GetRequiredService<ILogger<SendsTreatmentsUpstreamAttribute>>().LogWarning(
+                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", changes.Written.Count, changes.Deleted.Count);
+        }
     }
 }

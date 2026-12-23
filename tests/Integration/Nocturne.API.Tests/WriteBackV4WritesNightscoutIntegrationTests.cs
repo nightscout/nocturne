@@ -305,14 +305,73 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(35);
     }
 
-    /// <summary>The first request's document is written slowly, so the second's records commit before it lands.</summary>
+    /// <summary>The meal's document names both, so its carbs stay in it when they are served with another bolus.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsOfAMealUnderOneId_MovedToAnotherBolus_AreLostFromNeither(bool pulled)
+    {
+        var meal = And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 25;
+        });
+        if (pulled)
+        {
+            await WriteUpstreamAsync(Treatments, meal);
+            await SyncAsync();
+        }
+        else
+        {
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(meal));
+        }
+
+        var carbs = (string)(await OneV4Async(Carbs))["id"]!;
+        var group = Guid.CreateVersion7();
+        var other = await CreateV4Async(Boluses, And(BolusOf(4, group), d => d["timestamp"] = Iso(_at.AddMinutes(30))));
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(25, group));
+        await AssertHoldsBothAsync(4);
+        await V4Async(HttpMethod.Put, $"{Boluses}/{other}", And(BolusOf(5, group), d => d["timestamp"] = Iso(_at.AddMinutes(30))));
+        await AssertHoldsBothAsync(5);
+        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+
+        async Task AssertHoldsBothAsync(double units)
+        {
+            var held = await TreatmentsUpstreamAsync();
+            held.Should().HaveCount(2);
+            held.Should().ContainSingle(d => Number(d, "insulin") == 2).Which["carbs"]!.GetValue<double>().Should().Be(25);
+            held.Should().ContainSingle(d => Number(d, "insulin") == units && (Number(d, "carbs") ?? 0) == 0);
+        }
+    }
+
+    /// <summary>
+    /// The bolus's document is still on its way when the carbs commit, and lands after whatever the carbs' request sends
+    /// meanwhile.
+    /// </summary>
     [Fact]
     public async Task AMealSavedInTwoRequestsAtOnce_IsOneDocumentOfBoth()
     {
         var group = Guid.CreateVersion7();
-        _upstream.WhileWriting = _ => Task.Delay(300);
+        var (first, second) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _upstream.WhileWriting = async _ =>
+        {
+            if (!first.TrySetResult())
+            {
+                second.TrySetResult();
+                return;
+            }
 
-        await Task.WhenAll(CreateV4Async(Boluses, BolusOf(2.5, group)), CreateV4Async(Carbs, CarbsOf(25, group)));
+            await Task.WhenAny(second.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        };
+
+        var bolus = CreateV4Async(Boluses, BolusOf(2.5, group));
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await CreateV4Async(Carbs, CarbsOf(25, group));
+        await bolus;
 
         var meal = await TreatmentUpstreamAsync();
         Number(meal, "insulin").Should().Be(2.5);

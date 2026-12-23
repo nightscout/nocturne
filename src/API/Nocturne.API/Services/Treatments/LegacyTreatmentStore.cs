@@ -763,7 +763,7 @@ internal sealed class LegacyTreatmentStore(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)
     {
         var candidates = records
-            .Where(r => !DataSources.IsNightscoutConnector(r.Record.DataSource))
+            .Where(r => r.Record.LegacyId is not "" && !DataSources.IsNightscoutConnector(r.Record.DataSource))
             .ToList();
         var sent = await _sentRecords.GetSentRowsAsync([.. candidates.Select(r => r.Record.Id)], ct);
         return candidates
@@ -773,7 +773,7 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>What a record without a legacy id, as a V4 client writes one, went upstream under: its uuid.</summary>
-    private static string UpstreamKeyOf(IV4Record record) => record.LegacyId is { Length: > 0 } legacyId ? legacyId : record.Id.ToString();
+    private static string UpstreamKeyOf(IV4Record record) => record.LegacyId ?? record.Id.ToString();
 
     private static InvalidOperationException ReadBackFailed(string id) =>
         new($"Treatment {id} did not read back after the update");
