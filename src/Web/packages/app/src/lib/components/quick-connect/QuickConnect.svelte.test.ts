@@ -29,10 +29,11 @@ vi.mock("#lib/api/generated/oAuths.generated.remote.js", async () => {
   return { deviceApprove: remoteCommand((...args) => mocks.deviceApprove(...args)) };
 });
 
-import XdripQuickConnect from "./XdripQuickConnect.svelte";
+import QuickConnect from "./QuickConnect.svelte";
+import { PRELUDE, XDRIP } from "./quick-connect-apps.svelte.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
-describe("XdripQuickConnect", () => {
+describe("QuickConnect", () => {
   beforeEach(() => {
     mocks.lookup.mockReset();
     mocks.lookup.mockResolvedValue({
@@ -49,7 +50,7 @@ describe("XdripQuickConnect", () => {
   });
 
   it("checks for data again as soon as the device is approved", async () => {
-    await render(XdripQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
+    await render(QuickConnect, { props: { app: XDRIP, instanceUrl: "https://demo.example/" } });
     await expect.poll(() => mocks.refresh.mock.calls.length).toBe(1);
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ABCD-EF");
@@ -57,6 +58,32 @@ describe("XdripQuickConnect", () => {
     await page.getByRole("button", { name: "Approve" }).click();
 
     await expect.poll(() => mocks.refresh.mock.calls.length).toBe(2);
+  });
+
+  it("shows the camera link for xDrip+, whose QR code the phone camera opens", async () => {
+    await render(QuickConnect, { props: { app: XDRIP, instanceUrl: "https://demo.example/" } });
+
+    await expect
+      .element(page.getByRole("img", { name: "QR code to connect xDrip+" }))
+      .toBeInTheDocument();
+    await expect.element(page.getByText("Scan this QR code with your phone's camera")).toBeVisible();
+    await expect.element(page.getByText("https://demo.example/connect/xdrip")).toBeInTheDocument();
+  });
+
+  it("sends a Prelude user to the scanner in the app, and waits for no data", async () => {
+    await render(QuickConnect, { props: { app: PRELUDE, instanceUrl: "https://demo.example/" } });
+
+    await expect
+      .element(page.getByRole("img", { name: "QR code to connect Prelude" }))
+      .toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText("In Prelude, select Settings → Account → Connect with QR and scan this code")
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Or open this link on your phone")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   describe("checking for the device", () => {
@@ -73,8 +100,8 @@ describe("XdripQuickConnect", () => {
     });
 
     async function renderWaiting() {
-      const screen = await render(XdripQuickConnect, {
-        props: { instanceUrl: "https://demo.example/" },
+      const screen = await render(QuickConnect, {
+        props: { app: XDRIP, instanceUrl: "https://demo.example/" },
       });
       await expect.poll(checks).toBe(1);
       return screen;
