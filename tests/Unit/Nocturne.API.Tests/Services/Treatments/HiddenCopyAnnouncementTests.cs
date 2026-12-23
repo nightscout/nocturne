@@ -1233,6 +1233,80 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The re-upload is stored and has told no legacy client yet when the late create finds its row.</summary>
+    [Fact]
+    public async Task A_temp_basal_stored_again_is_created_once_when_its_own_event_comes_last()
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        var readBack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(new Between(WriteStep.AfterTheReadBack, () =>
+        {
+            readBack.SetResult();
+            return lateSent.Task;
+        }));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            again = againWriter.CreateTreatmentsAsync([Resent(Dose("Temp Basal", Pump), key)]);
+            await Task.WhenAny(readBack.Task, again);
+        }));
+
+        await writer.CreateTreatmentsAsync([temp]);
+        lateSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>A V4 delete of one part tells no legacy client, so the late event is the one to tell of what is left.</summary>
+    [Theory]
+    [InlineData("Meal Bolus", true)]
+    [InlineData("Meal Bolus", false)]
+    [InlineData("Correction Bolus", true)]
+    public async Task A_part_deleted_through_v4_before_a_late_event_leaves_the_others_on_clients(string eventType, bool bolusGoes)
+    {
+        var dose = Dose(eventType, Pump);
+        if (eventType != "Meal Bolus")
+            dose.Notes = "lunch";
+        var key = dose.Id!;
+        await UploadAsync(dose);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var parts = await ShownRecordsAsync();
+            if (bolusGoes)
+                await V4Boluses().DeleteAsync(parts.OfType<Bolus>().Single().Id, WriteOrigin.Live);
+            else
+                await V4Carbs().DeleteAsync(parts.OfType<CarbIntake>().Single().Id, WriteOrigin.Live);
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>No legacy client is told of the bolus, so the carbs stay counted in the document they are held in.</summary>
+    [Fact]
+    public async Task Carbs_that_v4_makes_part_of_a_meal_before_a_late_event_are_counted_once()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var carbs = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+            await V4Boluses().CreateAsync(
+                new Bolus { Timestamp = carbs.Timestamp, CorrelationId = carbs.CorrelationId, Insulin = 2.35, DataSource = OtherPump },
+                WriteOrigin.Live);
+            await V4Carbs().UpdateAsync(carbs.Id, carbs, WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose("Carb Correction", Pump)]);
+
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
     /// <summary>A V4 withdrawal tells no legacy client, so the late event is the one to create the copy reads show.</summary>
     [Fact]
     public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()
@@ -1243,11 +1317,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Correction Bolus", OtherPump));
         await using (var db = await _contexts.CreateAsync())
             await db.Boluses.Where(b => b.LegacyId == key).ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
-        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
-        var boluses = new BolusRepository(
-            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance,
-            new SubscribersPublisher(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, _contexts))));
-        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => boluses.WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live)));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live)));
 
         await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", Pump), key))]);
 
@@ -1279,6 +1349,16 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             return treatment;
         }
     }
+
+    private BolusRepository V4Boluses() => new(
+        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance, V4Publisher());
+
+    private CarbIntakeRepository V4Carbs() => new(
+        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance, V4Publisher());
+
+    /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
+    private SubscribersPublisher V4Publisher() => new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(
+        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance), _contexts)));
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 
@@ -1314,7 +1394,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance);
         return (await carbs.CreateAsync(new CarbIntake
         {
-            Timestamp = bolus.Timestamp, CorrelationId = bolus.CorrelationId, Carbs = grams, DataSource = source, LegacyId = "entered-beside",
+            Timestamp = bolus.Timestamp,
+            CorrelationId = bolus.CorrelationId,
+            Carbs = grams,
+            DataSource = source,
+            LegacyId = "entered-beside",
         }, WriteOrigin.Live)).Id;
     }
 
@@ -1404,8 +1488,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var history = (await Service.GetTreatmentsModifiedSinceAsync(since, 500)).ToList();
         var search = await Service.QueryTreatmentsAsync(new TreatmentQuery
         {
-            Find = $"find[srvModified][$gt]={since}", Count = 100, SortField = ReadSortField.SrvModified,
-            ReverseResults = true, IncludesDeletedWhenNamed = false,
+            Find = $"find[srvModified][$gt]={since}",
+            Count = 100,
+            SortField = ReadSortField.SrvModified,
+            ReverseResults = true,
+            IncludesDeletedWhenNamed = false,
         });
         var served = (await Service.GetTreatmentsAsync(find: null, count: 100)).ToDictionary(t => t.Id!, t => (t.Insulin, t.Carbs));
         foreach (var changed in new[] { history, [.. search] })

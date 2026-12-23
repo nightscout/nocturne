@@ -54,7 +54,10 @@ public sealed class SettledSpanTreatmentsTests
             .Callback(() => events.Add("delete")).Returns(Task.CompletedTask);
         var span = new StateSpan
         {
-            RecordId = SpanId, Category = StateSpanCategory.Override, OriginalId = "running", Source = "uploader",
+            RecordId = SpanId,
+            Category = StateSpanCategory.Override,
+            OriginalId = "running",
+            Source = "uploader",
             Metadata = new Dictionary<string, object> { ["utcOffset"] = 0 },
         };
         LegacyTreatmentTables.ServesStateSpan(span).Should().BeTrue();

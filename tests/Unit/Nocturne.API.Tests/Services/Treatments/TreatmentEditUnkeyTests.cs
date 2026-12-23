@@ -34,7 +34,11 @@ public class TreatmentEditUnkeyTests
     {
         _row = Copy(new TempBasal
         {
-            Id = Guid.CreateVersion7(), StartTimestamp = At, EndTimestamp = At.AddMinutes(30), Rate = 1.2, App = "Trio",
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = At,
+            EndTimestamp = At.AddMinutes(30),
+            Rate = 1.2,
+            App = "Trio",
         });
 
         var tempBasals = _tempBasalRepo.As<ILegacyKeyedRepository<TempBasal>>();

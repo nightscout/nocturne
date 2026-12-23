@@ -145,8 +145,11 @@ public class MealReadServiceTests : IDisposable
         var unmatched = SeedCarbIntake(now.AddHours(-3), 10);
         ConnectorFoodEntry Entry(string id, int minutesAgo) => new()
         {
-            Id = Guid.CreateVersion7(), ConnectorSource = "google-health", ExternalEntryId = id,
-            ConsumedAt = now.AddMinutes(-minutesAgo), MatchedCarbIntakeId = carbs.Id,
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = "google-health",
+            ExternalEntryId = id,
+            ConsumedAt = now.AddMinutes(-minutesAgo),
+            MatchedCarbIntakeId = carbs.Id,
         };
         var later = Entry("b", 55);
         var earlier = Entry("a", 60);

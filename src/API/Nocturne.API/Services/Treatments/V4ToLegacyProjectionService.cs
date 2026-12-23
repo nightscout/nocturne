@@ -379,6 +379,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var shown = new List<FetchedRecord>();
         var gone = new HashSet<string>();
         var inPlaceOf = new Dictionary<Guid, string>();
+        var deleted = new List<(FetchedRecord Row, string Id)>();
         foreach (var table in LegacyTreatmentTables.All)
         {
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
@@ -389,6 +390,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             foreach (var before in await table.BeforeDeleteAsync(db, rows, copies: none, ct))
             {
                 gone.UnionWith(before.Hidden.Append(before.Shown).Select(IdOf));
+                deleted.AddRange(before.Hidden.Append(before.Shown).Select(row => (row, IdOf(before.Shown))));
                 if (before.Left is { } left)
                 {
                     shown.Add(left);
@@ -407,8 +409,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             shown.AddRange(holders);
         }
 
-        shown.AddRange(await PartnersAsync(db, groups.SelectMany(g => g.Members).Concat(shown).ToList(), ct));
+        shown.AddRange(await PartnersAsync(db, [.. groups.SelectMany(g => g.Members), .. shown, .. deleted.Select(d => d.Row)], ct));
         shown = [.. shown.DistinctBy(RecordId)];
+        // A Note is served apart only since the record it was written with is gone.
+        foreach (var note in shown.Where(row => row.Record is Note { CorrelationId: not null }))
+        {
+            var beside = deleted.Where(d => d.Row.Record is IV4Record and not Note
+                && ((IV4Record)d.Row.Record).CorrelationId == ((Note)note.Record).CorrelationId).Select(d => d.Id).FirstOrDefault();
+            if (beside is not null)
+                inPlaceOf.TryAdd(note.Id, beside);
+        }
+
         var served = await ServedAsync(db, [.. shown.Select(row => new ChangedRow(row, Created: false))], started: none, ct);
         List<Treatment> treatments = [.. served.Select(c => c.Served).DistinctBy(t => t.Id)];
         // A temp basal is served under its legacy id, which a row stored since the delete can hold too.
