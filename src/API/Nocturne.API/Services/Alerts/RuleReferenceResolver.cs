@@ -23,6 +23,10 @@ namespace Nocturne.API.Services.Alerts;
 ///
 /// A rule turned off can be turned on again, so a rule that reads one is dropped silently. A rule
 /// that is gone never comes back, so one that reads it is reported (<see cref="MissingTargets"/>).
+///
+/// The auto-resolve and smart-snooze trees only end an alert or hold it back, so they do not drop the
+/// rule. One that reads a deleted rule is not used: the alert is never resolved by it, and the snooze
+/// ends (<see cref="ReadsDeletedRule"/>, <see cref="MissingAuxiliaryTargets"/>).
 /// </remarks>
 public static class RuleReferenceResolver
 {
@@ -71,8 +75,51 @@ public static class RuleReferenceResolver
             .Select(leaf => new RustValidationIssue(
                 AlertRuleConditionValidator.ConditionScope, leaf.Path, MissingTargetReason, "alert_id"))];
 
-    /// <summary>The reason code of a <see cref="MissingTargets"/> issue.</summary>
+    /// <summary>The reason code of a <see cref="MissingTargets"/> or <see cref="MissingAuxiliaryTargets"/> issue.</summary>
     internal const string MissingTargetReason = "not_found";
+
+    /// <summary>Whether an <c>alert_state</c> leaf among <paramref name="leaves"/> names a rule in <paramref name="deleted"/>.</summary>
+    internal static bool ReadsDeletedRule(IEnumerable<ConditionLeaf> leaves, IReadOnlySet<Guid> deleted) =>
+        deleted.Count > 0 && RuleTrees.AlertStateTargets(leaves).Any(deleted.Contains);
+
+    /// <summary>
+    /// The <c>alert_state</c> leaves of a rule's auto-resolve tree and smart-snooze conditions that name no
+    /// rule of the tenant, enabled or not, as issues of their tree (docs/alerts/engine-semantics.md §1.4).
+    /// The engine reads one tree at a time and cannot find them.
+    /// </summary>
+    /// <param name="autoResolveParams">The auto-resolve tree, null when auto-resolve is off.</param>
+    /// <param name="clientConfiguration">The rule's client configuration, which holds the snooze conditions.</param>
+    /// <param name="isDeleted">Whether a rule id names no rule of the tenant.</param>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<RustValidationIssue> MissingAuxiliaryTargets(
+        string? autoResolveParams, string? clientConfiguration, Func<Guid, bool> isDeleted)
+    {
+        return
+        [
+            .. Missing(AlertRuleConditionValidator.AutoResolveScope, RuleTrees.AutoResolveLeaves(autoResolveParams)),
+            .. Missing(AlertRuleConditionValidator.SnoozeScope, SnoozeLeavesInUse(clientConfiguration)),
+        ];
+
+        IEnumerable<RustValidationIssue> Missing(string scope, IEnumerable<ConditionLeaf> leaves) =>
+            leaves
+                .Where(leaf => RuleTrees.AlertStateTargets([leaf]).Any(isDeleted))
+                .Select(leaf => new RustValidationIssue(scope, leaf.Path, MissingTargetReason, "alert_id"));
+    }
+
+    /// <summary>
+    /// The rule ids the auto-resolve tree and the smart-snooze conditions the rule uses name through
+    /// <c>alert_state</c>.
+    /// </summary>
+    /// <inheritdoc cref="MissingAuxiliaryTargets" path="/exception"/>
+    public static IEnumerable<Guid> AuxiliaryTargets(string? autoResolveParams, string? clientConfiguration) =>
+        RuleTrees.AlertStateTargets(
+            [.. RuleTrees.AutoResolveLeaves(autoResolveParams), .. SnoozeLeavesInUse(clientConfiguration)]);
+
+    private static IReadOnlyList<ConditionLeaf> SnoozeLeavesInUse(string? clientConfiguration) =>
+        RustAlertEngine.SnoozePolicy(clientConfiguration) is { SmartSnooze: true, Conditions: RustSnoozeConditions.Configured }
+        && SmartSnoozeConditions.StoredConditions(clientConfiguration) is { } conditions
+            ? RuleTrees.SnoozeLeaves(conditions)
+            : [];
 
     private static bool AllReferencesResolve(AlertRuleSnapshot rule, IReadOnlySet<Guid> enabledIds) =>
         RuleTrees.AlertStateTargets(RuleTrees.Leaves(rule, includeAutoResolve: false))

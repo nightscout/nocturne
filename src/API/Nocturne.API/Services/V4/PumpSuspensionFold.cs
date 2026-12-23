@@ -76,6 +76,7 @@ internal sealed class PumpSuspensionFold
     private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
     private readonly IReadOnlyList<PumpTransition> _transitions;
     private readonly IReadOnlySet<PumpTransition.Suspend> _spanDeleted;
+    private readonly IReadOnlySet<PumpTransition.Resume> _priorCorrected;
     private readonly Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> _storedResumeOf;
     private readonly HashSet<StateSpan> _moved;
     private readonly HashSet<StateSpan> _vacated = new(ReferenceEqualityComparer.Instance);
@@ -85,6 +86,7 @@ internal sealed class PumpSuspensionFold
     private PumpSuspensionFold(
         SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
         IReadOnlyList<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> spanDeleted,
+        IReadOnlySet<PumpTransition.Resume> priorCorrected,
         Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> storedResumeOf, IEnumerable<StateSpan> moved)
     {
         _spans = spans;
@@ -93,6 +95,7 @@ internal sealed class PumpSuspensionFold
         _openerOf = openerOf;
         _transitions = transitions;
         _spanDeleted = spanDeleted;
+        _priorCorrected = priorCorrected;
         _storedResumeOf = storedResumeOf;
         _moved = new(moved, ReferenceEqualityComparer.Instance);
     }
@@ -144,6 +147,12 @@ internal sealed class PumpSuspensionFold
         var pumpModes = spans[StateSpanCategory.PumpMode];
         var unheld = transitions.OfType<PumpTransition.Suspend>().Where(s => KeyedTo(pumpModes, s) is null).ToList();
         var spanDeleted = MayEndAnother(pumpModes, unheld) ? await records.WithDeletedSpanAsync(unheld, ct) : null;
+        var repeating = transitions.OfType<PumpTransition.Resume>()
+            .Where(r => r.Prior is { } prior && KeyedTo(pumpModes, prior) is null)
+            .ToList();
+        var priorCorrected = repeating.Count == 0
+            ? new HashSet<PumpTransition.Resume>()
+            : await records.WithCorrectedPriorAsync(repeating, ct);
         var ended = pumpModes.Where(PumpModeSpanClock.EndedSuspension).ToList();
         var inside = transitions
             .Where(t => ended.Any(s => IsInside(t, s)))
@@ -151,7 +160,7 @@ internal sealed class PumpSuspensionFold
         if (inside.Count == 0)
             return new(
                 spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions,
-                spanDeleted ?? NoSuspends, records.StoredResumeOf, []);
+                spanDeleted ?? NoSuspends, priorCorrected, records.StoredResumeOf, []);
 
         var startingAtAnEnd = ended
             .Where(s => s.EndTimestamp > s.StartTimestamp && ended.Any(e => e.StartTimestamp < s.StartTimestamp
@@ -190,7 +199,7 @@ internal sealed class PumpSuspensionFold
         return new(
             spans, ends, openerOf,
             inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],
-            spanDeleted ?? inCuts.SpanDeleted, records.StoredResumeOf, inCuts.Moved.Concat(moved));
+            spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
     }
 
     private static bool IsInside(PumpTransition transition, StateSpan span) =>
@@ -315,6 +324,8 @@ internal sealed class PumpSuspensionFold
         var span = SpanOf(
             suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
+        // No suspend carries metadata, so what the stored span has is what a person put there.
+        span.Metadata = keyed?.Metadata;
         if (_spanDeleted.Contains(suspend))
         {
             _spans.OpenUnseen(span);
@@ -387,7 +398,7 @@ internal sealed class PumpSuspensionFold
         if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
             return new(resume, ended);
-        return new(resume, ended, Backfill(prior, opensAt, transition));
+        return new(resume, ended, Backfill(prior, opensAt, transition, _priorCorrected.Contains(resume)));
     }
 
     /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
@@ -455,15 +466,24 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored
-    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start.
+    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start. Of a
+    /// suspension a person <paramref name="corrected"/>, none is written, but the fold holds it, so it covers the
+    /// suspends it would cover.
     /// </summary>
-    private StateSpan? Backfill(PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume)
+    private StateSpan? Backfill(
+        PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume, bool corrected)
     {
         var span = SpanOf(prior, opensAt, prior.Key, prior.Source);
         if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
             || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
         span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
+        if (corrected)
+        {
+            _pumpModes.Add(span);
+            return null;
+        }
+
         _spans.Open(span);
         return span;
     }

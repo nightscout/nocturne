@@ -101,6 +101,22 @@ internal static class RuleTrees
     public static IReadOnlyList<ConditionLeaf> Leaves(AlertConditionType type, string conditionParams) =>
         Describe(type, conditionParams, null).Body;
 
+    /// <summary>The leaves of the auto-resolve tree <paramref name="autoResolveParams"/>, null for none.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> AutoResolveLeaves(string? autoResolveParams) =>
+        string.IsNullOrWhiteSpace(autoResolveParams)
+            ? []
+            : Describe(AlertConditionType.Composite, "{}", autoResolveParams).All;
+
+    /// <summary>The leaves of the smart-snooze list <paramref name="conditions"/>, under its reserved root.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> SnoozeLeaves(JsonElement conditions)
+    {
+        var root = AlertConditionTypeNames.ToWireString(AlertConditionType.Composite);
+        return [.. Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
+            .Select(leaf => leaf with { Path = AlertConditionTypeNames.SnoozePathRoot + leaf.Path[root.Length..] })];
+    }
+
     /// <summary>
     /// Whether the body stored as <paramref name="conditionParams"/> cannot be true while every leaf of
     /// <paramref name="kind"/> is unknown.

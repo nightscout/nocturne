@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sentencePartFinder } from "../test-utils/sentence-parts";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -29,14 +29,18 @@ const inModule = (source: string) => found({ "lib/a.svelte.ts": source });
 
 describe("lower-case text put into a sentence", () => {
   it(
-    "is nowhere in the app",
+    "is nowhere in the app or in @nocturne/ui",
     () => {
-      const files = sourceFiles(SRC, {
-        extensions: [".svelte", ".ts"],
-        skip: ["generated", "test-stubs", "test-utils", "test-fixtures"],
-      }).filter(
-        (path) => !/\.(?:test|spec)\.|test-harness|test-stub|\.d\.ts$/.test(basename(path))
-      );
+      const files = [SRC, UI_SRC]
+        .flatMap((root) =>
+          sourceFiles(root, {
+            extensions: [".svelte", ".ts"],
+            skip: ["generated", "test-stubs", "test-utils", "test-fixtures"],
+          })
+        )
+        .filter(
+          (path) => !/\.(?:test|spec)\.|test-harness|test-stub|\.d\.ts$/.test(basename(path))
+        );
       expect(files.length).toBeGreaterThan(1000);
 
       const partsOf = sentencePartFinder(

@@ -135,7 +135,7 @@ jobs:
         if: needs.changes.outputs.video == 'true'
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         if: needs.changes.outputs.video == 'true'
         with:
           name: api-client

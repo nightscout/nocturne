@@ -644,4 +644,58 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         var dropped = await RowAsync(seeded, secondRow);
         (dropped.Status, dropped.LastError).Should().Be(("failed", "The channel was removed from the rule"));
     }
+
+    [Fact]
+    public async Task A_resend_leaves_the_pending_rows_of_another_alert_of_the_rule()
+    {
+        var levelZero = Webhook(0);
+        var levelOne = Webhook(1);
+        var seeded = await SeedAsync([levelZero, levelOne]);
+        var other = seeded with { Instance = Guid.CreateVersion7(), Excursion = Guid.CreateVersion7() };
+        await using (var db = seeded.Context())
+        {
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = other.Excursion,
+                TenantId = other.Tenant,
+                AlertRuleId = _rule,
+                StartedAt = DateTime.UtcNow.AddMinutes(-20),
+            });
+            db.AlertInstances.Add(new AlertInstanceEntity
+            {
+                Id = other.Instance,
+                TenantId = other.Tenant,
+                AlertExcursionId = other.Excursion,
+                TriggeredAt = DateTime.UtcNow.AddMinutes(-20),
+            });
+            await db.SaveChangesAsync();
+        }
+        var othersRow = await SeedRowAsync(other, levelOne);
+        await SeedRowAsync(seeded, levelZero);
+        var unowed = await SeedRowAsync(seeded, levelOne);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [levelZero, levelOne], Payload(seeded), CancellationToken.None);
+
+        (await RowAsync(seeded, unowed)).Status.Should().Be("failed");
+        var kept = await RowAsync(seeded, othersRow);
+        (kept.Status, kept.LastError).Should().Be(("pending", null));
+    }
+
+    /// <summary>A row settled here would keep a later report of its send from being recorded.</summary>
+    [Fact]
+    public async Task A_resend_leaves_the_row_of_a_chat_channel_it_sends_again_pending_until_the_bot_reports()
+    {
+        var chat = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), _rule, ChannelType.DiscordChannel, "1234567890123456789", null, 0);
+        var seeded = await SeedAsync([chat]);
+        var pending = await SeedRowAsync(seeded, chat);
+        var service = Service(seeded);
+
+        await service.DispatchAsync(seeded.Instance, [chat], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, pending);
+        (row.Status, row.LastError).Should().Be(("pending", null));
+        await service.MarkFailedAsync(pending, "Cannot send to this channel", CancellationToken.None);
+        (await RowAsync(seeded, pending)).LastError.Should().Be("Cannot send to this channel");
+    }
 }
