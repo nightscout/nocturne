@@ -262,12 +262,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private async Task<TempBasal?> ResumedAsync(
         List<TempBasal> read, string source, DateTime resumedAt, CancellationToken cancellationToken)
     {
-        var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(source, cancellationToken);
+        var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(
+            source, resumedAt - TempBasal.MaxDuration, cancellationToken);
         if (newest is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
             || newest.StartTimestamp >= resumedAt
-            || resumedAt - newest.StartTimestamp > TempBasal.MaxDuration
-            || read.Any(record => record.LegacyId == newest.LegacyId))
+            || read.Any(record => record.LegacyId == newest.LegacyId || DeliversBetween(record, newest.StartTimestamp)))
             return null;
+
+        // The interval the pump resumed in starts before the Resume and can have a rate.
+        bool DeliversBetween(TempBasal record, DateTime suspendedAt) =>
+            record is { Origin: not TempBasalOrigin.Suspended, Rate: not 0 }
+            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt;
 
         newest.EndTimestamp = resumedAt;
         return newest;

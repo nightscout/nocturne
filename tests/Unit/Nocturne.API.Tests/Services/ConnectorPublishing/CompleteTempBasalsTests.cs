@@ -281,7 +281,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
     public async Task A_change_that_lands_before_the_end_is_written_stands(string change)
     {
         await SyncTwiistAsync([], Dose("Suspend", 6));
-        var read = (await _store.TempBasals.GetNewestFromSourceAsync(Source))!;
+        var read = (await _store.TempBasals.GetNewestFromSourceAsync(Source, Noon))!;
         var row = _store.Context.TempBasals.Where(t => t.Id == read.Id);
         await (change switch
         {
@@ -322,6 +322,22 @@ public sealed class CompleteTempBasalsTests : IDisposable
         await SyncTwiistAsync(Intervals(0), Dose("Resume", resumed));
 
         (await SuspensionEndsAsync()).Should().Equal(new DateTime?[] { null }, reason);
+    }
+
+    [Theory]
+    [InlineData(0.5, false)]
+    [InlineData(null, false)]
+    [InlineData(0.0, true)]
+    public async Task A_resume_without_a_suspend_ends_a_suspension_only_when_the_package_delivers_nothing_between(
+        double? rate, bool ends)
+    {
+        await SyncTwiistAsync(Intervals(0, 1), Dose("Suspend", 6));
+
+        var between = Interval(3, 0, 0.5);
+        between.Rate = rate;
+        await SyncTwiistAsync([.. Intervals(0, 1), between, .. Intervals(7)], Dose("Resume", 37));
+
+        (await SuspensionEndsAsync()).Should().Equal(ends ? Noon.AddMinutes(37) : (DateTime?)null);
     }
 
     [Fact]
