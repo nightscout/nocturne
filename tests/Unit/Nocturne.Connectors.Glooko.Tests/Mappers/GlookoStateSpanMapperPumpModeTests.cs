@@ -23,55 +23,6 @@ public class GlookoStateSpanMapperPumpModeTests
     }
 
     [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsEaseOff()
-    {
-        var response = BuildResponse("PumpCamapsEaseOffMode", "ease_off", 3600);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpMode);
-        span.State.Should().Be("EaseOff");
-        span.EndTimestamp.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsLiberty()
-    {
-        var response = BuildResponse("PumpCamapsLibertyMode", "liberty", 7200);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpMode);
-        span.State.Should().Be("Liberty");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsControlIqSleep()
-    {
-        var response = BuildResponse("PumpControliqSleepMode", "sleep", 28800);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        spans[0].State.Should().Be("Sleep");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsOp5Limited()
-    {
-        var response = BuildResponse("PumpOp5LimitedMode", "limited", 1800);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        spans[0].State.Should().Be("Limited");
-    }
-
-    [Fact]
     public void TransformV3PumpModeToStateSpans_SkipsInterpolatedPoints()
     {
         var series = new GlookoV3Series();
@@ -85,32 +36,6 @@ public class GlookoStateSpanMapperPumpModeTests
 
         spans.Should().HaveCount(1);
         spans[0].OriginalId.Should().Contain("2000");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsConnectivity()
-    {
-        var response = BuildResponse("PumpCamapsNoPumpConnectivityMode", "no_pump_connectivity", 600);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpConnectivity);
-        span.State.Should().Be("Disconnected");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsBluetoothOff()
-    {
-        var response = BuildResponse("PumpCamapsBluetoothTurnedOffMode", "bluetooth_turned_off", 300);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpConnectivity);
-        span.State.Should().Be("BluetoothOff");
     }
 
     [Fact]

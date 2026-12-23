@@ -6,12 +6,11 @@ namespace Nocturne.Connectors.CareLink.Tests.Utilities;
 
 public class CareLinkTimezoneResolverTests
 {
-    [Fact]
-    public void ResolveIana_MapsCuratedWindowsDisplayName_ToIana()
-    {
-        CareLinkTimezoneResolver.ResolveIana("Australian Western Standard Time")
-            .Should().Be("Australia/Perth");
-    }
+    [Theory]
+    [InlineData("Australian Western Standard Time", "Australia/Perth")]
+    [InlineData("Australian Central Western Standard Time", "Australia/Eucla")]
+    public void ResolveIana_MapsCuratedWindowsDisplayName_ToIana(string displayName, string iana) =>
+        CareLinkTimezoneResolver.ResolveIana(displayName).Should().Be(iana);
 
     [Fact]
     public void ResolveIana_ResolvesGenuineIanaZone()

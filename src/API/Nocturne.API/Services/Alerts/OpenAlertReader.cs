@@ -43,13 +43,12 @@ public class OpenAlertReader(
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(ct);
 
-        var mutedByCaller = viewer.Authority.SubjectId is { } id
+        var mutesOfCaller = viewer.Authority.SubjectId is { } id
             ? await db.AlertExcursionMutes
                 .AsNoTracking()
                 .Where(m => m.SubjectId == id)
-                .Select(m => m.AlertExcursionId)
-                .ToHashSetAsync(ct)
-            : new HashSet<Guid>();
+                .ToDictionaryAsync(m => m.AlertExcursionId, ct)
+            : [];
 
         var acknowledgesForEveryone = excursions.Count > 0
             && await acknowledgements.AcknowledgesForEveryoneAsync(tenant.TenantId, viewer.Authority, ct);
@@ -77,7 +76,10 @@ public class OpenAlertReader(
             AcknowledgedBy = viewer.NamesMembers ? e.AcknowledgedBy : null,
             AcknowledgedApp = viewer.NamesMembers ? e.AcknowledgedApp : null,
             AcknowledgementGivenAt = viewer.NamesMembers ? e.AcknowledgementGivenAt : null,
-            MutedByCaller = mutedByCaller.Contains(e.Id),
+            MutedByCaller = mutesOfCaller.ContainsKey(e.Id),
+            MutedAt = mutesOfCaller.GetValueOrDefault(e.Id)?.CreatedAt,
+            MutedApp = mutesOfCaller.GetValueOrDefault(e.Id)?.App,
+            MuteGivenAt = mutesOfCaller.GetValueOrDefault(e.Id)?.GivenAt,
             AcknowledgesForEveryone = acknowledgesForEveryone,
             MetBy = AlertMetByReadScopeGuard.Redact(
                 AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy),

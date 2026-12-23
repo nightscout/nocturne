@@ -35,6 +35,21 @@ public class ActiveExcursionResponse
     /// </summary>
     public bool MutedByCaller { get; set; }
 
+    /// <summary>When the server received the caller's mute. Null when the caller did not mute it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? MutedAt { get; set; }
+
+    /// <summary>The app that sent the caller's mute. Null when it did not name itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MutedApp { get; set; }
+
+    /// <summary>
+    /// When the caller gave the mute, which is before <see cref="MutedAt"/> when it was given offline. Null
+    /// under the same conditions as <see cref="AcknowledgementGivenAt"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? MuteGivenAt { get; set; }
+
     /// <summary>
     /// Whether the caller's acknowledgement acknowledges it for everyone rather than muting it for the
     /// caller (<see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>). False for a share

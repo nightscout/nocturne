@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
@@ -306,7 +307,10 @@ public class AlertsController : ControllerBase
         return await receipts.RecordAsync(excursionId, actor, ct) ? NoContent() : NotFound();
     }
 
-    /// <inheritdoc cref="IAlertAcknowledgementService.AcknowledgeAllAsync"/>
+    /// <summary>
+    /// Acknowledge every open alert for everyone, which stops its escalation. With <c>givenAt</c>, an alert
+    /// that opened after that time is left open, because nobody has answered it.
+    /// </summary>
     [HttpPost("acknowledge")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
@@ -316,28 +320,16 @@ public class AlertsController : ControllerBase
         [FromBody] AcknowledgeRequest request,
         [FromServices] AlertReceiptService receipts, CancellationToken ct)
     {
-        var tenantId = _tenantAccessor.TenantId;
-
-        List<Guid> open;
-        await using (var db = await _contextFactory.CreateAsync(ct))
-        {
-            open = await db.AlertExcursions.AsNoTracking()
-                .OfCondition(includeTest: true)
-                .Where(e => e.EndedAt == null)
-                .Select(e => e.Id)
-                .ToListAsync(ct);
-        }
-
-        await _acknowledgementService.AcknowledgeAllAsync(
-            tenantId,
+        var answered = await _acknowledgementService.AcknowledgeAllAsync(
+            _tenantAccessor.TenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
             ct,
             request.Origin());
 
-        // As for one excursion: acknowledging every alarm is also seeing each of them.
+        // As for one excursion: acknowledging an alarm is also seeing it.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
         {
-            foreach (var excursionId in open)
+            foreach (var excursionId in answered)
                 await receipts.RecordAsync(excursionId, member, ct);
         }
 
@@ -649,29 +641,6 @@ public class AlertTimelineEntryResponse
             SnoozedUntil = e.SnoozedUntil,
             SupersededBy = e.SupersededBy,
         }).ToList();
-}
-
-public class AcknowledgeRequest
-{
-    /// <summary>
-    /// Who acknowledged. Used only when the credential names no person: the server otherwise records the
-    /// signed-in member.
-    /// </summary>
-    public string? AcknowledgedBy { get; set; }
-
-    /// <summary>
-    /// The name of the app that sends the acknowledgement. It is kept beside the person, so that another
-    /// app can tell an answer it must follow from one it must not.
-    /// </summary>
-    public string? App { get; set; }
-
-    /// <summary>
-    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. A
-    /// time in the future, or before the alert opened, is not kept. The acknowledgement still applies.
-    /// </summary>
-    public DateTimeOffset? GivenAt { get; set; }
-
-    internal AcknowledgementOrigin Origin() => new(App, GivenAt?.UtcDateTime);
 }
 
 public class AcknowledgeExcursionResponse

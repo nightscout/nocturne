@@ -129,7 +129,7 @@ public class AlarmHub : TenantAwareHub
     /// <param name="group">Alarm group to acknowledge</param>
     /// <param name="silenceTime">Time to silence alarm in milliseconds</param>
     [HubScope(Scope.AlertsAcknowledge)]
-    public Task Ack(int level, string group, int silenceTime) => AckAsync(level, group, silenceTime, actingFor: null);
+    public Task Ack(int level, string? group, int silenceTime) => AckAsync(level, group, silenceTime, actingFor: null);
 
     /// <summary>
     /// Acknowledge an alarm for a Socket.IO <c>/alarm</c> subscriber, which the bridge relays on its
@@ -147,7 +147,7 @@ public class AlarmHub : TenantAwareHub
     /// <param name="subscriber">Who the bridge acknowledges for, from the subscriber's admission.</param>
     [HubScope(Scope.AlertsAcknowledge)]
     /// <exception cref="HubException">The bridge named no subscriber.</exception>
-    public Task AckFor(int level, string group, int silenceTime, AlarmAckSubscriber? subscriber)
+    public Task AckFor(int level, string? group, int silenceTime, AlarmAckSubscriber? subscriber)
     {
         if (HubAuthorizationState.Resolve(Context) is { IsInfrastructure: true })
         {
@@ -162,7 +162,7 @@ public class AlarmHub : TenantAwareHub
         return AckAsync(level, group, silenceTime, actingFor: null);
     }
 
-    private async Task AckAsync(int level, string group, int silenceTime, AlertActor? actingFor)
+    private async Task AckAsync(int level, string? group, int silenceTime, AlertActor? actingFor)
     {
         try
         {

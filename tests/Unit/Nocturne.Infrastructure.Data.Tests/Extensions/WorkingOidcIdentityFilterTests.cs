@@ -25,7 +25,7 @@ public class WorkingOidcIdentityFilterTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task<Guid> SeedIdentityAsync(bool providerExists, bool isEnabled)
+    private async Task<Guid> SeedIdentityAsync(bool providerExists, bool isEnabled, bool secretUnreadable = false)
     {
         var providerId = Guid.CreateVersion7();
         if (providerExists)
@@ -37,6 +37,7 @@ public class WorkingOidcIdentityFilterTests : IDisposable
                 IssuerUrl = "https://idp.invalid",
                 ClientId = "client",
                 IsEnabled = isEnabled,
+                ClientSecretUnreadable = secretUnreadable,
             });
         }
 
@@ -70,6 +71,17 @@ public class WorkingOidcIdentityFilterTests : IDisposable
 
         (await _context.WorkingOidcIdentities().AnyAsync(i => i.SubjectId == subjectId))
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_identity_on_a_provider_whose_secret_cannot_be_read_is_not_working()
+    {
+        var subjectId = await SeedIdentityAsync(providerExists: true, isEnabled: true, secretUnreadable: true);
+
+        (await _context.WorkingOidcIdentities().AnyAsync(i => i.SubjectId == subjectId))
+            .Should().BeFalse();
+        WorkingOidcIdentityFilter.Works(await _context.SubjectOidcIdentities.Include(i => i.Provider).SingleAsync())
+            .Should().BeFalse("the compiled form agrees with the SQL one");
     }
 
     [Fact]
