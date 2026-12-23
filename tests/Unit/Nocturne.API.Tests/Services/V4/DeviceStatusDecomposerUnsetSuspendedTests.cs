@@ -191,6 +191,74 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         (await RebuiltAsync()).Should().Equal((At(0), At(5)));
     }
 
+    /// <summary>
+    /// The statuses after the last that says suspended come once it expired, so they end the suspension a day after its
+    /// start, or at that last one when it is later (<see cref="PumpModeSpanClock"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 0 }, new[] { 48 * Hour }, 24 * Hour)]
+    [InlineData(new[] { 0 }, new[] { 48 * Hour, 49 * Hour }, 24 * Hour)]
+    [InlineData(new[] { 0, Hour, 2 * Hour }, new[] { 26 * Hour + 5 }, 24 * Hour)]
+    [InlineData(new[] { 0, 10 * Hour, 20 * Hour }, new[] { 44 * Hour + 5 }, 24 * Hour)]
+    [InlineData(new[] { 0, 15 * Hour, 30 * Hour }, new[] { 54 * Hour + 5 }, 30 * Hour)]
+    public async Task AStatusThatDoesNotSay_FirstSentAfterTheSuspensionExpired_EndsItNoLaterThanItsLimit(
+        int[] suspended, int[] unset, int end)
+    {
+        DeviceStatus[] statuses = [.. suspended.Select(m => Said(m, true)), .. unset.Select(m => Unsaid(m))];
+
+        await UploadAsync(statuses, oneUpload: false);
+
+        (await SuspensionsAsync()).Should().Equal((At(0), At(end)));
+        (await RebuiltAsync()).Should().Equal((At(0), At(end)));
+    }
+
+    [Fact]
+    public async Task StatusesInOneUpload_FirstOneThatDoesNotSayAfterTheSuspensionExpired_EndItNoLaterThanItsLimit()
+    {
+        await UploadAsync([Said(0, true), Said(2 * Hour, true), Unsaid(48 * Hour)], oneUpload: true);
+
+        (await SuspensionsAsync()).Should().Equal((At(0), At(24 * Hour)));
+        (await RebuiltAsync()).Should().Equal((At(0), At(24 * Hour)));
+    }
+
+    [Fact]
+    public async Task ALateStatusThatDoesNotSay_SentAfterTheLimit_LeavesTheEndOfTheExpiredSuspension()
+    {
+        await UploadAsync([Said(0, true), Unsaid(48 * Hour)], oneUpload: false);
+        await UploadAsync(49 * Hour, Unsaid(30 * Hour));
+
+        (await SuspensionsAsync()).Should().Equal((At(0), At(24 * Hour)));
+        (await RebuiltAsync()).Should().Equal((At(0), At(24 * Hour)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStatusThatSays_AfterTheSuspensionEndedAtItsLimit_LeavesThatEnd(bool suspended)
+    {
+        await UploadAsync([Said(0, true), Unsaid(48 * Hour), Said(50 * Hour, suspended)], oneUpload: false);
+
+        (DateTime, DateTime?)[] expected = suspended
+            ? [(At(0), At(24 * Hour)), (At(50 * Hour), null)]
+            : [(At(0), At(24 * Hour))];
+        (await SuspensionsAsync()).Should().Equal(expected);
+        (await RebuiltAsync()).Should().Equal(expected);
+    }
+
+    /// <summary>The pump said that it delivers inside a suspension an expiry ended, so that one is cut there.</summary>
+    [Theory]
+    [InlineData(10 * Hour)]
+    [InlineData(48 * Hour)]
+    public async Task ALateDeliveringStatus_InsideAnExpiredSuspension_CutsIt(int firstUnset)
+    {
+        await UploadAsync([Said(0, true), Unsaid(firstUnset), Unsaid(firstUnset + 15 * Hour)], oneUpload: false);
+
+        await UploadAsync(firstUnset + 16 * Hour, Said(Hour, false));
+
+        (await SuspensionsAsync()).Should().Equal((At(0), At(Hour)));
+        (await RebuiltAsync()).Should().Equal((At(0), At(Hour)));
+    }
+
     [Fact]
     public async Task AStatusWithNoPump_DoesNotExpireTheSuspension()
     {

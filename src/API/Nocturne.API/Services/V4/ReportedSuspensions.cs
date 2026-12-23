@@ -12,20 +12,20 @@ namespace Nocturne.API.Services.V4;
 internal sealed class ReportedSuspensions
 {
     /// <summary>
-    /// A suspension <see cref="Status"/> reported that no later snapshot confirmed or ended in time. It ended at
-    /// <see cref="First"/>, the first snapshot after it.
+    /// A suspension <see cref="Status"/> reported that no later snapshot confirmed or ended in time, and
+    /// <see cref="First"/>, the first snapshot after it, which gives its end (<see cref="PumpModeSpanClock"/>).
     /// </summary>
     public sealed record Expiry(PumpSnapshot Status, PumpSnapshot First);
 
     private readonly List<PumpSnapshot> _dated;
     private readonly HashSet<Guid> _expired;
 
-    private ReportedSuspensions(List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, List<Expiry> expiries, List<PumpSnapshot> ends)
+    private ReportedSuspensions(List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, List<Expiry> expiries, List<Expiry> replaced)
     {
         Snapshots = snapshots;
         _dated = dated;
         Expiries = expiries;
-        Ends = ends;
+        Replaced = replaced;
         _expired = [.. expiries.Select(e => e.Status.Id)];
     }
 
@@ -35,10 +35,10 @@ internal sealed class ReportedSuspensions
     public IReadOnlyList<Expiry> Expiries { get; }
 
     /// <summary>
-    /// The snapshots whose time an expiry gives as an end: each <see cref="Expiry.First"/>, and the one that was first
-    /// before the batch arrived.
+    /// The expiries there may have been before the batch arrived: it holds the first snapshot after a status that says
+    /// suspended, or one that says, so that status no longer expired. A span one of these ended was ended by a record.
     /// </summary>
-    public IReadOnlyList<PumpSnapshot> Ends { get; }
+    public IReadOnlyList<Expiry> Replaced { get; }
 
     /// <summary>
     /// The snapshots around <paramref name="batch"/>. It reads past <paramref name="timeline"/> only when the snapshots
@@ -72,26 +72,28 @@ internal sealed class ReportedSuspensions
         var batched = batch.Select(p => p.Id).ToHashSet();
         var newest = timeline.Select(p => p.Timestamp).Append(through).Max();
         var expiries = new List<Expiry>();
-        var ends = new List<PumpSnapshot>();
+        var replaced = new List<Expiry>();
         for (var i = 0; i < dated.Count; i++)
         {
             var status = dated[i];
-            var expiresAt = status.Timestamp + PumpSuspensionFold.Expiry;
-            var next = i + 1 < dated.Count ? dated[i + 1].Timestamp : (DateTime?)null;
-            // The timeline holds nothing after the batch only when nothing is stored there.
-            if (status.Suspended != true || next <= expiresAt || (next is null && newest <= through && newest <= expiresAt)
-                || await repository.GetFirstOfSilenceAsync(status.Timestamp, expiresAt, storedBy, ct) is not { } first)
+            if (status.Suspended != true)
                 continue;
 
-            expiries.Add(new(status, first));
-            ends.Add(first);
-            if (batched.Contains(first.Id)
+            var expiresAt = status.Timestamp + PumpSuspensionFold.Expiry;
+            var next = i + 1 < dated.Count ? dated[i + 1] : null;
+            // The timeline holds nothing after the batch only when nothing is stored there.
+            var first = next?.Timestamp <= expiresAt || (next is null && newest <= through && newest <= expiresAt)
+                ? null
+                : await repository.GetFirstOfSilenceAsync(status.Timestamp, expiresAt, storedBy, ct);
+            if (first is not null)
+                expiries.Add(new(status, first));
+            if ((first ?? next) is { } arrived && batched.Contains(arrived.Id)
                 && timeline.Where(p => p.Timestamp > status.Timestamp && p.Suspended is null && !batched.Contains(p.Id))
                     .MinBy(p => p.Timestamp) is { } firstBefore)
-                ends.Add(firstBefore);
+                replaced.Add(new(status, firstBefore));
         }
 
-        return new(snapshots, dated, expiries, ends);
+        return new(snapshots, dated, expiries, replaced);
     }
 
     private static bool SaysNothing(IEnumerable<PumpSnapshot> beside)
