@@ -8,7 +8,7 @@ import {
   cardTitle,
 } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
-import { MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
+import { TherapySource, MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
 import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
 import type { AlertPayload, AlertRecipient } from "../types.js";
@@ -72,8 +72,18 @@ describe("AlertCard button values", () => {
 });
 
 describe("AlertCard for a rule that cannot run", () => {
-  const owner: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: true };
-  const writer: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
+  const owner: AlertRecipient = {
+    canSetTherapy: true,
+    canChangeRule: true,
+    hasFullAccess: true,
+    profileSource: TherapySource.Entered,
+  };
+  const writer: AlertRecipient = {
+    canSetTherapy: true,
+    canChangeRule: true,
+    hasFullAccess: false,
+    profileSource: TherapySource.Entered,
+  };
   const caretaker: AlertRecipient = { canSetTherapy: false, canChangeRule: true, hasFullAccess: false };
   const notice: AlertPayload = {
     ...payload,
@@ -159,6 +169,37 @@ describe("AlertCard for a rule that cannot run", () => {
     ]);
     expect(text(MissingTherapySetting.Sensitivity)).toEqual([
       "This rule uses the glucose forecast. Forecast off: no insulin sensitivity set. Set the insulin sensitivity in the therapy profile.",
+    ]);
+  });
+
+  it.each([
+    [
+      "an app that is known",
+      { profileSource: TherapySource.Synced, profileApp: "Loop" },
+      "Loop manages this profile and did not send a carb ratio. Set the value in Loop, or copy the profile to set it in Nocturne.",
+    ],
+    [
+      "an app that is not known",
+      { profileSource: TherapySource.Synced },
+      "Another app manages this profile and did not send a carb ratio. Set the value in that app, or copy the profile to set it in Nocturne.",
+    ],
+    [
+      "an import",
+      { profileSource: TherapySource.Imported },
+      "This profile was imported without a carb ratio. Copy the profile to set the value in Nocturne.",
+    ],
+    ["a source this build does not know", { profileSource: "Future" }, "View the therapy profile."],
+    ["a server that does not say", { profileSource: undefined }, "View the therapy profile."],
+  ])("never sends a person to set a value of a profile from %s on the profile page", (_from, profile, help) => {
+    const text = (recipient: AlertRecipient, missingSetting: MissingTherapySetting) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient }));
+
+    expect(text({ ...owner, ...profile }, MissingTherapySetting.CarbRatio)).toEqual([
+      `This rule uses the glucose forecast. Forecast off: no carb ratio set. ${help}`,
+    ]);
+    // Held outside the profile, so it is set in Nocturne whoever manages the profile.
+    expect(text({ ...owner, ...profile }, MissingTherapySetting.AbsorptionRate)).toEqual([
+      "This rule uses the glucose forecast. Forecast off: no carbs absorbed per hour set. Set the carbs absorbed per hour in the patient record.",
     ]);
   });
 

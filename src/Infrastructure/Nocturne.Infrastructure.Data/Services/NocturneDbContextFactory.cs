@@ -24,9 +24,10 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// the caller goes through <see cref="TenantJobScope.OpenFor(IServiceProvider, TenantReader, string)"/>, since a
 /// root-resolved factory reads unclamped and as no share.
 /// <para>
-/// Each open context holds its own pooled connection while it runs a query, so a caller that runs
-/// several reads in one request awaits them in turn: concurrent awaits would take a connection per
-/// read for that one request.
+/// Each open context holds its own pooled connection while it runs a query, or until it is
+/// disposed after <see cref="Extensions.HeldConnectionExtensions.HoldConnectionOpenAsync"/>, so a caller
+/// that runs several reads in one request awaits them in turn: concurrent awaits would take a
+/// connection per read for that one request.
 /// </para>
 /// </remarks>
 public interface INocturneDbContextFactory
