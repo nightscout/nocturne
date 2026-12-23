@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.Health;
@@ -120,6 +121,28 @@ public class ArrayInsertTests(ArrayInsertTests.Database database) : IClassFixtur
         var savedRows = await RowsAsync(provider, saved);
         savedRows.Should().HaveCount(3);
         (await RowsAsync(provider, arrays)).Should().Equal(savedRows);
+    }
+
+    /// <summary>The records a seed's treatments decompose into, with the edited fields a person's edit of one leaves.</summary>
+    [Fact]
+    public async Task Inside_the_scope_the_treatment_records_are_stored_with_their_edited_fields()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var provider = Provider(actor: null);
+        var at = new DateTime(2031, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        using (ArrayInsertScope.Open())
+        {
+            await InsertRowsAsync(provider, tenant, new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = at, EditedFields = ["Insulin", "Timestamp"] });
+            await InsertRowsAsync(provider, tenant, new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = at });
+            await InsertRowsAsync(provider, tenant, new BGCheckEntity { Id = Guid.CreateVersion7(), Timestamp = at });
+            await InsertRowsAsync(provider, tenant, new DeviceEventEntity { Id = Guid.CreateVersion7(), Timestamp = at, EventType = "SiteChange" });
+        }
+
+        await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+        (await db.Boluses.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Insulin", "Timestamp");
+        (await db.CarbIntakes.AsNoTracking().SingleAsync()).EditedFields.Should().BeNull();
+        (await db.BGChecks.AsNoTracking().SingleAsync()).EditedFields.Should().BeNull();
+        (await db.DeviceEvents.AsNoTracking().SingleAsync()).EditedFields.Should().BeNull();
     }
 
     [Theory]
@@ -255,6 +278,13 @@ public class ArrayInsertTests(ArrayInsertTests.Database database) : IClassFixtur
                 [Snapshot(hasUploaderBlock)], s => s.LegacyId,
                 (_, _) => Task.FromResult(new RecreationBlocks<string>(new HashSet<string>(), new HashSet<string>())),
                 token));
+    }
+
+    private static async Task InsertRowsAsync<T>(ServiceProvider provider, Guid tenant, params T[] rows)
+        where T : class, IV4TimeSeriesEntity
+    {
+        await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+        await db.InsertByArraysAsync(rows, CancellationToken.None);
     }
 
     private static async Task<bool> SnapshotAsync(ServiceProvider provider, Guid tenant)

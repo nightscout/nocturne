@@ -94,6 +94,55 @@ public class NightscoutMovedEntryTests
     }
 
     /// <summary>
+    /// 15.0.8 serves a record it holds under a string <c>_id</c>, as it still stores an activity a client sent with one,
+    /// and finds it by no <c>_id</c>. So it cannot say that one is gone while it holds others like it.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv", 1)]
+    [InlineData("sgv", 10)]
+    [InlineData("exercise", 1)]
+    [InlineData("exercise", 10)]
+    public async Task Missing_records_stay_while_the_source_holds_ids_it_cannot_find(string kind, int missing)
+    {
+        var harness = new Harness(kind);
+        for (var i = 0; i < 50; i++)
+            harness.AddBoth($"cccccccccccccccccccc{i:x4}", asObjectId: i % 5 != 0);
+        for (var i = 0; i < missing; i++)
+        {
+            var id = $"dddddddddddddddddddd{i:x4}";
+            harness.AddBoth(id, asObjectId: false);
+            harness.Move(id, StoredAt.AddDays(-10));
+        }
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Store.Should().HaveCount(51 + missing);
+        harness.Deleted.Should().BeEmpty();
+        harness.State.Resume.Should().ContainKey(harness.FullReconcileKey);
+    }
+
+    /// <summary>Each missing record is compared with those beside it, however many others are missing.</summary>
+    [Fact]
+    public async Task One_id_the_source_cannot_find_beside_the_last_of_ten_missing_records_keeps_them()
+    {
+        var harness = new Harness("sgv");
+        for (var i = 0; i < 300; i++)
+        {
+            var id = $"cccccccccccccccccccc{i:x4}";
+            harness.AddBoth(id, asObjectId: i != 275);
+            harness.Move(id, Now.AddMinutes(-20 - i));
+            harness.Store[id] = Now.UtcDateTime.AddMinutes(-20 - i);
+        }
+
+        for (var i = 0; i < 10; i++)
+            harness.Store[$"dddddddddddddddddddd{i:x4}"] = Now.UtcDateTime.AddMinutes(-20 - (30 * i) - 1);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// The source keeps a record Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>. It
     /// is offered to the store, which decides whether the document differs from what was sent.
     /// </summary>
@@ -173,16 +222,16 @@ public class NightscoutMovedEntryTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the records.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the records. One more compares ids.</summary>
     [Theory]
-    [InlineData("sgv", 1, 2)]
-    [InlineData("sgv", 5, 2)]
-    [InlineData("sgv", 6, 4)]
-    [InlineData("sgv", 10, 4)]
-    [InlineData("exercise", 1, 1)]
-    [InlineData("exercise", 5, 1)]
-    [InlineData("exercise", 6, 2)]
-    [InlineData("exercise", 10, 2)]
+    [InlineData("sgv", 1, 3)]
+    [InlineData("sgv", 5, 3)]
+    [InlineData("sgv", 6, 5)]
+    [InlineData("sgv", 10, 5)]
+    [InlineData("exercise", 1, 2)]
+    [InlineData("exercise", 5, 2)]
+    [InlineData("exercise", 6, 3)]
+    [InlineData("exercise", 10, 3)]
     public async Task Records_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(
         string kind, int missing, int searches)
     {

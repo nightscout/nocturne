@@ -123,3 +123,16 @@ describe("COBPill while the carbs have a gap", () => {
     expect(page.getByText(NOTICE).elements()).toHaveLength(0);
   });
 });
+
+it("says that the last carbs is loading until the first read lands with none", async () => {
+  const view = await render(COBPill, { data: { ...withCarbs(), lastCarbs: "pending" } });
+
+  await page.getByRole("button").click();
+  await expect.element(page.getByText("Last carbs")).toBeVisible();
+  await expect.element(page.getByText("Loading…")).toBeVisible();
+
+  await view.rerender({ data: { ...withCarbs(), lastCarbs: undefined, source: "Loop" } });
+
+  await expect.element(page.getByText("Loop")).toBeVisible();
+  expect(page.getByText("Last carbs").elements()).toHaveLength(0);
+});

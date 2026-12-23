@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { Direction, GlucoseStatus, type V4SummaryResponse } from "#lib/api/index.js";
+import {
+  Direction,
+  GlucoseStatus,
+  SensorRangeSide,
+  type V4SummaryResponse,
+} from "#lib/api/index.js";
 import { firstReadingOf } from "./first-reading";
 
 const NOW = Date.UTC(2026, 11, 22, 4, 30);
@@ -27,6 +32,13 @@ describe("firstReadingOf", () => {
       direction: Direction.Flat,
       served: { delta: -3, status: GlucoseStatus.InRange, staleAfterMills: 600_000 },
     });
+  });
+
+  it("keeps the side of the sensor's range the reading was past", () => {
+    expect(
+      firstReadingOf(summary({ mills: NOW, sgv: 401, outsideSensorRange: SensorRangeSide.Above }))
+        ?.outsideSensorRange
+    ).toBe("Above");
   });
 
   it.each([

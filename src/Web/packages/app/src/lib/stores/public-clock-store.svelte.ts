@@ -95,6 +95,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   }
 
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
+  outsideSensorRange = $derived(this.readings[0]?.outsideSensorRange);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
   status = $derived(this.readings[0]?.status);

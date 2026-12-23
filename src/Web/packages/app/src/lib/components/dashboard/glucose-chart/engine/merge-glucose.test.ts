@@ -155,4 +155,15 @@ describe("mergeRealtimeGlucose", () => {
       expect(runStarts([0, 5, 60, 65], { from: 5, to: Infinity })).toEqual([60]);
     });
   });
+
+  it("keeps the side of the sensor's range a live reading was past", () => {
+    const live: Entry[] = [
+      { _id: "h", type: "sgv", mills: 1_000, sgv: 401, outsideSensorRange: "Above" },
+      { _id: "i", type: "sgv", mills: 2_000, sgv: 401 },
+    ];
+
+    const points = mergeRealtimeGlucose(null, live, 0, 10_000, thresholds);
+
+    expect(points.map((p) => p.outsideSensorRange)).toEqual(["Above", undefined]);
+  });
 });

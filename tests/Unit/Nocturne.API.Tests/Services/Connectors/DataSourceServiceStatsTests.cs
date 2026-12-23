@@ -273,7 +273,7 @@ public class DataSourceServiceStatsTests : IDisposable
         SeedApsSnapshot("held-connector", null, DateTime.UtcNow.AddHours(-1));
         await using var ctx = NewContext();
         var reader = new Mock<SourceOwnedDataRepository>(
-            ctx.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>(), null!) { CallBase = true };
+            ctx.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>(), null!, null!) { CallBase = true };
         reader
             .Setup(r => r.SourcesWithStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string> { "held-connector" });
