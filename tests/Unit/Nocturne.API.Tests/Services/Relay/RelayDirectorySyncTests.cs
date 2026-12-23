@@ -33,7 +33,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         await _rig.ConnectAsync();
         await _rig.Worker.TickAsync(CancellationToken.None);
         await _rig.Worker.TickAsync(CancellationToken.None);
-        await Until(() => _rig.Chat.Discord is not null);
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
     }
 
     public async Task DisposeAsync()
@@ -227,9 +227,9 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         await _rig.DirectorySync.StartAsync(CancellationToken.None);
         try
         {
-            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.FailNextSave is null);
+            await RelayRig.Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.FailNextSave is null);
             _rig.Chat.WakeDirectory();
-            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.HellosSaved == 1);
+            await RelayRig.Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.HellosSaved == 1);
 
             _rig.DirectorySync.ExecuteTask!.IsCompleted.Should().BeFalse();
             _rig.DiscordStore.HellosSaved.Should().Be(1);
@@ -243,11 +243,4 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
 
     private RelayLinkProof Proof(string userId) =>
         new(userId, "proof-" + userId, _rig.Time.GetUtcNow() + RelayInboundForwarder.ProofKeptFor);
-
-    private static async Task Until(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(Wait);
-        while (!condition())
-            await Task.Delay(10, timeout.Token);
-    }
 }

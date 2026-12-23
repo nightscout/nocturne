@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -5,6 +7,7 @@ using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -142,6 +145,24 @@ internal sealed class RelayRig : IAsyncDisposable
         Store.Current.IsConnected.Should().BeTrue();
         return Store.Current.InstanceId!;
     }
+
+    /// <summary>Ticks the worker until its socket opens and returns the relay's side of it.</summary>
+    public async Task<RelaySocketPeer> OpenAsync()
+    {
+        await Worker.TickAsync(CancellationToken.None);
+        if (!Relay.Sockets.Reader.TryRead(out var peer))
+        {
+            await Worker.TickAsync(CancellationToken.None);
+            peer = await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        Worker.SessionTask.Should().NotBeNull();
+        return peer;
+    }
+
+    public static Task Until(
+        Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string awaited = "") =>
+        Eventually.UntilAsync(awaited, condition);
 
     public ValueTask DisposeAsync() => Relay.DisposeAsync();
 }
