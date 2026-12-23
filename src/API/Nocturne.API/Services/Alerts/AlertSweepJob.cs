@@ -29,6 +29,7 @@ namespace Nocturne.API.Services.Alerts;
 /// <list type="number">
 ///   <item>Finish the work an excursion's opening or close still owes (<see cref="ActOnOwedTransitionsAsync"/>).</item>
 ///   <item>Close excursions whose hysteresis window has elapsed.</item>
+///   <item>Close the excursion of a rule that is off (<see cref="CloseDisabledRulesAsync"/>).</item>
 ///   <item>Check snoozed instances for smart-snooze extension or re-fire.</item>
 ///   <item>Check each enabled rule's condition for a version that cannot be evaluated, and its channels for a level 0 with none that sends (<see cref="IUnevaluableRuleNotice"/>).</item>
 ///   <item>Close the excursion of a rule that cannot be read once its notice has stood for the hold bound (<see cref="CloseUnreadableRulesPastTheHoldBoundAsync"/>).</item>
@@ -115,6 +116,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                  {
                      (ActOnOwedTransitionsAsync, "finishing owed transitions"),
                      (CloseHysteresisWindowsAsync, "closing hysteresis windows"),
+                     (CloseDisabledRulesAsync, "closing excursions of rules that are off"),
                      (CheckSnoozedInstancesAsync, "checking snoozed instances"),
                      (CheckRuleConditionsAsync, "checking rule conditions"),
                      (CloseUnreadableRulesPastTheHoldBoundAsync, "closing excursions of rules that cannot be read"),
@@ -410,6 +412,31 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         if (closedCount > 0)
         {
             logger.LogInformation("Closed {Count} excursions in hysteresis", closedCount);
+        }
+    }
+
+    /// <summary>
+    /// Finishes turning a rule off (<see cref="AlertRuleRetirement.CloseDisabledAsync"/>): the writer
+    /// closes the rule's excursion after it saved the rule, so a close that failed, or a process that
+    /// stopped between the two, leaves it open, where it stays listed and can silence other rules.
+    /// Evaluation, auto-resolve and the hold bound read only rules that are on, so nothing else ends it.
+    /// </summary>
+    private async Task CloseDisabledRulesAsync(Sweep sweep, CancellationToken ct)
+    {
+        foreach (var ruleId in await sweep.Repository.GetDisabledRulesWithOpenExcursionAsync(ct))
+        {
+            try
+            {
+                logger.LogInformation(
+                    "Alert rule {AlertRuleId} is off and holds an open excursion; closing it", ruleId);
+                await sweep.Services.GetRequiredService<AlertRuleRetirement>()
+                    .CloseDisabledAsync([ruleId], sweep.TenantId, ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex,
+                    "Closing the excursion of alert rule {AlertRuleId}, which is off, failed; the next run tries again", ruleId);
+            }
         }
     }
 

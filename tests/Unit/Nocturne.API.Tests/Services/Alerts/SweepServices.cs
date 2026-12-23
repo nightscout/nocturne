@@ -33,6 +33,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IClockAnomalyNotice>());
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddSingleton(Mock.Of<IAlertSupersessionCheck>());
+        services.TryAddScoped<AlertRuleRetirement>();
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
         services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());

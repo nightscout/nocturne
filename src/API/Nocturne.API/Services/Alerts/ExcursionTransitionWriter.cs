@@ -100,6 +100,10 @@ internal static class ExcursionTransitionWriter
     /// that does not depend on the rule passes no <paramref name="decidedAgainst"/>.
     /// </para>
     /// <para>
+    /// <paramref name="onlyWhileDisabled"/> is the close of a rule that was turned off. It is dropped
+    /// the same way once the rule, read under that lock, is on again.
+    /// </para>
+    /// <para>
     /// A full evaluation passes the <paramref name="nextChange"/> it reported, which is written
     /// whenever it differs from the stored one. Any other write leaves the rule's next change
     /// unknown, since it moved state the recorded value was read from.
@@ -131,7 +135,8 @@ internal static class ExcursionTransitionWriter
         NextChange? nextChange = null,
         bool heldTooLong = false,
         AnswerDecision? answer = null,
-        ConditionTimers? timers = null)
+        ConditionTimers? timers = null,
+        bool onlyWhileDisabled = false)
     {
         if (!Changes(prior, decision, autoResolved || heldTooLong)
             && !AnswerChanges(prior, answer)
@@ -142,7 +147,7 @@ internal static class ExcursionTransitionWriter
         var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
-                heldTooLong, answer, timers, token),
+                heldTooLong, answer, timers, onlyWhileDisabled, token),
             standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return written.Write;
@@ -250,9 +255,16 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong,
         AnswerDecision? answer,
         ConditionTimers? timers,
+        bool onlyWhileDisabled,
         CancellationToken ct)
     {
         await repository.LockRuleAsync(ruleId, ct);
+        if (onlyWhileDisabled && !await repository.IsDisabledAsync(ruleId, ct))
+        {
+            logger.LogInformation(
+                "Alert rule {AlertRuleId} is on again or deleted; its excursion is not closed", ruleId);
+            return Written.Dropped();
+        }
         if (decidedAgainst is { } conditions && !conditions.HeldBy(await repository.GetRuleAsync(ruleId, ct)))
         {
             logger.LogInformation(

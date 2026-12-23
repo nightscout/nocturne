@@ -147,7 +147,7 @@ public class AlertSetupService(
                 token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
             rearm.Committed();
             if (retired.Count > 0)
-                await retirement.CloseAsync(retired, unit.Context.TenantId, CancellationToken.None);
+                await retirement.CloseDisabledAsync(retired, unit.Context.TenantId, CancellationToken.None);
         }
 
         return await GetAsync(callerId, ct);
@@ -469,11 +469,8 @@ public class AlertSetupService(
                 _ => AlertRouting.ToYou,
             };
 
-    private async Task<string> UnitsAsync(Guid callerId, CancellationToken ct)
-    {
-        var preferences = (await subjects.GetAsync(callerId, ct))?.Preferences;
-        return UserDisplayPreferences.Deserialize(preferences).GlucoseUnits ?? await tenantUnits.ResolveAsync(ct);
-    }
+    private Task<string> UnitsAsync(Guid callerId, CancellationToken ct) =>
+        new SubjectGlucoseUnits(subjects, tenantUnits).ResolveAsync(callerId, ct);
 
     private async Task<List<AlertSetupMember>> MembersAsync(
         NocturneDbContext db, Guid callerId, AlertRuleRecord? urgentLow, CancellationToken ct)
