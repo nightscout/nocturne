@@ -38,7 +38,8 @@ internal sealed class AcknowledgementEndedHandler(
                         excursionId, ExcursionTransitionType.ExcursionOpened, owed.At, ct);
                 return QuietEnd.EndedHoldingOpening;
             },
-            ct);
+            ct,
+            recorded: true);
         if (sent == Renotification.EndedWhileSending)
             await resolutionHandler.CloseAgainIfEndedAsync(excursionId, tenantId, ct);
         if (sent != Renotification.NotSent)

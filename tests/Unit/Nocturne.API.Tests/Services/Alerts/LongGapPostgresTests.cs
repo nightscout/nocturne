@@ -386,7 +386,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
     }
 
     [NativeFact]
-    public async Task Do_not_disturb_stops_the_send_and_nothing_stays_owed()
+    public async Task Do_not_disturb_stops_the_send_keeps_the_alert_suppressed_and_leaves_nothing_owed()
     {
         var patient = await AcknowledgedLowAsync();
         await using (var db = patient.Context())
@@ -401,6 +401,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         };
         warning.Readings.AddRange(patient.Readings);
         warning.Dnd.Add(DndScope.All);
+        await warning.Alerts.MarkInstanceSuppressedAsync(
+            (await warning.ExcursionAsync()).Instances.Single().Id, "dnd:all", CancellationToken.None);
 
         await warning.ReadAsync(305);
 
@@ -408,6 +410,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var excursion = await warning.ExcursionAsync();
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.OpenedOwedAt.Should().BeNull();
+        excursion.Instances.Single().SuppressionReason.Should().Be("dnd:all", "without it the clock faces sound");
     }
 
     [NativeFact]
