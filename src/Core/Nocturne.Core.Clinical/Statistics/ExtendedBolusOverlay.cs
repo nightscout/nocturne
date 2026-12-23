@@ -1,0 +1,114 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Core.Clinical.Statistics;
+
+/// <summary>
+/// Lays the extended boluses a pump gives beside its basal (<see cref="TempBasal.ExtendedBolusRate"/>) over the basal
+/// it delivered, so neither the loop's temp basals nor the bolus lose insulin where both ran.
+/// </summary>
+/// <remarks>
+/// Over a temp basal of known rate the two are one piece of the bolus, at both rates. Over a temp basal of unknown rate,
+/// and where no record says what the basal was, the piece has the rate of the bolus record, which is the schedule plus
+/// the bolus. A suspended pump gives no bolus either. An extended bolus also reported as the temp basal that
+/// delivered it is the same insulin, so the temp basal stands and the bolus adds nothing. A pump gives one
+/// extended bolus at a time, so of two that overlap the later ends the earlier.
+/// </remarks>
+internal static class ExtendedBolusOverlay
+{
+    /// <param name="pieces">The delivered pieces of every other record: non-overlapping, each with an end.</param>
+    /// <param name="boluses">The extended boluses, in any order.</param>
+    /// <param name="untilMills">Where a bolus still running stops.</param>
+    public static List<TempBasal> Over(List<TempBasal> pieces, List<TempBasal> boluses, long untilMills)
+    {
+        var alsoTemps = pieces.Where(p => p.Origin == TempBasalOrigin.ExtendedBolus).Select(p => p.RecordStartMills).ToList();
+        var running = RunsOf([.. boluses.Where(b => !alsoTemps.Any(start => IsCopy(start, b.StartMills)))], untilMills);
+        var result = new List<TempBasal>(pieces.Count + running.Count);
+        var stands = new List<MillsInterval>();
+        var under = new List<TempBasal>();
+        foreach (var piece in pieces)
+        {
+            if (piece.Origin is TempBasalOrigin.ExtendedBolus or TempBasalOrigin.Suspended)
+            {
+                stands.Add(new MillsInterval(piece.StartMills, piece.EndMills!.Value));
+                result.Add(piece);
+            }
+            else
+            {
+                under.Add(piece);
+            }
+        }
+
+        var excluded = IntervalSet.Of(stands);
+        var given = new List<(TempBasal Bolus, MillsInterval Span)>();
+        foreach (var (bolus, start, end) in running)
+            excluded.ForEachGap(start, end, (from, to) => given.Add((bolus, new MillsInterval(from, to))));
+
+        var covered = IntervalSet.Of(given.Select(g => g.Span));
+        foreach (var piece in under)
+            covered.ForEachGap(piece.StartMills, piece.EndMills!.Value, (from, to) => result.Add(piece.WithSpan(from, to)));
+
+        foreach (var (bolus, span) in given)
+        {
+            var cursor = span.Start;
+            for (var i = SortedSearch.FirstEndingAfter(under, span.Start, static p => p.EndMills!.Value);
+                i < under.Count && under[i].StartMills < span.End;
+                i++)
+            {
+                if (under[i].DeliveredRate() is not { } rate)
+                    continue;
+
+                var from = Math.Max(under[i].StartMills, span.Start);
+                var to = Math.Min(under[i].EndMills!.Value, span.End);
+                if (to <= from)
+                    continue;
+                if (from > cursor)
+                    result.Add(bolus.WithSpan(cursor, from));
+
+                var both = bolus.WithSpan(from, to);
+                both.Rate = rate + bolus.ExtendedBolusRate;
+                both.ScheduledRate = under[i].ScheduledRate ?? bolus.ScheduledRate;
+                result.Add(both);
+                cursor = to;
+            }
+
+            if (cursor < span.End)
+                result.Add(bolus.WithSpan(cursor, span.End));
+        }
+
+        return [.. result.OrderBy(tb => tb.StartMills)];
+    }
+
+    private static bool IsCopy(long start, long other) =>
+        Math.Abs(start - other) <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
+
+    /// <summary>When each bolus ran, none overlapping another. Of the copies two streams hold of one, the first counts.</summary>
+    private static List<(TempBasal Bolus, long Start, long End)> RunsOf(List<TempBasal> boluses, long untilMills)
+    {
+        var sorted = boluses
+            .OrderBy(b => b.StartMills)
+            .ThenBy(StatisticsService.TempBasalStreamKey, StringComparer.Ordinal)
+            .ThenBy(b => b.Id)
+            .ToList();
+        for (var i = sorted.Count - 1; i > 0; i--)
+        {
+            var bolus = sorted[i];
+            if (sorted.Take(i).Any(b => b.Id != bolus.Id && IsCopy(b.StartMills, bolus.StartMills)
+                && StatisticsService.TempBasalStreamKey(b) != StatisticsService.TempBasalStreamKey(bolus)))
+                sorted.RemoveAt(i);
+        }
+
+        var runs = new List<(TempBasal, long, long)>(sorted.Count);
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var end = sorted[i].EndMills ?? untilMills;
+            if (i + 1 < sorted.Count)
+                end = Math.Min(end, sorted[i + 1].StartMills);
+            if (end > sorted[i].StartMills)
+                runs.Add((sorted[i], sorted[i].StartMills, end));
+        }
+
+        return runs;
+    }
+}

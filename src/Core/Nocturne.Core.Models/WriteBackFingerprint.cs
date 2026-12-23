@@ -21,7 +21,7 @@ namespace Nocturne.Core.Models;
 /// Nightscout's v1 writes drop a zero or empty field, so a zero, an empty string and a missing value
 /// all read alike. <c>isValid</c> counts only when false and <c>automatic</c> only when true, the
 /// values that differ from a document that leaves them out. <c>location</c> and <c>arrow</c> are read
-/// only when one is sent, and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
+/// only when one is sent, and an <see cref="ExtendedBolusPart"/> and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
 /// keep of treatments without them still match.
 /// <c>programmed</c> and <c>unabsorbed</c> are sent and not read, so an upstream edit of them alone is taken for an
 /// echo. Reading them would take a pulled document that holds one for edited where the row keeps the fingerprint
@@ -63,6 +63,8 @@ public static class WriteBackFingerprint
         ];
         if (Text(treatment.Location) is not null || Text(treatment.Arrow) is not null)
             fields = [.. fields, Text(treatment.Location), Text(treatment.Arrow)];
+        if (ExtendedBolusPart.Of(treatment) is { } extended)
+            fields = [.. fields, $"extended {Number(extended.Rate)}"];
         if (treatment.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {treatment.UnreadDoses}"];
 

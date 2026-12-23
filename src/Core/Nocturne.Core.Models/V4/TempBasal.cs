@@ -137,6 +137,16 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public bool RateFromSchedule { get; set; }
 
     /// <summary>
+    /// For an extended bolus the pump gives beside its basal, the rate of the bolus alone in U/h; null for any other
+    /// record, one a pump delivers as a temp basal among them. <see cref="Rate"/> is the scheduled rate at the start
+    /// plus this, or this alone where no schedule is in force, and follows the schedule
+    /// (<see cref="RateFromSchedule"/>). Such a record sets no basal rate, so it neither ends the temp basal it runs
+    /// beside nor is ended by one: in a delivered piece over another temp basal, <see cref="Rate"/> is the rate of
+    /// that one plus this.
+    /// </summary>
+    public double? ExtendedBolusRate { get; set; }
+
+    /// <summary>
     /// The rate <paramref name="percent"/> sets over <paramref name="scheduledRate"/>, as Nightscout's
     /// <c>getTempBasal</c> computes it: <c>basal * (100 + percent) / 100</c>.
     /// </summary>

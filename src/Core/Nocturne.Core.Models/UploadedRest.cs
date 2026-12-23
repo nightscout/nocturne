@@ -80,6 +80,7 @@ public static class UploadedRest
 
     /// <inheritdoc cref="DoseOf(Bolus)"/>
     public static string DoseOf(TempBasal tempBasal) =>
+        tempBasal.ExtendedBolusRate is not null ? ExtendedBolusPart.DoseOf(tempBasal) :
         (tempBasal.Percent is { } percent ? Text(percent) + "%" : Text(tempBasal.Rate))
         + "/" + (tempBasal.EndMills - tempBasal.StartMills)?.ToString(CultureInfo.InvariantCulture);
 

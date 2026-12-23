@@ -313,7 +313,7 @@ internal sealed class LegacyTreatmentStore(
             {
                 var servedRecord = servedAs[served++];
                 treatment.Id = servedRecord.Id.ToString();
-                if (record is Bolus or Note)
+                if (record is Bolus or Note or TempBasal)
                     treatment.DurationIsUploaded = treatment.DurationIsSent;
                 results.Add(new StoredTreatment.Named(treatment, servedRecord.Mills));
             }
@@ -359,7 +359,7 @@ internal sealed class LegacyTreatmentStore(
     private static (TempBasal? TempBasal, StateSpan? Span, IV4Record? Served) NamedBy(DecompositionResult result)
     {
         var records = result.StoredRecords.ToList();
-        if (records.OfType<TempBasal>().FirstOrDefault() is { } tempBasal)
+        if (records.OfType<TempBasal>().FirstOrDefault(t => t.ExtendedBolusRate is null) is { } tempBasal)
             return (tempBasal, null, null);
 
         if (records.OfType<StateSpan>().FirstOrDefault(LegacyTreatmentTables.ServesStateSpan) is { OriginalId: not null } span)
@@ -367,8 +367,9 @@ internal sealed class LegacyTreatmentStore(
 
         var served = LegacyTreatmentTables.ByServedPrecedence
             .Select(table => records.OfType<IV4Record>().FirstOrDefault(table.Model.IsInstanceOfType))
-            .FirstOrDefault(record => record is not null);
-        return (null, null, served);
+            .OfType<IV4Record>()
+            .ToList();
+        return (null, null, served.Find(record => record is not TempBasal) is (Bolus or CarbIntake) and var dose ? dose : served.FirstOrDefault());
     }
 
     /// <inheritdoc cref="ITreatmentStore.ReadBackAsync"/>
@@ -477,7 +478,7 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The stored records served as one treatment with each of <paramref name="stored"/>, the one it is served under
-    /// first: the bolus and the carb intake of a Meal Bolus, and the calculation of its dose, which need not share a
+    /// first: the bolus and the carb intake of a Meal Bolus, and the parts of its dose, which need not share a
     /// legacy id (a meal entered in Nocturne has none, a connector's carries one per record); else the record alone.
     /// One read per table of <see cref="LegacyTreatmentTables.CorrelatedTables"/> serves all of them.
     /// </summary>
@@ -498,7 +499,7 @@ internal sealed class LegacyTreatmentStore(
     private async Task<IReadOnlyList<StoredRecord>> ServedTogetherAsync(StoredRecord stored, CancellationToken ct) =>
         (await ServedTogetherAsync([stored], ct))[stored];
 
-    /// <summary>The boluses, carb intakes and calculations of each correlation.</summary>
+    /// <summary>The boluses, carb intakes and parts of doses of each correlation.</summary>
     private async Task<ILookup<Guid?, IV4Record>> CorrelatedAsync(IEnumerable<Guid?> correlationIds, CancellationToken ct)
     {
         var ids = correlationIds.OfType<Guid>().Distinct().ToList();
@@ -518,11 +519,11 @@ internal sealed class LegacyTreatmentStore(
     /// </summary>
     private static IReadOnlyList<IV4Record> PartsOf(IV4Record record, ILookup<Guid?, IV4Record> correlated)
     {
-        if (record is not (Bolus or CarbIntake or BolusCalculation) || record.CorrelationId is not { } correlationId)
+        if (!(record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(record)) || record.CorrelationId is not { } correlationId)
             return [record];
 
         var group = correlated[correlationId].ToList();
-        var dose = record is BolusCalculation calculation ? LegacyTreatmentTables.DoseOf(calculation, group) : record;
+        var dose = LegacyTreatmentTables.IsPartOfDose(record) ? LegacyTreatmentTables.DoseOf(record, group) : record;
         if (dose is null)
             return [record];
 
@@ -533,7 +534,7 @@ internal sealed class LegacyTreatmentStore(
         return
         [
             .. doses,
-            .. group.OfType<BolusCalculation>()
+            .. group.Where(LegacyTreatmentTables.IsPartOfDose)
                 .Where(c => LegacyTreatmentTables.DoseOf(c, group) is { } of && doses.Any(d => d.Id == of.Id)),
         ];
     }
@@ -701,7 +702,7 @@ internal sealed class LegacyTreatmentStore(
 
     private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct)
     {
-        if (record is TempBasal tempBasal)
+        if (record is TempBasal { ExtendedBolusRate: null } tempBasal)
             return TempBasalToTreatmentMapper.ToTreatment(tempBasal);
 
         var served = await ServedAsAsync(record, ct);
@@ -710,7 +711,7 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The record whose id names the treatment each of <paramref name="records"/> is served as: a carb
-    /// intake that is half of a Meal Bolus is served under the bolus's id, a calculation under its dose's, any other
+    /// intake that is half of a Meal Bolus is served under the bolus's id, a part of a dose under the dose's, any other
     /// record under its own. One read per table serves all of them.
     /// </summary>
     private async Task<IReadOnlyList<IV4Record>> ServedAsAsync(IReadOnlyList<IV4Record> records, CancellationToken ct)
@@ -720,7 +721,7 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>The correlation of a record that may be served under another's id, or none.</summary>
-    private static Guid? PartKey(IV4Record record) => record is CarbIntake or BolusCalculation ? record.CorrelationId : null;
+    private static Guid? PartKey(IV4Record record) => record is CarbIntake || LegacyTreatmentTables.IsPartOfDose(record) ? record.CorrelationId : null;
 
     private async Task<IV4Record> ServedAsAsync(IV4Record record, CancellationToken ct) =>
         (await ServedAsAsync([record], ct))[0];

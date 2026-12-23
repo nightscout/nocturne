@@ -23,6 +23,9 @@ public static class BolusUploadedFields
     {
         record = UploadedPumpFields.Keep(record, treatment);
         record = UploadedAppFields.KeepAll(record, treatment);
+        // The row of the extended part keeps what describes it.
+        if (ExtendedBolusPart.Of(treatment) is not null)
+            return KeptField.Add(record, IsBasalInsulin, treatment.IsBasalInsulin);
         record = KeptField.Add(record, StateSpanMetadataExtensions.UploadedDurationKey, StateSpanMetadataExtensions.UploadedDurationOf(treatment));
         record = KeptField.Add(record, EnteredInsulin, treatment.EnteredInsulin);
         record = KeptField.Add(record, SplitNow, treatment.SplitNow);

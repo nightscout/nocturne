@@ -238,6 +238,8 @@ internal sealed class IobCobComputeStage(
                     .Append(tb.Origin)
                     .Append(':')
                     .Append(tb.ScheduledRate?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(tb.ExtendedBolusRate?.ToString() ?? "~")
                     .Append(':');
                 AppendInsulinContext(sb, tb.InsulinContext);
                 sb.Append(':')

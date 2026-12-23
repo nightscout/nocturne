@@ -33,6 +33,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// preserved unless <see cref="TempBasal.Device"/> changes, which attributes the span afresh.
 /// <see cref="TempBasal.ScheduledRate"/> is replaced by the request like <see cref="TempBasal.Rate"/>,
 /// so an update that omits it clears it. <see cref="TempBasal.ReportedPercent"/> stays while the rate does.
+/// <see cref="TempBasal.ExtendedBolusRate"/> follows the rate (<see cref="KeepExtendedBolus"/>).
 /// <see cref="TempBasal.CorrelationId"/> falls back to the existing value if the request does not supply one.
 /// </remarks>
 /// <seealso cref="ITempBasalRepository"/>
@@ -181,7 +182,31 @@ public class TempBasalController(
             : null,
     }.WithHeaderFrom(request);
 
-    protected override TempBasal MapUpdateToModel(Guid id, UpdateTempBasalRequest request, TempBasal existing) => new TempBasal
+    protected override TempBasal MapUpdateToModel(Guid id, UpdateTempBasalRequest request, TempBasal existing) =>
+        KeepExtendedBolus(MapUpdate(id, request, existing), existing);
+
+    /// <summary>
+    /// An edit of an extended bolus given beside the basal states the whole rate, as it was served, so what lies above
+    /// the scheduled rate is the bolus. One that names another origin, or leaves no end or nothing above the schedule,
+    /// makes it a temp basal like any other.
+    /// </summary>
+    private static TempBasal KeepExtendedBolus(TempBasal model, TempBasal existing)
+    {
+        if (existing.ExtendedBolusRate is not { } stored || model.Origin != TempBasalOrigin.ExtendedBolus || model.EndTimestamp is null)
+            return model;
+
+        var scheduled = model.ScheduledRate ?? existing.ScheduledRate;
+        var rate = model.Rate == existing.Rate && scheduled == existing.ScheduledRate ? stored : model.Rate - (scheduled ?? 0);
+        if (rate is not > 0)
+            return model;
+
+        model.ExtendedBolusRate = rate;
+        model.ScheduledRate = scheduled;
+        model.RateFromSchedule = true;
+        return model;
+    }
+
+    private static TempBasal MapUpdate(Guid id, UpdateTempBasalRequest request, TempBasal existing) => new TempBasal
     {
         Id = id,
         EndTimestamp = EndOf(request.Timestamp, request.DurationMinutes),

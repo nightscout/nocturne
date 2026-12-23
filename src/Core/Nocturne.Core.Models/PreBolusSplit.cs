@@ -77,7 +77,7 @@ public static class PreBolusSplit
     public static Treatment AsStored(Treatment treatment) =>
         Applies(treatment) ? Split(treatment.ShallowCopy(), _ => string.Empty, carbsIdOf: id => id)[0] : treatment;
 
-    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0 || ExtendedBolusPart.Of(treatment) is not null;
 
     private static long? CarbsAt(Treatment treatment)
     {

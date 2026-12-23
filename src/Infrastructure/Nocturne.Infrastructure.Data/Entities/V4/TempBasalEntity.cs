@@ -147,6 +147,10 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     [Column("rate_from_schedule")]
     public bool RateFromSchedule { get; set; }
 
+    /// <summary>See <see cref="Core.Models.V4.TempBasal.ExtendedBolusRate"/>.</summary>
+    [Column("extended_bolus_rate")]
+    public double? ExtendedBolusRate { get; set; }
+
     /// <summary>
     /// Origin of this temp basal (stored as the name of its enum value)
     /// </summary>

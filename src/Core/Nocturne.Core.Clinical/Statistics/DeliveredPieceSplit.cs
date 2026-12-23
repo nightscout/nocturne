@@ -9,7 +9,8 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// <remarks>
 /// A temp below its scheduled rate reduces the scheduled part only, and one above it adds the excess to additional
 /// basal, never netted against a rising temp. A <see cref="TempBasalOrigin.ExtendedBolus"/> runs at its schedule plus
-/// the bolus, so what lies above the schedule is bolus. A piece with no schedule in force has no split
+/// the bolus, so what lies above the schedule is bolus. One given beside the basal states its own rate
+/// (<see cref="TempBasal.ExtendedBolusRate"/>), whatever basal ran under it. A piece with no schedule in force has no split
 /// (<see cref="Known"/> is false) and all of it counts as basal.
 /// </remarks>
 internal readonly record struct DeliveredPieceSplit(
@@ -24,6 +25,13 @@ internal readonly record struct DeliveredPieceSplit(
         if (piece.ScheduledRate is { } rate)
         {
             var hours = (piece.EndMills!.Value - piece.StartMills) / (1000.0 * 60 * 60);
+            if (piece.ExtendedBolusRate is { } extended)
+            {
+                var bolus = Math.Min(insulin, extended * hours);
+                var beside = Math.Min(insulin - bolus, rate * hours);
+                return new(insulin, beside, insulin - bolus - beside, bolus, true);
+            }
+
             var scheduled = Math.Min(insulin, rate * hours);
             var excess = insulin - scheduled;
             return piece.Origin == TempBasalOrigin.ExtendedBolus

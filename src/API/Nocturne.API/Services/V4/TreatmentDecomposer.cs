@@ -50,6 +50,7 @@ namespace Nocturne.API.Services.V4;
 ///   <item><description>Note/Announcement → <see cref="V4Models.Note"/></description></item>
 ///   <item><description>Device events → <see cref="V4Models.DeviceEvent"/></description></item>
 ///   <item><description>Temp Basal → <see cref="V4Models.TempBasal"/></description></item>
+///   <item><description>Combo Bolus → <see cref="V4Models.TempBasal"/> for the part given over time (<see cref="ExtendedBolusPart"/>), beside the bolus and carbs it holds</description></item>
 ///   <item><description>Profile Switch, AAPS effective profile switch → <see cref="V4Models.ProfileActivation"/></description></item>
 ///   <item><description>Override, Temporary Target → delegated to <see cref="IStateSpanService"/></description></item>
 /// </list>
@@ -309,7 +310,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// sub-kind flags and the parsed device-event type, as <see cref="ClassifyTreatment"/> reads them.
     /// <c>IsEmptyDose</c> marks a dose read from Nightscout with no insulin, carbs or other nutrition to store.
     /// <c>Keeps</c> holds the models of the doses the treatment holds unread (<see cref="Treatment.UnreadDoses"/>):
-    /// none is written, and a stored one is not dropped.
+    /// none is written, and a stored one is not dropped. <c>Extended</c> is the part of a Combo Bolus given over time,
+    /// which the temp basal it writes is.
     /// </summary>
     internal readonly record struct TreatmentClassification(
         IReadOnlySet<Type> Tables,
@@ -321,7 +323,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         bool IsAnnouncement,
         DeviceEventType ParsedDeviceEventType,
         bool KeepsUploadedEventType,
-        bool IsEmptyDose = false)
+        bool IsEmptyDose = false,
+        ExtendedBolusPart? Extended = null)
     {
         /// <summary>Whether the treatment writes a row of <typeparamref name="TRecord"/>'s table.</summary>
         public bool Writes<TRecord>() where TRecord : V4Models.IV4Record => Tables.Contains(typeof(TRecord));
@@ -351,6 +354,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var hasInsulin = treatment.Insulin is > 0 || unread.HasFlag(UnreadDoses.Insulin);
         var hasFatOrProtein = treatment.Fat is > 0 || treatment.Protein is > 0;
         var hasNutrition = treatment.Carbs is > 0 || hasFatOrProtein || unread.HasFlag(UnreadDoses.Carbs);
+        var extended = ExtendedBolusPart.Of(treatment);
+        var hasExtended = extended is not null
+            || (ExtendedBolusPart.IsComboBolus(eventType) && unread.HasFlag(UnreadDoses.Rate));
         // A bolus read from Nightscout takes its insulin from `insulin` alone, so a dose with no insulin field and
         // no nutrition is empty: it stores nothing, and as an upstream edit a pull applies it removes its record
         // (Writing). Explicit zero insulin or carbs count as supplied.
@@ -406,9 +412,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // insulin (CarbsExtension.kt, BolusExtension.kt); each half decomposes into what it
             // carries, so neither gains a zero-valued twin. A record uploaded carrying neither keeps
             // both, so it still round-trips as the Meal Bolus it was sent as.
-            Write<V4Models.Bolus>(hasInsulin || (!hasNutrition && keepsEmptyDose));
-            Write<V4Models.CarbIntake>(hasNutrition || (!hasInsulin && keepsEmptyDose));
-            isEmptyDose = !keepsEmptyDose;
+            Write<V4Models.TempBasal>(hasExtended);
+            Write<V4Models.Bolus>(hasInsulin || (!hasNutrition && !hasExtended && keepsEmptyDose));
+            Write<V4Models.CarbIntake>(hasNutrition || (!hasInsulin && !hasExtended && keepsEmptyDose));
+            isEmptyDose = !keepsEmptyDose && !hasExtended;
         }
         else if (string.Equals(eventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase)
               || string.Equals(eventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
@@ -508,7 +515,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         return new TreatmentClassification(
             writes, keeps, isOverride, isTemporaryTarget, isExercise, isLoopSuspension, isAnnouncement, parsedDeviceEventType,
-            keepsUploadedEventType, isEmptyDose);
+            keepsUploadedEventType, isEmptyDose, extended);
 
         bool Writes<TRecord>() where TRecord : V4Models.IV4Record => writes.Contains(typeof(TRecord));
     }
@@ -805,6 +812,44 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return tempBasal;
     }
 
+    /// <summary>
+    /// The extended part of a Combo Bolus. Its rate gets the schedule's under it when the batch settles
+    /// (<see cref="RelativeTempBasalRates"/>).
+    /// </summary>
+    internal static V4Models.TempBasal MapToExtendedBolus(Treatment treatment, ExtendedBolusPart extended, Guid? correlationId)
+    {
+        var tempBasal = new V4Models.TempBasal
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = treatment.Id,
+            AdditionalProperties = extended.Keep(
+                UploadedPreBolus(
+                    UploadedEventType(
+                        TempBasalUploadedFields.Keep(
+                            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                            treatment),
+                        treatment, keep: true, TreatmentTypes.ComboBolus),
+                    treatment, keep: true),
+                treatment),
+            StartTimestamp = treatment.Mills.ToUtcDateTime(),
+            EndTimestamp = (treatment.Mills + extended.DurationMs).ToUtcDateTime(),
+            UtcOffset = treatment.UtcOffset,
+            Device = UploadedDevice(treatment),
+            App = UploadedAppFields.AppOf(treatment),
+            DataSource = treatment.DataSource,
+            CorrelationId = correlationId,
+            Rate = extended.Rate,
+            ExtendedBolusRate = extended.Rate,
+            RateFromSchedule = true,
+            Origin = V4Models.TempBasalOrigin.ExtendedBolus,
+            OriginEvidence = V4Models.TempBasalOriginEvidence.Reported,
+            PumpRecordId = treatment.PumpId?.ToString(),
+        };
+        tempBasal.AdditionalProperties = UploadedRest.Keep(
+            tempBasal.AdditionalProperties, treatment, [], UploadedRest.DoseOf(tempBasal));
+        return tempBasal;
+    }
+
     /// <summary>What a temp basal delivers; the default is unknown.</summary>
     private readonly record struct TempBasalDelivery(double? Rate, double? ScheduledRate, double? Percent);
 
@@ -1076,7 +1121,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Delivered = treatment.InsulinDelivered,
             BolusType = ParseBolusType(treatment.BolusType),
             Automatic = treatment.Automatic ?? false,
-            Duration = treatment.Duration,
+            Duration = ExtendedBolusPart.Of(treatment) is null ? treatment.Duration : null,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
@@ -3014,7 +3059,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// version that replaces it (a note) ends that, as it does when the versions are sent one at a time:
     /// an AAPS that read a temp basal served with insulin holds it as a bolus under the temp basal's
     /// identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing that edit would
-    /// put a bolus beside every temp basal it touches. Under a synthetic id an upload with
+    /// put a bolus beside every temp basal it touches. The extended part of a Combo Bolus is no such temp basal, and
+    /// one stored beside a bolus or carbs is known to be it. Under a synthetic id an upload with
     /// <c>isValid: false</c> and a valid one are different records with the same content, so neither
     /// replaces the other: an invalid one after a valid one writes nothing, and one before it is sorted
     /// on its own, under a correlation of its own, as if sent alone first (<see cref="SortInvalidAsync"/>).
@@ -3025,8 +3071,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
-            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key))
+            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key) && !HoldsADose(k.Value))
             .Select(k => k.Key)
+            .Except(stored.Of<V4Models.TempBasal>().Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId).OfType<string>())
             .ToHashSet(StringComparer.Ordinal);
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
         var writing = new List<BatchTreatment>();
@@ -3089,7 +3136,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             last[id] = treatment;
-            if (c.Writes<V4Models.TempBasal>())
+            if (c.Writes<V4Models.TempBasal>() && c.Extended is null)
                 heldByTempBasal.Add(id);
             else if (!c.Keeps.Contains(typeof(V4Models.TempBasal)))
                 heldByTempBasal.Remove(id);
@@ -4420,7 +4467,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Kind = V4Models.BolusKind.Algorithm;
                 bolus.Automatic = true;
             }
-            if (edit)
+            if (edit && c.Extended is null)
                 KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
@@ -4482,9 +4529,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
             calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
-        // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
-        if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)
-            keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);
         var deviceEvent = c.Writes<V4Models.DeviceEvent>()
             ? Added(Attributed(Mapped(() => MapToDeviceEvent(treatment, correlationId, c.ParsedDeviceEventType)), stored.Of<V4Models.DeviceEvent>(), (m, d) => m.DeviceId = d))
             : null;
@@ -4493,9 +4537,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.Writes<V4Models.TempBasal>())
         {
             var storedTempBasal = StoredUnder(stored.Of<V4Models.TempBasal>(), id);
-            tempBasal = Added(Attributed(Mapped(() => MapToTempBasal(treatment, correlationId, storedTempBasal)), stored.Of<V4Models.TempBasal>(), (m, d) => m.DeviceId = d));
-            SettleAgainstStored(tempBasal, treatment, storedTempBasal);
+            tempBasal = Added(Attributed(
+                Mapped(() => c.Extended is { } extended
+                    ? MapToExtendedBolus(treatment, extended, correlationId)
+                    : MapToTempBasal(treatment, correlationId, storedTempBasal)),
+                stored.Of<V4Models.TempBasal>(), (m, d) => m.DeviceId = d));
+            if (c.Extended is null)
+                SettleAgainstStored(tempBasal, treatment, storedTempBasal);
         }
+
+        // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
+        if (new V4Models.IV4Record?[] { calculation, bolus, carbs, c.Extended is null ? null : tempBasal }.FirstOrDefault(r => r is not null) is { } keeper)
+            keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);
 
         var activation = c.Writes<V4Models.ProfileActivation>()
             ? Added(Attributed(Mapped(() => BuildProfileActivation(treatment, correlationId)), stored.Of<V4Models.ProfileActivation>(), (m, d) => m.DeviceId = d))
@@ -5398,14 +5451,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
+    private static bool HoldsADose(IEnumerable<Type> models) =>
+        models.Any(model => model == typeof(V4Models.Bolus) || model == typeof(V4Models.CarbIntake));
+
     /// <summary>
     /// Whether <see cref="Writing"/> refuses <paramref name="treatment"/>, a dose, under the temp basal among the live
     /// <paramref name="rows"/> of its legacy id.
     /// </summary>
-    private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
+    private bool RefusedUnderTempBasal(Treatment treatment, IReadOnlyList<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && !HoldsADose(rows.Select(r => r.Model)) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 
@@ -5487,7 +5543,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
     /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
-    /// that carries a <c>location</c> or <c>arrow</c> hashes both, and one with <see cref="Treatment.UnreadDoses"/>
+    /// that carries a <c>location</c> or <c>arrow</c> hashes both, a Combo Bolus its extended part, so one stored
+    /// before that part was is written again when it is read again, and one with <see cref="Treatment.UnreadDoses"/>
     /// hashes which, so a treatment without them keeps the fingerprint its rows were stamped with, and an unread
     /// dose is told from a removed one.
     /// </summary>
@@ -5504,6 +5561,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             fields = [.. fields, t.Percentage, t.Timeshift, t.ProfileJson];
         if (t.Location is not null || t.Arrow is not null)
             fields = [.. fields, t.Location, t.Arrow];
+        if (ExtendedBolusPart.Of(t) is { } extended)
+            fields = [.. fields, extended.Rate, extended.DurationMs, t.EnteredInsulin];
         if (t.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {t.UnreadDoses}"];
 
@@ -5590,11 +5649,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var pumpEventIds = await RemovedPumpEvents.Folded(db.DeviceEvents.AsNoTracking().InWindow(from, to))
                 .Select(e => e.Id).ToListAsync(token);
-            // A Note or a calculation served as part of another record is not counted apart.
+            // A Note, a calculation or an extended bolus served as part of another record is not counted apart.
             long deleted = -await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
                     .InWindow(from, to)
                 .LongCountAsync(token)
                 - await LegacyTreatmentTables.CalculationsServedWithDose(db)
+                    .InWindow(from, to)
+                .LongCountAsync(token)
+                - await LegacyTreatmentTables.ExtendedBolusesServedWithDose(db)
                     .InWindow(from, to)
                 .LongCountAsync(token);
             List<Type> lostRows = [];

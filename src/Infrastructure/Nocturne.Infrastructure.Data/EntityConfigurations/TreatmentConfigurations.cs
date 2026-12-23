@@ -82,6 +82,13 @@ internal sealed class TempBasalEntityConfiguration : IEntityTypeConfiguration<Te
 {
     public void Configure(EntityTypeBuilder<TempBasalEntity> entity)
     {
+        // The legacy treatment read joins a page's doses to their extended parts by correlation, which the few rows
+        // that are one answer without a scan of the rest.
+        entity
+            .HasIndex([nameof(ITenantScoped.TenantId), nameof(TempBasalEntity.CorrelationId)], "ix_temp_basals_extended_bolus_correlation")
+            .HasFilter("extended_bolus_rate IS NOT NULL")
+            .HasDatabaseName("ix_temp_basals_extended_bolus_correlation");
+
         entity
             .HasOne<DeviceEntity>()
             .WithMany()

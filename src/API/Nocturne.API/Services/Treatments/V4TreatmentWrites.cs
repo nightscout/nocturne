@@ -23,7 +23,7 @@ namespace Nocturne.API.Services.Treatments;
 /// <para>
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
 /// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
-/// document another client created keep it, and the bolus goes without them. A calculation sent while it was served
+/// document another client created keep it, and the bolus goes without them. A calculation or an extended bolus sent while it was served
 /// apart held one too, which its dose's absorbs. Records under one legacy id share the
 /// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
 /// of them joined another meal.
@@ -229,7 +229,7 @@ internal sealed class V4TreatmentWrites(
                 [
                     (IV4Record)half.Record,
                     .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<IV4Record>()
-                        .Where(r => r is Note || (r is BolusCalculation && half.Model == typeof(Bolus))),
+                        .Where(r => r is Note || (LegacyTreatmentTables.IsPartOfDose(r) && half.Model == typeof(Bolus))),
                 ])[0];
             treatment.SrvCreated = meal.SrvCreated;
             treatment.SrvModified = meal.SrvModified;
@@ -255,12 +255,12 @@ internal sealed class V4TreatmentWrites(
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
 
         var heldByOthers = outgoing.Select(o => o.Key)
-            .Concat(outgoing.SelectMany(o => o.Rows).Where(r => r.Model != typeof(BolusCalculation)).Select(r => r.Key))
+            .Concat(outgoing.SelectMany(o => o.Rows).Where(r => !LegacyTreatmentTables.IsPartOfDose(r.Record)).Select(r => r.Key))
             .ToHashSet(StringComparer.Ordinal);
         foreach (var dose in outgoing.Where(HoldsADose))
         {
             dose.Absorbs.UnionWith(dose.Rows
-                .Where(r => r.Model == typeof(BolusCalculation) && sent.Contains(r.Id) && !heldByOthers.Contains(r.Key))
+                .Where(r => LegacyTreatmentTables.IsPartOfDose(r.Record) && sent.Contains(r.Id) && !heldByOthers.Contains(r.Key))
                 .Select(r => r.Key));
         }
 
@@ -321,7 +321,7 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// The rows written, and the live rows that share a treatment or a document with one written or deleted: the bolus,
-    /// carbs and calculations of its group, what is stored under its legacy id, and in turn those of each row found.
+    /// carbs and parts of doses of its group, what is stored under its legacy id, and in turn those of each row found.
     /// </summary>
     private async Task<IReadOnlyList<Row>> WithSiblingsAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
@@ -333,7 +333,7 @@ internal sealed class V4TreatmentWrites(
             List<Row> touched = [.. rows.Values, .. changes.Deleted.Values];
             List<Guid> groups =
             [
-                .. touched.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake) || r.Model == typeof(BolusCalculation)).Select(r => r.CorrelationId).OfType<Guid>()
+                .. touched.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake) || LegacyTreatmentTables.IsPartOfDose(r.Record)).Select(r => r.CorrelationId).OfType<Guid>()
                     .Concat(changes.LeftGroups.Keys.Select(left => left.Group)).Where(groupsRead.Add),
             ];
             List<string> legacyIds = [.. touched.Select(r => r.LegacyId).OfType<string>().Where(id => id.Length > 0).Where(legacyIdsRead.Add)];
@@ -345,6 +345,7 @@ internal sealed class V4TreatmentWrites(
                 Add(await repositories.Boluses.GetByCorrelationIdsAsync(groups, ct));
                 Add(await repositories.CarbIntakes.GetByCorrelationIdsAsync(groups, ct));
                 Add(await repositories.BolusCalculations.GetByCorrelationIdsAsync(groups, ct));
+                Add(await repositories.TempBasals.GetExtendedBolusesByCorrelationIdsAsync(groups, ct));
             }
 
             if (legacyIds.Count > 0)
@@ -369,7 +370,7 @@ internal sealed class V4TreatmentWrites(
                     .. rows.Select(StoredTreatment (row) =>
                     {
                         var named = new Treatment { Id = row.Id.ToString() };
-                        return row.Model == typeof(TempBasal) ? new StoredTreatment.Served(named, row.Id)
+                        return row.Record is TempBasal { ExtendedBolusRate: null } ? new StoredTreatment.Served(named, row.Id)
                             : row.Model == typeof(StateSpan) ? new StoredTreatment.Unnamed(named)
                             : new StoredTreatment.Named(named, row.Mills);
                     }),
