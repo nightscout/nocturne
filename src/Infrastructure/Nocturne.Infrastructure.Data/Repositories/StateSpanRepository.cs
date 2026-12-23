@@ -838,6 +838,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (stateSpan.LeavesOutEveryLaterReading())
                 throw new DataExclusionWithoutEndException();
 
+            entity.ReopenedIntoWindow = WithheldSpanSources.OpenedFromHidden(db, stateSpan);
             db.StateSpans.Add(entity);
             inserted.Add(entity);
             settlement.Take(entity, stateSpan, SpanEndBy.Upload);

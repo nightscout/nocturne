@@ -10,6 +10,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Withholds from a history-clamped reader who wrote a span that the clamp shows only because a clamped write reopened
 /// it (<see cref="StateSpanEntity.ReopenedIntoWindow"/>). A write that moves or deletes a span the writer can read
 /// releases the spans that one ended, which can be hidden ones, and the timeline stays right only if it goes through.
+/// So does one that opens a span from a hidden record (<see cref="OpenedFromHidden"/>).
 /// </summary>
 /// <remarks>
 /// The source, the one a connector displaced into the metadata (<see cref="StateSpanMetadataExtensions.OriginSourceKey"/>)
@@ -28,6 +29,14 @@ public static class WithheldSpanSources
         return HistoryClamp.Shows(end, now)
             && (HistoryClamp.Shows(span.EndTimestamp, now) ? span.ReopenedIntoWindow : db.HistoryClamped || ClampedWriteScope.IsOpen);
     }
+
+    /// <summary>
+    /// Whether a clamped write opens <paramref name="span"/> from a stored record the clamp hides, as a late resume does
+    /// that cuts the suspension over a hidden suspend. The span has the source of that record.
+    /// </summary>
+    internal static bool OpenedFromHidden(NocturneDbContext db, StateSpan span) =>
+        db.HistoryClamped && span.OpenedFromStoredRecord
+        && !HistoryClamp.Shows(span.StartTimestamp, db.Clock.GetUtcNow().UtcDateTime);
 
     /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>
     internal static StateSpan AsAnswered(this NocturneDbContext db, StateSpanEntity row, StateSpan span)

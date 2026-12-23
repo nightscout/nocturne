@@ -28,6 +28,10 @@ public class StateSpan
     [JsonIgnore]
     public Guid? RecordId { get; set; }
 
+    /// <summary>Whether a fold opens the span from a record already stored, which the writer whose upload it folds may not be able to read.</summary>
+    [JsonIgnore]
+    public bool OpenedFromStoredRecord { get; set; }
+
     [JsonPropertyName("category")]
     public StateSpanCategory Category { get; set; }
 

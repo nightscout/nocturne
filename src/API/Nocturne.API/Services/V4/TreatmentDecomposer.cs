@@ -3836,7 +3836,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var span in folded.Ended)
                 sources.TryAdd(span, owner);
             if (folded.Opened is { } opened)
+            {
                 sources[opened] = owner;
+                opened.OpenedFromStoredRecord = folded.By is PumpTransition.Suspend { OnlyInsideACut: true };
+            }
             if (folded.Unmatched && stored.FoldedAgain.All(e => e.Transition != folded.By))
                 Logger.LogWarning(
                     "Pump Resume {LegacyId} but no open PumpMode/Suspended StateSpan to close",

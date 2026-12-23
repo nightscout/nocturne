@@ -273,6 +273,40 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         }
     }
 
+    /// <summary>
+    /// A suspension the clamp shows covers a suspend it hides, of another source. A late resume between them cuts the
+    /// suspension, and the hidden suspend opens a span of its own that ends in the window.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_span_that_a_late_resume_opens_from_a_hidden_record_is_read_without_its_source(bool treatments)
+    {
+        var hidden = $"stored-{NewId()}";
+        var path = treatments ? "/api/v1/treatments" : "/api/v4/device-status/pump";
+        object Said(double hoursAgo, bool suspended, string source)
+        {
+            var at = DateTime.UtcNow.AddHours(-hoursAgo);
+            return treatments
+                ? new { _id = NewId(), eventType = suspended ? "Pump Suspend" : "Pump Resume", created_at = Iso(at), app = source, data_source = source }
+                : new { timestamp = Iso(at), clock = Iso(at), device = source, dataSource = source, syncIdentifier = NewId(), suspended, pumpMode = suspended ? "Manual" : source == "late" ? "Limited" : "Automatic" };
+        }
+        foreach (var said in new[] { Said(30, true, "first"), Said(2, false, "first"), Said(26, true, hidden) })
+            (await AuthenticatedClient.PostAsJsonAsync(path, new[] { said })).IsSuccessStatusCode.Should().BeTrue();
+        // The snapshots and their spans commit separately, so a mode's span can be missing.
+        await ExecuteAsync("DELETE FROM state_spans WHERE state = 'Manual' AND source = @key", "first");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
+
+        (await clamped.PostAsJsonAsync(path, new[] { Said(27, false, "late") })).IsSuccessStatusCode.Should().BeTrue();
+
+        const string opened = "SELECT state FROM state_spans WHERE source = @key AND end_timestamp > now() - interval '1 day' AND deleted_at IS NULL ORDER BY state";
+        (await ColumnAsync<string>(opened, hidden)).Should().Equal(treatments ? ["Suspended"] : ["Manual", "Suspended"]);
+        var read = await clamped.GetStringAsync("/api/v4/state-spans?limit=1000");
+        read.Should().Contain("Suspended").And.NotContain(hidden);
+        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(hidden);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
