@@ -416,6 +416,28 @@ public class LoopAnalysisServiceReadTests
         sources.TemporaryTargets.Should().HaveCount(masked);
     }
 
+    [Fact]
+    public void MaskSources_EndATemporaryTargetAtItsCancel()
+    {
+        StateSpan Target(string state, DateTime start, DateTime? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start,
+            EndTimestamp = end,
+        };
+        var spans = new Dictionary<StateSpanCategory, List<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+                [Target("Active", From.AddHours(1), From.AddHours(3)), Target("Cancelled", From.AddHours(2), null)],
+        };
+
+        var sources = LoopAnalysisService.MaskSources(
+            spans, ExerciseMarks.None, [], new DeviceDateClock(new TimezoneTimeline([]), null, null), [], [], To.ToMills());
+
+        sources.TemporaryTargets.Should().Equal(new MillsInterval(From.AddHours(1).ToMills(), From.AddHours(2).ToMills()));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]

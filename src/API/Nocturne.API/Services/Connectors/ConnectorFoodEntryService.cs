@@ -67,6 +67,12 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+        string connectorSource,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetStoredMealNamesAsync(connectorSource, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> MarkMissingAsDeletedAsync(
         string? userId,
         string connectorSource,

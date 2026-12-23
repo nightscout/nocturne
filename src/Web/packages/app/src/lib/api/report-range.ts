@@ -10,7 +10,13 @@ import { z } from "zod";
 import { error } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
-import { dayCount, daysBetween, resolveDayRange } from "#lib/utils/date-range.js";
+import {
+  dayCount,
+  daysBetween,
+  exceedsDaySpan,
+  MAX_RANGE_DAYS,
+  resolveDayRange,
+} from "#lib/utils/date-range.js";
 import { resolvePatientTimeZone } from "#lib/server/patient-timezone.js";
 
 /**
@@ -69,6 +75,10 @@ export async function resolveReportRange(
 ): Promise<ReportRange> {
   const timeZone = await getPatientTimeZone();
   const { from, to } = resolveDayRange(input, defaultDays, timeZone ?? "UTC");
+
+  if (exceedsDaySpan(from, to, MAX_RANGE_DAYS)) {
+    throw error(400, "The date range is too long");
+  }
 
   const { start: startDate } = getLocalDayBoundariesUtc(from, timeZone);
   const { end: endDate } = getLocalDayBoundariesUtc(to, timeZone);

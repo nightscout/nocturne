@@ -193,10 +193,10 @@ public class GlookoV3GlucoseDataPoint : GlookoV3DataPointBase
 public class GlookoV3BolusDataPoint : GlookoV3DataPointBase
 {
     /// <summary>
-    ///     Insulin units delivered
+    ///     The value Glooko draws for the bolus. No captured answer shows if it is the delivered amount.
     /// </summary>
     [JsonPropertyName("y")]
-    public double Y { get; set; }
+    public double? Y { get; set; }
 
     /// <summary>
     ///     Bolus type label

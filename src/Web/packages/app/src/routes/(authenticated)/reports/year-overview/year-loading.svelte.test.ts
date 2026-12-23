@@ -31,7 +31,7 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
 }));
 
 import Harness from "./YearOverview.test-harness.svelte";
-import type { YearOverviewOpening } from "#lib/server/page-opening.js";
+import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
@@ -206,12 +206,16 @@ describe("year overview page loading", () => {
       dailySummary: { days: [{ date: "2025-02-02", totalCarbs: 45 }] },
       griTimeline: { periods: [] },
     };
-    const sent = (change: Partial<YearOverviewOpening> = {}): YearOverviewOpening => ({
-      year: 2025,
-      servedAt: Date.now(),
-      years: Promise.resolve(years),
-      summary: Promise.resolve(summary),
-      ...change,
+    const sent = ({
+      year = 2025,
+      servedAt = Date.now(),
+      answers = [Promise.resolve(years), Promise.resolve(summary)] as Promise<unknown>[],
+    } = {}): PageOpening => ({
+      servedAt,
+      answers: {
+        [openingKey("getAvailableYears")]: answers[0],
+        [openingKey("getYearSummary", { year })]: answers[1],
+      },
     });
     beforeEach(() => {
       requests.daily.mockResolvedValue({ days: [{ date: "2025-03-03" }] });
@@ -240,10 +244,10 @@ describe("year overview page loading", () => {
       expect(requests.metadata).toHaveBeenCalledOnce();
     });
 
-    it.each<[string, () => Partial<YearOverviewOpening>]>([
+    it.each<[string, () => Parameters<typeof sent>[0]]>([
       [
         "the server could not read them",
-        () => ({ years: Promise.resolve(null), summary: Promise.resolve(null) }),
+        () => ({ answers: [Promise.resolve(null), Promise.resolve(null)] }),
       ],
       ["the server's year is another", () => ({ year: 2026 })],
       ["the document is an old one", () => ({ servedAt: Date.now() - 3_600_000 })],
@@ -261,7 +265,7 @@ describe("year overview page loading", () => {
         now: new Date(2025, 5, 1),
       });
       await render(Harness, {
-        props: { opening: sent({ years: new Promise(() => {}), summary: new Promise(() => {}) }) },
+        props: { opening: sent({ answers: [new Promise(() => {}), new Promise(() => {})] }) },
       });
       await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS + 100);
       vi.useRealTimers();

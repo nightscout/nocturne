@@ -285,21 +285,26 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default)
+    /// <remarks>
+    /// On a platform context, so with no subject pinned the rows of every subject are in reach. A row
+    /// another transaction holds is skipped and left for the next prune, so a prune waits for no
+    /// session's writer.
+    /// </remarks>
+    public async Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        if (!db.Database.IsNpgsql())
-        {
-            return await db.RefreshTokens
-                .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
-                .ExecuteDeleteAsync(ct);
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
+        await using var db = await _contexts.CreatePlatformAsync(ct);
         return await db.Database.ExecuteSqlAsync(
             $"""
             WITH unheld AS (
-                SELECT id FROM refresh_tokens WHERE expires_at < {cutoff} OR revoked_at < {cutoff}
-                FOR UPDATE SKIP LOCKED)
+                SELECT t.id FROM refresh_tokens t
+                WHERE t.expires_at < {cutoff}
+                  AND (t.replaced_by_token_id IS NOT NULL
+                       OR EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL))
+                ORDER BY t.expires_at
+                LIMIT {batchSize}
+                FOR UPDATE OF t SKIP LOCKED)
             DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
             """,
             ct);

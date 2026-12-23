@@ -964,12 +964,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     /// <summary>
     /// A suspended status arrives late, sent at the same time as a Manual status that a later switch ended. Only a
-    /// suspension opened by a status sent with it covers a suspend, so it opens a suspension at its time.
+    /// suspension opened by a status sent with it covers a suspend, so it opens a suspension at its time. The mode
+    /// status after it does not say whether the pump is suspended, so it does not end it.
     /// </summary>
-    /// <remarks>
-    /// Whether the status after it ends that suspension depends on which of the two statuses dated alike is that
-    /// status's prior (the lowest id), so only the start is pinned.
-    /// </remarks>
     [Fact]
     public async Task ALateSuspend_SentWithAModeStatus_OpensItsSuspension()
     {
@@ -979,7 +976,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         await FoldAsync(T.AddMinutes(40), Suspension("suspend-late", T, suspended: true));
 
-        (await SpansAsync(PumpModeState.Suspended)).Select(s => s.Start).Should().Equal([T]);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
     }
 
     /// <summary>
@@ -2737,13 +2734,13 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
-    /// The statuses at 80 and 90 end the suspension. One at 70 does not say delivering, alone or beside one that does,
-    /// so no pair before 90 gives the end.
+    /// A status at 70 does not say whether the pump is suspended. The delivering ones on either side of it are in a row
+    /// without it, as one sent with it is.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AStoredStatusThatDoesNotSayDelivering_GivesNoEnd(bool besideADeliveringOne)
+    [InlineData(false, 80)]
+    [InlineData(true, 70)]
+    public async Task AStoredStatusThatDoesNotSay_IsPassedOver(bool besideADeliveringOne, int end)
     {
         await LeaveALateSuspendOpenAsync();
         if (besideADeliveringOne)
@@ -2760,17 +2757,14 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
                     Clock = Iso(T.AddMinutes(70)),
                 },
             ], WriteOrigin.Live);
-            // The first by id is the one a reader of one status a date would take, and ids are ordered by the millisecond.
-            await Task.Delay(5);
         }
 
         await FoldAsync(T.AddMinutes(70), Sent("unset", 70, suspended: null));
-        await FoldAsync(T.AddMinutes(80), Sent("two", 80, suspended: false));
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
 
-        await FoldAsync(T.AddMinutes(90), Sent("three", 90, suspended: false));
+        await FoldAsync(T.AddMinutes(80), Sent("two", 80, suspended: false));
 
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(90)));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
     }
 
     /// <summary>
@@ -2807,12 +2801,6 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         /// <summary>The newest status does not say whether the pump is suspended.</summary>
         NewestUnset,
 
-        /// <summary>The newest status says delivering, and the one before it does not say.</summary>
-        PreviousUnset,
-
-        /// <summary>One of two statuses sent at the newest time does not say.</summary>
-        OneOfTheNewestUnset,
-
         /// <summary>The status has no pump.</summary>
         NoPump,
 
@@ -2825,8 +2813,6 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     [Theory]
     [InlineData(NotDeliveringTwice.NewestUnset)]
-    [InlineData(NotDeliveringTwice.PreviousUnset)]
-    [InlineData(NotDeliveringTwice.OneOfTheNewestUnset)]
     [InlineData(NotDeliveringTwice.NoPump)]
     [InlineData(NotDeliveringTwice.NotTheNewest)]
     [InlineData(NotDeliveringTwice.SentADayAhead)]
@@ -2838,13 +2824,6 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         {
             case NotDeliveringTwice.NewestUnset:
                 await FoldAsync(T.AddMinutes(130), Sent("unset", 130, suspended: null));
-                break;
-            case NotDeliveringTwice.PreviousUnset:
-                await FoldAsync(T.AddMinutes(130), Sent("unset", 130, suspended: null));
-                await FoldAsync(T.AddMinutes(140), Sent("live", 140, suspended: false));
-                break;
-            case NotDeliveringTwice.OneOfTheNewestUnset:
-                await FoldAsync(T.AddMinutes(130), Sent("live", 130, suspended: false), Sent("unset", 130, suspended: null));
                 break;
             case NotDeliveringTwice.NoPump:
                 await FoldAsync(T.AddMinutes(130), new DeviceStatus
@@ -2864,6 +2843,21 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
             [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)null)]);
+    }
+
+    /// <summary>The stored statuses contradict the open suspension, and one that does not say changes nothing in that.</summary>
+    [Theory]
+    [InlineData(130)]
+    [InlineData(140)]
+    public async Task ADeliveringStatusSentWithOrAfterOneThatDoesNotSay_EndsTheOpenSuspension(int delivering)
+    {
+        await LeaveASuspensionOpenAsync();
+
+        await FoldAsync(T.AddMinutes(130), Sent("unset", 130, suspended: null));
+        await FoldAsync(T.AddMinutes(delivering), Sent("live", delivering, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)T.AddMinutes(101))]);
     }
 
     [Theory]

@@ -383,7 +383,8 @@ public interface IStateSpanRepository
     /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
     /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
     /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
-    /// Returns <c>null</c> if no span is active.
+    /// Returns <c>null</c> if no span is active. A temporary target is active until it ends or the next target
+    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>).
     /// </summary>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
@@ -431,7 +432,8 @@ public interface IStateSpanRepository
     /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive
     /// category returns its newest span from before <paramref name="from"/> only if that span is open,
-    /// per state for PumpMode. Other categories return at most 10.
+    /// per state for PumpMode. Other categories return at most 10. A temporary target that a later target or
+    /// cancel ended before <paramref name="from"/> is left out, whatever its planned end.
     /// </summary>
     /// <returns>A dictionary mapping each category to its matching <see cref="StateSpan"/> records.</returns>
     Task<Dictionary<StateSpanCategory, List<StateSpan>>> GetByCategories(

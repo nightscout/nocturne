@@ -17236,9 +17236,8 @@ msgstr "Fix already-imported data"
 #~ msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
 #~ msgstr "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "<0/> Re-import recent data"
-msgstr "<0/> Re-import recent data"
+#~ msgid "<0/> Re-import recent data"
+#~ msgstr "<0/> Re-import recent data"
 
 #. 0: pendingDelete.timezone; 1: formatEffective(pendingDelete)
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
@@ -17250,9 +17249,8 @@ msgstr "Remove {0} ({1}) from your timezone history."
 msgid "Delete this entry?"
 msgstr "Delete this entry?"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Re-import recent data?"
-msgstr "Re-import recent data?"
+#~ msgid "Re-import recent data?"
+#~ msgstr "Re-import recent data?"
 
 #~ msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
 #~ msgstr "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
@@ -63234,9 +63232,8 @@ msgstr "These sources record times in local clock time: {0}."
 msgid "Some sources record times in local clock time."
 msgstr "Some sources record times in local clock time."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
-msgstr "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgstr "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Could not load the connected sources."
@@ -63246,19 +63243,15 @@ msgstr "Could not load the connected sources."
 msgid "Loading the connected sources."
 msgstr "Loading the connected sources."
 
-#. 0: connectorNames
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
-msgstr "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+#~ msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+#~ msgstr "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "No connected source can re-import its past data with a changed timezone history."
 msgstr "No connected source can re-import its past data with a changed timezone history."
 
-#. 0: connectorNames
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
-msgstr "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgstr "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "The connection was refused in your Nocturne account."
@@ -66765,3 +66758,56 @@ msgstr "Used for background insulin coverage"
 #: src/lib/components/patient/labels.svelte.ts
 msgid "Used for both basal and bolus"
 msgstr "Used for both basal and bolus"
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last re-import did not reach all the stored data. It corrected only the entries changed most recently."
+msgstr "The last re-import did not reach all the stored data. It corrected only the entries changed most recently."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so there is no link to replace."
+msgstr "Public access is off, so there is no link to replace."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so there is no link to show or copy."
+msgstr "Public access is off, so there is no link to show or copy."
+
+#. 0: name; 1: name; 2: formatDateTime(result.unreadBefore)
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import did not reach all the stored entries. It corrected only entries last changed in {1} on or after {2}."
+msgstr "{0}: the re-import did not reach all the stored entries. It corrected only entries last changed in {1} on or after {2}."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import did not reach all the stored entries. It corrected only the entries changed most recently."
+msgstr "{0}: the re-import did not reach all the stored entries. It corrected only the entries changed most recently."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Tell Nocturne where you were over time so that data gets the correct time. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+msgstr "<0/> Tell Nocturne where you were over time so that data gets the correct time. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "A change to your timezone history does not correct all the data that is already stored. Re-import {0} data to correct it."
+msgstr "A change to your timezone history does not correct all the data that is already stored. Re-import {0} data to correct it."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Re-import data"
+msgstr "<0/> Re-import data"
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Re-import data?"
+msgstr "Re-import data?"
+
+#. 0: c.displayName ?? c.connectorId; 1: formatMediumDate( c.leavesDataBefore )
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import starts at about {1}. Data from before then is not changed."
+msgstr "{0}: the re-import starts at about {1}. Data from before then is not changed."
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne reads your {0} data again and corrects the times with your timezone history. Stored data is corrected in place and is not duplicated. <0/>"
+msgstr "Nocturne reads your {0} data again and corrects the times with your timezone history. Stored data is corrected in place and is not duplicated. <0/>"
+
+#: src/lib/reports/DocumentAnswersHarness.test.svelte
+msgid "Refresh"
+msgstr "Refresh"

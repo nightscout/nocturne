@@ -780,6 +780,14 @@ public class GlookoConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 carbs, config, cancellationToken));
 
+        if (activeTypes.Contains(SyncDataType.Boluses)
+            && GlookoV4TreatmentMapper.BolusesWithoutDose(batchData) is > 0 and var withoutDose)
+        {
+            result.DosesUnreadable += withoutDose;
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} boluses with no delivered amount", ConnectorSource, withoutDose);
+        }
+
         if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
             CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(batchData));
 
@@ -1021,6 +1029,8 @@ public class GlookoConnectorService
             bgChecks, config, cancellationToken);
 
         var (v3Boluses, v3BolusCarbIntakes, _) = context.V4TreatmentMapper.MapV3Boluses(v3Data);
+        if (activeTypes.Contains(SyncDataType.Boluses))
+            CountV3Doses(result, GlookoV4TreatmentMapper.V3BolusDoses(v3Data));
 
         // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
         var allCarbs = new List<CarbIntake>(v3BolusCarbIntakes);
@@ -1120,6 +1130,25 @@ public class GlookoConnectorService
             .Where(series => series.Points is null)
             .Select(series => series.Name),
     ];
+
+    /// <summary>
+    ///     Counts the boluses left out for an unknown dose, and logs per series how the doses were read. The log
+    ///     shows a pump that never sends a delivered amount.
+    /// </summary>
+    private void CountV3Doses(SyncResult result, IReadOnlyList<GlookoV3BolusDoses> series)
+    {
+        result.DosesUnreadable += series.Sum(s => s.Unknown);
+        if (series.All(s => s is { WithoutDelivered: 0, Unknown: 0 }))
+            return;
+
+        _logger.LogWarning(
+            "[{ConnectorSource}] Glooko sent v3 boluses with no usable delivered amount: {Series}",
+            ConnectorSource,
+            string.Join("; ", series.Select(s =>
+                $"{s.Series}: {s.Boluses} boluses, {s.WithoutDelivered} with no deliveredUnits "
+                + $"({s.WithProgrammed} of them with programmedUnits, {s.TookGraphValue} read from y), "
+                + $"{s.Unknown} left out")));
+    }
 
     private void CountFoodsWithoutCarbs(SyncResult result, int count)
     {

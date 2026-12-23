@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -44,6 +45,7 @@ public class ConnectorTimelineReadersTests
 
         readers.Should().ContainSingle().Which.Should().Be(
             new ConnectorTimelineReader("tandem", "Tandem Source", ConnectorRunLimits.InitialSyncFloor(Now)));
+        readers[0].LeavesDataBefore.Should().Be(ConnectorRunLimits.InitialSyncFloor(Now));
     }
 
     [Theory]
@@ -70,6 +72,27 @@ public class ConnectorTimelineReadersTests
         var readers = await ReadersAsync(
             new Dictionary<string, string?> { ["Connectors:Tandem:TimeZoneId"] = "Australia/Sydney" },
             ("tandem", "{}"));
+
+        readers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MyFitnessPal_WithNoOffset_IsListedFromTheStartOfItsDiary()
+    {
+        var readers = await ReadersAsync(("myfitnesspal", "{}"));
+
+        readers.Should().ContainSingle().Which.Should().Be(
+            new ConnectorTimelineReader("myfitnesspal", "MyFitnessPal", MyFitnessPalConstants.DiaryStart));
+        readers[0].LeavesDataBefore.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("{\"timezoneOffset\":10}")]
+    [InlineData("{\"enabled\":false}")]
+    [InlineData("{\"syncFood\":false}")]
+    public async Task MyFitnessPal_WithItsOwnOffsetOrTurnedOffOrWithNoFood_IsNotListed(string stored)
+    {
+        var readers = await ReadersAsync(("myfitnesspal", stored));
 
         readers.Should().BeEmpty();
     }

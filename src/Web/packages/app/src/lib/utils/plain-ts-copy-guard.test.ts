@@ -54,7 +54,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/api/clockfaces.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/goal-trajectory.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/guest.remote.ts": [SERVER_SENTENCES, 3],
-  "lib/api/report-range.ts": [SERVER_SENTENCES, 1],
+  "lib/api/report-range.ts": [SERVER_SENTENCES, 2],
   "lib/api/shell-session.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/support.remote.ts": [SERVER_SENTENCES, 4],
   "lib/api/wrapped-links.remote.ts": [SERVER_SENTENCES, 8],

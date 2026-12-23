@@ -48,6 +48,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.ConnectorUnavailable]:
     "This connector is not configured, or it is turned off.",
   [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.ReimportCutShort]:
+    "The last re-import did not reach all the stored data. It corrected only the entries changed most recently.",
   [ConnectorSyncReason.GlookoInsulinHeld]:
     "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
   [ConnectorSyncReason.GlookoTimeZonesUnreadable]:

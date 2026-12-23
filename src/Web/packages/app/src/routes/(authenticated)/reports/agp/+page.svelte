@@ -45,6 +45,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
   import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 
@@ -52,10 +53,15 @@
 
   // The AGP states the standard's own targets, so it is judged against the fixed consensus ranges
   // whatever the person's target group.
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const readDays = sent.over("getReportDays", getReportDays);
   const analysisResource = contextResource(
     () =>
-      readOverReportRange(reportsParams.dateRangeInput, (window) =>
-        getRangeAnalytics({ ...window, population: DiabetesPopulation.Type1Adult })
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        (window) => readAnalytics({ ...window, population: DiabetesPopulation.Type1Adult }),
+        { sent }
       ),
     {
       errorTitle: "Error loading AGP report",
@@ -64,9 +70,9 @@
   );
 
   const subject = getReportSubject();
-  const dailyProfiles = $derived(getReportDays(reportsParams.dateRangeInput));
+  const dailyProfiles = $derived(readDays(reportsParams.dateRangeInput));
   setReportPrintPreparation(async () => {
-    await Promise.allSettled([dailyProfiles]);
+    if (!dailyProfiles.current) await Promise.allSettled([dailyProfiles.refresh()]);
   });
 
   const goals = reportGoals();

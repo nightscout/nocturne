@@ -374,6 +374,41 @@ public class DtoMappingStageTests
         });
     }
 
+    [Fact]
+    public async Task ExecuteAsync_TemporaryTargets_EndAtTheirCancel()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                new StateSpan
+                {
+                    Id = "target",
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = nameof(TemporaryTargetState.Active),
+                    StartTimestamp = start.AddHours(1),
+                    EndTimestamp = start.AddHours(2),
+                    Metadata = new() { ["targetTop"] = 140.0, ["targetBottom"] = 140.0 },
+                },
+                new StateSpan
+                {
+                    Id = "cancel",
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = nameof(TemporaryTargetState.Cancelled),
+                    StartTimestamp = start.AddHours(1).AddMinutes(20),
+                },
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.TemporaryTargetSpans.Should().ContainSingle()
+            .Which.EndMills.Should().Be(StartTime + 80 * 60_000);
+    }
+
     [Theory]
     [InlineData("cancelled")]
     [InlineData("CaNcElLeD")]

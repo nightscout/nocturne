@@ -16,6 +16,7 @@
   } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     bgEdges,
     bgLabel,
@@ -34,8 +35,14 @@
 
   const reportsParams = requireDateParamsContext(14);
 
+  const sent = documentAnswers();
   const patternsResource = contextResource(
-    () => readOverReportRange(reportsParams.dateRangeInput, getHourlyPatterns),
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getHourlyPatterns", getHourlyPatterns),
+        { sent }
+      ),
     {
       errorTitle: "Error loading hourly patterns",
       dateParams: reportsParams,

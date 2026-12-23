@@ -70,7 +70,7 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<T, CancellationToken, Task<bool>>? verifySucceeded = null,
         Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct);
+        Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct: ct);
 
     /// <summary>
     /// <see cref="CommitAsync{T}"/> judged by the transaction itself

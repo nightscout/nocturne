@@ -101,6 +101,13 @@ const refuseWhenOff = async () => {
 const setShareLinkFullHistory = vi.fn(refuseWhenOff);
 const setShareLinkScopes = vi.fn(refuseWhenOff);
 
+const NEW_URL = "https://srqpnmkjhgfedcba.share.example.com";
+const rotateShareLink = vi.fn(async ({ replace }: { replace: boolean }) => {
+  if (replace) await refuseWhenOff();
+  share = enabledShare;
+  return { ...enabledShare, url: NEW_URL };
+});
+
 let disableCall: Promise<unknown> | null = null;
 
 const disableShareLink = vi.fn(() => {
@@ -120,12 +127,20 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   getShareLink: () => registerShareQuery(),
   disableShareLink: () => disableShareLink(),
   revealShareLink: () => revealShareLink(),
-  rotateShareLink: vi.fn(),
+  rotateShareLink: (request: { replace: boolean }) => rotateShareLink(request),
   setShareLinkFullHistory: () => setShareLinkFullHistory(),
   setShareLinkScopes: () => setShareLinkScopes(),
 }));
 
 import PublicAccessCard from "./PublicAccessCard.svelte";
+
+async function regenerate() {
+  await browser.getByRole("button", { name: "Regenerate" }).click();
+  await expect
+    .element(browser.getByText("Regenerating invalidates the current link immediately."))
+    .toBeVisible();
+  await browser.getByRole("button", { name: "Regenerate" }).last().click();
+}
 
 describe("PublicAccessCard", () => {
   beforeEach(() => {
@@ -194,6 +209,57 @@ describe("PublicAccessCard", () => {
       await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
       expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
       expect(command).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("does not turn public access on again when the link to regenerate is off", async () => {
+    turnedOffElsewhere = true;
+    await render(PublicAccessCard);
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("Public access is off, so there is no link to replace."))
+      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+  });
+
+  it("shows the new link after it regenerates one that is on", async () => {
+    await render(PublicAccessCard);
+
+    await regenerate();
+
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+  });
+
+  it("does not say that it replaces a link when it turns public access on", async () => {
+    share = disabledShare;
+    await render(PublicAccessCard);
+
+    await browser.getByTestId("public-access-toggle").click();
+
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    expect(rotateShareLink.mock.calls).toEqual([[{ replace: false }]]);
+  });
+
+  it.each(["Show the link", "Copy"])(
+    "says that there is no link for %s when it is off, and shows it as off",
+    async (name) => {
+      turnedOffElsewhere = true;
+      revealResult = disabledShare;
+      await render(PublicAccessCard);
+
+      await browser.getByRole("button", { name }).click();
+
+      await expect
+        .element(browser.getByText("Public access is off, so there is no link to show or copy."))
+        .toBeVisible();
+      await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+      await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+      expect(document.body.textContent).not.toContain("Nocturne can no longer show you");
     }
   );
 

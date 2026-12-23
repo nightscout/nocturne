@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -2661,6 +2662,54 @@ public class DeviceStatusDecomposerTests : IDisposable
         iob.GetProperty("timestamp").GetString().Should().Be("2023-11-14T12:00:00Z");
         iob.GetProperty("iob").GetDouble().Should().Be(1.2);
         iob.GetProperty("bolusiob").GetDouble().Should().Be(0.5);
+    }
+
+    /// <summary>
+    /// Loop sends <c>pump.suspended</c>, and other apps <c>pump.status.suspended</c>. The snapshot holds the one value,
+    /// and the v1 to v3 read returns the pump with it where it was sent.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "manufacturer": "Insulet", "suspended": true, "bolusing": false }""", true)]
+    [InlineData("""{ "manufacturer": "Insulet", "suspended": false }""", false)]
+    [InlineData("""{ "manufacturer": "Insulet", "suspended": "true" }""", true)]
+    [InlineData("""{ "manufacturer": "Insulet" }""", null)]
+    [InlineData("""{ "suspended": true, "status": { "status": "normal", "timestamp": "2023-11-14T12:00:00Z" } }""", true)]
+    [InlineData("""{ "suspended": true, "status": { "suspended": false } }""", false)]
+    [InlineData("""{ "suspended": true, "status": { "suspended": true } }""", true)]
+    [InlineData("""{ "status": { "suspended": true } }""", true)]
+    public async Task DecomposeAsync_TheSuspendedValue_IsStored_AndReadBackWhereItWasSent(string uploaded, bool? suspended)
+    {
+        var ds = new DeviceStatus
+        {
+            Id = "pump-suspended",
+            Mills = 1700000000000,
+            Device = "loop://iPhone",
+            Pump = JsonSerializer.Deserialize<PumpStatus>(uploaded),
+        };
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var pump = result.CreatedRecords.OfType<V4Models.PumpSnapshot>().Single();
+        pump.Suspended.Should().Be(suspended);
+        pump.AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            JsonSerializer.Serialize(pump.AdditionalProperties));
+        var options = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+        var read = JsonNode.Parse(JsonSerializer.Serialize(ProjectPump(pump).Pump, options));
+        JsonNode.DeepEquals(read, JsonNode.Parse(uploaded)).Should().BeTrue($"{read} was read for {uploaded}");
+    }
+
+    /// <summary>An edit of the snapshot is read back, not the value the uploader sent before it.</summary>
+    [Fact]
+    public void ProjectFromSnapshots_ASuspendedValueChangedSinceLoopSentIt_IsReadBack()
+    {
+        var pump = new V4Models.PumpSnapshot
+        {
+            Suspended = false,
+            AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+                """{ "uploaded:pump": { "suspended": true } }"""),
+        };
+
+        ProjectPump(pump).Pump!.Status!.Suspended.Should().BeFalse();
     }
 
     [Fact]
