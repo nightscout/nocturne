@@ -158,7 +158,7 @@ public class ChildScopeGuardTests
     [InlineData("class C { void M(IServiceProvider p) { var s = global::Nocturne.Infrastructure.Data.Services.TenantJobScope.Open(p, null, \"a\"); } }", "C.M")]
     [InlineData("using Jobs = Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M(IServiceProvider p) { var s = Jobs.Open(p, null, \"a\"); } }", "C.M")]
     [InlineData("using static Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M(IServiceProvider p) { var s = Open(p, null, \"a\"); } }", "C.M")]
-    [InlineData("using static Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions; class C { void M(IServiceProvider p) { using var s = CreateScope(p); } }", "C.M")]
+    [InlineData("using static Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions; class C { void M(IServiceProvider p) { using var s = p.CreateScope(); } }", "C.M")]
     [InlineData("class C { void M(IServiceProvider p) { using var s = ServiceProviderServiceExtensions.CreateScope(p); } }", "C.M")]
     [InlineData("class C { Func<IServiceScope> M(IServiceProvider p) => p.CreateScope; }", "C.M")]
     [InlineData("class C { void M(IServiceScopeFactory f) { Task.Run(async () => { await using var s = f.CreateAsyncScope(); }); } }", "C.M")]

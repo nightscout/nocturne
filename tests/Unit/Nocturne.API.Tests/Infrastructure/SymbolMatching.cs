@@ -122,6 +122,8 @@ internal static class SymbolMatching
     /// <summary>
     /// Each <c>new</c> and <c>with</c> of <paramref name="tree"/> with the type it makes, null when it does not
     /// bind. Kept for the life of the compilation, since each guard over who builds a row binds them all.
+    /// A <c>new T()</c> of a type parameter makes whatever its caller names and is left out, as is one that does not
+    /// bind under one of <see cref="UnreferencedRoots"/>.
     /// </summary>
     public static IReadOnlyList<(ExpressionSyntax Node, INamedTypeSymbol? Type)> Creations(this CSharpCompilation compilation, SyntaxTree tree) =>
         CreationsByCompilation.GetOrCreateValue(compilation).GetOrAdd(tree, key =>
@@ -129,11 +131,20 @@ internal static class SymbolMatching
             var model = compilation.GetSemanticModel(key);
             return [.. key.GetRoot().DescendantNodes().Select(node => node switch
             {
-                BaseObjectCreationExpressionSyntax creation => (creation, (model.BoundLoosely(creation) as IMethodSymbol)?.ContainingType),
+                BaseObjectCreationExpressionSyntax creation when model.GetTypeInfo(creation).Type is not ITypeParameterSymbol =>
+                    (creation, (model.BoundLoosely(creation) as IMethodSymbol)?.ContainingType),
                 WithExpressionSyntax copy => ((ExpressionSyntax)copy, model.GetTypeInfo(copy).Type as INamedTypeSymbol),
                 _ => ((ExpressionSyntax, INamedTypeSymbol?)?)null,
-            }).OfType<(ExpressionSyntax, INamedTypeSymbol?)>()];
+            })
+            .OfType<(ExpressionSyntax, INamedTypeSymbol? Type)>()
+            .Where(creation => creation.Type is not null || !UnreferencedRoots.Any(root => key.FilePath.StartsWith(root, StringComparison.Ordinal)))];
         });
+
+    /// <summary>
+    /// Folders whose packages the compilation does not reference: the Aspire hosting code and the Windows desktop
+    /// apps, neither of which uses a type of the API or the data projects.
+    /// </summary>
+    private static readonly string[] UnreferencedRoots = ["src/Aspire/", "src/Desktop/"];
 
     private static readonly ConditionalWeakTable<CSharpCompilation, ConcurrentDictionary<SyntaxTree, IReadOnlyList<(ExpressionSyntax, INamedTypeSymbol?)>>> CreationsByCompilation = new();
 

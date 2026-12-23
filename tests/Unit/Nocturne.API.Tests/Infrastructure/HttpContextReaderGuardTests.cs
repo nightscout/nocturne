@@ -158,7 +158,7 @@ public class HttpContextReaderGuardTests
     [InlineData("class C { void M(HubCallerContext? c) { var h = c?.GetHttpContext(); } }", "C.M")]
     [InlineData("class C { HubCallerContext Context = null!; object P => Context.GetHttpContext()!.RequestServices; }", "C.P")]
     [InlineData("class C { void M(HubCallerContext c) { var h = GetHttpContextExtensions.GetHttpContext(c); } }", "C.M")]
-    [InlineData("using static Microsoft.AspNetCore.SignalR.GetHttpContextExtensions; class C { void M(HubCallerContext c) { var h = GetHttpContext(c); } }", "C.M")]
+    [InlineData("using static Microsoft.AspNetCore.SignalR.GetHttpContextExtensions; class C { void M(HubCallerContext c) { var h = c.GetHttpContext(); } }", "C.M")]
     [InlineData("class C { void M(IEnumerable<HubCallerContext> c) { var h = c.Select(GetHttpContextExtensions.GetHttpContext); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { var h = c.Features.Get<IHttpContextFeature>(); } }", "C.M")]
     [InlineData("using F = Microsoft.AspNetCore.Http.Connections.Features.IHttpContextFeature; class C { void M(HubCallerContext c) { var h = c.Features.Get<F>(); } }", "C.M")]

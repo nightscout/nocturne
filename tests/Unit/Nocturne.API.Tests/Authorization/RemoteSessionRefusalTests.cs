@@ -58,7 +58,9 @@ public class RemoteSessionRefusalTests
             [Api + "RateLimiting/DelegatedConnectorSyncLimiter.cs: LimitDelegatedConnectorSyncAttribute.OnActionExecutionAsync"] =
                 "its connector syncs are rate limited as a delegated credential's are",
         },
-        AllowlistFence.Using(typeof(RequireInteractiveSessionAttribute), nameof(RequireInteractiveSessionAttribute.Refuses)));
+        (compilation, source) => source.Path == Api + "Authorization/RequireInteractiveSessionAttribute.cs"
+            ? MemberUses.None
+            : AllowlistFence.Using(typeof(RequireInteractiveSessionAttribute), nameof(RequireInteractiveSessionAttribute.Refuses))(compilation, source));
 
     /// <summary>
     /// The actions an account holder of this server takes for themselves, which no scope or interactive

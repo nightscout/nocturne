@@ -118,6 +118,13 @@ public class CredentialWriterGuardTests
         "ISubjectService.SetEmailForOperatorAsync",
     ];
 
+    /// <summary>The types of <see cref="Writers"/> by method name.</summary>
+    private static readonly ILookup<string, string> WriterTypes =
+        Writers.Select(writer => writer.Split('.')).ToLookup(parts => parts[1], parts => parts[0]);
+
+    /// <summary>The dev-only snapshot import, which writes the rows of an exported instance back.</summary>
+    private const string DevSnapshotImport = "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs";
+
     /// <summary>
     /// The rows that hold a credential or a delegation, each with the only files that construct one.
     /// A controller action that constructs one is a writer; a file not listed that constructs one
@@ -146,6 +153,7 @@ public class CredentialWriterGuardTests
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DeviceSubjectFilter.cs",
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Services/MembershipReasons.cs",
                 Repositories + "TenantMembershipRepository.cs",
+                DevSnapshotImport,
             ],
             ["TenantMemberRoleEntity"] =
             [
@@ -153,7 +161,7 @@ public class CredentialWriterGuardTests
                 Repositories + "TenantMembershipRepository.cs",
             ],
             ["TeamTenantAccessEntity"] = [Repositories + "TeamRepository.Access.cs"],
-            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs"],
+            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs", DevSnapshotImport],
             ["TotpCredentialEntity"] = [Repositories + "TotpCredentialRepository.cs"],
             ["RecoveryCodeEntity"] = [Repositories + "RecoveryCodeRepository.cs"],
             ["SubjectOidcIdentityEntity"] = [Repositories + "SubjectRepository.cs"],
@@ -172,6 +180,8 @@ public class CredentialWriterGuardTests
             ["CareLinkConnectController.Complete"] = "saves with no saver, so it adopts no Nightscout secret",
             ["DevAdminController.SeedTenant"] = DevOnlyGate,
             ["DevAdminController.EnterRecoveryMode"] = DevOnlyGate,
+            ["DevAdminController.ImportSnapshot"] = DevOnlyGate,
+            ["DevAdminController.ImportScopedSnapshot"] = DevOnlyGate,
             ["SetupController.OwnerOptions"] = FirstRunGate,
             ["SetupController.OwnerComplete"] = FirstRunGate,
             ["SetupController.OwnerOidc"] = FirstRunGate,
@@ -393,7 +403,7 @@ public class CredentialWriterGuardTests
     [InlineData("class C { IServiceProvider p = null!; [HttpPost] public object A() => p.GetRequiredService<IDirectGrantService>().CreateAsync(); }", "IDirectGrantService.CreateAsync")]
     [InlineData("class C { IServiceProvider p = null!; [HttpPost] public object A() { var g = p.GetRequiredService<IDirectGrantService>(); return g.CreateAsync(); } }", "IDirectGrantService.CreateAsync")]
     [InlineData("class Holder { public IDirectGrantService G = null!; } class C { Holder _h = null!; [HttpPost] public object A() => _h.G.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
-    [InlineData("using G = Nocturne.Core.Contracts.Auth.IDirectGrantService;\nclass C { G _g = null!; [HttpPost] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("using G = Nocturne.API.Services.Auth.IDirectGrantService;\nclass C { G _g = null!; [HttpPost] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
     [InlineData("using Post = Microsoft.AspNetCore.Mvc.HttpPostAttribute;\nclass C { IDirectGrantService _g = null!; [Post] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
     [InlineData("class C { IOAuthDeviceCodeService _d = null!; [HttpPost] public object A() { var r = _d.CreateDeviceCodeAsync(); return r; } }", "IOAuthDeviceCodeService.CreateDeviceCodeAsync")]
     [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => Mint(); object Mint() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
@@ -421,7 +431,7 @@ public class CredentialWriterGuardTests
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A(bool adopts, CancellationToken ct) { if (adopts && await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { if (await Guard()) return; } Task<bool> Guard() => HttpContext.IsCallerInactiveAsync(default); }", "IsCallerInactiveAsync")]
-    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C : ControllerBase { [HttpPost] public async Task A() { if (await IsCallerInactiveAsync(HttpContext, default)) return; } }", "IsCallerInactiveAsync")]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C : ControllerBase { [HttpPost] public async Task A() { if (await HttpContext.IsCallerInactiveAsync(default)) return; } }", "IsCallerInactiveAsync")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { if (await IsCallerInactiveAsync()) return; } Task<bool> IsCallerInactiveAsync() => Task.FromResult(false); }", "")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerSubjectInactiveAsync(ct)) return; } }", "IsCallerSubjectInactiveAsync")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { } Task<bool> Unused() => HttpContext.IsCallerInactiveAsync(default); }", "")]
@@ -554,9 +564,6 @@ public class CredentialWriterGuardTests
             .OfType<ISymbol>()
             .Where(symbol => symbol.ContainingType is not null);
     }
-
-    private static readonly ILookup<string, string> WriterTypes =
-        Writers.Select(writer => writer.Split('.')).ToLookup(parts => parts[1], parts => parts[0]);
 
     /// <summary>The writer or the row a use is: a method of a listed type, or of a type that implements it.</summary>
     private static string? WriterOf(ISymbol used) => used switch

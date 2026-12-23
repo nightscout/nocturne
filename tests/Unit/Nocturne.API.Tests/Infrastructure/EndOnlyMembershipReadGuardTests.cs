@@ -175,6 +175,7 @@ public class EndOnlyMembershipReadGuardTests
     [InlineData("class C { object M(IQueryable<TenantMemberEntity> q, DateTime now) => q.Where(m => m.AccessEndsAt <= now); }", true)]
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime now) => m.AccessEndsAt!.Value <= now; }", true)]
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime now) => m is { AccessEndsAt: null } || m.AccessEndsAt.HasValue; }", false)]
+    [InlineData("class C { bool M(TenantMemberEntity m, bool other) => other || m.AccessEndsAt is not null; }", false)]
     [InlineData("class C { object M(IQueryable<TenantMemberEntity> q, DateTime now) => q.LiveAt(now); }", false)]
     [InlineData("class C { bool M(DateTime? end, DateTime now) => MembershipLiveness.HasEnded(end, now); }", false)]
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime? end) => m.AccessEndsAt != end; }", false)]
@@ -242,6 +243,8 @@ public class EndOnlyMembershipReadGuardTests
         BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) =>
             (IsAccessEnd(model, equals.Left) && equals.Right.IsKind(SyntaxKind.NullLiteralExpression))
             || (IsAccessEnd(model, equals.Right) && equals.Left.IsKind(SyntaxKind.NullLiteralExpression)),
+        // "is not null" asks whether there is an end, not whether it has passed.
+        IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax } } => false,
         IsPatternExpressionSyntax pattern => IsAccessEnd(model, pattern.Expression),
         _ => false,
     };

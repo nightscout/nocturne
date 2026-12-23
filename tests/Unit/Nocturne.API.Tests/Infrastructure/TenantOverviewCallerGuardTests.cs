@@ -139,14 +139,17 @@ public class TenantOverviewCallerGuardTests
 
     /// <summary>
     /// The outermost types that name the service or its implementation, but for the implementation's own
-    /// declaration and the DI registration, which name it without reaching it.
+    /// files and the DI registration, which name it without reaching it.
     /// </summary>
     private static MemberUses ReachingTheService(CSharpCompilation compilation, SourceFile source)
     {
+        if (TypesIn(source).Any(type => type.Identifier.ValueText == nameof(TenantOverviewService)))
+            return MemberUses.None;
+
         var named = compilation.MembersNaming(
             source,
             [typeof(ITenantOverviewService), typeof(TenantOverviewService)],
-            name => IsRegistration(name) || OutermostType(name).Identifier.ValueText == nameof(TenantOverviewService) ? "" : OutermostType(name).Identifier.ValueText);
+            name => IsRegistration(name) ? "" : OutermostType(name).Identifier.ValueText);
 
         return new([.. named.Members.Where(member => !member.EndsWith(": ", StringComparison.Ordinal))], named.Unbound);
     }

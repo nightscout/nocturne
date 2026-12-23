@@ -60,6 +60,8 @@ public class SignInCompletionAllowlistTests
                 "applies a SubjectEdit, which names last-login only in UpdateLastLoginAsync",
             [Api + "Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.ImportScopedSnapshot"] =
                 "dev-only (SessionIssueAllowlistTests): restores a snapshot's subjects as exported",
+            [Api + "Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.ImportSnapshot"] =
+                "dev-only (SessionIssueAllowlistTests): restores a whole instance's subjects as exported",
         },
         (compilation, source) => MemberUses.Of(
         [

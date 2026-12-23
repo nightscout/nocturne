@@ -69,7 +69,7 @@ public class IgnoreQueryFiltersGuardTests
     [InlineData("class C { object? M(IQueryable<SubjectEntity>? q) => q?.IgnoreQueryFilters(); }", true)]
     [InlineData("class C { object M(IQueryable<SubjectEntity> q) => EntityFrameworkQueryableExtensions.IgnoreQueryFilters(q); }", true)]
     [InlineData("using E = Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions;\nclass C { object M(IQueryable<SubjectEntity> q) => E.IgnoreQueryFilters(q); }", true)]
-    [InlineData("using static Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions;\nclass C { object M(IQueryable<SubjectEntity> q) => IgnoreQueryFilters(q); }", true)]
+    [InlineData("using static Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions;\nclass C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters(); }", true)]
     [InlineData("class C { object M(IQueryable<SubjectEntity> q) => q.IgnoreQueryFilters<SubjectEntity>(); }", true)]
     [InlineData("class C { object M(IQueryable<SubjectEntity> q) => (Func<IQueryable<SubjectEntity>>)q.IgnoreQueryFilters; }", true)]
     [InlineData("class C { object M(IQueryable<SubjectEntity> q) => (Func<object>)(() => q.IgnoreQueryFilters()); }", true)]

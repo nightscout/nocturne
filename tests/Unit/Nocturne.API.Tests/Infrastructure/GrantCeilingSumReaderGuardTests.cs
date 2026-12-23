@@ -113,6 +113,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Reports/ReportCatalogue.cs"] = (Reads.AccessCheck, "offers the reports the caller may read"),
         ["src/API/Nocturne.API/Reports/ReportRenderer.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's report"),
         ["src/API/Nocturne.API/Services/Identity/AuthorizationService.cs"] = (Reads.HoldsFullAccess, "limits a device subject's token as its [RequireSuperuser] maker reads"),
+        ["src/API/Nocturne.API/Services/Treatments/TreatmentService.cs"] = (Reads.AccessCheck, "looks a re-sent meal up past the clamp only for a clamped caller"),
         ["src/API/Nocturne.API/Services/Platform/StatusService.cs"] = (Reads.AccessCheck, "reports only what the caller may read"),
     };
 
@@ -243,7 +244,7 @@ public class GrantCeilingSumReaderGuardTests
     [Theory]
     [InlineData("class C { object M(HttpContext c) => c.GetGrantedScopes(); }", true)]
     [InlineData("class C { object M(HttpContext c) => HttpContextExtensions.GetGrantedScopes(c); }", true)]
-    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { object M(HttpContext c) => IsCallerHistoryClamped(c); }", true)]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { object M(HttpContext c) => c.IsCallerHistoryClamped(); }", true)]
     [InlineData("using X = Nocturne.API.Extensions.HttpContextExtensions;\nclass C { object? M(HttpContext c) => X.CallerAccessEndsAt(c); }", true)]
     [InlineData("class C { Func<object> M(HttpContext c) => c.GetGrantedScopes; }", true)]
     [InlineData("class C { bool M(ICategoryReadContext c) => c.IsHistoryClamped; }", true)]
@@ -255,7 +256,7 @@ public class GrantCeilingSumReaderGuardTests
 
     [Theory]
     [InlineData("class C { bool M(HttpContext c) => c.HasScope(\"x\"); }", true)]
-    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { bool M(HttpContext c) => IsSuperuser(c); }", true)]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { bool M(HttpContext c) => c.IsSuperuser(); }", true)]
     [InlineData("class C { object? M(HttpContext c) => c.GetAuthContext()?.Scopes; }", true)]
     [InlineData("class C { object? M(HttpContext c) { var auth = c.GetAuthContext(); return auth?.Scopes; } }", true)]
     [InlineData("class C { object? M(AuthContext auth) => auth.Scopes; }", true)]

@@ -77,7 +77,7 @@ public partial class SessionStateGuardTests
     [InlineData("class C { void M(DbContext db) { System.Data.Common.DbConnection c; c = db.Database.GetDbConnection(); c.Open(); } }", true)]
     [InlineData("class C { void M(DbContext db) { if (db.Database.GetDbConnection() is NpgsqlConnection c) c.Open(); } }", true)]
     [InlineData("class C { async Task M(DbContext db) { var c = db.Database.GetDbConnection(); if (c.State != System.Data.ConnectionState.Open) await c.OpenAsync(); } }", true)]
-    [InlineData("using static Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions;\nclass C { void M(DbContext db) => GetDbConnection(db.Database).Open(); }", true)]
+    [InlineData("using static Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions;\nclass C { void M(DbContext db) => db.Database.GetDbConnection().Open(); }", true)]
     [InlineData("class C { void M(DbContext db) { var c = db.Database.GetDbConnection(); Func<CancellationToken, Task> open = c.OpenAsync; } }", true)]
     [InlineData("class C { async Task M(DbContext db) { await db.Database.OpenConnectionAsync(); var c = db.Database.GetDbConnection(); } }", false)]
     [InlineData("class C { async Task M(NpgsqlDataSource ds) { await using var c = ds.CreateConnection(); await c.OpenAsync(); } }", false)]

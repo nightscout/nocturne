@@ -150,7 +150,7 @@ public class HistoryClampLiftAllowlistTests
 
     [Theory]
     [InlineData("using L = Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => L.WriteWithHistoryClampLiftedAsync(db); }")]
-    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => WriteWithHistoryClampLiftedAsync(db); }")]
+    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
     [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
     public void TheGuardSeesALiftHoweverItIsSpelt(string source) =>
         Callers.Unlisted(new SourceFile("src/X.cs", source), "global using Nocturne.Infrastructure.Data;").Should().Equal("src/X.cs: C.M");

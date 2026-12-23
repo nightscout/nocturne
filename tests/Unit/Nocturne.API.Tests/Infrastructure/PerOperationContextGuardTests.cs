@@ -44,6 +44,7 @@ public class PerOperationContextGuardTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.ReadsAsNoOne",
     ];
 
     private static readonly AllowlistFence ConstructorContexts = Nowhere(
