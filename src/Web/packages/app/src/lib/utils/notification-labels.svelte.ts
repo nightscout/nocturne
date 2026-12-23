@@ -48,13 +48,13 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",
   [NotificationLabel.TeamStaffWaiting]: "Team staff are waiting for your approval",
-  [NotificationLabel.ShareLinkRotated]: "Your sharing link has been replaced",
+  [NotificationLabel.ShareLinkRotated]: "Your sharing link was replaced",
   [NotificationLabel.ShareLinkRotatedSubtitle]:
     "The previous link no longer opens your data. Go to Public access in settings to create a new link, then send it to anyone who was using the old one.",
   // The release that first ran the share-token rotation filed these keys before they were renamed
   // to share_link_rotated. Keep them mapped for as long as those rows can exist, or the owners who
   // were notified see the raw key.
-  [NotificationLabel.ShareLinkReset]: "Your sharing link has been replaced",
+  [NotificationLabel.ShareLinkReset]: "Your sharing link was replaced",
   [NotificationLabel.ShareLinkResetSubtitle]:
     "The previous link no longer opens your data. Go to Public access in settings to create a new link, then send it to anyone who was using the old one.",
   [NotificationLabel.DeviceClockDeviation]: "Device clock deviation corrected",
@@ -75,8 +75,8 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MuteForMe]: "Mute for me",
   [NotificationLabel.Accept]: "Accept",
   [NotificationLabel.ManageKeys]: "Manage keys",
-  [NotificationLabel.MembershipApproved]: "Your membership request has been approved",
-  [NotificationLabel.MembershipDenied]: "Your membership request has been denied",
+  [NotificationLabel.MembershipApproved]: "Your membership request was approved",
+  [NotificationLabel.MembershipDenied]: "Your membership request was denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
 });

@@ -485,8 +485,9 @@ describe("clock builder page keeping the edits", () => {
     await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
     mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => false));
 
-    const region = browserPage.getByRole("status").element();
-    expect(region.textContent?.trim()).toBe("");
+    const status = browserPage.getByTestId("clock-link-status");
+    expect(status.element().getAttribute("role")).toBe("status");
+    expect(status.element().textContent?.trim()).toBe("");
 
     await browserPage.getByRole("button", { name: "Save and copy link" }).click();
 
@@ -497,7 +498,6 @@ describe("clock builder page keeping the edits", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining("Link copied"));
 
     // The message fills a live region that was there before it, and holds the message only.
-    const status = browserPage.getByRole("status");
     await expect
       .element(status)
       .toMatchTextContent("The browser did not copy the link. Copy it from here:");

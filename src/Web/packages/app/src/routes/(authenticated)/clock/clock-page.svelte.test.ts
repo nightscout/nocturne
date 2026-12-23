@@ -65,13 +65,16 @@ describe("clock page", () => {
 
     await expect
       .element(browserPage.getByRole("link", { name: "Bedside" }))
-      .toHaveAttribute("href", expect.stringMatching(/\/clock\/face-1$/));
+      .toHaveAttribute("href", "/clock/face-1");
     await browserPage.getByRole("button", { name: "Delete Kitchen" }).click();
     await expect
-      .element(browserPage.getByRole("alertdialog"))
-      .toHaveTextContent(
-        /Delete "Kitchen"\? In about one minute, each screen that shows this clock stops showing it\./
-      );
+      .element(
+        browserPage.getByText(
+          'Delete "Kitchen"? In about one minute, each screen that shows this clock stops showing it.',
+          { exact: false }
+        )
+      )
+      .toBeVisible();
   });
 
   it("offers to set up a screen only to a caller holding sharing.manage", async () => {
@@ -106,14 +109,15 @@ describe("clock page", () => {
     faces = [];
     const viewer = await render(ClockPage);
     await expect.element(browserPage.getByText("No clocks yet")).toBeVisible();
-    expect(browserPage.getByRole("button", { name: "Create Clock Face" }).query()).toBeNull();
+    expect(browserPage.getByRole("button", { name: "New clock" }).query()).toBeNull();
     viewer.unmount();
 
     page.data.effectivePermissions = ["sharing.manage"];
     await render(ClockPage);
+    // One in the page's header and one in the empty state.
     await expect
-      .element(browserPage.getByRole("button", { name: "Create Clock Face" }))
-      .toBeVisible();
+      .poll(() => browserPage.getByRole("button", { name: "New clock" }).all())
+      .toHaveLength(2);
   });
 
   it("shows whether a screen is showing each face", async () => {

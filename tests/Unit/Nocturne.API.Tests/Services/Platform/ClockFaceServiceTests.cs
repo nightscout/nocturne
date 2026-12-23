@@ -147,7 +147,9 @@ public class ClockFaceServiceTests
         var seen = new DateTime(2026, 11, 22, 12, 0, 0, DateTimeKind.Utc);
 
         await ServiceOver(contexts, NullLogger<ClockFaceService>.Instance, time)
-            .RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid(), LastSeenAt = seen }, screen: null, visible: true);
+            .RecordHeartbeatAsync(
+                new ClockFace { Id = Guid.NewGuid(), LastSeenAt = seen, Screens = [new ClockScreenHeartbeat(null, seen, true)] },
+                screen: null, visible: true);
 
         contexts.Opened.Should().Be(0);
     }

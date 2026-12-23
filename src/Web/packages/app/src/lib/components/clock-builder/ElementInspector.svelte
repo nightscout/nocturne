@@ -425,7 +425,7 @@
               <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
               <input
                 type="color"
-                aria-label="Line color"
+                aria-label="Single line color"
                 value={chart.lineColor}
                 oninput={(e) => updateChart({ lineColor: e.currentTarget.value })}
                 class="h-9 w-12 shrink-0 cursor-pointer rounded border"

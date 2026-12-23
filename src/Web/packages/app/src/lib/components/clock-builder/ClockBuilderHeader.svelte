@@ -145,7 +145,11 @@
     </Button>
   </div>
   <!-- Always present, so the message is announced when it fills; it holds the message only. -->
-  <span role="status" class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}>
+  <span
+    role="status"
+    data-testid="clock-link-status"
+    class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}
+  >
     {#if manualLink}The browser did not copy the link. Copy it from here:{/if}
   </span>
   {#if manualLink}

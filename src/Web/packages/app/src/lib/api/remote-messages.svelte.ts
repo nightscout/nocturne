@@ -6,7 +6,7 @@
 
 /** Shown for a failure that names no reason. */
 export function unexpectedError(): string {
-  return "Something went wrong. Try again.";
+  return "Nocturne could not do this. Try again.";
 }
 
 export function clockNotLoaded(): string {
