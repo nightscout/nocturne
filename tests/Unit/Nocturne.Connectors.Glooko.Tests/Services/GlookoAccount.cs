@@ -32,7 +32,6 @@ internal sealed class GlookoAccount
     public const string Users = "/api/v3/session/users";
     public const string Graph = "/api/v3/graph/data";
     public const string Histories = "/api/v3/users/summary/histories";
-    public const string Settings = "/api/v3/devices_and_settings";
 
     /// <summary>The guid a page ends at. A cursor that holds it has no more records to read.</summary>
     public const string LastGuid = "last";
@@ -120,6 +119,10 @@ internal sealed class GlookoAccount
     public double? ExpectedOffset { get; private set; }
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(Now));
     public InMemoryConnectorStateStore State { get; } = new();
+
+    /// <summary>The time of the newest record the store says it holds, or null when it holds none.</summary>
+    public DateTime? LatestStored { get; init; }
+
     /// <summary>Whether the store refuses a batch of records.</summary>
     public Func<IReadOnlyList<object>, bool> Refuses { get; set; } = _ => false;
 
@@ -243,6 +246,9 @@ internal sealed class GlookoAccount
                 Keep(records!);
                 return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
             }
+
+            if (returned == typeof(Task<DateTime?>))
+                return Task.FromResult(_account.LatestStored);
 
             var result = returned.GetGenericArguments()[0];
             return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(result)

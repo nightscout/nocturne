@@ -39,9 +39,9 @@ public class GlookoProfileScheduleTests
              "pumpProfilesBasal":[
                {"segments":{"profileName":"Weekday","data":[{"segmentStart":0,"duration":24,"value":0.7}]}},
                {"segments":{"profileName":"Weekend","data":[
-                 {"segmentStart":0,"duration":5.333333333333333,"value":0.8},
-                 {"segmentStart":5.333333333333333,"duration":0,"value":9.9},
-                 {"segmentStart":5.333333333333333,"duration":8.166666666666667,"value":1.1},
+                 {"segmentStart":0,"duration":8.2,"value":0.8},
+                 {"segmentStart":8.2,"duration":0,"value":9.9},
+                 {"segmentStart":8.2,"duration":5.3,"value":1.1},
                  {"segmentStart":13.5,"duration":10.5,"value":0.9}]}}],
              "profilesBolus":[{
                "isfSegments":{"profileName":"Weekend","data":[{"segmentStart":0,"duration":6,"value":45},{"segmentStart":6,"duration":18,"value":50}]},
@@ -54,7 +54,7 @@ public class GlookoProfileScheduleTests
         profile.DefaultProfile.Should().Be("Weekend");
         var program = profile.Store["Weekend"];
         program.Dia.Should().Be(3.5);
-        Entries(program.Basal).Should().Equal(("00:00", 0, 0.8), ("05:20", 19200, 1.1), ("13:30", 48600, 0.9));
+        Entries(program.Basal).Should().Equal(("00:00", 0, 0.8), ("08:12", 29520, 1.1), ("13:30", 48600, 0.9));
         Entries(program.Sens).Should().Equal(("00:00", 0, 45), ("06:00", 21600, 50));
         Entries(program.CarbRatio).Should().Equal(("00:00", 0, 8), ("06:00", 21600, 12));
         Entries(program.TargetLow).Should().Equal(("00:00", 0, 80), ("06:00", 21600, 110));

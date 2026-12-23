@@ -27,6 +27,7 @@ public class GlookoCursorAccountSyncTests
     private static GlookoAccount Account(string zone) => new()
     {
         Config = { UseSsv2Sync = true, UseV3Api = false },
+        LatestStored = Now.AddHours(-1),
         History = { From(zone, DateTime.MinValue) },
         Answers =
         {
@@ -248,8 +249,8 @@ public class GlookoCursorAccountSyncTests
     /// <summary>The reading of 08:00 on 20 July is 32 hours old, and the other is new.</summary>
     [Theory]
     [InlineData(true, WriteOrigin.Backfill)]
-    [InlineData(false, null)]
-    public async Task Only_a_run_that_may_move_readings_writes_the_older_ones_as_a_backfill(bool newZone, WriteOrigin? older)
+    [InlineData(false, WriteOrigin.Live)]
+    public async Task Only_a_run_that_may_move_readings_writes_the_older_ones_as_a_backfill(bool newZone, WriteOrigin older)
     {
         var account = newZone ? InAProfileZone() : Account("Australia/Brisbane");
         account.Answers[Egvs] = Page("egvs",
@@ -258,8 +259,8 @@ public class GlookoCursorAccountSyncTests
 
         await account.SyncAsync(SyncDataType.Glucose);
 
-        var origins = account.Published.ToDictionary(p => ((SensorGlucose)p.Record).SyncIdentifier!, p => p.Origin);
-        origins["glooko_egv_old"].Should().Be(older ?? origins["glooko_egv_new"]);
+        account.Published.Select(p => (((SensorGlucose)p.Record).SyncIdentifier, p.Origin)).Should().BeEquivalentTo(
+            [("glooko_egv_new", (WriteOrigin?)WriteOrigin.Live), ("glooko_egv_old", older)]);
     }
 
     [Fact]
