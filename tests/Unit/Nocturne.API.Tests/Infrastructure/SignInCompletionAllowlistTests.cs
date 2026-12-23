@@ -223,6 +223,8 @@ public class SignInCompletionAllowlistTests
             [Oidc + "HandleCallbackAsync"] =
                 "calls CompleteLoginAsync with the claims ValidateCallbackAndParseIdTokenAsync accepted: the state "
                 + "cookie, the nonce and the provider's code exchange",
+            [Module] =
+                "the attempt it was handed, for the same subject, with its trusted device dropped when that is gone",
             [Setup + "SignInOwnerAsync"] = "the setup owner its caller proved (OidcCallback)",
             [Setup + "OidcCallback"] =
                 "calls SignInOwnerAsync for the subject HandleSetupCallbackAsync linked, on the sole tenant while it "

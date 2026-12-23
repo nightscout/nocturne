@@ -96,6 +96,7 @@ public class TenantOverviewCallerGuardTests
         global using Nocturne.API.Authorization;
         global using Nocturne.API.Hubs;
         global using Nocturne.API.Services.Identity;
+        global using Nocturne.Core.Contracts.Multitenancy;
         """;
 
     [Theory]
@@ -105,6 +106,7 @@ public class TenantOverviewCallerGuardTests
     [InlineData("class C { C(TenantOverviewService s) { } }", true)]
     [InlineData("class Base(object o) { public object O => o; } class C(IServiceProvider p) : Base(p.GetRequiredService<ITenantOverviewService>()) { }", true)]
     [InlineData("class TenantOverviewService { } class C { C(ITenantOverviewService s) { } }", true)]
+    [InlineData("class C { int M(TenantOverviewItem a) => TenantOverviewService.CompareForDisplay(a, a); }", false)]
     [InlineData("class C : ITenantOverviewService { }", false)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<ITenantOverviewService, TenantOverviewService>(); }", false)]
     [InlineData("namespace Mine { interface ITenantOverviewService; class C { C(ITenantOverviewService s) { } } }", false)]
@@ -141,7 +143,7 @@ public class TenantOverviewCallerGuardTests
 
     /// <summary>
     /// The outermost types that name the service or its implementation, but for the implementation's own
-    /// parts and the DI registration, which name it without reaching it.
+    /// parts, the DI registration and a call of one of its static helpers, which name it without reaching it.
     /// </summary>
     private static MemberUses ReachingTheService(CSharpCompilation compilation, SourceFile source)
     {
@@ -149,13 +151,16 @@ public class TenantOverviewCallerGuardTests
         var named = compilation.MembersNaming(
             source,
             [typeof(ITenantOverviewService), typeof(TenantOverviewService)],
-            name => IsRegistration(name) ? ""
+            name => IsRegistration(name) || IsStaticReceiver(name) ? ""
                 : name.Ancestors().OfType<TypeDeclarationSyntax>().LastOrDefault() is not { } outermost ? EnclosingMember.Of(name)
                 : model.GetDeclaredSymbol(outermost).Is(typeof(TenantOverviewService)) ? ""
                 : outermost.Identifier.ValueText);
 
         return new([.. named.Members.Where(member => !member.EndsWith(": ", StringComparison.Ordinal))], named.Unbound);
     }
+
+    private static bool IsStaticReceiver(SyntaxNode name) =>
+        name is SimpleNameSyntax simple && simple.Operand() is var type && type.Parent is MemberAccessExpressionSyntax access && access.Expression == type;
 
     private static bool IsRegistration(SyntaxNode name) =>
         name.Parent is TypeArgumentListSyntax { Parent: GenericNameSyntax generic }

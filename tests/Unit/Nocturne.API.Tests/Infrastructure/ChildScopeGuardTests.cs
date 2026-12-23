@@ -277,11 +277,11 @@ public class ChildScopeGuardTests
     private static IEnumerable<ISymbol> WithDeclarations(ISymbol helper)
     {
         for (var member = helper; member is not null; member = member switch
-             {
-                 IMethodSymbol method => method.OverriddenMethod,
-                 IPropertySymbol property => property.OverriddenProperty,
-                 _ => null,
-             })
+        {
+            IMethodSymbol method => method.OverriddenMethod,
+            IPropertySymbol property => property.OverriddenProperty,
+            _ => null,
+        })
             yield return member.OriginalDefinition;
 
         foreach (var declared in helper.ContainingType.AllInterfaces.SelectMany(type => type.GetMembers())
