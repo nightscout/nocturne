@@ -391,6 +391,10 @@ public record UpdateOidcProviderRequest(
     AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
+/// <param name="ClientSecretUnreadable">
+/// A client secret is stored but cannot be decrypted, so nobody can sign in with this provider until it
+/// is entered again. <paramref name="HasSecret"/> is false then.
+/// </param>
 public record OidcProviderResponse(
     Guid Id,
     string Name,
@@ -407,7 +411,8 @@ public record OidcProviderResponse(
     OidcProviderType ProviderType,
     OAuth2ProviderSettings? OAuth2,
     AppleProviderSettings? Apple,
-    bool TrustEmailForAccountMatching)
+    bool TrustEmailForAccountMatching,
+    bool ClientSecretUnreadable)
 {
     public static OidcProviderResponse FromDomain(OidcProvider p) => new(
         p.Id,
@@ -425,7 +430,8 @@ public record OidcProviderResponse(
         p.ProviderType,
         p.OAuth2,
         p.Apple,
-        p.TrustEmailForAccountMatching);
+        p.TrustEmailForAccountMatching,
+        p.ClientSecretUnreadable);
 }
 
 public record ConfigManagedResponse(bool IsConfigManaged);

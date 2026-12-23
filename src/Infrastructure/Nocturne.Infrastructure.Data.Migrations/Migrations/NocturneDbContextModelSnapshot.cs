@@ -4520,6 +4520,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("client_secret_encrypted");
 
+                    b.Property<bool>("ClientSecretUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("client_secret_unreadable");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")

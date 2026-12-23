@@ -137,7 +137,7 @@ public class OidcAuthService : IOidcAuthService
         {
             var providers = await _providerService.GetEnabledProvidersAsync();
             provider =
-                providers.FirstOrDefault()
+                providers.FirstOrDefault(p => !p.ClientSecretUnreadable)
                 ?? throw new InvalidOperationException("No OIDC providers configured");
         }
 
@@ -181,6 +181,9 @@ public class OidcAuthService : IOidcAuthService
         string? upstream = null
     )
     {
+        if (provider.ClientSecretUnreadable)
+            throw new InvalidOperationException($"The stored client secret of {provider.Name} cannot be decrypted");
+
         var discoveryDoc =
             await _providerService.GetDiscoveryDocumentAsync(provider.Id)
             ?? throw new InvalidOperationException(
@@ -273,6 +276,11 @@ public class OidcAuthService : IOidcAuthService
         if (provider == null || !provider.IsEnabled)
         {
             return CallbackParseResult.Fail("invalid_provider", "OIDC provider not found or disabled");
+        }
+
+        if (provider.ClientSecretUnreadable)
+        {
+            return CallbackParseResult.Fail("provider_error", "The stored client secret of this provider cannot be read");
         }
 
         if (provider.IsNocturneRelay && callbackIssuer != provider.IssuerUrl)

@@ -702,6 +702,29 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
     }
 
     [Fact]
+    public async Task SetupGate_AnOwnerWhoseOnlyProviderHasAnUnreadableSecretPutsTheSiteInRecoveryUntilItIsEnteredAgain()
+    {
+        var (seeded, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("unreadable");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        var members = new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off);
+        var providers = new OidcProviderRepository(readingAsNoOne);
+        Task StoreAsync(byte[] secret) => providers.UpdateAsync(provider, new OidcProviderEdit(
+            "Keycloak", "oidc", null, Issuer(provider), $"c-{provider:N}", secret, ["openid"], "{}", [], true, 0), CancellationToken.None);
+        await StoreAsync([1, 2, 3]);
+        (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))!.RecoveryMode.Should().BeFalse();
+
+        (await providers.ReplaceSecretAsync(provider, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None)).Should().BeTrue();
+
+        (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: true));
+
+        await StoreAsync([4, 5, 6]);
+
+        (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: false));
+    }
+
+    [Fact]
     public async Task SetupGate_DeletingAProviderAnIdentityStillPointsAtFailsAndLeavesSetupClosed()
     {
         var (seeded, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("deleted");

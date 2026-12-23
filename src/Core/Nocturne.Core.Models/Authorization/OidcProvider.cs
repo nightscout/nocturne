@@ -61,6 +61,12 @@ public class OidcProvider
     public string? ClientSecret { get; set; }
 
     /// <summary>
+    /// A client secret is stored but cannot be decrypted, so <see cref="ClientSecret"/> is null and
+    /// nobody can sign in through this provider until the secret is entered again.
+    /// </summary>
+    public bool ClientSecretUnreadable { get; set; }
+
+    /// <summary>
     /// OAuth2 scopes to request
     /// </summary>
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };

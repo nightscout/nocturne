@@ -7,8 +7,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The one predicate for "a linked OIDC identity the holder can sign in with".
 /// </summary>
 /// <remarks>
-/// A disabled or de-configured provider cannot sign in, so an identity pointing at one is not a
-/// credential. Nor is a Nocturne Relay identity issued to another client id than the relay row holds
+/// A provider that is disabled, de-configured or whose stored client secret cannot be decrypted cannot
+/// sign in, so an identity pointing at one is not a credential. Nor is a Nocturne Relay identity issued to another client id than the relay row holds
 /// now: the relay's subjects are pairwise per instance id, and connecting as a new instance changes
 /// every one of them. Every check that asks whether a subject or tenant can sign in now must agree with
 /// this, or a locked-out account goes unnoticed (<see cref="OrphanedSubjectFilter"/>). Whether a
@@ -17,14 +17,15 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 public static class WorkingOidcIdentityFilter
 {
     /// <summary>
-    /// The linked OIDC identities whose provider exists, is enabled and, for Nocturne Relay, holds the
-    /// client id the identity was issued to.
+    /// The linked OIDC identities whose provider exists, is enabled, has no unreadable client secret and,
+    /// for Nocturne Relay, holds the client id the identity was issued to.
     /// </summary>
     public static IQueryable<SubjectOidcIdentityEntity> WorkingOidcIdentities(
         this NocturneDbContext db) =>
         db.SubjectOidcIdentities.Where(i =>
             db.OidcProviders.Any(p => p.Id == i.ProviderId
                 && p.IsEnabled
+                && !p.ClientSecretUnreadable
                 && (p.ProviderType != OidcProvider.NocturneRelayType || p.ClientId == i.ClientId)));
 
     /// <summary>The working identities (<see cref="WorkingOidcIdentities"/>) of Nocturne Relay.</summary>
@@ -57,6 +58,6 @@ public static class WorkingOidcIdentityFilter
 
     /// <summary>Whether a loaded identity, with its provider, works: <see cref="WorkingOidcIdentities"/>, compiled.</summary>
     public static bool Works(SubjectOidcIdentityEntity identity) =>
-        identity.Provider is { IsEnabled: true } provider
+        identity.Provider is { IsEnabled: true, ClientSecretUnreadable: false } provider
         && (provider.ProviderType != OidcProvider.NocturneRelayType || provider.ClientId == identity.ClientId);
 }

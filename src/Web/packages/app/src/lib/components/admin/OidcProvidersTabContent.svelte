@@ -94,6 +94,13 @@
                     <div class="text-xs text-muted-foreground truncate">
                       {provider.issuerUrl}
                     </div>
+                    {#if provider.clientSecretUnreadable}
+                      <p class="flex items-center gap-1 text-xs text-destructive">
+                        <AlertTriangle class="h-3 w-3 shrink-0" />
+                        Nocturne cannot read the client secret. Nobody can sign in with this provider
+                        until you enter it again.
+                      </p>
+                    {/if}
                   </div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">

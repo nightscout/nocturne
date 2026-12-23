@@ -21,7 +21,7 @@ public class OidcProviderService : IOidcProviderService
     private readonly IOidcProviderRepository _providers;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<OidcProviderService> _logger;
-    private readonly IDataProtector _clientSecretProtector;
+    private readonly OidcClientSecrets _clientSecrets;
     private readonly OidcOptions _oidcOptions;
     private readonly ConfiguredOidcProviderIds _configuredIds;
     private readonly IRelaySignIn _relaySignIn;
@@ -33,7 +33,7 @@ public class OidcProviderService : IOidcProviderService
     /// <param name="httpClientFactory">Factory for the HTTP client used to fetch discovery documents.</param>
     /// <param name="logger">Logger instance.</param>
     /// <param name="dataProtectionProvider">
-    /// Used to create a scoped <see cref="IDataProtector"/> for encrypting client secrets at rest.
+    /// Protects the stored client secrets (<see cref="OidcClientSecrets"/>).
     /// </param>
     /// <param name="oidcOptions">Config-file OIDC provider definitions for config-managed mode.</param>
     /// <param name="configuredIds">The ids the startup sync gave the configured providers' rows.</param>
@@ -51,9 +51,7 @@ public class OidcProviderService : IOidcProviderService
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _httpClientFactory = httpClientFactory;
         _logger = logger;
-        _clientSecretProtector = dataProtectionProvider.CreateProtector(
-            "Nocturne.API.Services.Auth.OidcProviderService.ClientSecret.v1"
-        );
+        _clientSecrets = new OidcClientSecrets(dataProtectionProvider);
         _oidcOptions = oidcOptions.Value;
         _configuredIds = configuredIds;
         _relaySignIn = relaySignIn;
@@ -185,7 +183,7 @@ public class OidcProviderService : IOidcProviderService
                 provider.ClientId,
                 OAuth2SettingsJson: SerializeOAuth2(provider.OAuth2),
                 AppleSettingsJson: SerializeApple(provider.Apple),
-                ClientSecretEncrypted: !string.IsNullOrEmpty(provider.ClientSecret) ? EncryptSecret(provider.ClientSecret) : null,
+                ClientSecretEncrypted: !string.IsNullOrEmpty(provider.ClientSecret) ? _clientSecrets.Protect(provider.ClientSecret) : null,
                 Scopes: NormalizeScopes(provider.ProviderType, provider.Scopes),
                 ClaimMappingsJson: JsonSerializer.Serialize(provider.ClaimMappings),
                 DefaultRoles: provider.DefaultRoles,
@@ -212,7 +210,7 @@ public class OidcProviderService : IOidcProviderService
                 SerializeOAuth2(provider.OAuth2),
                 OidcIssuer.Stored(provider.IssuerUrl),
                 provider.ClientId,
-                !string.IsNullOrEmpty(provider.ClientSecret) ? EncryptSecret(provider.ClientSecret) : null,
+                !string.IsNullOrEmpty(provider.ClientSecret) ? _clientSecrets.Protect(provider.ClientSecret) : null,
                 NormalizeScopes(provider.ProviderType, provider.Scopes),
                 JsonSerializer.Serialize(provider.ClaimMappings),
                 provider.DefaultRoles,
@@ -321,6 +319,13 @@ public class OidcProviderService : IOidcProviderService
         {
             result.Success = false;
             result.Error = "Provider not found";
+            return result;
+        }
+
+        if (provider.ClientSecretUnreadable)
+        {
+            result.Success = false;
+            result.Error = "The stored client secret cannot be read. Enter it again.";
             return result;
         }
 
@@ -591,6 +596,8 @@ public class OidcProviderService : IOidcProviderService
             }
         }
 
+        var clientSecret = entity.ClientSecretEncrypted is { } stored ? _clientSecrets.Read(stored) : null;
+
         OidcDiscoveryDocument? discoveryDoc = null;
         if (!string.IsNullOrEmpty(entity.DiscoveryDocumentJson))
         {
@@ -614,10 +621,8 @@ public class OidcProviderService : IOidcProviderService
             Apple = DeserializeApple(entity.AppleSettingsJson),
             IssuerUrl = entity.IssuerUrl,
             ClientId = entity.ClientId,
-            ClientSecret =
-                entity.ClientSecretEncrypted != null
-                    ? DecryptSecret(entity.ClientSecretEncrypted)
-                    : null,
+            ClientSecret = clientSecret,
+            ClientSecretUnreadable = entity.ClientSecretEncrypted is not null && clientSecret is null,
             Scopes = [.. entity.Scopes],
             ClaimMappings = claimMappings ?? new Dictionary<string, string>(),
             DefaultRoles = [.. entity.DefaultRoles],
@@ -630,35 +635,6 @@ public class OidcProviderService : IOidcProviderService
             DiscoveryCachedAt = entity.DiscoveryCachedAt,
             TrustEmailForAccountMatching = OidcEmailTrust.Resolve(entity.TrustEmailForAccountMatching, entity.IssuerUrl),
         };
-    }
-
-    /// <summary>
-    /// Encrypt a secret for storage using ASP.NET Core Data Protection
-    /// </summary>
-    private byte[] EncryptSecret(string secret)
-    {
-        var plaintext = Encoding.UTF8.GetBytes(secret);
-        return _clientSecretProtector.Protect(plaintext);
-    }
-
-    /// <summary>
-    /// Decrypt a stored secret
-    /// </summary>
-    private string DecryptSecret(byte[] encrypted)
-    {
-        try
-        {
-            var decryptedBytes = _clientSecretProtector.Unprotect(encrypted);
-            return Encoding.UTF8.GetString(decryptedBytes);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to decrypt OIDC provider client secret; falling back to plaintext."
-            );
-            return Encoding.UTF8.GetString(encrypted);
-        }
     }
 
     private static string GetStringOrDefault(JsonElement element, string propertyName)

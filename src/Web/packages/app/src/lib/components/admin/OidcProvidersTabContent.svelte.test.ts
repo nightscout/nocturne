@@ -81,6 +81,14 @@ describe("OidcProvidersTabContent", () => {
     await expect.element(page.getByText("Failed to load providers")).toBeVisible();
   });
 
+  it("says when a provider's client secret must be entered again", async () => {
+    const unreadable = make_provider({ name: "Google", clientSecretUnreadable: true });
+    const readable = make_provider({ id: "provider-2", name: "Keycloak" });
+    await render(OidcProvidersTabContent, default_props({ providers: [unreadable, readable] }));
+
+    await expect.element(page.getByText("Nocturne cannot read the client secret.")).toBeVisible();
+  });
+
   it("renders provider name and issuer URL", async () => {
     const providers = [
       make_provider({
