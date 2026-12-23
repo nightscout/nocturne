@@ -138,16 +138,16 @@ public partial class TherapySetupService(
 
         if (basalValues is not null)
             await basalRepo.CreateAsync(Stamp(new BasalSchedule
-                { Entries = ProfileDecomposer.ConvertTimeValues(basalValues) }), WriteOrigin.Live, ct);
+            { Entries = ProfileDecomposer.ConvertTimeValues(basalValues) }), WriteOrigin.Live, ct);
         if (carbRatioValues is not null)
             await carbRatioRepo.CreateAsync(Stamp(new CarbRatioSchedule
-                { Entries = ProfileDecomposer.ConvertTimeValues(carbRatioValues) }), WriteOrigin.Live, ct);
+            { Entries = ProfileDecomposer.ConvertTimeValues(carbRatioValues) }), WriteOrigin.Live, ct);
         if (sensitivityValues is not null)
             await sensitivityRepo.CreateAsync(Stamp(new SensitivitySchedule
-                { Entries = ProfileDecomposer.ConvertSensitivityValues(sensitivityValues, glucoseUnits) }), WriteOrigin.Live, ct);
+            { Entries = ProfileDecomposer.ConvertSensitivityValues(sensitivityValues, glucoseUnits) }), WriteOrigin.Live, ct);
         if (targetValues is { } targets)
             await targetRangeRepo.CreateAsync(Stamp(new TargetRangeSchedule
-                { Entries = ProfileDecomposer.MergeTargets(targets.Lows, targets.Highs, glucoseUnits) }), WriteOrigin.Live, ct);
+            { Entries = ProfileDecomposer.MergeTargets(targets.Lows, targets.Highs, glucoseUnits) }), WriteOrigin.Live, ct);
 
         return await GetReviewAsync(ct);
     }

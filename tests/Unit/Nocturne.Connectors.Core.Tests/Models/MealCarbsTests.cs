@@ -186,4 +186,21 @@ public class MealCarbsTests
         _live["b"] = new HeldCarbs(30, false);
         Expect(write, delete);
     }
+
+    [Fact]
+    public void Carbs_a_person_deleted_there_cover_the_bolus_that_names_them()
+    {
+        Entry("e1", 30, Named, Plain);
+        NamedCarbs(40);
+        _deletedByPerson["b"] = new HeldCarbs(30, false);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void An_entry_that_is_gone_takes_the_carbs_of_one_bolus_along()
+    {
+        GoneEntry("e1", 30, Plain, Plain with { LegacyId = "b2" });
+        _live["e1"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("", "b");
+    }
 }

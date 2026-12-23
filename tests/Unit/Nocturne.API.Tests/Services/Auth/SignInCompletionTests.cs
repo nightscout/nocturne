@@ -330,7 +330,9 @@ public class SignInCompletionTests
         {
             Cookie = new CookieSettings
             {
-                Secure = true, Path = "/app", SessionDomain = ".nocturne.example.com",
+                Secure = true,
+                Path = "/app",
+                SessionDomain = ".nocturne.example.com",
                 SameSite = Nocturne.Core.Models.Configuration.SameSiteMode.Strict,
             },
         };
