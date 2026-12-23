@@ -81,6 +81,17 @@ public class AlertHubAcknowledgeTests
     }
 
     [Fact]
+    public async Task AcknowledgeAll_refuses_a_call_without_a_request()
+    {
+        var service = new Mock<IAlertAcknowledgementService>();
+
+        var act = () => Hub(service.Object, new ClaimsPrincipal(new ClaimsIdentity())).AcknowledgeAll(null);
+
+        await act.Should().ThrowAsync<HubException>();
+        service.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task AcknowledgeAll_refuses_an_app_name_longer_than_its_column()
     {
         var service = new Mock<IAlertAcknowledgementService>();

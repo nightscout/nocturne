@@ -31,7 +31,8 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
     private const string InstanceItemKey = "ha_instance_id";
 
     /// <summary>
-    /// The app an acknowledgement over this hub is recorded with, which only Home Assistant connects to.
+    /// The app an acknowledgement over this hub is recorded with. This hub is for Home Assistant alone, so
+    /// its clients do not name themselves.
     /// </summary>
     private static readonly AcknowledgementOrigin Origin = new("home_assistant", GivenAt: null);
 

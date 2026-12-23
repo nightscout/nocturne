@@ -196,6 +196,17 @@ public class HubAuthorizationFilterTests
             .Where(e => e.Message.Contains(Scope.GlucoseRead));
     }
 
+    [Theory]
+    [InlineData(nameof(AlertHub.Acknowledge))]
+    [InlineData(nameof(AlertHub.AcknowledgeAll))]
+    public async Task Acknowledging_every_alert_refuses_a_credential_that_may_only_read_or_mute(string method)
+    {
+        var attempt = Attempt(typeof(AlertHub), method, Member(Scope.AlertsRead, Scope.DeviceNotify));
+
+        await attempt.Should().ThrowAsync<HubException>()
+            .Where(e => e.Message.Contains(Scope.AlertsReadWrite));
+    }
+
     [Fact]
     public async Task Home_assistant_acknowledge_refuses_a_credential_that_can_neither_acknowledge_nor_mute()
     {

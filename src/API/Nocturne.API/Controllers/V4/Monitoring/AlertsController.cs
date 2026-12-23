@@ -379,7 +379,10 @@ public class AlertsController : ControllerBase
         return await receipts.RecordAsync(excursionId, actor, ct) ? NoContent() : NotFound();
     }
 
-    /// <inheritdoc cref="IAlertAcknowledgementService.AcknowledgeAllAsync"/>
+    /// <summary>
+    /// Acknowledge every open alert for everyone, which stops its escalation. With <c>givenAt</c>, an alert
+    /// that opened after that time is left open, because nobody has answered it.
+    /// </summary>
     [HttpPost("acknowledge")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]

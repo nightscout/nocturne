@@ -247,6 +247,10 @@ internal sealed class AlertAcknowledgementService(
         return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
     }
 
+    /// <remarks>
+    /// The first excursion's origin is that of all: <see cref="AcknowledgementOrigin.CredibleGivenAt"/> differs
+    /// between excursions only for one that opened after the answer, which an acknowledge-all leaves out.
+    /// </remarks>
     private Task BroadcastAcknowledgedAsync(
         Guid tenantId, IReadOnlyList<AlertExcursionEntity> acknowledged, string acknowledgedBy, DateTime now) =>
         broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent

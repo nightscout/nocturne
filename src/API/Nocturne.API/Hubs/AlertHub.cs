@@ -53,8 +53,11 @@ public class AlertHub : TenantAwareHub
     // SignalR refuses a call with fewer arguments than the method has, and a hub method cannot be
     // overloaded, so a second argument on Acknowledge would break the clients that send only a name.
     [HubScope(Scope.AlertsReadWrite)]
-    public Task AcknowledgeAll(AcknowledgeRequest request)
+    public Task AcknowledgeAll(AcknowledgeRequest? request)
     {
+        if (request is null)
+            throw new HubException("AcknowledgeAll needs a request.");
+
         var validation = new AcknowledgeRequestValidator().Validate(request);
         if (!validation.IsValid)
             throw new HubException(validation.ToString(" "));
