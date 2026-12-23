@@ -799,6 +799,11 @@ public class MultiPeriodStatistics
     public PeriodStatistics LastWeek { get; set; } = new();
 
     /// <summary>
+    /// Statistics for the last 14 days
+    /// </summary>
+    public PeriodStatistics Last14Days { get; set; } = new();
+
+    /// <summary>
     /// Statistics for the last month (30 days)
     /// </summary>
     public PeriodStatistics LastMonth { get; set; } = new();
