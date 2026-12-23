@@ -44,7 +44,7 @@
 >
   <!-- By the parent, not a `group`: an open <details> around this one must not turn it. -->
   <ChevronRight
-    class="size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none [details[open]>summary>&]:rotate-90"
+    class="size-3.5 shrink-0 text-muted-foreground transition-transform print:hidden motion-reduce:transition-none [details[open]>summary>&]:rotate-90"
     aria-hidden="true"
   />
   {@render children?.()}

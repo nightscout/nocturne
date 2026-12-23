@@ -9,7 +9,7 @@ const chevron = (text: string) => summary(text).element().querySelector("svg")!;
 const turn = (text: string) => getComputedStyle(chevron(text)).rotate;
 
 afterEach(async () => {
-  await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+  await cdp().send("Emulation.setEmulatedMedia", { media: "screen", features: [] });
 });
 
 describe("DisclosureSummary", () => {
@@ -45,6 +45,14 @@ describe("DisclosureSummary", () => {
 
     await userEvent.keyboard("{Enter}");
     await expect.element(summary("Inner")).toBeVisible();
+  });
+
+  it("shows no chevron on paper, where every part prints open", async () => {
+    await render(Harness);
+
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+
+    expect(getComputedStyle(chevron("Outer")).display).toBe("none");
   });
 
   it("turns at once for a person who asks for less motion", async () => {

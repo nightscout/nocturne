@@ -141,8 +141,8 @@
           <Badge variant="outline">Sensor error</Badge>
         {:else}
           <span
-            class="text-3xl font-bold text-(--glucose-color)"
-            style:--glucose-color={glucoseTextColor(glucoseColor)}
+            class="text-3xl font-bold text-(--glucose-text)"
+            style:--glucose-text={glucoseTextColor(glucoseColor)}
           >
             {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
@@ -153,8 +153,10 @@
             <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
             <Badge
               variant="outline"
-              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
-              style="--glucose-color: {glucoseTextColor(glucoseColor)}"
+              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-text)"
+              style="--glucose-color: {glucoseColor}; --glucose-text: {glucoseTextColor(
+                glucoseColor
+              )}"
             >
               {rangeStatus}
             </Badge>
