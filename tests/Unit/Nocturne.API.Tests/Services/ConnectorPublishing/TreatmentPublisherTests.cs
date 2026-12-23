@@ -169,7 +169,7 @@ public class TreatmentPublisherTests
 
     /// <summary>
     /// The fingerprint scope and the write are keyed by the id each treatment is stored under, which
-    /// is resolved first, and a write-back echo is not handed on: the write is only told the id of its record.
+    /// is resolved first, and a write-back echo is not handed on: the write is only told it was left out.
     /// </summary>
     [Fact]
     public async Task PublishTreatmentsAsync_ResolvesStoredIdentitiesFirst_AndDropsEchoes()
@@ -191,20 +191,20 @@ public class TreatmentPublisherTests
             .Callback(() => calls.Add("rekey"))
             .ReturnsAsync(0);
         List<Treatment>? written = null;
-        var named = (Echo: false, Moved: true);
+        IReadOnlyList<Treatment> named = [];
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
             {
                 written = [.. t];
-                named = (EchoedTreatments.Names("loop-1"), EchoedTreatments.Names("aaps-2"));
+                named = LeftOutTreatments.Echoes;
             })
             .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(t.ToList(), 0));
 
         var result = await _publisher.PublishTreatmentsAsync([echo, moved], "nightscout-connector", WriteOrigin.Live);
 
         result.Should().BeTrue();
-        named.Should().Be((true, false));
+        named.Should().Equal(echo);
         calls.Should().Equal("resolve", "rekey");
         written.Should().ContainSingle().Which.Id.Should().Be("aaps-2");
     }
@@ -671,6 +671,52 @@ public class TreatmentPublisherTests
         _mockTreatmentService.Verify(s => s.RepublishSpansAsync(
             It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_TellsTheWriteWhatItLeavesOut()
+    {
+        var (changed, echo, unchanged) = (new Treatment { Id = "changed" }, new Treatment { Id = "echo" }, new Treatment { Id = "unchanged" });
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([changed], []) { Echoes = [echo], Unwritten = [unchanged] });
+        _mockTreatmentService
+            .Setup(d => d.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Treatment>([echo], ReferenceEqualityComparer.Instance));
+        List<Treatment> written = [];
+        IReadOnlyList<Treatment> echoes = [], unwritten = [];
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
+            {
+                written = [.. t];
+                echoes = LeftOutTreatments.Echoes;
+                unwritten = LeftOutTreatments.Unwritten;
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await _publisher.PublishRecentTreatmentsAsync([changed, echo, unchanged], "nightscout-connector", WriteOrigin.Live);
+
+        written.Should().Equal(changed);
+        echoes.Should().Equal(echo);
+        unwritten.Should().Equal(unchanged);
+        LeftOutTreatments.Unwritten.Should().BeEmpty("the scope ends with the publish");
+    }
+
+    /// <summary>A pull that writes nothing asks the store nothing after the comparison.</summary>
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_OfOnlyEchoesAndUnchangedTreatments_OnlyCompares()
+    {
+        var (echo, unchanged) = (new Treatment { Id = "echo" }, new Treatment { Id = "unchanged" });
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], []) { Echoes = [echo], Unwritten = [unchanged] });
+
+        (await _publisher.PublishRecentTreatmentsAsync([echo, unchanged], "nightscout-connector", WriteOrigin.Live)).Should().Be(0);
+
+        _mockTreatmentService.Invocations.Select(i => i.Method.Name).Should().Equal(nameof(ITreatmentService.SelectForRepublishAsync));
     }
 
     [Theory]

@@ -61,15 +61,15 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         one.Should().BeGreaterThan(0);
     }
 
-    /// <summary>The echoes a pull left out are read only for a batch that deletes carbs.</summary>
+    /// <summary>What a pull left out is read only for a batch that deletes a row.</summary>
     [Theory]
     [InlineData("Meal Bolus")]
     [InlineData("Note")]
-    public async Task Control_ABatchThatDeletesNoCarbsCostsTheSameWithEchoesLeftOut(string kind)
+    public async Task Control_ABatchThatDeletesNothingCostsTheSameWithTreatmentsLeftOut(string kind)
     {
         var alone = await CallsAsync(Batch(kind, 1));
 
-        using (EchoedTreatments.Open(["echoed-1", "echoed-2"]))
+        using (LeftOutTreatments.Open([Treatment("Meal Bolus", 1)], [Treatment("Meal Bolus", 2), Treatment("Temporary Target", 3)]))
             (await CallsAsync(Batch(kind, 1))).Should().Be(alone);
     }
 

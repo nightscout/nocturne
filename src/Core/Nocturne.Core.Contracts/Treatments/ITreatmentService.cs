@@ -360,5 +360,8 @@ public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IRea
     /// <summary>The write-back echoes among the treatments delivered, which are not written.</summary>
     public IReadOnlyList<Treatment> Echoes { get; init; } = [];
 
+    /// <summary>The other treatments delivered that are not decomposed again, <see cref="Spans"/> among them.</summary>
+    public IReadOnlyList<Treatment> Unwritten { get; init; } = [];
+
     public int Count => Decompose.Count + Spans.Count;
 }

@@ -195,6 +195,25 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_treatment_that_is_not_decomposed_again_is_named_as_unwritten()
+    {
+        await AddCarbAsync("unchanged", Connector, fingerprint: TreatmentDecomposer.UpstreamFingerprint(Upstream("unchanged", 20)));
+        await AddCarbAsync("changed", Connector, fingerprint: TreatmentDecomposer.UpstreamFingerprint(Upstream("changed", 20)));
+        await AddCarbAsync("other-source", Other);
+        AddOverrideSpan("override", TreatmentDecomposer.UpstreamFingerprint(UpstreamOverride("override", 60)));
+        await _context.SaveChangesAsync();
+
+        var selected = await _decomposer.SelectForRepublishAsync(Connector,
+        [
+            Upstream("unchanged", 20), Upstream("changed", 35), Upstream("other-source", 20), UpstreamOverride("override", 30),
+        ]);
+
+        selected.Decompose.Select(t => t.Id).Should().Equal("changed");
+        selected.Spans.Select(t => t.Id).Should().Equal("override");
+        selected.Unwritten.Select(t => t.Id).Should().BeEquivalentTo(["unchanged", "other-source", "override"]);
+    }
+
+    [Fact]
     public async Task What_the_user_deleted_another_source_holds_or_a_span_carries_is_not_selected()
     {
         var userDeleted = await AddCarbAsync("user-deleted", Connector);
