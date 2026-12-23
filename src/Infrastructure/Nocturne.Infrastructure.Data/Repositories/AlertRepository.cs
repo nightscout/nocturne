@@ -302,7 +302,7 @@ public class AlertRepository : IAlertRepository
     /// <inheritdoc/>
     public virtual async Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct)
+        DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
@@ -333,14 +333,22 @@ public class AlertRepository : IAlertRepository
             if (ended == 0)
                 return (QuietEnd.Lost, null);
             if (at is null)
+            {
+                await MarkNeverSentAsync(
+                    context, context.AlertInstances.OfCondition(includeTest: true).Where(i => i.Id == instanceId), mutedBy, token);
                 return (QuietEnd.Ended, null);
+            }
 
             var ending = await AppendSnoozeEventAsync(
-                context, instanceId, AlertExcursionEventKind.SnoozeEnded, Sweep(context), at.Value, snoozedUntil: null,
+                context, instanceId, AlertExcursionEventKind.SnoozeEnded, AlertExcursionEventLog.SystemOf(context), at.Value, snoozedUntil: null,
                 token);
 
-            await excursion.Where(e => e.SilencedAt != null)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
+            if (await excursion.Where(e => e.SilencedAt != null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token) > 0)
+            {
+                AlertExcursionEventLog.AddSupersessionEnded(context, ending.AlertExcursionId, at.Value);
+                await context.SaveChangesAsync(token);
+            }
             if (from is not null)
                 await excursion.ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token);
             var held = await excursion.Where(e => e.OpenedOwedAt == null)
@@ -375,7 +383,7 @@ public class AlertRepository : IAlertRepository
                         .SetProperty(i => i.SnoozedUntil, until)
                         .SetProperty(i => i.SnoozeCount, snoozeCount), token) == 1
                     ? await AppendSnoozeEventAsync(
-                        context, instanceId, AlertExcursionEventKind.SnoozeExtended, Sweep(context), extendedAt, until,
+                        context, instanceId, AlertExcursionEventKind.SnoozeExtended, AlertExcursionEventLog.SystemOf(context), extendedAt, until,
                         token)
                     : null,
             verifySucceeded: async (extension, token) =>
@@ -457,32 +465,36 @@ public class AlertRepository : IAlertRepository
         return added;
     }
 
-    /// <summary>The actor of a lapsed snooze's end or extension, which only the sweep makes.</summary>
-    private static AlertActor Sweep(NocturneDbContext context) => AlertActor.System(context.AuditContext?.Endpoint);
-
     /// <inheritdoc/>
     public virtual async Task<AlertSupersession> GetSupersessionAsync(CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
-        var relation = await context.AlertRules
+        var rules = await context.AlertRules
             .AsNoTracking()
-            .Where(r => r.Supersedes != null && r.Supersedes.Count > 0)
-            .Select(r => new { r.Id, Supersedes = r.Supersedes! })
+            .Select(r => new { r.Id, r.Supersedes, r.Severity })
             .ToListAsync(ct);
+        var relation = rules
+            .Where(r => r.Supersedes is { Count: > 0 })
+            .ToDictionary(r => r.Id, r => (IReadOnlyList<Guid>)r.Supersedes!);
         if (relation.Count == 0)
             return AlertSupersession.None;
         var open = await context.AlertExcursions
             .AsNoTracking()
             .OfCondition()
             .Where(e => e.EndedAt == null)
-            .Select(e => e.AlertRuleId)
-            .Distinct()
+            .Select(e => new
+            {
+                e.AlertRuleId,
+                Muted = e.Instances.Any(i => i.ResolvedAt == null && !i.IsTest && i.SuppressionReason != null),
+            })
             .ToListAsync(ct);
 
         return new AlertSupersession(
-            relation.ToDictionary(r => r.Id, r => (IReadOnlyList<Guid>)r.Supersedes),
-            open.ToHashSet());
+            relation,
+            rules.ToDictionary(r => r.Id, r => AlertRuleMapper.Readable(r.Severity)),
+            open.Select(e => e.AlertRuleId).ToHashSet(),
+            open.Where(e => e.Muted).Select(e => e.AlertRuleId).ToHashSet());
     }
 
     /// <inheritdoc/>
@@ -608,23 +620,31 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct)
+    public virtual async Task<bool> SilenceExcursionAsync(
+        Guid excursionId, ExcursionSilence silence, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
-        var at = NocturneDbContext.AtStoredPrecision(silencedAt);
+        var at = NocturneDbContext.AtStoredPrecision(silence.At);
 
         return await context.ExecuteInTransactionJudgedByCommitAsync(
-            async token => await context.AlertExcursions.OfCondition()
-                .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, at), token) == 1,
+            async token =>
+            {
+                if (await context.AlertExcursions.OfCondition()
+                        .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, at), token) == 0)
+                    return false;
+                await AlertExcursionEventLog.AddSupersededAsync(context, excursionId, at, silence.SupersededBy, token);
+                await context.SaveChangesAsync(token);
+                return true;
+            },
             standsWithoutCheck: silenced => !silenced,
             ct: ct);
     }
 
     /// <inheritdoc/>
     public virtual async Task<QuietEnd> EndSilenceAsync(
-        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct)
+        Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
+        int level, DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
@@ -633,13 +653,21 @@ public class AlertRepository : IAlertRepository
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var ended = await context.AlertExcursions.OfCondition()
-                .Where(e => e.Id == excursionId && e.SilencedAt == silencedSince
+                .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == silencedSince
                             && (at == null || e.HysteresisStartedAt == hysteresisStartedAt))
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
             if (ended == 0)
                 return QuietEnd.Lost;
+            AlertExcursionEventLog.AddSupersessionEnded(context, excursionId, NocturneDbContext.AtStoredPrecision(endedAt));
+            await context.SaveChangesAsync(token);
             if (at is null)
+            {
+                await MarkNeverSentAsync(
+                    context,
+                    context.AlertInstances.OfCondition().Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null),
+                    mutedBy, token);
                 return QuietEnd.Ended;
+            }
 
             await context.AlertInstances.OfCondition()
                 .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null)
@@ -928,6 +956,19 @@ public class AlertRepository : IAlertRepository
         // Suppression closes the active dispatch path. Keep the row around with
         // status="triggered" so Acknowledge / Resolve still work normally.
         await context.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Marks those of <paramref name="instances"/> that no channel has had with <paramref name="reason"/>,
+    /// under the rule of <see cref="MarkInstanceSuppressedAsync"/>; nothing without one.
+    /// </summary>
+    private static async Task MarkNeverSentAsync(
+        NocturneDbContext context, IQueryable<AlertInstanceEntity> instances, string? reason, CancellationToken ct)
+    {
+        if (reason is not null)
+            await instances
+                .Where(i => i.SuppressionReason == null && !context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, reason), ct);
     }
 
     private const int NoticeLockClass = 0x4E55_4E56;

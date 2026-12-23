@@ -2,6 +2,7 @@ using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Core.Alerts.Native;
 
@@ -97,6 +98,12 @@ public sealed record RustAlertRule
     public List<Guid>? Supersedes { get; init; }
 
     /// <summary>
+    /// What <see cref="Supersedes"/> compares (docs/alerts/engine-semantics.md §6.5.6). Replay reads
+    /// it; an evaluation reads <see cref="RustSupersession.Severities"/>.
+    /// </summary>
+    public AlertRuleSeverity? Severity { get; init; }
+
+    /// <summary>
     /// How often the open alert is sent again, and the level each repeat reaches
     /// (docs/alerts/engine-semantics.md §6.5.7); null repeats nothing. An invalid one is an
     /// envelope error.
@@ -119,7 +126,7 @@ public sealed record RustEscalationStep(
     [property: JsonPropertyName("level")] int Level);
 
 /// <summary>
-/// The stored <c>supersedes</c> relation and the rules with an excursion open, from which the
+/// The stored <c>supersedes</c> relation, the severities and the rules with an excursion open, from which the
 /// engine decides whether a rule is silent (docs/alerts/engine-semantics.md §6.5.6).
 /// </summary>
 public sealed record RustSupersession
@@ -129,6 +136,12 @@ public sealed record RustSupersession
 
     /// <summary>The rules with an excursion open, active or in hysteresis.</summary>
     public required List<Guid> Open { get; init; }
+
+    /// <summary>The severity of each rule in <see cref="Supersedes"/>; a rule without one is compared with none.</summary>
+    public Dictionary<Guid, AlertRuleSeverity> Severities { get; init; } = [];
+
+    /// <summary>The rules of <see cref="Open"/> whose alert Do Not Disturb kept from being sent.</summary>
+    public List<Guid> Muted { get; init; } = [];
 }
 
 /// <summary>
@@ -305,6 +318,10 @@ public sealed record RustEvaluateResponse : IRustResponseEnvelope
 
     /// <summary>Post-evaluation tracker state to persist.</summary>
     public RustTrackerState? Tracker { get; init; }
+
+    /// <summary>The open rule that silenced the opening; present exactly when the result is silent.</summary>
+    [JsonPropertyName("superseded_by")]
+    public Guid? SupersededBy { get; init; }
 }
 
 /// <summary>

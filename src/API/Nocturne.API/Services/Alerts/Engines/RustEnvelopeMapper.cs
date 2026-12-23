@@ -88,7 +88,9 @@ internal static class RustEnvelopeMapper
             : new RustSupersession
             {
                 Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
+                Severities = new Dictionary<Guid, AlertRuleSeverity>(supersession.Severities),
                 Open = [.. supersession.Open],
+                Muted = [.. supersession.Muted],
             };
 
     /// <summary>

@@ -133,11 +133,13 @@ public interface IAlertRepository
     /// stored since loses it, and the snooze stays lapsed for the next resume to decide. The
     /// re-notification is recorded at <paramref name="level"/>, the escalation level the engine gave
     /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
-    /// when it has one (docs/alerts/engine-semantics.md §6.5.7).
+    /// when it has one (docs/alerts/engine-semantics.md §6.5.7). Without a
+    /// <paramref name="renotifyAt"/>, <paramref name="mutedBy"/> is the Do Not Disturb reason that stopped the
+    /// send, marked in the same write on an instance never sent, as <see cref="MarkInstanceSuppressedAsync"/> does.
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// Stores the snoozes the engine decided, each claim's instance until its
@@ -178,26 +180,28 @@ public interface IAlertRepository
         IReadOnlySet<Guid> ruleIds, CancellationToken ct);
 
     /// <summary>
-    /// Records that the open excursion <paramref name="excursionId"/> is silent from
-    /// <paramref name="silencedAt"/> while it is open and not silent already. False otherwise.
+    /// Records <paramref name="silence"/> on the open excursion <paramref name="excursionId"/> while it is
+    /// open and not silent already, with its event on the alarm's timeline. False otherwise, with
+    /// nothing recorded.
     /// </summary>
-    Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct);
+    Task<bool> SilenceExcursionAsync(Guid excursionId, ExcursionSilence silence, CancellationToken ct);
 
     /// <summary>
     /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
     /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
-    /// ends it. With <paramref name="renotifyAt"/>, the same write records it as the start of the
+    /// ends it, and only while the excursion is open, with the event of its end at <paramref name="endedAt"/> on the alarm's timeline. With
+    /// <paramref name="renotifyAt"/>, the same write records it as the start of the
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
     /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
     /// that an entry into hysteresis overtook keeps the silence for the resume to release
     /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
     /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
-    /// <see cref="EndLapsedSnoozeAsync"/> records them.
+    /// <see cref="EndLapsedSnoozeAsync"/> records them, as it does <paramref name="mutedBy"/>.
     /// </summary>
     Task<QuietEnd> EndSilenceAsync(
-        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
+        int level, DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// The open excursions of a condition, a test fire aside, that are neither acknowledged nor
@@ -334,7 +338,7 @@ public interface IAlertRepository
     /// The mark stands until the instance is sent: each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
     /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
-    /// Disturb covers is not recorded, so it leaves the mark. The one after a long gap is recorded before
+    /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
     /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
