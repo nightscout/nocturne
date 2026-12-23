@@ -7,8 +7,10 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -37,6 +39,7 @@ internal static class AnalyticsReaderServices
         services.TryAddScoped(sp => TargetRangeResolvers.Over(
             sp.GetRequiredService<IActiveProfileResolver>(), sp.GetRequiredService<ITargetRangeScheduleRepository>()));
         services.TryAddSingleton(PatientRecords.Judging(TargetGroups.Default));
+        services.TryAddScoped<ICategoryReadContext>(_ => new CategoryReadContext());
         services.TryAddSingleton<ILogger<RangeAnalyticsReader>>(NullLogger<RangeAnalyticsReader>.Instance);
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();

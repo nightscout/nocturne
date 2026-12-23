@@ -56,11 +56,12 @@ public interface ITenantCache
 
     /// <summary>
     /// Removes every distributed-tier key of the current tenant that starts with
-    /// <paramref name="family"/> followed by <c>:</c>, in every partition and demo segment.
+    /// <paramref name="family"/> followed by <c>:</c>, in every partition and demo segment. A read
+    /// of one that is still running caches nothing, and no later reader joins it (<see cref="CacheFlights"/>).
     /// </summary>
     Task RemoveFamilyAsync(string family, CancellationToken ct = default);
 
-    /// <summary>Removes every distributed-tier key of <paramref name="tenantId"/>.</summary>
+    /// <summary>Removes every distributed-tier key of <paramref name="tenantId"/>, as <see cref="RemoveFamilyAsync"/> does.</summary>
     Task RemoveTenantAsync(Guid tenantId, CancellationToken ct = default);
 
     bool TryGetLocal<T>(string key, out T? value);

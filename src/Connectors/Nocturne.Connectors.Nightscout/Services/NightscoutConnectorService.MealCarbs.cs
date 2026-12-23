@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -67,7 +68,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     carbs, TreatmentTime(carbs.Meal) ?? carbs.Meal.Mills.ToUtcDateTime(), cancellationToken);
             if (!answered)
                 throw new MealCarbsUnansweredException(
-                    FetchFailed("ReadMealCarbs", "Nightscout served no treatments around a meal it had just served"),
+                    FetchFailed("ReadMealCarbs", "Nightscout served no treatments around a meal it had just served", ConnectorSyncReason.FetchFailed),
                     sourceResponded: true);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))

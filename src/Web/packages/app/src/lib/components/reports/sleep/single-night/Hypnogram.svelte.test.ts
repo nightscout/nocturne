@@ -62,6 +62,33 @@ describe("Hypnogram basal lane", () => {
     }
   );
 
+  it("hatches a basal gap to the next rate and draws no delivery there", async () => {
+    const HOUR = 3_600_000;
+    const point = (hours: number, rate?: number) => ({
+      timestamp: start.getTime() + hours * HOUR,
+      rate,
+      origin: rate === undefined ? "Unknown" : "Scheduled",
+      fillColor: "insulin-basal",
+    });
+    basal = { maxBasalRate: 1, points: [point(0, 1), point(2), point(4, 1)] };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.poll(() => container.querySelectorAll("[data-testid='basal-gap']").length).toBe(1);
+    const box = (r: Element) => [Number(r.getAttribute("x")), Number(r.getAttribute("width"))];
+    const [gapX, gapWidth] = box(container.querySelector("[data-testid='basal-gap']")!);
+    const [before, after] = [...container.querySelectorAll('rect[opacity="0.6"]')].map(box);
+    expect(before[0] + before[1]).toBeCloseTo(gapX);
+    expect(gapX + gapWidth).toBeCloseTo(after[0]);
+  });
+
+  it("draws no basal lane for a night with no known rate", async () => {
+    basal = { maxBasalRate: 1, points: [{ timestamp: start.getTime(), origin: "Unknown" }] };
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("draws no basal lane for the empty range a reader without treatments.read is sent", async () => {
     basal = basalOf(0);
     await render(Hypnogram, { stages: [], startTime: start, endTime: end });

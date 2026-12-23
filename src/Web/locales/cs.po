@@ -134,37 +134,32 @@ msgstr "Žádost se nepodařilo zamítnout."
 #~ msgid "Quick Connect"
 #~ msgstr "Rychlé připojení"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Automatically configure xDrip+ with your Nocturne instance."
 msgstr "Automaticky nakonfigurujte xDrip+ pro svou instanci Nocturne."
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Open in xDrip+"
-msgstr "<0/> Otevřít v xDrip+"
+#~ msgid "<0/> Open in xDrip+"
+#~ msgstr "<0/> Otevřít v xDrip+"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or scan from another device"
 msgstr "Nebo naskenujte z jiného zařízení"
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "QR code to connect xDrip+"
-msgstr "QR kód pro připojení xDrip+"
+#~ msgid "QR code to connect xDrip+"
+#~ msgstr "QR kód pro připojení xDrip+"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan this QR code with your phone's camera"
 msgstr "Naskenujte tento QR kód fotoaparátem telefonu"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or open this link on your phone"
 msgstr "Nebo otevřete tento odkaz v telefonu"
 
 #~ msgid "Enter Authorization Code"
 #~ msgstr "Zadejte autorizační kód"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "If xDrip+ shows an authorization code, enter it here."
 msgstr "Pokud xDrip+ zobrazuje autorizační kód, zadejte jej sem."
 
@@ -205,9 +200,8 @@ msgstr "<0/> Schválit"
 msgid "<0/> Continue"
 msgstr "<0/> Pokračovat"
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Waiting for data from xDrip+..."
-msgstr "<0/> Čekání na data z xDrip+..."
+#~ msgid "<0/> Waiting for data from xDrip+..."
+#~ msgstr "<0/> Čekání na data z xDrip+..."
 
 #~ msgid "<0/> Connected! Data is flowing from xDrip+."
 #~ msgstr "<0/> Připojeno! Data z xDrip+ přicházejí."
@@ -215,7 +209,7 @@ msgstr "<0/> Čekání na data z xDrip+..."
 #~ msgid "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 #~ msgstr "Zatím žádná data z xDrip+. To je normální, pokud xDrip+ ještě nemá novou hodnotu."
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/WaitForData.svelte
 msgid "Check now"
 msgstr "Zkontrolovat nyní"
 
@@ -3230,7 +3224,9 @@ msgid "Scan this QR code with your phone's camera to open {0} and start the conn
 msgstr "Naskenujte tento QR kód fotoaparátem telefonu, čímž otevřete {0} a zahájíte připojení."
 
 #. 0: app ? app.name \\: ''
+#. 0: app.name
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "QR code to connect {0}"
 msgstr "QR kód pro připojení {0}"
 
@@ -13001,27 +12997,23 @@ msgstr "Tyto poznámky se při použití předvolby automaticky předvyplní."
 #~ msgid "Delete Preset"
 #~ msgstr "Odstranit předvolbu"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Opening xDrip+"
-msgstr "Otevírání xDrip+"
+#~ msgid "Opening xDrip+"
+#~ msgstr "Otevírání xDrip+"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Redirecting to xDrip+ to start the connection..."
-msgstr "Přesměrování do xDrip+ pro zahájení připojení..."
+#~ msgid "Redirecting to xDrip+ to start the connection..."
+#~ msgstr "Přesměrování do xDrip+ pro zahájení připojení..."
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Connect xDrip+"
-msgstr "Připojit xDrip+"
+#~ msgid "Connect xDrip+"
+#~ msgstr "Připojit xDrip+"
 
 #~ msgid "xDrip+ didn't open automatically. You can try these options:"
 #~ msgstr "xDrip+ se neotevřel automaticky. Můžete zkusit následující možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "Manual setup"
 msgstr "Ruční nastavení"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 msgstr "V xDrip+ přejděte na Settings > Cloud Upload > Nocturne a zadejte tuto URL:"
 
@@ -13031,9 +13023,8 @@ msgstr "V xDrip+ přejděte na Settings > Cloud Upload > Nocturne a zadejte tuto
 #~ msgid "Don't have xDrip+ installed?"
 #~ msgstr "Nemáte nainstalovaný xDrip+?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Download xDrip+"
-msgstr "<0/> Stáhnout xDrip+"
+#~ msgid "<0/> Download xDrip+"
+#~ msgstr "<0/> Stáhnout xDrip+"
 
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Připojení zdroje dat – Nastavení – Nocturne"
@@ -15329,24 +15320,20 @@ msgstr "Došlo k neočekávané chybě"
 msgid "Go home"
 msgstr "Přejít na hlavní stránku"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan the QR with Prelude, then approve the code it shows you here."
 msgstr "Naskenujte QR kód pomocí Prelude a poté zde potvrďte kód, který aplikace zobrazí."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/PreludeQuickConnect.svelte
-msgid "QR code to connect Prelude"
-msgstr "QR kód pro připojení Prelude"
+#~ msgid "QR code to connect Prelude"
+#~ msgstr "QR kód pro připojení Prelude"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Open in Prelude"
-msgstr "<0/> Otevřít v Prelude"
+#~ msgid "<0/> Open in Prelude"
+#~ msgstr "<0/> Otevřít v Prelude"
 
 #~ msgid "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 #~ msgstr "V Prelude otevřete Nastavení → Účet → Připojit pomocí QR a naskenujte tento kód"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Prelude displays a short code after it scans. Enter it here to approve."
 msgstr "Po naskenování Prelude zobrazí krátký kód. Zadejte jej zde pro potvrzení."
 
@@ -17433,35 +17420,31 @@ msgstr "Vyberte slug a zobrazovaný název své instance Nocturne. Slug je krát
 #~ msgid "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 #~ msgstr "Přenášíme záznamy, léčbu a profily z Nightscoutu do úložiště Nocturne. Stránku můžete opustit – proces bude pokračovat na pozadí."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Opening Prelude"
-msgstr "Otevírání Prelude"
+#~ msgid "Opening Prelude"
+#~ msgstr "Otevírání Prelude"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Redirecting to Prelude to start the connection..."
-msgstr "Přesměrování do Prelude pro zahájení připojení..."
+#~ msgid "Redirecting to Prelude to start the connection..."
+#~ msgstr "Přesměrování do Prelude pro zahájení připojení..."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Connect Prelude"
-msgstr "Připojit Prelude"
+#~ msgid "Connect Prelude"
+#~ msgstr "Připojit Prelude"
 
 #~ msgid "Prelude didn't open automatically. You can try these options:"
 #~ msgstr "Prelude se neotevřelo automaticky. Můžete zkusit následující možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 msgstr "V Prelude otevřete Settings > Account > Connect with QR (nebo použijte Manual setup) a zadejte tuto URL:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then approve the code Prelude shows you back on this site."
 msgstr "Poté zde potvrďte kód, který Prelude zobrazí."
 
 #~ msgid "Don't have Prelude installed?"
 #~ msgstr "Nemáte Prelude nainstalované?"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Download Prelude"
-msgstr "<0/> Stáhnout Prelude"
+#~ msgid "<0/> Download Prelude"
+#~ msgstr "<0/> Stáhnout Prelude"
 
 #~ msgid "GlucoseChartContext"
 #~ msgstr ""
@@ -28914,13 +28897,11 @@ msgstr "Každý řádek představuje jednu hodinu dne a každý sloupec jeden ho
 #~ msgid "The link expires in {0}. They must sign in or create an account to accept."
 #~ msgstr ""
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Connected. Data is flowing from xDrip+."
-msgstr "<0/> Připojeno. Data proudí z xDrip+."
+#~ msgid "<0/> Connected. Data is flowing from xDrip+."
+#~ msgstr "<0/> Připojeno. Data proudí z xDrip+."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
-msgstr "Zatím žádná data z xDrip+. To je běžné, pokud xDrip+ nemá nové měření."
+#~ msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgstr "Zatím žádná data z xDrip+. To je běžné, pokud xDrip+ nemá nové měření."
 
 #: src/lib/connectors/google-health-error.svelte.ts
 msgid "A page or connection error occurred. Reload the page. If this continues, report the technical code."
@@ -29634,21 +29615,17 @@ msgstr "Místa pobytu v minulosti"
 msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 msgstr "Opravdu chcete smazat tuto definici sledování? Akci nelze vrátit zpět. Aktivní instance, které definici používají, zůstanou zachovány, ale nové již nebude možné spustit."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude did not open automatically. You can try these options:"
-msgstr "Prelude se automaticky neotevřelo. Zkuste tyto možnosti:"
+#~ msgid "Prelude did not open automatically. You can try these options:"
+#~ msgstr "Prelude se automaticky neotevřelo. Zkuste tyto možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude not installed?"
-msgstr "Nemáte nainstalované Prelude?"
+#~ msgid "Prelude not installed?"
+#~ msgstr "Nemáte nainstalované Prelude?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ did not open automatically. You can try these options:"
-msgstr "xDrip+ se automaticky neotevřelo. Zkuste tyto možnosti:"
+#~ msgid "xDrip+ did not open automatically. You can try these options:"
+#~ msgstr "xDrip+ se automaticky neotevřelo. Zkuste tyto možnosti:"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ not installed?"
-msgstr "Nemáte nainstalované xDrip+?"
+#~ msgid "xDrip+ not installed?"
+#~ msgstr "Nemáte nainstalované xDrip+?"
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "This sign-in link did not work"
@@ -32289,18 +32266,16 @@ msgstr "Neplatný kód zařízení nebo vypršela jeho platnost. Zkontrolujte k�
 msgid "Could not approve the device. The code possibly expired."
 msgstr "Zařízení se nepodařilo schválit. Platnost kódu možná vypršela."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Rychlé připojení"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "V Prelude vyberte Nastavení → Účet → Připojit pomocí QR a naskenujte tento kód"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
 msgstr "Zadejte autorizační kód"
 
@@ -34323,7 +34298,7 @@ msgstr "<0>Úložiště.</0> Obrazy kontejnerů zabírají před uložením dat 
 msgid "Full installation guide <0/>"
 msgstr "Úplný průvodce instalací <0/>"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then select \"Connect to Nocturne\" to authorize."
 msgstr "Poté výběrem „Connect to Nocturne“ udělte autorizaci."
 
@@ -37679,7 +37654,9 @@ msgstr "<0/> Zkopírovat soubor"
 #~ msgstr ""
 
 #. 0: guide.fileName
+#. 0: app.name
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "<0/> Download {0}"
 msgstr "<0/> Stáhnout {0}"
 
@@ -66874,6 +66851,53 @@ msgstr ""
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr ""
+
+#. 0: app.name
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Otevřít v {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Otevírání {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Přesměrování do {0} pro zahájení připojení..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Připojit {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} se automaticky neotevřelo. Zkuste tyto možnosti:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "Nemáte nainstalované {0}?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Čekání na data z {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Připojeno. Data proudí z {0}."
+
+#. 0: name; 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "Zatím žádná data z {0}. To je běžné, pokud {1} nemá nové měření."
 
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "Next window"
