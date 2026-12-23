@@ -535,6 +535,7 @@ public class PasskeyController : ControllerBase
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             assertionResult.SubjectId,
             SignInMethod.Passkey,
+            new SignInFactor.Passkey(assertionResult.CredentialId),
             new SignInAdmission.Member(tenantId),
             new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
             new SessionContext(DeviceDescription: "Passkey", IpAddress: ip, UserAgent: ua),
@@ -558,6 +559,8 @@ public class PasskeyController : ControllerBase
                 TotpRequired = true,
                 StepUpToken = required.StepUpToken,
             }),
+            SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved } =>
+                await RefuseLoginAsync(PasskeyService.RemovedDuringSignInMessage, ip, ua),
             SignInOutcome.Refused =>
                 await RefuseLoginAsync(PasskeyService.OwnerNotAMemberMessage, ip, ua),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),

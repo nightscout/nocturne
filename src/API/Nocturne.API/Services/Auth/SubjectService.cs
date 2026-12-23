@@ -68,6 +68,13 @@ public class SubjectService : ISubjectService
     }
 
     /// <inheritdoc />
+    public async Task<Guid?> FindOidcIdentityIdAsync(Guid subjectId, string oidcSubjectId, string issuer)
+    {
+        var match = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
+        return match?.Subject.Id == subjectId ? match.Identity.Id : null;
+    }
+
+    /// <inheritdoc />
     public async Task<Subject> FindOrCreateFromOidcAsync(
         Guid providerId,
         string oidcSubjectId,

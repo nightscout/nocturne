@@ -34,6 +34,7 @@ public class PasskeyService : IPasskeyService
 
     /// <summary>Why an assertion by a credential whose holder is not a member of the tenant is refused.</summary>
     internal const string OwnerNotAMemberMessage = "Credential owner is not a member of this tenant.";
+    internal const string RemovedDuringSignInMessage = "Credential was removed during the sign-in.";
 
     private readonly IPasskeyCredentialRepository _passkeys;
     private readonly ISpentPasskeyChallengeRepository _spentChallenges;
@@ -384,7 +385,7 @@ public class PasskeyService : IPasskeyService
             "Passkey assertion completed for subject {SubjectId} in tenant {TenantId}",
             subject.Id, tenantId);
 
-        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name);
+        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name, stored.Credential.Id);
     }
 
     public async Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId)

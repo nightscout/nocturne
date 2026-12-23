@@ -260,7 +260,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     private static Task<TrackerStartRevert?> RevertAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct), revert => revert is null);
+            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, cancellationToken: ct), revert => revert is null);
 
     [Fact]
     public async Task RevertingTheRunningRunsStart_DeletesItAndResumesTheRunItReplaced()
