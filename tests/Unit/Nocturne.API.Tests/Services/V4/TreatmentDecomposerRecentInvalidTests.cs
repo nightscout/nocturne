@@ -345,11 +345,12 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         row.DeletedAt.Should().NotBeNull();
     }
 
-    /// <summary>A bolus of this source and carbs of its group stored apart from it; answers the id of the carbs.</summary>
-    private async Task<Guid> SeedMealAsync(string? carbsSource = Source, string? carbsKey = CarbsKey)
+    /// <summary>A bolus and carbs of its group stored apart from it; answers the id of the carbs.</summary>
+    private async Task<Guid> SeedMealAsync(
+        string? carbsSource = Source, string? carbsKey = CarbsKey, string bolusSource = Source, string? sent = null)
     {
         var correlation = Guid.CreateVersion7();
-        await SeedBolusAsync(Source, correlation: correlation);
+        await SeedBolusAsync(bolusSource, correlation: correlation, sent: sent);
         var carbs = new CarbIntakeEntity
         {
             Id = Guid.CreateVersion7(),
@@ -400,6 +401,55 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     public async Task An_invalid_bolus_leaves_carbs_of_its_group_that_its_source_did_not_send(string? carbsSource, string? carbsKey)
     {
         var carbs = await SeedMealAsync(carbsSource, carbsKey);
+
+        using (AsksNothing())
+            await PullAsync(Document("Correction Bolus", isValid: false));
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    /// <summary>A meal of another source that write-back sent as one document.</summary>
+    private Task<Guid> SeedSentMealAsync(string? carbsKey = CarbsKey) =>
+        SeedMealAsync(Other, carbsKey, Other, WriteBackFingerprint.Accepted(
+            null, [WriteBackFingerprint.Of(Document("Meal Bolus"))], DateTimeOffset.UtcNow));
+
+    [Fact]
+    public async Task A_sent_meal_marked_invalid_takes_its_carbs_of_another_source()
+    {
+        await SeedSentMealAsync();
+
+        using (ServedMealCarbs.Open((_, _) => Task.FromResult(false)))
+            await PullAsync(Document("Meal Bolus", isValid: false));
+
+        (await LiveRowsAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_sent_meal_marked_invalid_leaves_carbs_that_the_source_serves_on_their_own()
+    {
+        var carbs = await SeedSentMealAsync();
+
+        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+            await PullAsync(Document("Meal Bolus", isValid: false));
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    [Fact]
+    public async Task A_sent_meal_marked_invalid_takes_unkeyed_carbs_that_its_document_holds()
+    {
+        await SeedSentMealAsync(carbsKey: null);
+
+        using (AsksNothing())
+            await PullAsync(Document("Meal Bolus", isValid: false));
+
+        (await LiveRowsAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_sent_meal_marked_invalid_leaves_unkeyed_carbs_that_its_document_does_not_hold()
+    {
+        var carbs = await SeedSentMealAsync(carbsKey: null);
 
         using (AsksNothing())
             await PullAsync(Document("Correction Bolus", isValid: false));

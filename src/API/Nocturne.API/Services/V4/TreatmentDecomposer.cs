@@ -2460,9 +2460,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="InvalidUploads{TUpload}"/>). One that cannot be mapped is stored as nothing. An invalidating upload is marked
     /// <see cref="TreatmentDecomposition.Invalidated"/> once its delete commits, so a batch that fails
     /// after it still announces the delete, and one that fails in it announces none. A write that
-    /// <see cref="DecomposerBase.RemovesNothing"/> leaves the invalidated treatments as they are. A pull knows
-    /// only what its source says of a treatment, so from an invalidated meal it takes the carbs keyed apart only when
-    /// they are its source's own and do not <paramref name="outliveMeal"/>; an upload takes them all.
+    /// <see cref="DecomposerBase.RemovesNothing"/> leaves the invalidated treatments as they are.
+    /// <para>
+    /// An upload takes all the carbs keyed apart from an invalidated meal. A pull takes only those its source held:
+    /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back sends a
+    /// meal as one document whatever the sources of its records, so an upstream edit of a sent meal
+    /// (<see cref="UpstreamEditOf"/>) takes carbs of any source that do not, and carbs with no legacy id when the
+    /// document holds carbs.
+    /// </para>
     /// </summary>
     private async Task SettleInvalidAsync(
         InvalidUploads<BatchTreatment> invalid, IPatientDeviceLinks links, StoredRows stored,
@@ -2476,12 +2481,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             async Task<bool> PullKeepsAsync(string mealId, V4Models.CarbIntake carbs)
             {
-                if (carbs.LegacyId is not { Length: > 0 } carbsId || carbs.DataSource is null)
-                    return true;
-
                 var meal = invalidated[mealId];
-                return !invalidated.ContainsKey(carbsId)
-                    && (carbs.DataSource != meal.DataSource || await outliveMeal(carbs, meal));
+                var sentMeal = UpstreamEditOf(meal) is not null;
+                if (carbs.LegacyId is not { Length: > 0 } carbsId)
+                    return !(sentMeal && meal.Carbs > 0);
+                if (invalidated.ContainsKey(carbsId))
+                    return false;
+
+                var ofSource = carbs.DataSource is { } source && source == meal.DataSource;
+                return !(sentMeal || ofSource) || await outliveMeal(carbs, meal);
             }
 
             await InvalidateAsync(
@@ -4369,7 +4377,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 }
 
                 if (alreadyDeleted.Contains(id)
-                    || (!stored && treatment.UpstreamIdentifier is { } named && alreadyDeleted.Contains(named)))
+                    || (!stored && treatment.UpstreamIdentifier is { } identifier && alreadyDeleted.Contains(identifier)))
                     continue;
             }
 
