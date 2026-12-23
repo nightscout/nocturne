@@ -66826,3 +66826,7 @@ msgstr "In the Glucose lane, the glucose line breaks at each gap of {0} or more.
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "We could not find your default profile, so its target range cannot change here."
 msgstr "We could not find your default profile, so its target range cannot change here."
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+msgstr "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
