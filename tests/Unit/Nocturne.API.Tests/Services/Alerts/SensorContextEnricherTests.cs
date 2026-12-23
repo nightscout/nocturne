@@ -500,6 +500,8 @@ public partial class SensorContextEnricherTests
             tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
+            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,

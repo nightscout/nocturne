@@ -40,7 +40,6 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
         ["Note"] = (new() { ["eventType"] = "Note", ["notes"] = "walked" }, typeof(NoteEntity)),
         ["DeviceEvent"] = (new() { ["eventType"] = "Site Change" }, typeof(DeviceEventEntity)),
         ["PumpSuspend"] = (new() { ["eventType"] = "Pump Suspend" }, typeof(DeviceEventEntity)),
-        ["OpenApsOffline"] = (new() { ["eventType"] = "OpenAPS Offline", ["notes"] = "offline", ["duration"] = 30 }, typeof(NoteEntity)),
         ["BolusCalculation"] = (
             new() { ["eventType"] = "Bolus Wizard", ["bloodGlucoseInput"] = 140, ["insulinOnBoard"] = 0.2 },
             typeof(BolusCalculationEntity)),

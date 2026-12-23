@@ -234,7 +234,9 @@ public static class TandemProcessorPortTests
             bolus.Delivered.Should().Be(6.77);
             bolus.Programmed.Should().Be(8.33);
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
-            bolus.Duration.Should().Be(180);
+            // 4.69 of the 6.247 U programmed for 180 minutes.
+            bolus.Duration.Should().BeApproximately(135.1, 0.2);
+            bolus.ImmediateInsulin.Should().Be(2.08);
             bolus.PumpRecordId.Should().Be("502769,502747,502748,502749,503184");
             bolus.AdditionalProperties!["notes"].Should().Be("BLE Extended Bolus");
 
@@ -257,6 +259,7 @@ public static class TandemProcessorPortTests
             // 2.08 of 2.08 would read as a bolus that is complete.
             bolus.Programmed.Should().BeNull();
             bolus.SyncIdentifier.Should().Be("tandem_bolus_2046");
+            bolus.ImmediateInsulin.Should().BeNull("what the extended part has given is not known");
             // Still recognizably extended from the request's duration.
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
         }

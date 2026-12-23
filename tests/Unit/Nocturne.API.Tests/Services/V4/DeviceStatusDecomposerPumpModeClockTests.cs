@@ -2861,7 +2861,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     [Theory]
-    [InlineData(PumpSuspensionSpanKeys.TreatmentPrefix + "suspend")]
+    [InlineData(PumpSuspensionSpanKeys.DeviceEventPrefix + "suspend")]
     [InlineData("set-by-a-person")]
     [InlineData(null)]
     public async Task ASuspensionNoStatusOpened_StaysOpen_WhenStatusesSayDelivering(string? key)

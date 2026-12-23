@@ -78,6 +78,12 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttrib
     public double? Duration { get; set; }
 
     /// <summary>
+    /// Units of <see cref="Insulin"/> a dual bolus gave at once
+    /// </summary>
+    [Column("immediate_insulin")]
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
     /// Unique identifier for synchronization across platforms and devices.
     /// </summary>
     [Column("sync_identifier")]

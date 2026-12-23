@@ -1291,7 +1291,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new WriteBackSendable(legacyId, "aaps", WriteBackFingerprint.Of(sent))]);
         _deviceEventRepoMock
-            .Setup(x => x.GetDecomposedTimelineAsync(
+            .Setup(x => x.GetKeyedTimelineAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
