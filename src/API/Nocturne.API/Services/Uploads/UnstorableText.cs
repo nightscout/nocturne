@@ -37,7 +37,9 @@ internal static class UnstorableText
     {
         ActivityDestination.HeartRate or ActivityDestination.StepCount =>
             TooLong("data_source", activity.DataSource, RecordColumnLengths.Provenance),
-        ActivityDestination.SleepSession => TooLong("_id", activity.Id, ColumnLengths.SleepSession.OriginalId),
+        ActivityDestination.SleepSession =>
+            TooLong("_id", activity.Id, ColumnLengths.SleepSession.OriginalId)
+            ?? TooLong("data_source", activity.DataSource, RecordColumnLengths.Provenance),
         _ => TooLong("_id", activity.Id, ColumnLengths.StateSpan.LegacyId),
     };
 

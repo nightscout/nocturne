@@ -339,8 +339,8 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     private static object Exercise(int minutesAgo, string id) =>
         new { _id = id, type = "Exercise", created_at = At(minutesAgo), duration = 10, notes = "run" };
 
-    private static object Sleep(int minutesAgo, string id) =>
-        new { _id = id, type = "sleep", created_at = At(minutesAgo), duration = 10 };
+    private static object Sleep(int minutesAgo, string id, string source = "watch") =>
+        new { _id = id, type = "sleep", created_at = At(minutesAgo), duration = 10, data_source = source };
 
     private static object ProfileDocument(string id, string name = "Default", string timezone = "UTC", string units = "mg/dl", string? startDate = null) => new
     {
@@ -366,6 +366,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         { "activity", "activity", Heart(10, Long('s', 300)), Heart(5, "watch"), "data_source" },
         { "activity", "activity", Exercise(10, Long('i', 300)), Exercise(5, GoodId), "_id" },
         { "activity", "activity", Sleep(100, Long('i', 300)), Sleep(50, GoodId), "_id" },
+        { "activity", "activity", Sleep(100, OtherId, Long('s', 300)), Sleep(50, GoodId), "data_source" },
         { "profile", "profile", ProfileDocument(OtherId, name: Long('n', 101)), ProfileDocument(GoodId), "profile name" },
         { "profile", "profile", ProfileDocument(Long('i', 250)), ProfileDocument(GoodId), "_id with the profile name" },
         { "profile", "profile", ProfileDocument(OtherId, timezone: Long('z', 65)), ProfileDocument(GoodId), "timezone" },
