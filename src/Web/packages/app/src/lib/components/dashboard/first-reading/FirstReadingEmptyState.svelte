@@ -27,8 +27,8 @@
 
   /**
    * A connector has run a sync once it records an attempt or a success. With no records to show,
-   * that is the only thing separating "synced, nothing there yet" from "hasn't synced yet": both have
-   * the status `Quiet`.
+   * that is the only thing separating "synced, nothing there yet" from "hasn't synced yet": both
+   * have the status `Quiet`.
    */
   function hasSynced(connector: ConnectorStatusDto): boolean {
     return Boolean(connector.lastSyncAttempt || connector.lastSuccessfulSync);

@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Controllers.V4.PlatformAdmin;
 /// </summary>
 public class ConnectorAdminControllerTests
 {
-    private readonly Guid _targetTenantId = Guid.CreateVersion7();
+    private static readonly Guid _targetTenantId = Guid.CreateVersion7();
 
     private NocturneDbContext CreateDb()
     {

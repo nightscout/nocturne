@@ -117,7 +117,10 @@
     loadError !== null && connectionsQuery?.error !== dismissedLoadError
   );
 
-  /** A quiet connector still syncs, so it stays in the list; a quiet app or token is one nobody uses now. */
+  /**
+   * A quiet connector still syncs, so it stays in the list; a quiet app or token is one nobody uses
+   * now.
+   */
   function isNotInUse(connection: Connection): boolean {
     return (
       (connection.status === ConnectionStatus.Quiet &&

@@ -236,10 +236,7 @@
                       Breakdown by type:
                     </div>
                     {#each
-                      Object.entries(selectedConnector.totalItemsBreakdown) as [
-                        type,
-                        count,
-                      ] (type)
+                      Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)
                     }
                       <div class="flex justify-between gap-4 text-xs">
                         <span>{dataTypeLabel(type)}</span>
@@ -318,11 +315,7 @@
           {/if}
         </div>
 
-        {#if
-          canSync &&
-          reads &&
-          (selectedConnectorCapabilities?.supportsManualSync ?? true)
-        }
+        {#if canSync && reads && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
           {#if syncBlocked}
