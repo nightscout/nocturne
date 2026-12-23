@@ -188,6 +188,34 @@ public class MyFitnessPalMealAttributorTests
         MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("08:00:00", "18:00:00", false)]
+    [InlineData("08:00:00", "08:00:00", true)]
+    public void Attribute_NamesEqualEntriesInTwoMeals_OnlyWhenTheyWereEatenAtTheSameTime(
+        string firstEaten, string secondEaten, bool named)
+    {
+        var first = Item("bar-2", 200, 5, carbs: 25, foodId: "bar");
+        first.ConsumedAt = firstEaten;
+        var second = Item("bar-1", 200, 5, carbs: 25, foodId: "bar");
+        second.ConsumedAt = secondEaten;
+
+        var result = MyFitnessPalMealAttributor.Attribute([first, second], [Meal("Breakfast", 200, 5), Meal("Dinner", 200, 5)]);
+
+        result.Should().HaveCount(named ? 2 : 0);
+    }
+
+    [Fact]
+    public void Attribute_ReturnsNothing_WhenEqualEntriesDifferInTheServingMultiplier()
+    {
+        var first = Item("bar-1", 200, 5, foodId: "bar");
+        first.ServingSize = new MfpServingSize { Amount = 1, Unit = "bar", NutritionMultiplier = 1 };
+        var second = Item("bar-2", 200, 5, foodId: "bar");
+        second.ServingSize = new MfpServingSize { Amount = 1, Unit = "bar", NutritionMultiplier = 2 };
+
+        MyFitnessPalMealAttributor.Attribute([first, second], [Meal("Breakfast", 200, 5), Meal("Dinner", 200, 5)])
+            .Should().BeEmpty();
+    }
+
     [Fact]
     public void Attribute_IsStableAcrossRunsForInterchangeableEntries()
     {
