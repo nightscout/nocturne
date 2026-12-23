@@ -91,6 +91,17 @@ internal static class UnstorableText
     }
 
     /// <summary>
+    /// <paramref name="refused"/>, in ascending position, with what the write of the other records refused:
+    /// <paramref name="later"/>, whose positions count those records alone, moved to their position in the upload.
+    /// </summary>
+    public static IReadOnlyList<BulkWriteRejection<T>> WithLater<T>(
+        this IReadOnlyList<BulkWriteRejection<T>> refused, IReadOnlyList<BulkWriteRejection<T>> later) =>
+    [
+        .. refused.Concat(later.Select(r => r with { Index = refused.Aggregate(r.Index, (at, before) => before.Index <= at ? at + 1 : at) }))
+            .OrderBy(r => r.Index),
+    ];
+
+    /// <summary>
     /// Refuses an edit, which holds one record, when <paramref name="reasonFor"/> gives a reason, and keeps the cause
     /// as a create's refusal is kept.
     /// </summary>

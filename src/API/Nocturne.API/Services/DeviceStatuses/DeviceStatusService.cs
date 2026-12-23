@@ -77,10 +77,17 @@ internal sealed class DeviceStatusService(
             }
         }
 
-        return new BulkWrite<DeviceStatus>(announce ? served : statuses, result.SkippedDeleted)
+        List<BulkWriteRejection<DeviceStatus>> later =
+        [
+            .. statuses.Select((status, index) => (Status: status, Index: index))
+                .Where(s => result.Rejected.ContainsKey(s.Status))
+                .Select(s => new BulkWriteRejection<DeviceStatus>(s.Index, s.Status, result.Rejected[s.Status])),
+        ];
+        return new BulkWrite<DeviceStatus>(
+            [.. (announce ? served : statuses).Where((_, index) => !result.Rejected.ContainsKey(statuses[index]))], result.SkippedDeleted)
         {
             Invalidated = [.. statuses.Where(result.Invalidated.Contains)],
-            Rejected = refused,
+            Rejected = refused.WithLater(later),
         };
     }
 

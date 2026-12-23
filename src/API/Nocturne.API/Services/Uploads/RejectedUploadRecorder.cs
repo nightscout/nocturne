@@ -30,7 +30,7 @@ namespace Nocturne.API.Services.Uploads;
 /// <para>
 /// The owner is told once per new rejected upload, not per occurrence: each new one replaces the
 /// last notification, and a resend of one already kept tells them nothing again. Its title and
-/// subtitle are keys the frontend's <c>notification-labels.ts</c> resolves.
+/// subtitle are keys the frontend's <c>notification-labels.svelte.ts</c> resolves.
 /// </para>
 /// </remarks>
 public sealed class RejectedUploadRecorder(

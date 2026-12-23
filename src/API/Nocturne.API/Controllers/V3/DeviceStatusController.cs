@@ -231,7 +231,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
             recordsList, cancellationToken: cancellationToken);
 
-        if (projectedResults is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
+        if (projectedResults.Rejected is [{ Reason: var reason }, ..] && (recordsList.Count == 1 || projectedResults.Count == 0))
             return CreateV3ErrorResponse(400, reason);
 
         if (existing != null && projectedResults.Invalidated.Count > 0)

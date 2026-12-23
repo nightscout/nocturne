@@ -41,6 +41,30 @@ export function elementSize(element: ClockElement): number {
 }
 
 /**
+ * The address of the face's background image, or undefined when it has none a screen may load: only
+ * an https address without a user name or password, as the API checks when the face is saved
+ * (`ClockSettings.CheckBackgroundImage`). A face saved before that check can hold any text.
+ */
+export function backgroundImageUrl(settings: ClockSettings | undefined): string | undefined {
+  const address = settings?.backgroundImage?.trim() ?? "";
+  // The URL parser repairs an address with a missing or an extra slash, which the API refuses.
+  if (!/^https:\/\/[^/\\]/i.test(address)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return undefined;
+  }
+  return url.username || url.password ? undefined : url.href;
+}
+
+/**
+ * Text for a quoted CSS string. A parsed URL holds no line break, but its query can hold a
+ * backslash.
+ */
+const cssString = (text: string) => text.replace(/["\\]/g, "\\$&");
+
+/**
  * Background of a whole clock face. A face set to colour itself by glucose takes the colour of the
  * server's status for the reading, and `fallback` when the status names no range, rather than
  * painting the screen with a range nothing reported.
@@ -50,8 +74,9 @@ export function clockBackgroundStyle(
   status: GlucoseStatus | undefined,
   fallback: string
 ): string {
-  if (settings?.backgroundImage) {
-    return `background-image: url(${settings.backgroundImage}); background-size: cover; background-position: center;`;
+  const image = backgroundImageUrl(settings);
+  if (image) {
+    return `background-image: url("${cssString(image)}"); background-size: cover; background-position: center;`;
   }
   const statusColor = getGlucoseStatusColor(status);
   if (settings?.bgColor && statusColor) {
@@ -60,14 +85,12 @@ export function clockBackgroundStyle(
   return `background-color: ${fallback};`;
 }
 
-/** Get tracker name from definition ID */
+/** The tracker's name, or undefined when its definition is gone. */
 export function getTrackerName(
-  definitionId: string | undefined,
+  definitionId: string,
   trackerDefinitions: TrackerDefinitionDto[]
-): string {
-  if (!definitionId) return "Select tracker...";
-  const def = trackerDefinitions.find((d) => d.id === definitionId);
-  return def?.name ?? "Unknown";
+): string | undefined {
+  return trackerDefinitions.find((d) => d.id === definitionId)?.name;
 }
 
 /** Get tracker definition by ID */

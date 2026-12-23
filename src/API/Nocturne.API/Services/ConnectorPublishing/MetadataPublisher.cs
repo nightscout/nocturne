@@ -392,7 +392,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 if (!string.IsNullOrEmpty(span.Source) && span.Source != source)
                 {
                     span.Metadata ??= [];
-                    span.Metadata["originSource"] = span.Source;
+                    span.Metadata[StateSpanMetadataExtensions.OriginSourceKey] = span.Source;
                 }
 
                 span.Source = source;

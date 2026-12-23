@@ -473,6 +473,25 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     }
 
     [Fact]
+    public async Task A_rule_whose_auto_resolve_reads_a_deleted_rule_is_told_once_until_it_is_edited()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        var reading = run.AutoResolving(Valid, AlertStateTrees.NotFiring(Guid.NewGuid()));
+
+        await run.CheckAsync(process, Enabled(reading), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(reading), CancellationToken.None);
+
+        run.VerifySentPartly(Times.Once());
+        (await run.StandingAsync()).Should().ContainSingle();
+
+        await run.CheckAsync(process, Enabled(run.AutoResolving(Valid, AlertStateTrees.NotFiring(run.RuleId))), CancellationToken.None);
+
+        run.VerifySentPartly(Times.Once());
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_rule_whose_repeat_policy_is_refused_is_told_once_that_its_repeat_cannot_run_and_again_after_an_edit()
     {
         var run = await SeedAsync();

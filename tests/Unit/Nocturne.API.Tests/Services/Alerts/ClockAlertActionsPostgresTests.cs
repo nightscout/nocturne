@@ -93,6 +93,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             contexts,
             tenantAccessor,
             new AlertRepository(contexts),
+            new StoredSupersession(new AlertRepository(contexts)),
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
             new AlertRenotifier(
