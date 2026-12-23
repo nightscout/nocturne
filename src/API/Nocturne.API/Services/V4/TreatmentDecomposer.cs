@@ -5179,13 +5179,31 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime).AsNoTracking();
+        return await PageSpansAsync(
+            LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime), after, limit, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await PageSpansAsync(
+            LegacyTreatmentTables.ClosedStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime)
+                .Where(s => s.StartTimestamp >= from && s.StartTimestamp < before),
+            after, limit, ct);
+    }
+
+    private static async Task<IReadOnlyList<StoredTreatmentKey>> PageSpansAsync(
+        IQueryable<StateSpanEntity> spans, StoredTreatmentKey? after, int limit, CancellationToken ct)
+    {
         // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
-            open = open.Where(s => s.StartTimestamp > last.At
+            spans = spans.Where(s => s.StartTimestamp > last.At
                 || (s.StartTimestamp == last.At && string.Compare(s.LegacyId!.ToLower(), last.LegacyId.ToLower()) > 0));
 
-        var rows = await open
+        var rows = await spans
+            .AsNoTracking()
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
