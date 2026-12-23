@@ -34,9 +34,9 @@ public record TenantOverviewResponse(
     List<TenantOverviewItem> Tenants, int? HiddenCount, int PeopleWithRulesPending, List<TenantOverviewRuleTeam> RuleTeams)
 {
     /// <summary>
-    /// How many people a filter leaves out only while it is still being checked for them: a fact filter
-    /// (<paramref name="PeopleWithRulesPending"/>), or a filter for a goal not met whose goals are still being read. The
-    /// list may grow by them on a later read, which a page makes soon.
+    /// How many people a filter leaves out while it is still being checked for them: everyone a fact filter waits on
+    /// (<see cref="PeopleWithRulesPending"/>), whatever the other filters say of them, and those whose goals are still being
+    /// read under a filter for a goal not met. The list may grow by them on a later read, which a page makes soon.
     /// </summary>
     public int PeopleLeftOutPending { get; init; }
 }
