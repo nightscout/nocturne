@@ -35,7 +35,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             Color: ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
         new("scheduled", "Scheduled basal", ReportFieldKind.Number, "U/h", "The rate the basal schedule called for, an override's scale included.",
             Scope.TherapyRead, ChartColor.InsulinScheduledBasal, Step: true, Aggregate: ReportAggregate.Last, Setting: ReportSetting.Profile) { NullEnds = true },
-        new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, Suspended, Inferred or Unknown."),
+        new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, ExtendedBolus, Suspended, Inferred or Unknown."),
     ];
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch

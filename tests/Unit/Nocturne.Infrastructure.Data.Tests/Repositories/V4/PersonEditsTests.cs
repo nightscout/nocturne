@@ -654,7 +654,7 @@ public class PersonEditsTests : IDisposable
 
         ActAsTheConnector();
         _context.ChangeTracker.Clear();
-        await _carbIntakes.UpdateHiddenMealHalvesAsync([(id, Corrected(Carbs, CarbCases))], WriteOrigin.Live);
+        await _carbIntakes.UpdateMealHalvesAsync([(id, Corrected(Carbs, CarbCases))], WriteOrigin.Live);
 
         var stored = await StoredAsync(_carbIntakes);
         (stored.Carbs, stored.FatGrams).Should().Be((30, 30));
