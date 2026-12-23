@@ -250,7 +250,7 @@ public class NightscoutTreatmentWriteBackSink(
     /// of the document it replaces (<see cref="Replacement"/>), which are not known when it is kept.
     /// </summary>
     private static string Sent(Treatment document, bool edit) =>
-        edit && !document.KeepsUploadedRest ? WriteBackFingerprint.WithoutKeptFields(AsPulled(document)) : AsPulled(document);
+        edit && !document.KeepsUploadedRest ? KeptFieldsFingerprint.Without(AsPulled(document)) : AsPulled(document);
 
     /// <summary>
     /// The <see cref="WriteBackFingerprint"/> of <paramref name="document"/> as it is sent and read back:

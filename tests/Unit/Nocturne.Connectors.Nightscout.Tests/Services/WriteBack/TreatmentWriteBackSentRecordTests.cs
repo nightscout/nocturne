@@ -97,7 +97,7 @@ public class TreatmentWriteBackSentRecordTests
         var carbs = upstream.Documents.Single(d => d["carbs"] is not null);
         _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new WriteBackSentRecord(Key, RecordId,
-                [WriteBackFingerprint.WithoutKeptFields(FingerprintOf(bolus)), WriteBackFingerprint.WithoutKeptFields(FingerprintOf(carbs))]),
+                [KeptFieldsFingerprint.Without(FingerprintOf(bolus)), KeptFieldsFingerprint.Without(FingerprintOf(carbs))]),
             o => o.WithStrictOrdering());
         FingerprintOf(bolus).Should().NotBe(FingerprintOf(carbs));
     }
@@ -117,7 +117,7 @@ public class TreatmentWriteBackSentRecordTests
         await (edit ? Sink(upstream).OnUpdatedAsync(meal) : Sink(upstream).OnCreatedAsync([meal]));
 
         var held = FingerprintOf(upstream.Documents.Single());
-        _recorded.Should().ContainSingle().Which.Documents.Should().Equal(named ? held : WriteBackFingerprint.WithoutKeptFields(held));
+        _recorded.Should().ContainSingle().Which.Documents.Should().Equal(named ? held : KeptFieldsFingerprint.Without(held));
     }
 
     [Fact]

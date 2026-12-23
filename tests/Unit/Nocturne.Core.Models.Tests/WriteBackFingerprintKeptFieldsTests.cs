@@ -39,7 +39,7 @@ public class WriteBackFingerprintKeptFieldsTests
     [Fact]
     public void AStampWithoutThem_ReadsEveryDocumentOfItsDoseAsAnEcho()
     {
-        var stored = WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.WithoutKeptFields(Of(""))], Now);
+        var stored = WriteBackFingerprint.Accepted(null, [KeptFieldsFingerprint.Without(Of(""))], Now);
 
         WriteBackFingerprint.MayBeSent(stored, Of(""), Now).Should().BeTrue();
         WriteBackFingerprint.MayBeSent(stored, Of(""","madeUp":2"""), Now).Should().BeTrue();

@@ -39,7 +39,10 @@ public class ProfileControllerNameResolutionTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>());
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App());
     }
 
     private void Stored(params TherapySettings[] settings) =>

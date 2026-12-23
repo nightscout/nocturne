@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Silent: a move goes through <see cref="DuplicateGroupPrimaries.RepickAsync"/> alone, which stamps no
+/// Silent: a move goes through <see cref="DuplicateGroupPrimaries.RepickWithStreamsAsync"/> alone, which stamps no
 /// row's <c>sys_updated_at</c> and publishes nothing, so no client is sent the move. The group is served
 /// under the id it was served under before (<see cref="DuplicateGroupServing"/>).
 /// </para>
@@ -43,17 +43,23 @@ internal static class RelayPrimaryRepick
     /// A slice from the beginning first requests the glucose stream recompute, since the stream rule
     /// ranks a relay's stream last too (<see cref="Core.Models.V4.CanonicalGlucoseStream"/>).
     /// </summary>
+    /// <param name="db">The tenant's context.</param>
+    /// <param name="from">Where the slice starts.</param>
+    /// <param name="sliceLength">How long the slice lasts.</param>
+    /// <param name="outrankedEvents">Takes the device events that no longer lead their group.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Where the next slice resumes, null when the walk is done, and the model types it moved.</returns>
     public static async Task<RelayPrimaryRepickSlice> RunAsync(
-        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, CancellationToken ct)
+        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, List<Guid> outrankedEvents, CancellationToken ct)
     {
         var moved = new Dictionary<RecordType, int>();
-        var next = await WalkAsync(db, from, sliceLength, moved, ct);
+        var next = await WalkAsync(db, from, sliceLength, moved, outrankedEvents, ct);
         return new RelayPrimaryRepickSlice(next, [.. moved.Keys.Select(V4RecordTables.ModelOf).Distinct()]);
     }
 
     private static async Task<JobCursor?> WalkAsync(
-        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, Dictionary<RecordType, int> moved, CancellationToken ct)
+        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, Dictionary<RecordType, int> moved,
+        List<Guid> outrankedEvents, CancellationToken ct)
     {
         if (from is null)
             // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
@@ -68,14 +74,16 @@ internal static class RelayPrimaryRepick
                 var recordType = LinkedRecordTypes.TypePhases[index].RecordType;
                 while (await NextBatchAsync(db, recordType, after, ct) is { Length: > 0 } batch)
                 {
-                    var promoted = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+                    var repicked = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
                     {
                         await db.PlanForEachArrayAsync(batch.Length, token);
                         using var unstamped = GlucoseStreamFlags.WithoutStamping();
-                        return (await DuplicateGroupPrimaries.RepickAsync(db, recordType, batch, token)).Count;
+                        return await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, batch, token);
                     }, ct);
-                    if (promoted > 0)
-                        moved[recordType] = moved.GetValueOrDefault(recordType) + promoted;
+                    if (repicked.Live.Count > 0)
+                        moved[recordType] = moved.GetValueOrDefault(recordType) + repicked.Live.Count;
+                    if (recordType == RecordType.DeviceEvent)
+                        outrankedEvents.AddRange(repicked.Demoted);
 
                     after = batch[^1];
                     if (slice.Elapsed >= sliceLength)

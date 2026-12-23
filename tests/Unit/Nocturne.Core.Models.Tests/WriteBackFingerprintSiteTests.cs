@@ -22,7 +22,7 @@ public class WriteBackFingerprintSiteTests
 
     [Fact]
     public void A_device_event_with_no_site_keeps_its_fingerprint() =>
-        WriteBackFingerprint.WithoutKeptFields(WriteBackFingerprint.Of(SiteChange())).Should().Be("2eb7bd0d4d93ef06120e1782af65deabbdd042d0d0d2269747b0b53c8e5cb0b5");
+        KeptFieldsFingerprint.Without(WriteBackFingerprint.Of(SiteChange())).Should().Be("2eb7bd0d4d93ef06120e1782af65deabbdd042d0d0d2269747b0b53c8e5cb0b5");
 
     [Theory]
     [InlineData("Front Left Lower Abdomen", null)]

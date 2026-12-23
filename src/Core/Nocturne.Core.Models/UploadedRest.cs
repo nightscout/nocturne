@@ -147,8 +147,8 @@ public static class UploadedRest
     }
 
     /// <summary>
-    /// The fields of <paramref name="treatment"/> <see cref="Keep"/> may keep that its
-    /// <see cref="WriteBackFingerprint"/> does not read otherwise.
+    /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
+    /// what <see cref="Keep"/> may keep, and <c>programmed</c> and <c>unabsorbed</c>.
     /// </summary>
     internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
     [
@@ -156,6 +156,8 @@ public static class UploadedRest
         new(InsulinType, treatment.InsulinType),
         new(IsBasalInsulin, treatment.IsBasalInsulin),
         new(BolusCalculatorResult, treatment.BolusCalculatorResult),
+        new("programmed", treatment.Programmed),
+        new("unabsorbed", treatment.Unabsorbed),
     ];
 
     /// <summary>What an edit of <paramref name="treatment"/> compares to tell a changed dose.</summary>

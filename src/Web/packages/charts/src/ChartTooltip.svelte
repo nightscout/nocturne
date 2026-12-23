@@ -193,6 +193,19 @@
             value={labels.noBasalSchedule}
             color="var(--insulin-basal-unknown)"
           />
+        {:else if activeBasal?.extendedBolusRate != null}
+          <Tooltip.Item
+            label={labels.extendedBolus}
+            value={activeBasal.extendedBolusRate}
+            format="decimal"
+            color="var(--insulin-extended-bolus)"
+          />
+          <Tooltip.Item
+            label={labels.basal}
+            value={activeBasal.scheduledRate}
+            format="decimal"
+            color="var(--insulin-basal)"
+          />
         {:else if activeBasal}
           {@const isAdjusted = isBasalAdjusted(
             activeBasal.origin,
@@ -232,13 +245,14 @@
           <!-- Fallback to delivery spans when basalSeries has no data -->
           {@const isAdjusted =
             activeBasalDelivery.origin === BasalDeliveryOrigin.Algorithm ||
-            activeBasalDelivery.origin === BasalDeliveryOrigin.Manual}
+            activeBasalDelivery.origin === BasalDeliveryOrigin.Manual ||
+            activeBasalDelivery.origin === BasalDeliveryOrigin.ExtendedBolus}
           {@const basalLabel =
             activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
               ? labels.suspended
               : activeBasalDelivery.origin === BasalDeliveryOrigin.Algorithm
                 ? labels.autoBasal
-                : activeBasalDelivery.origin === BasalDeliveryOrigin.Manual
+                : isAdjusted
                   ? labels.tempBasal
                   : labels.basal}
           <Tooltip.Item

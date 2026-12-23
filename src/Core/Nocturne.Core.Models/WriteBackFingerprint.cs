@@ -23,12 +23,7 @@ namespace Nocturne.Core.Models;
 /// values that differ from a document that leaves them out. <c>location</c> and <c>arrow</c> are read
 /// only when one is sent, and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
 /// keep of treatments without them still match.
-/// <para>
-/// A treatment's has a second part after a <see cref="KeptFieldsSeparator"/>: the fields it keeps that no other
-/// part reads (<see cref="UploadedRest.Unread"/>), empty with none. One without the separator says nothing of
-/// them (<see cref="WithoutKeptFields"/>) and names every document its first part is of: rows stamped before the
-/// second part was added keep such ones.
-/// </para>
+/// A treatment's has a second part for the fields it only keeps (<see cref="KeptFieldsFingerprint"/>).
 /// </remarks>
 public static class WriteBackFingerprint
 {
@@ -69,29 +64,8 @@ public static class WriteBackFingerprint
         if (treatment.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {treatment.UnreadDoses}"];
 
-        return Hash(fields) + KeptFieldsSeparator + KeptFields(treatment);
+        return KeptFieldsFingerprint.Append(Hash(fields), treatment);
     }
-
-    private const char KeptFieldsSeparator = '.';
-
-    /// <summary><paramref name="fingerprint"/> of a treatment, for a document whose kept fields are not known.</summary>
-    public static string WithoutKeptFields(string fingerprint) => fingerprint.Split(KeptFieldsSeparator)[0];
-
-    private static string KeptFields(Treatment treatment)
-    {
-        string[] fields =
-        [
-            .. UploadedRest.Unread(treatment)
-                .OrderBy(f => f.Key, StringComparer.Ordinal)
-                .Select(f => (f.Key, Value: Canonical(JsonSerializer.SerializeToNode(f.Value))))
-                .Where(f => f.Value is not null)
-                .SelectMany(f => new[] { f.Key, f.Value! }),
-        ];
-        return fields.Length == 0 ? "" : Hash(fields)[..32];
-    }
-
-    private static bool Names(string kept, string fingerprint) =>
-        kept == fingerprint || (!kept.Contains(KeptFieldsSeparator) && kept == WithoutKeptFields(fingerprint));
 
     /// <summary>
     /// The fingerprint of an entry. Nightscout rewrites its <c>dateString</c>, <c>sysTime</c> and
@@ -163,7 +137,7 @@ public static class WriteBackFingerprint
         new(StringComparer.Ordinal) { "identifier", "srvModified", "srvCreated", "sysTime", "isValid" };
 
     /// <summary>A JSON value with its numbers in one spelling and its objects in key order; null for a null.</summary>
-    private static string? Canonical(JsonNode? node) => node switch
+    internal static string? Canonical(JsonNode? node) => node switch
     {
         null => null,
         JsonObject properties => "{" + string.Join(',', properties
@@ -393,7 +367,7 @@ public static class WriteBackFingerprint
         /// <summary>Whether a send it keeps, current or earlier, went as the document of <paramref name="fingerprint"/>.</summary>
         public bool Holds(string fingerprint) =>
             Current.Concat(Earlier.Select(e => e.Send))
-                .Any(send => send.Split(DocumentSeparator).Any(kept => Names(kept, fingerprint)));
+                .Any(send => send.Split(DocumentSeparator).Any(kept => KeptFieldsFingerprint.Names(kept, fingerprint)));
 
         private static bool TryReadSecond(string text, out long second) =>
             long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out second);

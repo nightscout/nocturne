@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -273,7 +274,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
-                    SyncDataType.TempBasals => CrawlV4Async<TempBasal>(type, NocturneRemoteConstants.TempBasals, await ResumeBoundAsync(type)),
+                    SyncDataType.TempBasals => SyncTempBasalsAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
                     SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
@@ -318,6 +319,72 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         RecordPublishOutcome(result, type, outcome.Count, outcome.Success);
         return outcome;
+    }
+
+    /// <remarks>
+    ///     A temp basal publish deletes the stored spans its batch lacks, from the batch's first start to its
+    ///     last, so each batch must hold every span the remote has there. A page cuts the list anywhere among the
+    ///     spans of one start: what the page before it held is still at the remote, and the spans at the oldest
+    ///     start of a full page are written by a publish that deletes none, since the next page can hold more. They
+    ///     are published again as a complete read once a page starts below them or the pages end, which shows that
+    ///     no more of them are to come. A crawl that stops earlier leaves them to the one that resumes there.
+    /// </remarks>
+    private Task SyncTempBasalsAsync(
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        CancellationToken ct)
+    {
+        IReadOnlySet<string> pageBefore = new HashSet<string>();
+        List<TempBasal> unjudged = [];
+        return CrawlAsync(SyncDataType.TempBasals, from, to,
+            PagesAsync,
+            span => span.StartTimestamp,
+            page => PublishByRouteAsync(
+                ImportHelper.PrepareForImport(page), config, ct, publish: Recorrecting ? null : PublishPageAsync),
+            config, result, ct);
+
+        async IAsyncEnumerable<TempBasal[]> PagesAsync(DateTime? pageFrom, DateTime? pageTo)
+        {
+            unjudged = [];
+            await foreach (var page in FetchPagesAsync<TempBasal>(NocturneRemoteConstants.TempBasals, pageFrom, pageTo, config, ct))
+                yield return page;
+
+            if (unjudged.Count > 0 && !await PublishByRouteAsync(unjudged, config, ct, publish: JudgeAsync))
+                throw new InvalidOperationException("The store refused the oldest temp basals of the crawl.");
+        }
+
+        Task<bool> JudgeAsync(
+            IConnectorPublisher publisher, IEnumerable<TempBasal> spans, string source, WriteOrigin origin,
+            CancellationToken token) =>
+            publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept: pageBefore);
+
+        async Task<bool> PublishPageAsync(
+            IConnectorPublisher publisher, IEnumerable<TempBasal> page, string source, WriteOrigin origin,
+            CancellationToken token)
+        {
+            var spans = page.ToList();
+            if (unjudged.Count > 0 && spans.Max(Start) < Start(unjudged[0])
+                && !await JudgeAsync(publisher, unjudged, source, origin, token))
+                return false;
+
+            var oldest = spans.Min(Start);
+            var full = spans.Count >= config.MaxCount;
+            var whole = spans.Where(span => !full || Start(span) > oldest).ToList();
+            var cut = spans.Where(span => full && Start(span) == oldest).ToList();
+
+            var landed = (whole.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    whole, source, origin, token, kept: pageBefore))
+                && (cut.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    cut, source, origin, token, reconcile: false));
+
+            var ids = spans.Select(span => span.LegacyId!).ToHashSet();
+            if (whole.Count == 0)
+                ids.UnionWith(pageBefore);
+            pageBefore = ids;
+            unjudged = cut;
+            return landed;
+        }
+
+        static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
     }
 
     private async Task SyncStateSpansAsync(
