@@ -45,15 +45,14 @@
     "test:unit": "node tools/ensure-check-deps.mjs && svelte-kit sync && vitest --config vitest.config.ts",
     "test:render": "svelte-kit sync && vitest --config vitest.render.config.ts --run",
     "test:browser": "vitest --config vitest.browser.config.ts",
-    "lint": "eslint . --concurrency 4 && prettier --check .",
-    "lint:ci": "eslint . --concurrency 4 --max-warnings 0 --report-unused-disable-directives-severity error && prettier --check .",
-    "format": "prettier --write ."
+    "lint": "eslint . --concurrency 4 && oxfmt --check .",
+    "lint:ci": "eslint . --concurrency 4 --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.1",
     "@lucide/svelte": "^1.14.0",
     "@nocturne/eslint-config": "workspace:*",
-    "@nocturne/prettier-config": "workspace:*",
     "@nocturne/web-test-sources": "workspace:*",
     "@playwright/test": "^1.60.0",
     "@sveltejs/adapter-node": "^6.0.0",
@@ -86,7 +85,6 @@
     "layerchart": "2.15.0",
     "mode-watcher": "^1.1.0",
     "paneforge": "^1.0.2",
-    "prettier": "^3.8.3",
     "runed": "^0.38.0",
     "socket.io-client": "^4.8.3",
     "svelte": "^5.61.1",
