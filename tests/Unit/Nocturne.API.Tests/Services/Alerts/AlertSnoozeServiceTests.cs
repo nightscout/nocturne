@@ -383,6 +383,21 @@ public class AlertSnoozeServiceTests
     }
 
     [Fact]
+    public async Task Resume_sends_the_alert_whose_snooze_lapsed_whatever_else_is_open()
+    {
+        await SeedAsync();
+        var lapsed = await SeedAsync(lapsed: true);
+        await SeedAsync();
+
+        (await CreateService().ResumeAsync(lapsed.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            lapsed.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.ExcursionId == lapsed.ExcursionId), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Resume_of_a_rule_with_repeats_runs_the_repeat_clock_from_the_re_notification()
     {
         var seeded = await SeedAsync(lapsed: true, renotify: """{"interval_minutes":10}""");
