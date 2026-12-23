@@ -391,6 +391,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     skippedWhileHidden = false;
 
     const { startTime, endTime } = recentWindow();
+    const overPageData = !!options.initialChartData;
     const readState = storeState();
     const seq = ++refreshSeq;
     fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
@@ -399,9 +400,10 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         refreshedAt = Date.now();
         heldFingerprint = readState;
         const current = untrack(() => serverChartData);
-        // Over its own read the refresh spans everything held, so older rows go with their peaks.
+        // Over its own read the refresh spans the whole window, so it replaces: rows that slid out
+        // go, with the peaks they set.
         serverChartData =
-          current && options.initialChartData ? replaceWindow(current, recent, startTime) : recent;
+          current && overPageData ? replaceWindow(current, recent, startTime) : recent;
       })
       .catch((err) => {
         if (seq === refreshSeq) console.error("Failed to refresh recent chart data:", err);
