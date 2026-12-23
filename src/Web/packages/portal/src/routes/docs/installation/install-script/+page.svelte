@@ -150,8 +150,7 @@
             which only root can read. Every five minutes, the server compares its public address
             with the last one it sent to DuckDNS. If the address changed, the server changes the
             record. The token controls every name on your DuckDNS account. If you do not want the
-            server to keep it, press Enter when the installer asks for it, and set the record
-            yourself. To remove a token that the server keeps, delete the value after
+            server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after
             <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
             <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token.
             On a server that already runs Nocturne, download the installer again and run it to
