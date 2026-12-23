@@ -35,6 +35,7 @@ public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IW
     /// </summary>
     [Column("name")]
     [MaxLength(ColumnLengths.UploaderSnapshot.Name)]
+    [FitToColumn]
     public string? Name { get; set; }
 
     /// <summary>
@@ -66,6 +67,7 @@ public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IW
     /// </summary>
     [Column("type")]
     [MaxLength(ColumnLengths.UploaderSnapshot.Type)]
+    [FitToColumn]
     public string? Type { get; set; }
 
     /// <summary>

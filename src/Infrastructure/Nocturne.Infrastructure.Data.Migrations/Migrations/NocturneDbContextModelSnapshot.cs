@@ -1444,15 +1444,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
-                    b.Property<DateTime?>("LastVisibleAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_visible_at");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
+
+                    b.Property<string>("ScreensJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("screens");
 
                     b.Property<DateTime>("SysCreatedAt")
                         .ValueGeneratedOnAdd()
@@ -6513,6 +6513,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
+
+                    b.Property<bool>("ReopenedIntoWindow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reopened_into_window");
 
                     b.Property<string>("Source")
                         .HasMaxLength(50)

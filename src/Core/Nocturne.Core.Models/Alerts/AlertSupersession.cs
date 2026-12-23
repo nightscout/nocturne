@@ -21,6 +21,14 @@ public sealed record AlertSupersession(
         new(new Dictionary<Guid, IReadOnlyList<Guid>>(), new Dictionary<Guid, AlertRuleSeverity>(),
             new HashSet<Guid>(), new HashSet<Guid>());
 
+    /// <summary>Rules with no channel that reaches anybody now, which silence nothing while they are.</summary>
+    public IReadOnlySet<Guid> Unreachable { get; init; } = new HashSet<Guid>();
+
+    /// <summary>The open rules whose alert nobody is told of: the engine's <c>muted</c>.</summary>
+    public IReadOnlySet<Guid> Unheard => Unreachable.Count == 0
+        ? Muted
+        : new HashSet<Guid>(Muted.Concat(Unreachable.Where(Open.Contains)));
+
     /// <summary>The rules another rule supersedes: the only rules the engine can find silent.</summary>
     public IReadOnlySet<Guid> Superseded { get; } = Supersedes.Values.SelectMany(ids => ids).ToHashSet();
 

@@ -21,7 +21,7 @@ function parts(write?: string, read?: string): ClockPartAccessDto[] {
 
 const cannotReadAlerts = () => parts("alerts.readwrite", "alerts.read");
 const alertSettings = [
-  "Show firing alerts",
+  "Show active alerts",
   "Let viewers mark alerts as seen",
   "Let viewers acknowledge alerts",
   "Let viewers snooze alerts",
@@ -35,7 +35,6 @@ async function show(props: {
   const onSettingsChange = vi.fn();
   await render(DisplaySettings, {
     settings: props.settings ?? settings,
-    hasBackgroundImage: false,
     open: true,
     onOpenChange: () => {},
     onSettingsChange,
@@ -119,7 +118,7 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
       parts: parts(),
     });
 
-    await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
+    await page.getByRole("checkbox", { name: "Show active alerts" }).click();
 
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({ showAlerts: false, allowAcknowledge: false, allowSnooze: false })
@@ -173,7 +172,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
     );
 
     const showAlerts = page.getByRole("checkbox", {
-      name: "Show firing alerts",
+      name: "Show active alerts",
     });
     await expect.element(showAlerts).toBeEnabled();
     await showAlerts.click();
@@ -214,7 +213,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
       parts: parts(),
     });
 
-    await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
+    await page.getByRole("checkbox", { name: "Show active alerts" }).click();
 
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ showAlerts: true }));
     expect(page.getByTestId("clock-showAlerts-missing").elements()).toHaveLength(0);
@@ -268,5 +267,64 @@ describe("DisplaySettings: the snooze a press makes", () => {
     await expect
       .element(page.getByText(/hold a button to snooze an alert\. This stops/))
       .toBeVisible();
+  });
+});
+
+describe("DisplaySettings: the controls and their limits", () => {
+  it("names each control by its label", async () => {
+    await show({
+      settings: {
+        ...settings,
+        staleMinutes: 13,
+        backgroundImage: "https://images.example/a.png",
+      },
+    });
+
+    await expect.element(page.getByRole("button", { name: "Display settings" })).toBeVisible();
+    for (const name of ["Glucose units", "Time format"]) {
+      await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
+    }
+    for (const name of [
+      "Color the background by glucose",
+      "Always show time",
+      "Screensaver: the clock moves around the screen",
+    ]) {
+      await expect.element(page.getByRole("checkbox", { name })).toBeVisible();
+    }
+    await expect
+      .element(page.getByRole("textbox", { name: "Background image address" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("slider", { name: "Image opacity" })).toBeVisible();
+    await expect
+      .element(page.getByRole("slider", { name: "Minutes before a reading is marked as old" }))
+      .toBeVisible();
+  });
+
+  it("says the check for old readings is off at 0, and for how long a reading is new otherwise", async () => {
+    await show({ settings: { ...settings, staleMinutes: 0 } });
+
+    await expect.element(page.getByText("Old readings are not marked")).toBeVisible();
+    await expect.element(page.getByText(/^The check is off\./)).toBeVisible();
+    await expect
+      .element(page.getByRole("slider", { name: /marked as old/ }))
+      .toHaveAttribute("aria-valuetext", "Off");
+  });
+
+  it("shows the limit the clock has, without the warning", async () => {
+    await show({ settings: { ...settings, staleMinutes: 13 } });
+
+    await expect.element(page.getByText("Mark a reading as old after 13 minutes")).toBeVisible();
+    expect(page.getByText(/^The check is off\./).query()).toBeNull();
+  });
+
+  it("refuses an image address that is not https, and always says what the host sees", async () => {
+    await show({ settings: { ...settings, backgroundImage: "http://images.example/a.png" } });
+
+    const address = page.getByRole("textbox", { name: "Background image address" });
+    await expect.element(address).toHaveAttribute("aria-invalid", "true");
+    await expect
+      .element(address)
+      .toHaveAccessibleDescription(/IP address.*Enter an image address that starts with https/);
+    expect(page.getByRole("slider", { name: "Image opacity" }).query()).toBeNull();
   });
 });

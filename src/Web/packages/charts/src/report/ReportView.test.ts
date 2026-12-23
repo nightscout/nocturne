@@ -92,6 +92,29 @@ describe("a report view", () => {
     expect(body).toContain('data-testid="report-facts"');
   });
 
+  it("writes a fact's numbers in the viewer's format, in its value and in its note", () => {
+    const facts = [
+      {
+        label: "Reservoir",
+        value: "118.5",
+        valueParts: [{ number: 118.5, minPlaces: 0, maxPlaces: 1 }],
+        unit: "U",
+        note: "lowest 42.5 U",
+        noteParts: [
+          { text: "lowest " },
+          { number: 42.5, minPlaces: 0, maxPlaces: 1 },
+          { text: " U" },
+        ],
+      },
+    ];
+    const shown = report([{ ...panel("a", [layer("low", [100, 110])]), facts }]);
+
+    expect(html({ report: shown })).toContain("118.5");
+    const german = html({ report: shown, format: { locale: "de-DE", hour12: false } });
+    expect(german).toContain("118,5");
+    expect(german).toContain("lowest 42,5 U");
+  });
+
   it("draws no heading for an untitled chart, so its section is not labelled by an empty one", () => {
     const body = html({
       report: report([{ ...panel("a", [layer("low", [100, 110])]), title: null }]),

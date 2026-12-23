@@ -111,7 +111,7 @@ public static class RecreationBlockStore
         {
             RecordSelector.BySource s when V4RecordTables.OfKind(V4RecordKind.StateSpan).Any(t => t.Entity == typeof(TEntity)) =>
                 FromSpanSource(s.Source),
-            RecordSelector.BySource s => blocks.Where(b => b.DataSource == s.Source || b.Device == s.Source),
+            RecordSelector.BySource s => FromSource(s.Source, SourceFilter.StoredDevice<TEntity>(s.Source)),
             RecordSelector.ByWriters w => blocks.Where(b => b.WriterGrantId != null && w.GrantIds.Contains(b.WriterGrantId.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(selector)),
         };
@@ -122,6 +122,9 @@ public static class RecreationBlockStore
             .Where(b => b.RecordTable == extras && b.KeyKind == RecreationBlockKind.CorrelationId && correlations.Contains(b.Key))
             .ExecuteDeleteAsync(ct);
         await released.ExecuteDeleteAsync(ct);
+
+        IQueryable<RecreationBlockEntity> FromSource(string source, string device) =>
+            blocks.Where(b => b.DataSource == source || b.Device == device);
 
         IQueryable<RecreationBlockEntity> FromSpanSource(string source)
         {

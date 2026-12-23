@@ -1,8 +1,8 @@
-using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Extensions;
@@ -45,16 +45,8 @@ public class ConfiguredNumberTests
             .Build();
         var config = new TestConnectorConfiguration { TimezoneOffset = 3 };
 
-        var before = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-        try
-        {
-            configuration.BindConnectorConfiguration(config, "Test");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = before;
-        }
+        using var _ = new CultureScope("de-DE");
+        configuration.BindConnectorConfiguration(config, "Test");
 
         return config;
     }

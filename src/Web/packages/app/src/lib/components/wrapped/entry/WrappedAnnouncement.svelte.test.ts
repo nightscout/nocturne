@@ -45,7 +45,6 @@ beforeEach(() => {
   remote.availability = {
     available: true,
     year: 2026,
-    final: false,
     opensOn: "2026-12-01",
     closesOn: "2027-01-31",
   };
