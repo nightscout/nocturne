@@ -137,8 +137,9 @@ public class TandemAuthTokenProvider(
     /// <remarks>
     ///     No recorded answer to a wrong password is known. The open-source client tconnectsync
     ///     (<c>TandemSourceApi.login</c>) records only the success, 200 with a <c>status</c> of
-    ///     <c>SUCCESS</c>, and fails on any other status line and on any other <c>status</c>. Both are
-    ///     read as final here, and a 200 with another <c>status</c> as a refusal of the credentials.
+    ///     <c>SUCCESS</c>, and fails on any other status line and on any other <c>status</c>. A 200 with
+    ///     another <c>status</c> is read as a refusal of the credentials here and is final. A failed
+    ///     status line follows the shared rule, so a refusal sent as a 5xx would be sent again.
     /// </remarks>
     private async Task<(bool Succeeded, bool ShouldRetry)> LoginAsync(
         HttpClient client, TandemConstants.RegionUrls region,

@@ -65,7 +65,7 @@ public class TandemAuthTokenProviderRetryTests
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is a rejected credential");
+        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is final");
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ public class TandemAuthTokenProviderRetryTests
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason(HttpStatusCode refusal)
+    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason_Unverified(HttpStatusCode refusal)
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginStatus = refusal });
 
@@ -176,7 +176,7 @@ public class TandemAuthTokenProviderRetryTests
     }
 
     [Fact]
-    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason()
+    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason_Unverified()
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginBodyStatus = "INVALID_CREDENTIALS" });
 

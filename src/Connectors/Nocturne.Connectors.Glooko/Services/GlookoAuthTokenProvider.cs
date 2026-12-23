@@ -153,8 +153,8 @@ public class GlookoAuthTokenProvider(
     /// </summary>
     /// <remarks>
     ///     A user of the open-source client nightscout-connect (its issue 14) recorded 401 for wrong
-    ///     credentials and 422 for right ones on the same server; 422 refuses the request before it looks
-    ///     at the credentials, so it is final and says nothing about them.
+    ///     credentials and 422 for right ones on the same server, so a 422 is final and is not reported
+    ///     as refused credentials.
     /// </remarks>
     /// <param name="regionGuessed">
     ///     Whether <paramref name="region"/> is the fallback for a lookup that named no region. A 401

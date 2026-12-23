@@ -59,11 +59,11 @@ public class MyLifeAuthTokenProviderRetryTests
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.LoginAttempts.Should().Be(1, "a login answered without a token is a rejected credential");
+        handler.LoginAttempts.Should().Be(1, "a login answered without a token is final");
     }
 
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith403()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith403_Unverified()
     {
         var handler = new SoapHandler { LoginStatus = HttpStatusCode.Forbidden };
 

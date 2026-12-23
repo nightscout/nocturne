@@ -68,7 +68,8 @@ public class MyLifeAuthTokenProvider(
     ///     No recorded answer to a wrong password is known, and no open-source client of MyLife was
     ///     found. That MyLife declines a login with a <see cref="MyLifeLoginResult"/> with no
     ///     <see cref="MyLifeLoginResult.AuthToken"/> is an assumption; a login that fails the request
-    ///     with a 401 or 403 is final as well.
+    ///     with a 401 or 403 is final as well. A refusal sent as a SOAP fault with a 500 would be sent
+    ///     again.
     ///     </para>
     ///     <para>
     ///     Every step logs which one failed, because a null token surfaces downstream only as the

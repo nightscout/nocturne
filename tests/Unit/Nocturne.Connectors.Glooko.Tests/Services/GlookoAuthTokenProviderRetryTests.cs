@@ -50,13 +50,13 @@ public class GlookoAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     Glooko answers some sign-ins with right credentials 422, before it looks at them, so the
-    ///     request is not sent again and the person is not sent to their password.
+    ///     A user recorded 422 for right credentials, so the request is not sent again and the person is
+    ///     not sent to their password. The recorded body is the V2 sign-in's.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASignInGlookoRejectsUnread_IsSentOnce_AndDoesNotBlameTheCredentials(bool useV3Api)
+    public async Task ASignInAnsweredWith422_IsSentOnce_AndDoesNotBlameTheCredentials(bool useV3Api)
     {
         var handler = new ScriptedHandler(
             _ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
