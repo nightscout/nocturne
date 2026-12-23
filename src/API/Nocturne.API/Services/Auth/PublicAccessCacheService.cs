@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Auth;
 
@@ -12,7 +13,11 @@ public sealed record PublicAccessInfo(
     bool LimitTo24Hours,
     HashSet<string> EffectivePermissions,
     IReadOnlyList<string> DirectPermissions
-);
+)
+{
+    /// <summary>The categories the tenant's share link shows (<see cref="Scope.PublicShareOf"/>).</summary>
+    public IReadOnlySet<string> SharedCategories => Scope.PublicShareOf(EffectivePermissions, DirectPermissions);
+}
 
 /// <summary>
 /// Caches the Public system subject's resolved permissions per tenant to avoid repeated

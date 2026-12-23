@@ -8,7 +8,7 @@ import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
 const statistics = vi.hoisted(() => ({
   resolve: (_stats: unknown) => {},
-  failing: false,
+  failure: undefined as unknown,
   reads: 0,
 }));
 const store = reactiveFields({});
@@ -24,7 +24,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getMultiPeriodStatistics: () => {
     statistics.reads++;
-    if (statistics.failing) return remoteQueryError(new Error("down"));
+    if (statistics.failure) return remoteQueryError(statistics.failure);
     const held = deferredQuery<unknown>();
     statistics.resolve = held.settle;
     return held.query;
@@ -99,7 +99,7 @@ const cellHeight = (container: HTMLElement) =>
 
 describe("stat widgets", () => {
   afterEach(() => {
-    statistics.failing = false;
+    statistics.failure = undefined;
     statistics.reads = 0;
     pageState.data = {};
   });
@@ -368,12 +368,24 @@ describe("stat widgets", () => {
     ["Total daily dose", TddWidget, "Could not load the total daily dose."],
     ["Last 24h summary", DailySummaryWidget, "Could not load the daily summary."],
   ])("%s says what did not load when its statistics failed", async (_name, Widget, message) => {
-    statistics.failing = true;
+    statistics.failure = new Error("down");
     render(Widget);
 
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent(`${message} Reload the page to try again.`);
+  });
+
+  it.each([
+    ["Time in range", TirChartWidget],
+    ["Total daily dose", TddWidget],
+    ["Last 24h summary", DailySummaryWidget],
+  ])("%s reports no failure to a viewer whose access has no statistics", async (_name, Widget) => {
+    statistics.failure = { status: 403, body: { message: "Forbidden" } };
+    render(Widget);
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByRole("status").elements()).toHaveLength(0);
   });
 
   it.each([

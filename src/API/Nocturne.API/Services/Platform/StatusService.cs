@@ -193,9 +193,8 @@ public class StatusService : IStatusService
             nextVisitorResetAt = demoConfig?.NextVisitorResetAt is { } visitorReset && visitorReset > serverTime ? visitorReset : null;
         }
 
-        // Resolve whether this tenant grants anonymous read access (its public subject carries a
-        // read permission). Tenant-level and caller-independent, so safe to include in the cached
-        // per-tenant response; the web app uses it to gate anonymous dashboard access.
+        // Tenant-level and caller-independent, so safe to include in the cached per-tenant response;
+        // the web app uses it to gate anonymous dashboard access.
         var anonymousReadAccess = false;
         var publicTenantId = _tenantAccessor.Context?.TenantId;
         if (publicTenantId.HasValue)
@@ -203,7 +202,7 @@ public class StatusService : IStatusService
             try
             {
                 var publicAccess = await _publicAccessCacheService.GetPublicAccessAsync(publicTenantId.Value);
-                anonymousReadAccess = publicAccess is not null && GrantsReadAccess(publicAccess.EffectivePermissions);
+                anonymousReadAccess = publicAccess is { SharedCategories.Count: > 0 };
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
@@ -244,19 +243,6 @@ public class StatusService : IStatusService
 
         return new CacheResult<StatusResponse>(response, thresholdsDegraded ? null : ttl);
     }
-
-    // Permissions that grant read access to dashboard data. Mirrors the web app's
-    // GLUCOSE_READ_PERMISSIONS so the per-tenant anonymousReadAccess flag matches the client's
-    // view of whether an anonymous visitor can see the dashboard (public tenants grant the Public
-    // subject granular scopes such as glucose.readwrite, not just the coarse readable/api:*:read).
-    private static readonly string[] ReadPermissions =
-        ["*", "api:*", "api:*:read", "readable", "glucose.read", "glucose.readwrite", "health.read", "health.readwrite"];
-
-    /// <summary>
-    /// Returns whether a permission set grants read access to dashboard data.
-    /// </summary>
-    private static bool GrantsReadAccess(IEnumerable<string> permissions)
-        => permissions.Any(p => ReadPermissions.Contains(p));
 
     /// <summary>
     /// Get the build timestamp stamped into the image at build time, or null if unstamped
