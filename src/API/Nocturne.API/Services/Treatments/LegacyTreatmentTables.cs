@@ -1506,7 +1506,7 @@ internal static class LegacyTreatmentTables
     }
 
     private static IQueryable<TEntity> VisibleInWindow<TEntity>(IQueryable<TEntity> rows, DateTime? from, DateTime? to)
-        where TEntity : V4TimeSeriesEntityBase, IDuplicateFlagged =>
+        where TEntity : class, IObservationTimestamped, IDuplicateFlagged =>
         rows.AsNoTracking().ExcludeDuplicates().InWindow(from, to);
 
     /// <summary>
