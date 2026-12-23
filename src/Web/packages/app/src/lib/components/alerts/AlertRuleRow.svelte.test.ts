@@ -37,7 +37,7 @@ async function show(
   extra: {
     conditionIssues?: AlertRuleResponse["conditionIssues"];
     options?: AlertRuleSettingOptionsResponse;
-    reviewReason?: string;
+    reviewReasons?: string[];
     leftOnRelay?: boolean;
     canManage?: boolean;
     onOpen?: () => void;
@@ -47,7 +47,7 @@ async function show(
     rule: {
       ...rule(channels),
       conditionIssues: extra.conditionIssues,
-      reviewReason: extra.reviewReason,
+      reviewReasons: extra.reviewReasons,
       leftOnRelay: extra.leftOnRelay,
     },
     options: extra.options,
@@ -192,16 +192,18 @@ describe("AlertRuleRow stored repeat issue", () => {
 
 describe("AlertRuleRow for each kind of reader", () => {
   const needsWork = {
-    reviewReason: "condition_type_unrecognized",
+    reviewReasons: ["condition_type_unrecognized", "severity_unrecognized"],
     conditionIssues: [{ path: "", reason: "field_missing", field: "value" }],
     leftOnRelay: true,
   };
   const wrong = [
+    "Nocturne does not know the severity of this rule, so the rule shows it as critical.",
     "Nocturne does not know the condition type of this rule, so the rule does not run.",
     "A condition is missing a setting it needs.",
     "This urgent low alert first goes only to channels that use Nocturne Relay.",
   ];
   const fixes = [
+    "Check its severity and save it.",
     "Edit its conditions and save it.",
     "Fill it in and save again.",
     "Add a channel that does not use Nocturne Relay.",

@@ -125,6 +125,7 @@ public static class MyFitnessPalMealAttributor
             n?.Carbs ?? 0,
             n?.Fat ?? 0,
             entry.ServingSize?.Amount ?? 0,
+            entry.ServingSize?.NutritionMultiplier ?? 0,
         ];
 
         string[] parts =
@@ -132,6 +133,7 @@ public static class MyFitnessPalMealAttributor
             entry.Food?.Id ?? string.Empty,
             entry.ServingSize?.Unit ?? string.Empty,
             entry.LoggedAt ?? string.Empty,
+            entry.ConsumedAt ?? string.Empty,
             // A fixed format: decimal keeps its scale, so 100 and 100.0 are equal numerically
             // but would otherwise render differently and split an interchangeable group.
             .. values.Select(v => v.ToString("0.############", CultureInfo.InvariantCulture)),

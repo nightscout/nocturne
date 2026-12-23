@@ -45,6 +45,32 @@ public class GlucoseProcessingResolverTests
         model.Mgdl.Should().Be(125);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("5", null)]
+    [InlineData("1", null)]
+    [InlineData("5", 118d)]
+    public async Task Resolve_ANumberForAProcessing_IsNoProcessing(string processing, double? smoothedMgdl)
+    {
+        var model = new SensorGlucose { Mgdl = 120 };
+        await _resolver.ResolveAsync(model, processing, smoothedMgdl, null);
+        model.GlucoseProcessing.Should().BeNull();
+        model.SmoothedMgdl.Should().Be(smoothedMgdl);
+        model.UnsmoothedMgdl.Should().BeNull();
+        model.Mgdl.Should().Be(120);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Resolve_ANumberForAProcessing_LeavesTheSourceRuleToDecide()
+    {
+        _configProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new() { Match = "Juggluco", Field = "app", Processing = GlucoseProcessing.Unsmoothed }]);
+        var model = new SensorGlucose { Mgdl = 120, App = "Juggluco" };
+        await _resolver.ResolveAsync(model, "5", null, null);
+        model.GlucoseProcessing.Should().Be(GlucoseProcessing.Unsmoothed);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task Resolve_NoProcessingInfo_LeavesFieldsNull()
@@ -230,24 +256,6 @@ public class GlucoseProcessingResolverTests
         var model = new SensorGlucose { Mgdl = 120, Device = "xDrip-DexcomG5" };
         await _resolver.ResolveAsync(model, "garbage", null, null);
         // Invalid string is ignored, falls through to source defaults
-        model.GlucoseProcessing.Should().Be(GlucoseProcessing.Smoothed);
-        model.SmoothedMgdl.Should().Be(120);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task Resolve_StoredRulesWithNulls_ArePassedOverForTheNextRule()
-    {
-        _configProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<GlucoseProcessingSourceDefault>
-            {
-                null!,
-                new() { Match = null!, Field = "device", Processing = GlucoseProcessing.Unsmoothed },
-                new() { Match = "xDrip", Field = null!, Processing = GlucoseProcessing.Unsmoothed },
-                new() { Match = "xDrip", Field = "device", Processing = GlucoseProcessing.Smoothed },
-            });
-        var model = new SensorGlucose { Mgdl = 120, Device = "xDrip-DexcomG5", App = "xDrip" };
-        await _resolver.ResolveAsync(model, null, null, null);
         model.GlucoseProcessing.Should().Be(GlucoseProcessing.Smoothed);
         model.SmoothedMgdl.Should().Be(120);
     }

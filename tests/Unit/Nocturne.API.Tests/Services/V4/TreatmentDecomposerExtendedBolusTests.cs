@@ -4,7 +4,7 @@ using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.V4;
 
-/// <summary>What an edit through v1 or v3, which serve no duration of a bolus, does to a stored extended bolus.</summary>
+/// <summary>What an edit through v1 or v3, which serve no part given at once, does to a stored extended bolus.</summary>
 [Trait("Category", "Unit")]
 public class TreatmentDecomposerExtendedBolusTests
 {
@@ -35,6 +35,20 @@ public class TreatmentDecomposerExtendedBolusTests
         edited.Should().BeEquivalentTo(Stored(), o => o
             .Including(b => b.BolusType).Including(b => b.Duration).Including(b => b.ImmediateInsulin)
             .Including(b => b.Programmed).Including(b => b.Delivered));
+    }
+
+    /// <summary>A duration no uploader sent is served whole, so a client sends back another than the stored one.</summary>
+    [Theory]
+    [InlineData(240, 240)]
+    [InlineData(239.6, 240)]
+    public void An_edit_that_sends_back_the_served_duration_keeps_the_stored_delivery(double stored, double served)
+    {
+        var bolus = Stored();
+        bolus.Duration = stored;
+
+        var edited = Edited(new Treatment { Insulin = 5, BolusType = "dual", Duration = served }, bolus);
+
+        (edited.Duration, edited.ImmediateInsulin).Should().Be((stored, 2d));
     }
 
     [Fact]

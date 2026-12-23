@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import {
     getActivationStatus,
     endActivation,
@@ -18,6 +19,11 @@
   import { formatDateTimeCompact, typedPercent } from "#lib/utils/formatting.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/index.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
 
   const statusQuery = getActivationStatus(undefined);
   const status = $derived(statusQuery.current);
@@ -151,25 +157,27 @@
             the schedules it was recorded with.
           </p>
         {/if}
-        <div class="flex flex-wrap gap-2">
-          {#if status.recordedProfileChanged}
+        {#if canWrite}
+          <div class="flex flex-wrap gap-2">
+            {#if status.recordedProfileChanged}
+              <Button
+                size="sm"
+                disabled={busy}
+                onclick={() => run(() => renewActivation(id), "The switch was not recorded again.")}
+              >
+                Switch again
+              </Button>
+            {/if}
             <Button
+              variant="outline"
               size="sm"
               disabled={busy}
-              onclick={() => run(() => renewActivation(id), "The switch was not recorded again.")}
+              onclick={() => run(() => endActivation(id), "The switch was not ended.")}
             >
-              Switch again
+              End switch
             </Button>
-          {/if}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onclick={() => run(() => endActivation(id), "The switch was not ended.")}
-          >
-            End switch
-          </Button>
-        </div>
+          </div>
+        {/if}
       {/if}
 
       {#if actionError}

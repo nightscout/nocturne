@@ -36,8 +36,7 @@ export function setPhase(n) {
 export function replayQuery(name) {
   return (arg) => {
     if (!sets.some((set) => name in set.results || name in set.calls)) {
-      console.warn(`[replay] no fixture for ${name}`);
-      return new Promise(() => {});
+      return unanswered(name);
     }
     seen[name] ??= new Map();
     const key = argKey(arg);
@@ -48,6 +47,17 @@ export function replayQuery(name) {
     }
     return remoteQuery(() => answer(name, key, seen[name].get(key)));
   };
+}
+
+/** A query with no answer. It warns when it is read, since the app too asks only then. */
+function unanswered(name) {
+  return new Proxy(new Promise(() => {}), {
+    get(pending, key) {
+      console.warn(`[replay] no fixture for ${name}`);
+      const value = pending[key];
+      return typeof value === "function" ? value.bind(pending) : value;
+    },
+  });
 }
 
 /** An argument first asked in a later phase than one holding several answers is not among them. */

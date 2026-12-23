@@ -317,7 +317,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             type.ToString(), from, to, pages, timeOf, page => publish(page.ToList()),
             pageSize ?? config.MaxCount, cancellationToken);
 
-        RecordPublishOutcome(result, type, outcome.Count, outcome.Success);
+        RecordPublishOutcome(result, type, outcome);
         return outcome;
     }
 
@@ -518,11 +518,15 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         await CrawlAsync(SyncDataType.Activity, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<Activity>(NocturneRemoteConstants.Activity, pageFrom, pageTo, config, ct, ActivityTime),
             ActivityTime,
-            page =>
+            async page =>
             {
                 var kept = page.Where(activity => !IsReadFromItsOwnEndpoint(activity, activeTypes)).ToList();
+                if (!await PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct))
+                    return false;
+
+                // Only a page the crawl counted holds records to take off the count again.
                 readElsewhere += page.Count - kept.Count;
-                return PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct);
+                return true;
             },
             config, result, ct);
 

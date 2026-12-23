@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.Connectors.MyFitnessPal.Tests;
@@ -60,6 +61,110 @@ public class MyFitnessPalFoodEntryMapperTests
         // The food record keeps the per-serving values for deduplication.
         import.Food!.Carbs.Should().Be(15);
         import.Food.Energy.Should().Be(376.56m);
+    }
+
+    private static MfpServingSize Serving(double amount, string? unit, double multiplier) =>
+        new() { Amount = amount.ToDecimal(), Unit = unit, NutritionMultiplier = multiplier.ToDecimal() };
+
+    /// <summary>An entry of a food with 15 g of carbs for a slice, logged as <paramref name="quantity"/> of another serving.</summary>
+    private static MfpFoodDiaryEntryNode Bread(
+        MfpServingSize? logged, decimal quantity, decimal consumedCarbs, params MfpServingSize[] servingSizes)
+    {
+        var entry = Entry();
+        entry.ServingSize = logged;
+        entry.Quantity = quantity;
+        entry.ConsumedNutrientSet = new MfpNutrientSet { Carbs = consumedCarbs };
+        entry.Food!.ServingSizes = [.. servingSizes];
+        return entry;
+    }
+
+    private static ConnectorFoodEntryImport MapOne(MfpFoodDiaryEntryNode entry)
+    {
+        var (from, to) = WholeDay;
+        return Mapper().Map([entry], Clock, from, to).Should().ContainSingle().Subject;
+    }
+
+    [Theory]
+    [InlineData(1, "loaf", 20, 1, 300, 20)]
+    [InlineData(1, "loaf", 20, 0.5, 150, 10)]
+    [InlineData(1, "g", 0.025, 80, 30, 2)]
+    [InlineData(1, "slice", 1, 2, 30, 2)]
+    public void Map_GivesTheFoodTheServingItsNutrientsAreFor_WhateverServingWasLogged(
+        double amount, string unit, double multiplier, double quantity, double consumed, double portions)
+    {
+        var import = MapOne(Bread(
+            Serving(amount, unit, multiplier), quantity.ToDecimal(), consumed.ToDecimal(),
+            Serving(1, "loaf", 20), Serving(1, "slice", 1), Serving(1, "g", 0.025)));
+
+        import.Food!.Portion.Should().Be(1);
+        import.Food.Unit.Should().Be("slice");
+        import.Food.Carbs.Should().Be(15);
+        import.Food.Energy.Should().Be(376.56m);
+        import.Carbs.Should().Be(consumed.ToDecimal());
+        import.Servings.Should().Be(portions.ToDecimal());
+        (import.Servings * import.Food.Carbs).Should().Be(import.Carbs, "the portions of a food line are portions of the food");
+        import.ServingDescription.Should().EndWith($"{amount} {unit}");
+    }
+
+    [Fact]
+    public void Map_KeepsTheLoggedServing_WhenItIsOneOfSeveralWithMultiplierOne()
+    {
+        var import = MapOne(Bread(Serving(40, "g", 1), 1, 15, Serving(1, "slice", 1), Serving(40, "g", 1)));
+
+        (import.Food!.Portion, import.Food.Unit).Should().Be((40m, "g"));
+    }
+
+    [Fact]
+    public void Map_ScalesTheLoggedServing_WhenTheFoodListsNoServingWithMultiplierOne()
+    {
+        var import = MapOne(Bread(Serving(100, "g", 2.5), 1, 37.5m, Serving(1, " ", 1), Serving(100, "g", 2.5)));
+
+        (import.Food!.Portion, import.Food.Unit, import.Food.Carbs).Should().Be((40m, "g", 15m));
+    }
+
+    [Fact]
+    public void Map_StoresOneServing_WhenNoServingSizeWasLogged()
+    {
+        var unlisted = MapOne(Bread(null, 2, 30));
+        var listed = MapOne(Bread(null, 2, 30, Serving(40, "g", 1)));
+
+        (unlisted.Food!.Portion, unlisted.Food.Unit, unlisted.Food.Carbs, unlisted.Servings).Should().Be((1m, "serving", 15m, 2m));
+        (listed.Food!.Portion, listed.Food.Unit, listed.Food.Carbs, listed.Servings).Should().Be((40m, "g", 15m, 2m));
+    }
+
+    [Theory]
+    [InlineData("no multiplier")]
+    [InlineData("no unit")]
+    public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing)
+    {
+        var logged = missing switch
+        {
+            "no multiplier" => Serving(1, "loaf", 0),
+            _ => Serving(1, null, 1),
+        };
+
+        var import = MapOne(Bread(logged, 1, 300));
+
+        import.Food.Should().BeNull();
+        import.ExternalFoodId.Should().Be("food-1");
+        import.Carbs.Should().Be(300);
+        import.Servings.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(20, 15, false, 1)]
+    [InlineData(20, 300, true, 20)]
+    [InlineData(20, 299, true, 20)]
+    [InlineData(1.05, 15, true, 1.05)]
+    [InlineData(1, 40, true, 1)]
+    public void Map_WritesNoFoodRecord_WhenTheEntryShowsTheNutrientsAreForTheLoggedServing(
+        double multiplier, double consumed, bool written, double portions)
+    {
+        var import = MapOne(Bread(Serving(1, "loaf", multiplier), 1, consumed.ToDecimal(), Serving(1, "slice", 1)));
+
+        (import.Food is not null).Should().Be(written);
+        import.Servings.Should().Be(portions.ToDecimal(), "a food stored earlier is still linked, at 15 g for a portion");
+        import.Carbs.Should().Be(consumed.ToDecimal());
     }
 
     [Fact]

@@ -370,6 +370,81 @@ public class SubjectRepository : ISubjectRepository
             ct: ct);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Each batch is one transaction. The subjects' rows are held <c>FOR UPDATE</c> before the rule is asked again,
+    /// as <see cref="DeleteAbandonedEnrolmentAsync"/> holds one, so a write that names a subject either commits first
+    /// and is seen, or waits for the delete and is refused by its foreign key.
+    /// </remarks>
+    public virtual async Task<int> DeleteAbandonedEnrolmentsAsync(DateTime createdBefore, int batchSize, CancellationToken ct)
+    {
+        await using var db = await Transactional.CreatePlatformAsync(ct);
+        var deleted = 0;
+        var after = Guid.Empty;
+        List<Guid> batch;
+        do
+        {
+            batch = await AbandonedEnrolments(db, createdBefore)
+                .Where(s => s.Id.CompareTo(after) > 0)
+                .OrderBy(s => s.Id)
+                .Select(s => s.Id)
+                .Take(batchSize)
+                .ToListAsync(ct);
+            if (batch.Count == 0)
+                break;
+
+            after = batch[^1];
+            deleted += await db.ExecuteInTransactionJudgedByCommitAsync(
+                token => DeleteStillAbandonedAsync(db, batch, createdBefore, token),
+                standsWithoutCheck: count => count == 0,
+                ct: ct);
+        }
+        while (batch.Count == batchSize);
+
+        return deleted;
+    }
+
+    private static async Task<int> DeleteStillAbandonedAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> candidates, DateTime createdBefore, CancellationToken ct)
+    {
+        foreach (var candidate in candidates.Order())
+            await db.LockSubjectRowAsync(candidate, ct);
+        await db.PlanForEachArrayAsync(candidates.Count, ct);
+
+        var abandoned = await AbandonedEnrolments(db, createdBefore)
+            .Where(s => candidates.Contains(s.Id))
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        abandoned = abandoned.Except(await NamedByTenantRowsAsync(db, abandoned, ct)).ToList();
+        if (abandoned.Count == 0)
+            return 0;
+
+        foreach (var subjectId in abandoned)
+            AuthAuditRows.StageSubjectDeleted(db, subjectId, reason: "abandoned_enrolment");
+        await db.SaveChangesAsync(ct);
+        return await db.Subjects.Where(s => abandoned.Contains(s.Id)).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>
+    /// The subjects created before <paramref name="createdBefore"/> that still hold only what an anonymous
+    /// enrolment's options step writes (<see cref="EnrolmentMatch"/>), as far as the tables without a tenant show:
+    /// named by nothing (<see cref="NamedByNothing"/>), with a username and, for an access request, its message, and
+    /// no other column a person or another writer fills. The setup owner step writes the same row, and its record on
+    /// the tenant tells it apart; a member who was added by hand and removed again is told apart by the audit rows of
+    /// that membership. The only audit rows an unfinished enrolment has are of a passkey it stored and took back.
+    /// </summary>
+    internal static IQueryable<SubjectEntity> AbandonedEnrolments(NocturneDbContext db, DateTime createdBefore) =>
+        NamedByNothing(db, db.SubjectOidcIdentities).Where(s => s.CreatedAt < createdBefore
+            && ((s.IsActive && s.ApprovalStatus == nameof(ApprovalStatus.Approved) && s.AccessRequestMessage == null)
+                || (!s.IsActive && s.ApprovalStatus == nameof(ApprovalStatus.Pending)))
+            && s.Username != null && s.Email == null && s.Notes == null && s.OriginalId == null
+            && s.PreferredLanguage == null && s.Preferences == null && s.AvatarUrl == null
+            && !db.TenantMembers.Any(m => m.SubjectId == s.Id)
+            && !db.SubjectRoles.Any(r => r.SubjectId == s.Id)
+            && !db.Tenants.Any(t => t.SetupOwnerSubjectId == s.Id)
+            && !db.AuthAuditLog.Any(a => (a.TargetSubjectId == s.Id || a.ActorSubjectId == s.Id)
+                && a.EventType != AuthAuditEventType.PasskeyAdded && a.EventType != AuthAuditEventType.PasskeyRemoved));
+
     /// <summary>
     /// <paramref name="subjectId"/> while it is of the kind and under the name <paramref name="match"/>
     /// names, of this server, not a system subject, and holds no identity-provider link, no
@@ -1243,7 +1318,7 @@ public class SubjectRepository : ISubjectRepository
 
             var created = await Unclaimed(db, identityId: null, ownerOf: tenantId)
                 .FirstOrDefaultAsync(s => s.Id == createdId, ct);
-            if (created is null || await NamedByTenantRowsAsync(db, createdId, ct))
+            if (created is null || await IsNamedByTenantRowsAsync(db, createdId, ct))
                 return false;
 
             var now = Now;
@@ -1333,7 +1408,7 @@ public class SubjectRepository : ISubjectRepository
 
             var holder = await Unclaimed(db, identityId, ownerOf: null)
                 .FirstOrDefaultAsync(s => s.Id == identity.SubjectId, token);
-            if (holder is null || await NamedByTenantRowsAsync(db, holder.Id, token))
+            if (holder is null || await IsNamedByTenantRowsAsync(db, holder.Id, token))
                 return null;
 
             db.Subjects.Remove(holder);
@@ -1377,9 +1452,24 @@ public class SubjectRepository : ISubjectRepository
             ? db.SubjectOidcIdentities.Where(o => o.Id != kept)
             : db.SubjectOidcIdentities;
 
-        var unclaimed = db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        var unclaimed = NamedByNothing(db, otherIdentities).Where(s => s.IsActive);
+
+        return ownerOf is { } tenantId
+            ? LeftByOwnerStep(db, unclaimed, tenantId)
+            : unclaimed.Where(s => !db.TenantMembers.Any(m => m.SubjectId == s.Id));
+    }
+
+    /// <summary>
+    /// The rule <see cref="Unclaimed"/> and <see cref="AbandonedEnrolments"/> share: the ordinary accounts of this
+    /// server that have never signed in and that no row without a tenant names but a membership or a global role of
+    /// their own, which each of the two judges itself. Of the provider identities, only
+    /// <paramref name="refusedIdentities"/> count.
+    /// </summary>
+    private static IQueryable<SubjectEntity> NamedByNothing(
+        NocturneDbContext db, IQueryable<SubjectOidcIdentityEntity> refusedIdentities) =>
+        db.Subjects.OfThisServer().Where(s => !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && s.LastLoginAt == null
-            && !otherIdentities.Any(o => o.SubjectId == s.Id)
+            && !refusedIdentities.Any(o => o.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
             && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
             && !db.RecoveryCodes.Any(c => c.SubjectId == s.Id)
@@ -1396,11 +1486,6 @@ public class SubjectRepository : ISubjectRepository
             && !db.TeamAccessLinks.Any(l => l.CreatedBySubjectId == s.Id)
             && !db.SubjectRoles.Any(r => r.AssignedById == s.Id));
 
-        return ownerOf is { } tenantId
-            ? LeftByOwnerStep(db, unclaimed, tenantId)
-            : unclaimed.Where(s => !db.TenantMembers.Any(m => m.SubjectId == s.Id));
-    }
-
     /// <summary>
     /// The <paramref name="subjects"/> whose memberships and global roles are what the setup owner
     /// step writes for <paramref name="tenantId"/>: a membership of that tenant holding the owner
@@ -1414,14 +1499,19 @@ public class SubjectRepository : ISubjectRepository
             && !db.SubjectRoles.Any(r => r.SubjectId == s.Id && r.Role!.Name != GlobalRoles.Admin));
 
     /// <summary>
-    /// Whether a row of a table that carries a tenant names the subject, in any tenant: of every table
+    /// Those of <paramref name="subjectIds"/> that a row of a table that carries a tenant names, in any tenant: of every table
     /// with a foreign key to <c>subjects</c> that <see cref="Unclaimed"/> cannot read, and of the
     /// subject-id columns without one that a single lookup checks. Each tenant's reads run with its id
     /// set local to the transaction, as <see cref="ScrubTenantRowsAsync"/> does; the statements after
     /// them touch no tenant-scoped table.
     /// </summary>
-    private static async Task<bool> NamedByTenantRowsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    private static async Task<HashSet<Guid>> NamedByTenantRowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> subjectIds, CancellationToken ct)
     {
+        var named = new HashSet<Guid>();
+        if (subjectIds.Count == 0)
+            return named;
+
         var tenantIds = await db.Tenants.AsNoTracking().Select(t => t.Id).ToListAsync(ct);
         foreach (var tenantId in tenantIds)
         {
@@ -1431,40 +1521,62 @@ public class SubjectRepository : ISubjectRepository
                     "SELECT set_config('app.current_tenant_id', {0}, true)", [tenantId.ToString()], ct);
             }
 
-            foreach (var rows in TenantRowsNaming(db, tenantId, subjectId))
+            // Asked of all at once, and of each only where a row names one, which is rare.
+            var left = subjectIds.Where(id => !named.Contains(id)).ToList();
+            if (!await AnyRowNamesAsync(db, tenantId, left, ct))
+                continue;
+            foreach (var subjectId in left)
             {
-                if (await rows.AnyAsync(ct))
-                    return true;
+                if (left.Count == 1 || await AnyRowNamesAsync(db, tenantId, [subjectId], ct))
+                    named.Add(subjectId);
             }
+
+            if (named.Count == subjectIds.Count)
+                break;
+        }
+
+        return named;
+    }
+
+    private static async Task<bool> IsNamedByTenantRowsAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct) =>
+        (await NamedByTenantRowsAsync(db, [subjectId], ct)).Count > 0;
+
+    private static async Task<bool> AnyRowNamesAsync(
+        NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> subjectIds, CancellationToken ct)
+    {
+        foreach (var rows in TenantRowsNaming(db, tenantId, subjectIds))
+        {
+            if (await rows.AnyAsync(ct))
+                return true;
         }
 
         return false;
     }
 
     /// <summary>
-    /// One query per place a row of tenant <paramref name="tenantId"/> can name <paramref name="subjectId"/>,
+    /// One query per place a row of tenant <paramref name="tenantId"/> can name one of <paramref name="subjectIds"/>,
     /// each yielding the ids of the rows that do. Lazy, so a caller that stops at the first hit builds
     /// no more.
     /// </summary>
-    internal static IEnumerable<IQueryable<Guid>> TenantRowsNaming(NocturneDbContext db, Guid tenantId, Guid subjectId)
+    internal static IEnumerable<IQueryable<Guid>> TenantRowsNaming(NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> subjectIds)
     {
-        yield return db.LoginCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && c.SubjectId == subjectId).Select(c => c.Id);
-        yield return db.MemberInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && i.CreatedBySubjectId == subjectId).Select(i => i.Id);
-        yield return db.OAuthGrants.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.SubjectId == subjectId || g.CreatedBySubjectId == subjectId)).Select(g => g.Id);
-        yield return db.OAuthAuthorizationCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && c.SubjectId == subjectId).Select(c => c.Id);
-        yield return db.AlertExcursionMutes.IgnoreQueryFilters().Where(m => m.TenantId == tenantId && m.SubjectId == subjectId).Select(m => m.Id);
-        yield return db.MembershipRequests.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && (r.SubjectId == subjectId || r.DecidedBySubjectId == subjectId)).Select(r => r.Id);
-        yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
-        yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && c.SubjectId == subjectId).Select(c => c.Id);
-        yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (i.CreatedBy == subjectId || i.UsedBy == subjectId)).Select(i => i.Id);
-        yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && e.ActorId == subjectId).Select(e => e.Id);
-        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertActorKind.Member && r.ActorId == subjectId).Select(r => r.Id);
-        yield return db.TeamTenantAccess.Where(a => a.TenantId == tenantId && a.ApprovedBySubjectId == subjectId).Select(a => a.Id);
-        yield return db.TeamSiteDeclines.Where(d => d.TeamTenantAccess!.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
-        yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (b.SubjectId == subjectId || b.CreatedBySubjectId == subjectId)).Select(b => b.Id);
-        yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.ProposedBy == subjectId || g.AgreedBy == subjectId)).Select(g => g.Id);
-        yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.SubjectId == subjectId).Select(e => e.Id);
-        yield return db.WrappedLinks.IgnoreQueryFilters().Where(l => l.TenantId == tenantId && (l.CreatedBySubjectId == subjectId || l.RevokedBySubjectId == subjectId)).Select(l => l.Id);
+        yield return db.LoginCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && subjectIds.Contains(c.SubjectId)).Select(c => c.Id);
+        yield return db.MemberInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && subjectIds.Contains(i.CreatedBySubjectId)).Select(i => i.Id);
+        yield return db.OAuthGrants.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (subjectIds.Contains(g.SubjectId) || subjectIds.Contains(g.CreatedBySubjectId!.Value))).Select(g => g.Id);
+        yield return db.OAuthAuthorizationCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && subjectIds.Contains(c.SubjectId)).Select(c => c.Id);
+        yield return db.AlertExcursionMutes.IgnoreQueryFilters().Where(m => m.TenantId == tenantId && subjectIds.Contains(m.SubjectId)).Select(m => m.Id);
+        yield return db.MembershipRequests.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && (subjectIds.Contains(r.SubjectId) || subjectIds.Contains(r.DecidedBySubjectId!.Value))).Select(r => r.Id);
+        yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && subjectIds.Contains(d.SubjectId)).Select(d => d.Id);
+        yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && subjectIds.Contains(c.SubjectId!.Value)).Select(c => c.Id);
+        yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (subjectIds.Contains(i.CreatedBy) || subjectIds.Contains(i.UsedBy!.Value))).Select(i => i.Id);
+        yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && subjectIds.Contains(e.ActorId!.Value)).Select(e => e.Id);
+        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertActorKind.Member && subjectIds.Contains(r.ActorId)).Select(r => r.Id);
+        yield return db.TeamTenantAccess.Where(a => a.TenantId == tenantId && subjectIds.Contains(a.ApprovedBySubjectId!.Value)).Select(a => a.Id);
+        yield return db.TeamSiteDeclines.Where(d => d.TeamTenantAccess!.TenantId == tenantId && subjectIds.Contains(d.SubjectId)).Select(d => d.Id);
+        yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (subjectIds.Contains(b.SubjectId) || subjectIds.Contains(b.CreatedBySubjectId!.Value))).Select(b => b.Id);
+        yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (subjectIds.Contains(g.ProposedBy!.Value) || subjectIds.Contains(g.AgreedBy!.Value))).Select(g => g.Id);
+        yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && subjectIds.Contains(e.SubjectId!.Value)).Select(e => e.Id);
+        yield return db.WrappedLinks.IgnoreQueryFilters().Where(l => l.TenantId == tenantId && (subjectIds.Contains(l.CreatedBySubjectId) || subjectIds.Contains(l.RevokedBySubjectId!.Value))).Select(l => l.Id);
     }
 
     /// <inheritdoc/>

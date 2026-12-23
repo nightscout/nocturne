@@ -30,7 +30,7 @@ public class ShareDataCategoriesGuardTests
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
-        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings",
+        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings", "glucose_processing_settings",
 
         // The uploader's push token and remote-command settings: a description of the device, which the profile
         // document serves whole, no readings.
