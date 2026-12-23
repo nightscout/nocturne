@@ -610,7 +610,10 @@ public class V4ToLegacyProjectionServiceTests
         var live = new Note { Id = Guid.CreateVersion7(), Timestamp = Cursor, Text = "live", ModifiedAt = Cursor };
         var deleted = new Note
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor.AddMinutes(-1), Text = "deleted", ModifiedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor.AddMinutes(-1),
+            Text = "deleted",
+            ModifiedAt = deletedAt,
         };
         var from = Cursor.AddDays(-1);
         var to = Cursor.AddDays(1);
@@ -634,11 +637,19 @@ public class V4ToLegacyProjectionServiceTests
         var deletedAt = Cursor.AddMinutes(3);
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Insulin = 4.0, CorrelationId = correlationId, ModifiedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            CorrelationId = correlationId,
+            ModifiedAt = deletedAt,
         };
         var carb = new CarbIntake
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Carbs = 40.0, CorrelationId = correlationId, ModifiedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Carbs = 40.0,
+            CorrelationId = correlationId,
+            ModifiedAt = deletedAt,
         };
         SetupDeleted(bolus, carb);
 
@@ -658,11 +669,19 @@ public class V4ToLegacyProjectionServiceTests
         var deletedAt = Cursor.AddMinutes(3);
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Insulin = 4.0, CorrelationId = correlationId, ModifiedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            CorrelationId = correlationId,
+            ModifiedAt = deletedAt,
         };
         var carb = new CarbIntake
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Carbs = 40.0, CorrelationId = correlationId, ModifiedAt = Cursor,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Carbs = 40.0,
+            CorrelationId = correlationId,
+            ModifiedAt = Cursor,
         };
         _bolusRepo.As<ILegacyKeyedRepository<Bolus>>()
             .Setup(r => r.GetIncludingDeletedAsync(
@@ -687,7 +706,10 @@ public class V4ToLegacyProjectionServiceTests
     {
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Insulin = 4.0, LegacyId = "65f000000000000000000b01",
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            LegacyId = "65f000000000000000000b01",
             ModifiedAt = Cursor.AddMinutes(3),
         };
         _bolusRepo.As<ILegacyKeyedRepository<Bolus>>()
@@ -697,8 +719,12 @@ public class V4ToLegacyProjectionServiceTests
         await AddModifiedAsync((
             new NoteEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "after lunch",
-                LegacyId = bolus.LegacyId, DeletedAt = Cursor.AddMinutes(3),
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                Timestamp = Cursor,
+                Text = "after lunch",
+                LegacyId = bolus.LegacyId,
+                DeletedAt = Cursor.AddMinutes(3),
             },
             Cursor.AddMinutes(3)));
 
@@ -714,7 +740,10 @@ public class V4ToLegacyProjectionServiceTests
     {
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(), Timestamp = Cursor, Insulin = 4.0, LegacyId = "65f000000000000000000b02",
+            Id = Guid.CreateVersion7(),
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            LegacyId = "65f000000000000000000b02",
             ModifiedAt = Cursor,
         };
         _bolusRepo.As<ILegacyKeyedRepository<Bolus>>()
@@ -724,8 +753,12 @@ public class V4ToLegacyProjectionServiceTests
         await AddModifiedAsync((
             new NoteEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "removed",
-                LegacyId = bolus.LegacyId, DeletedAt = Cursor.AddMinutes(3),
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                Timestamp = Cursor,
+                Text = "removed",
+                LegacyId = bolus.LegacyId,
+                DeletedAt = Cursor.AddMinutes(3),
             },
             Cursor.AddMinutes(3)));
 
@@ -754,11 +787,18 @@ public class V4ToLegacyProjectionServiceTests
         var deletedAt = Cursor.AddMinutes(2);
         var deletedNote = new NoteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "removed", DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Text = "removed",
+            DeletedAt = deletedAt,
         };
         var liveNote = new NoteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "kept",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Text = "kept",
         };
         await AddModifiedAsync((deletedNote, deletedAt), (liveNote, Cursor.AddMinutes(1)));
 
@@ -776,13 +816,21 @@ public class V4ToLegacyProjectionServiceTests
         var deletedAt = Cursor.AddMinutes(3);
         var bolus = new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Insulin = 4.0,
-            CorrelationId = correlationId, DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            CorrelationId = correlationId,
+            DeletedAt = deletedAt,
         };
         var carb = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Carbs = 40.0,
-            CorrelationId = correlationId, DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Carbs = 40.0,
+            CorrelationId = correlationId,
+            DeletedAt = deletedAt,
         };
         await AddModifiedAsync((bolus, deletedAt), (carb, deletedAt));
 
@@ -803,12 +851,19 @@ public class V4ToLegacyProjectionServiceTests
         var correlationId = Guid.CreateVersion7();
         var bolus = new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Insulin = 4.0,
-            CorrelationId = correlationId, DeletedAt = Cursor.AddMinutes(2),
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Insulin = 4.0,
+            CorrelationId = correlationId,
+            DeletedAt = Cursor.AddMinutes(2),
         };
         var carb = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Carbs = 40.0,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor,
+            Carbs = 40.0,
             CorrelationId = correlationId,
         };
         await AddModifiedAsync((bolus, Cursor.AddMinutes(2)), (carb, Cursor.AddMinutes(1)));
@@ -885,13 +940,21 @@ public class V4ToLegacyProjectionServiceTests
         var correlationId = Guid.CreateVersion7();
         var bolus = new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor.AddHours(-1), Insulin = 4.0,
-            CorrelationId = correlationId, DeletedAt = bolusDeletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor.AddHours(-1),
+            Insulin = 4.0,
+            CorrelationId = correlationId,
+            DeletedAt = bolusDeletedAt,
         };
         var carb = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor.AddHours(-1), Carbs = 40.0,
-            CorrelationId = correlationId, DeletedAt = carbDeletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Cursor.AddHours(-1),
+            Carbs = 40.0,
+            CorrelationId = correlationId,
+            DeletedAt = carbDeletedAt,
         };
         await AddModifiedAsync((bolus, bolusModified), (carb, carbModified));
         return (bolus, carb);
@@ -1337,7 +1400,10 @@ public class V4ToLegacyProjectionServiceTests
                 .Append(Activation("ps-late", to.AddHours(1))));
         _dbContext.Notes.AddRange(Enumerable.Range(0, 128).Select(i => new NoteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), Text = "apart",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = from.AddMinutes(i),
+            Text = "apart",
         }));
         await _dbContext.SaveChangesAsync();
 
@@ -1348,8 +1414,13 @@ public class V4ToLegacyProjectionServiceTests
 
         static ProfileActivationEntity Activation(string? legacyId, DateTime start) => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, DataSource = "loop", Timestamp = start,
-            Phase = nameof(ProfileActivationPhase.Requested), Origin = nameof(ProfileActivationOrigin.Uploader),
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            DataSource = "loop",
+            Timestamp = start,
+            Phase = nameof(ProfileActivationPhase.Requested),
+            Origin = nameof(ProfileActivationOrigin.Uploader),
             BaseProfileName = "Weekend",
         };
     }
@@ -1606,12 +1677,20 @@ public class V4ToLegacyProjectionServiceTests
 
     private static BolusEntity Bolus(DateTime at, Guid? correlationId, double insulin = 2) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = at, CorrelationId = correlationId, Insulin = insulin,
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantId,
+        Timestamp = at,
+        CorrelationId = correlationId,
+        Insulin = insulin,
     };
 
     private static CarbIntakeEntity CarbIntake(DateTime at, Guid? correlationId, double carbs = 30) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = at, CorrelationId = correlationId, Carbs = carbs,
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantId,
+        Timestamp = at,
+        CorrelationId = correlationId,
+        Carbs = carbs,
     };
 
     /// <summary>

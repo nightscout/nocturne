@@ -78,16 +78,16 @@ public class V3ImmutableFieldTests
 
     private static Treatment TheStoredTreatment(
         string? app = null, long mills = At, string eventType = "Correction Bolus", bool readOnly = false) => new()
-    {
-        IsReadOnly = readOnly ? true : null,
-        Id = Id,
-        EventType = eventType,
-        Insulin = 1,
-        Mills = mills,
-        UtcOffset = 600,
-        Created_at = AtInBrisbane,
-        AdditionalProperties = app is null ? null : new() { ["app"] = app },
-    };
+        {
+            IsReadOnly = readOnly ? true : null,
+            Id = Id,
+            EventType = eventType,
+            Insulin = 1,
+            Mills = mills,
+            UtcOffset = 600,
+            Created_at = AtInBrisbane,
+            AdditionalProperties = app is null ? null : new() { ["app"] = app },
+        };
 
     private TreatmentsController Treatments(Treatment? stored, string? body = null, string contentType = "application/json")
     {
@@ -388,7 +388,12 @@ public class V3ImmutableFieldTests
     {
         var stored = new Entry
         {
-            Id = Id, Type = "sgv", Sgv = 120, Mills = At, UtcOffset = 0, Device = device,
+            Id = Id,
+            Type = "sgv",
+            Sgv = 120,
+            Mills = At,
+            UtcOffset = 0,
+            Device = device,
             IsReadOnly = readOnly ? true : null,
         };
         _entries.Setup(s => s.CheckForDuplicateEntryAsync(device, "sgv", At, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
@@ -596,7 +601,9 @@ public class V3ImmutableFieldTests
     {
         var stored = new Profile
         {
-            Id = Id, CreatedAt = dated ? AtInBrisbane : null, DefaultProfile = "Default",
+            Id = Id,
+            CreatedAt = dated ? AtInBrisbane : null,
+            DefaultProfile = "Default",
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         var projection = new Mock<IProfileProjectionService>();
@@ -861,7 +868,11 @@ public class V3ImmutableFieldTests
     {
         var body = new JsonObject
         {
-            ["identifier"] = Id, ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["date"] = At, ["utcOffset"] = 600,
+            ["identifier"] = Id,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 1,
+            ["date"] = At,
+            ["utcOffset"] = 600,
             ["app"] = "AAPS",
         };
         if (field is not null)

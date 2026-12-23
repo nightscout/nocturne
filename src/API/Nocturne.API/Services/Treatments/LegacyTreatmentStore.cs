@@ -218,21 +218,18 @@ internal sealed class LegacyTreatmentStore(
                 hits[id] = (stored.Table, stored.Record);
         }
 
-        var primaries = await ReachedAsync([.. hits.Values], ct);
+        var reached = await ReachedAsync([.. hits.Values], ct);
         var named = hits.ToDictionary(
             hit => hit.Key,
-            hit => new StoredRecord(this, hit.Value.Table, primaries[hit.Value.Record], hit.Key),
+            hit => new StoredRecord(this, hit.Value.Table, reached[hit.Value.Record], hit.Key),
             StringComparer.Ordinal);
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
         var halves = await MealHalvesAsync(rekeyed, ct);
-        var reach = rekeyed.ToDictionary(s => s, s => NamedOf(s, halves.GetValueOrDefault(s) ?? [s]));
-        var namedAlone = reach.Values.Where(r => r is [{ Record: CarbIntake }]).Select(r => r[0].Record.Id).ToHashSet();
         var keys = new Dictionary<string, KeyedRecords>(StringComparer.Ordinal);
-        foreach (var (stored, reached) in reach)
+        foreach (var stored in rekeyed)
         {
-            // Carbs the batch names by an id of their own take that one, whichever document comes first.
-            var records = reached.Count == 1 ? reached : [.. reached.Where(r => !namedAlone.Contains(r.Record.Id))];
+            var records = NamedOf(stored, halves.GetValueOrDefault(stored) ?? [stored]);
             keys[stored.Id] = new KeyedRecords(KeyFor(records), records);
         }
 

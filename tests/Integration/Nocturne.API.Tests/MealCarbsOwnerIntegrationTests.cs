@@ -289,7 +289,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         var carbsId = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
         var invalid = new JsonObject
         {
-            ["_id"] = carbsId, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+            ["_id"] = carbsId,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = 30,
+            ["created_at"] = Iso(_at),
+            ["isValid"] = false,
         };
 
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", besideTheMeal ? [Bolus(bolus, carbs: 30), invalid] : [invalid]);
@@ -399,7 +403,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         var valid = Bolus(await ServedIdAsync(), carbs: 30);
         var invalid = new JsonObject
         {
-            ["_id"] = carbsKey, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+            ["_id"] = carbsKey,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = 30,
+            ["created_at"] = Iso(_at),
+            ["isValid"] = false,
         };
 
         if (inOneBatch)
@@ -593,7 +601,8 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", mealFirst ? [meal, carbs] : [carbs, meal]);
 
         (await InsulinAsync()).Should().Equal(2);
-        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(30);
+        (await ColumnAsync<double>("SELECT carbs FROM carb_intakes WHERE tenant_id = @key AND deleted_at IS NULL", Fixture.TenantId))
+            .Should().Equal([30], "no copy of them is stored either");
     }
 
     /// <summary>A meal sent as one document is one document under every id it has.</summary>
@@ -623,7 +632,10 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var treatment = new JsonObject
         {
-            ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = Iso(_at),
+            ["_id"] = id,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = carbs,
+            ["created_at"] = Iso(_at),
         };
         if (isValid is not null)
             treatment["isValid"] = isValid;
@@ -651,7 +663,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var treatment = new JsonObject
         {
-            ["_id"] = id, ["eventType"] = "Meal Bolus", ["insulin"] = 2.0, ["created_at"] = Iso(at ?? _at), ["enteredBy"] = "loop",
+            ["_id"] = id,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = 2.0,
+            ["created_at"] = Iso(at ?? _at),
+            ["enteredBy"] = "loop",
         };
         if (carbs is not null)
             treatment["carbs"] = carbs;
