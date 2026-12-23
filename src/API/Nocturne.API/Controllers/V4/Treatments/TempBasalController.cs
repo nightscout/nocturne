@@ -90,7 +90,9 @@ public class TempBasalController(
     ///   rather than `409 Conflict`. Restore the span instead to bring it back.
     /// - A cancel (`isCancel: true`) truncates the temp basal active at its timestamp by setting
     ///   the span end to that instant; with no active temp basal it is a no-op. A temp basal with
-    ///   no end is active until the next one starts, and for 24 hours at most.
+    ///   no end is active until the next one starts, and for 24 hours at most. When a temp basal of
+    ///   another source would then take over, it is truncated too, until none is active, and each
+    ///   one is in the response.
     ///
     /// Validation failures reject the whole request with `400 Bad Request` before anything is
     /// persisted. The response contains every record written or truncated, in processing order.
@@ -102,7 +104,7 @@ public class TempBasalController(
     /// <inheritdoc/>
     /// <remarks>
     /// Writes in timestamp order, per <see cref="CreateBulk"/>. A cancel's mapped model is never
-    /// written: the cancel truncates the active span, which is returned in its place. A span whose
+    /// written: the cancel truncates the active spans, which are returned in its place. A span whose
     /// re-creation is blocked is left out.
     /// </remarks>
     protected override async Task<TempBasal[]> WriteBulkAsync(
@@ -113,8 +115,7 @@ public class TempBasalController(
         {
             if (requests[index].IsCancel)
             {
-                if (await CancelActiveAtAsync(requests[index].Timestamp.UtcDateTime, ct) is { } truncated)
-                    written.Add(truncated);
+                written.AddRange(await CancelActiveAtAsync(requests[index].Timestamp.UtcDateTime, ct));
                 continue;
             }
 
@@ -206,16 +207,19 @@ public class TempBasalController(
         => deviceStamper.StampAsync([model], DeviceAttributionCategories.TempBasal, model.DataSource, ct);
 
     /// <summary>
-    /// Truncates the temp basal active at <paramref name="at"/>, or returns null when none is
-    /// active (a cancel with nothing running is a no-op, matching pump behaviour).
+    /// Truncates every temp basal that would deliver at <paramref name="at"/>, whatever its source, since all
+    /// describe one pump. Returns none when none is active (a cancel with nothing running is a no-op,
+    /// matching pump behaviour).
     /// </summary>
-    private async Task<TempBasal?> CancelActiveAtAsync(DateTime at, CancellationToken ct)
+    private async Task<List<TempBasal>> CancelActiveAtAsync(DateTime at, CancellationToken ct)
     {
-        var active = await currentBasal.ReadRunningRecordAsync(at, ct);
-        if (active is null)
-            return null;
+        var truncated = new List<TempBasal>();
+        foreach (var active in await currentBasal.ReadRunningRecordsAsync(at, ct))
+        {
+            active.EndTimestamp = at;
+            truncated.Add(await Repository.UpdateAsync(active.Id, active, WriteOrigin.Live, ct));
+        }
 
-        active.EndTimestamp = at;
-        return await Repository.UpdateAsync(active.Id, active, WriteOrigin.Live, ct);
+        return truncated;
     }
 }

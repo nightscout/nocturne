@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -17,9 +18,10 @@ public class CurrentBasalReaderRunningTests
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<IStateSpanRepository> _spans = MockStateSpans.Empty();
 
-    private CurrentBasalReader Reader() =>
+    private CurrentBasalReader Reader(IBasalSegmentService? segments = null) =>
         CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(
-            _temps.Object, boluses: _boluses.Object, stateSpans: _spans.Object, basalSegments: MockBasalSegments.Flat(0.8).Object));
+            _temps.Object, boluses: _boluses.Object, stateSpans: _spans.Object,
+            basalSegments: segments ?? MockBasalSegments.Flat(0.8).Object));
 
     private static TempBasal Temp(double hoursAgo, double? endHoursAgo = null, double? rate = 1.2, string device = "loop") => new()
     {
@@ -127,7 +129,7 @@ public class CurrentBasalReaderRunningTests
         running.Piece!.DeliveredRate().Should().Be(0);
         running.Piece.ScheduledRate.Should().Be(0.8);
         running.Piece.RecordStartMills.Should().Be(Now.AddHours(-0.5).ToMills());
-        (await Reader().ReadRunningRecordAsync(Now, CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -136,9 +138,42 @@ public class CurrentBasalReaderRunningTests
         var stored = Temp(1);
         PumpDeliveryStores.HoldTempBasals(_temps, stored);
 
-        var record = await Reader().ReadRunningRecordAsync(Now, CancellationToken.None);
+        var records = await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None);
 
-        record.Should().BeSameAs(stored);
-        record!.EndTimestamp.Should().BeNull();
+        records.Should().ContainSingle().Which.Should().BeSameAs(stored);
+        stored.EndTimestamp.Should().BeNull();
+    }
+
+    /// <summary>The suspension leaves the records read at an instant between the two.</summary>
+    [Theory]
+    [InlineData(60, 35, 34, false)]
+    [InlineData(40, 23, 22, true)]
+    public async Task What_a_suspension_after_an_open_temp_basal_leaves_does_not_change_with_no_new_record(
+        double temp, double suspended, double resumed, bool unknown)
+    {
+        PumpDeliveryStores.HoldTempBasals(_temps, Temp(temp));
+        SuspendedFrom(suspended, resumed);
+
+        foreach (var at in new[] { Now.AddHours(-10), Now, Now.AddDays(30) })
+        {
+            (await Reader().ReadRunningAsync(at, CancellationToken.None))
+                .Should().Be(new RunningTempBasal(null, unknown), at.ToString("O"));
+        }
+    }
+
+    [Fact]
+    public async Task A_schedule_that_cannot_be_read_leaves_a_suspension_at_0_with_no_scheduled_rate()
+    {
+        SuspendedFrom(0.5);
+        var segments = new Mock<IBasalSegmentService>();
+        segments
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Throws(new InvalidOperationException("no schedule"));
+
+        var running = await Reader(segments.Object).ReadRunningAsync(Now, CancellationToken.None);
+
+        running.IsUnknown.Should().BeFalse();
+        running.Piece!.DeliveredRate().Should().Be(0);
+        running.Piece.ScheduledRate.Should().BeNull();
     }
 }

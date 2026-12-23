@@ -169,6 +169,10 @@ public sealed class InsulinDeliveryReader(
         (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
         .FirstOrDefault();
 
+    /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
+    public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
+        stateSpanRepository.GetNewestPumpSuspensionAsync(to, ct);
+
     /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
     public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
         StatisticsService.ReadPumpSuspensionsAsync(

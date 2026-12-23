@@ -15,8 +15,8 @@ public partial class SensorContextEnricherTests
     private static TempBasal Temp(DateTime start, DateTime? end = null, double? rate = 1.2, string? device = null) =>
         new() { Id = Guid.NewGuid(), StartTimestamp = start, EndTimestamp = end, Rate = rate, Device = device };
 
-    private Task<SensorContext> EnrichedAsync(AlertRuleSnapshot rule) =>
-        BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+    private Task<SensorContext> EnrichedAsync(AlertRuleSnapshot rule, decimal glucose = 110m) =>
+        BuildEnricher().EnrichAsync(BaseContext() with { LatestValue = glucose }, [rule], CancellationToken.None);
 
     [NativeTheory]
     [InlineData(25)]
@@ -98,11 +98,79 @@ public partial class SensorContextEnricherTests
         held.Transition.Type.Should().Be(ExcursionTransitionType.None);
     }
 
+    [NativeFact]
+    public async Task A_temp_basal_read_that_fails_is_unknown_and_leaves_a_low_glucose_rule_its_answer()
+    {
+        _tempBasalRepository
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        var low = LowRule();
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext() with { LatestValue = 60m }, [low, RateOfZero], CancellationToken.None);
+
+        (await EvaluatedAsync(low, enriched)).ConditionMet.Should().BeTrue();
+        (await EvaluatedAsync(RateOfZero, enriched)).ConditionUnknown.Should().BeTrue();
+    }
+
+    [NativeFact]
+    public async Task A_low_or_a_temp_basal_opens_on_the_low_and_is_held_after_it_while_the_temp_basal_is_unknown()
+    {
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Temp(Now.AddMinutes(-10), rate: null));
+        var rule = MakeRule(AlertConditionType.Composite, """
+            {"schema_version":2,"operator":"or","conditions":[
+              {"type":"threshold","threshold":{"operator":"<","value":70}},
+              {"type":"temp_basal","temp_basal":{"metric":"rate","operator":">","value":3}}]}
+            """);
+        var engine = EngineAtNow(rule);
+
+        var low = await engine.EvaluateRuleAsync(
+            rule, await EnrichedAsync(rule, glucose: 60m), new AlertEngineOptions(), CancellationToken.None);
+        var recovered = await engine.EvaluateRuleAsync(
+            rule, await EnrichedAsync(rule), new AlertEngineOptions(), CancellationToken.None);
+
+        low.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+        recovered.ConditionUnknown.Should().BeTrue();
+        recovered.Transition.Type.Should().Be(ExcursionTransitionType.None);
+    }
+
+    [NativeFact]
+    public async Task A_low_and_no_temp_basal_of_0_opens_nothing_while_the_temp_basal_is_unknown()
+    {
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Temp(Now.AddMinutes(-10), rate: null));
+        var rule = MakeRule(AlertConditionType.Composite, """
+            {"schema_version":2,"operator":"and","conditions":[
+              {"type":"threshold","threshold":{"operator":"<","value":80}},
+              {"type":"not","not":{"child":{"type":"temp_basal","temp_basal":{"metric":"rate","operator":"<=","value":0}}}}]}
+            """);
+
+        var evaluation = await EvaluatedAsync(rule, await EnrichedAsync(rule, glucose: 60m));
+
+        evaluation.ConditionUnknown.Should().BeTrue();
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
+    }
+
+    [Fact]
+    public async Task A_running_temp_basal_with_no_known_rate_is_no_basal_on_the_dashboard_and_unknown_to_the_engine()
+    {
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Temp(Now.AddMinutes(-10), rate: null));
+
+        var enriched = await EnrichedAsync(RateOfZero);
+
+        (await CurrentBasalOverTheStores().ReadAsync(Now.ToMills(), CancellationToken.None)).Should().BeNull();
+        enriched.ActiveTempBasal.Should().BeNull();
+        enriched.ActiveTempBasalUnknown.Should().BeTrue();
+    }
+
     /// <summary>The records of each case, by minutes before now, with a suspension the pump reports as its mode.</summary>
     public static TheoryData<string, (int Start, int? End, double Rate, string Device)[], int?> RunningBasals => new()
     {
         { "an open temp", [(30, null, 1.2, "loop")], null },
         { "an open temp a later one ended", [(60, null, 1.2, "loop"), (20, null, 0.4, "loop")], null },
+        { "a temp with an end", [(30, -30, 1.2, "loop")], null },
+        { "a temp that starts after now", [(60, null, 1.2, "loop"), (-10, null, 0.4, "loop")], null },
         { "two devices", [(60, null, 1.2, "old-pump"), (20, null, 0.4, "new-pump")], null },
         { "a mirror's copy", [(30, null, 1.2, "loop"), (30, null, 1.2, "mirror")], null },
         { "a suspension after the temp", [(60, null, 1.2, "loop")], 10 },

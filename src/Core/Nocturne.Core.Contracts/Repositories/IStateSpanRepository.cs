@@ -379,6 +379,12 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The pump suspension that started last at or before <paramref name="to"/>, open or ended, however long ago.
+    /// One that ends at its own start is none. Null when there is none.
+    /// </summary>
+    Task<StateSpan?> GetNewestPumpSuspensionAsync(DateTime to, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every live span of <paramref name="category"/> overlapping [<paramref name="from"/>, <paramref name="to"/>],
     /// oldest start first, including the copies deduplication hides behind another record's primary. Not capped.
     /// A null <paramref name="to"/> sets no later bound.

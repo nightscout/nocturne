@@ -1016,9 +1016,11 @@ in §3 plus:
   absence is not an answer. With a temp present the flag is not read, and absent it is false.
   **Host.** The backend reads both from the delivered basal the dashboard shows
   (`CurrentBasalReader`), so a temp with no end stops at the next record and after 24 hours at the
-  latest, and a suspension the pump reports only as its mode is a temp of 0 U/h from its start. It
-  sends the flag in two cases: what runs has no known rate, or nothing runs and the last temp or
-  suspension ended only because the 24 hours passed, with no record of its end. A temp that ended
+  latest. A suspension the pump reports only as its mode is a temp of 0 U/h from its start, where no
+  temp basal record covers it: a temp with a known rate that is still on record then keeps its rate,
+  so `pump_suspended` is the condition for a suspension. The backend sends the flag in three cases:
+  what runs has no known rate, nothing runs and the last temp or suspension ended only because the
+  24 hours passed, with no record of its end, or the read failed. A temp that ended
   at its own end, at a cancel or at a later record leaves no temp and no flag, so its rules read
   false. An unknown temp follows the rule's `on_unknown`: under `hold` it opens nothing, and an open
   excursion is held up to the hold bound (§6.4).

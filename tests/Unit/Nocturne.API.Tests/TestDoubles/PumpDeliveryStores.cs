@@ -10,9 +10,17 @@ internal static class PumpDeliveryStores
     /// <summary>
     /// Holds <paramref name="spans"/> as <see cref="IStateSpanRepository.GetByCategories"/> reads them: those
     /// starting within the window or closing in it, and from before it only the newest span of the suspension
-    /// line, and that only if it is open.
+    /// line, and that only if it is open. The newest suspension is held as
+    /// <see cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/> reads it.
     /// </summary>
-    public static void HoldPumpModeLikeTheRepository(Mock<IStateSpanRepository> store, params StateSpan[] spans) =>
+    public static void HoldPumpModeLikeTheRepository(Mock<IStateSpanRepository> store, params StateSpan[] spans)
+    {
+        store
+            .Setup(s => s.GetNewestPumpSuspensionAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime to, CancellationToken _) => spans
+                .Where(s => s.Category == StateSpanCategory.PumpMode && PumpModeLines.IsSuspension(s.State)
+                    && s.StartTimestamp <= to && s.EndTimestamp != s.StartTimestamp)
+                .MaxBy(s => s.StartTimestamp));
         store
             .Setup(s => s.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -30,6 +38,7 @@ internal static class PumpDeliveryStores
                         .Where(s => s.EndTimestamp is null);
                     return started.Where(s => inWindow.Contains(s) || carried.Contains(s)).ToList();
                 }));
+    }
 
     public static void HoldTempBasals(Mock<ITempBasalRepository> store, params TempBasal[] tempBasals)
     {

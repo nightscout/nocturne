@@ -66,7 +66,7 @@ public sealed class CurrentBasalReader(
     /// </remarks>
     public async Task<V4BasalStatus?> ReadAsync(long now, CancellationToken cancellationToken)
     {
-        var (tempBasals, suspensions) = await ReadRecordsAsync(now, cancellationToken);
+        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         return await ReadAsync(
             tempBasals, suspensions, () => ReadNewestCycleAsync(now, cancellationToken), now, cancellationToken);
     }
@@ -74,11 +74,12 @@ public sealed class CurrentBasalReader(
     /// <summary>
     /// The temp basal the pump runs at <paramref name="at"/>: the piece <see cref="ReadAsync(long, CancellationToken)"/>
     /// serves, without its fallbacks to an enacted command and the schedule, which are no record of a temp basal.
+    /// Throws when the records cannot be read; a schedule that cannot be read leaves only the scheduled rate null.
     /// </summary>
     public async Task<RunningTempBasal> ReadRunningAsync(DateTime at, CancellationToken cancellationToken)
     {
         var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(now, cancellationToken);
+        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         if (PieceAt(tempBasals, suspensions, now) is not { } piece)
         {
             return new RunningTempBasal(
@@ -87,23 +88,31 @@ public sealed class CurrentBasalReader(
 
         if (RecordOf(piece, tempBasals) is null)
         {
-            var schedule = await insulinDelivery.ReadBasalScheduleAsync(
-                now.ToUtcDateTime(), (now + 1).ToUtcDateTime(), cancellationToken);
-            piece.ScheduledRate = new ScheduledBasal(schedule.Segments, schedule.Overrides).At(now);
+            piece.ScheduledRate = await ReadScheduledRateAsync(now, cancellationToken);
         }
 
         return new RunningTempBasal(piece, piece.DeliveredRate() is null);
     }
 
     /// <summary>
-    /// The stored temp basal record that delivers at <paramref name="at"/>, or null when none does, as while only a
+    /// The stored temp basal records to end at <paramref name="at"/> so that none delivers then: the one that delivers,
+    /// then the one of another source that would take over from it, and so on. Empty when none delivers, as while only a
     /// suspension covers it.
     /// </summary>
-    public async Task<TempBasal?> ReadRunningRecordAsync(DateTime at, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
     {
         var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(now, cancellationToken);
-        return PieceAt(tempBasals, suspensions, now) is { } piece ? RecordOf(piece, tempBasals) : null;
+        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
+        var running = new List<TempBasal>();
+        while (running.Count < tempBasals.Count
+            && PieceAt(tempBasals, suspensions, now) is { } piece
+            && RecordOf(piece, tempBasals) is { } record)
+        {
+            running.Add(record);
+            tempBasals[tempBasals.IndexOf(record)] = record.WithSpan(record.StartMills, now);
+        }
+
+        return running;
     }
 
     /// <summary>
@@ -137,15 +146,31 @@ public sealed class CurrentBasalReader(
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
 
     private async Task<(List<TempBasal> TempBasals, PumpSuspensions Suspensions)> ReadRecordsAsync(
-        long now, CancellationToken cancellationToken)
+        long windowStart, long now, CancellationToken cancellationToken)
     {
-        var to = now.ToUtcDateTime();
-        var from = to.AddMilliseconds(-DailyProfileCalculator.ActingMs);
+        var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
         var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
         return (tempBasals, suspensions);
+    }
+
+    private static long ActingWindowStart(long now) => now - DailyProfileCalculator.ActingMs;
+
+    private async Task<double?> ReadScheduledRateAsync(long now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var schedule = await insulinDelivery.ReadBasalScheduleAsync(
+                now.ToUtcDateTime(), (now + 1).ToUtcDateTime(), cancellationToken);
+            return new ScheduledBasal(schedule.Segments, schedule.Overrides).At(now);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            logger.LogWarning(ex, "Error reading the scheduled basal rate; leaving it unknown");
+            return null;
+        }
     }
 
     private static TempBasal? PieceAt(List<TempBasal> tempBasals, PumpSuspensions suspensions, long now) =>
@@ -161,8 +186,8 @@ public sealed class CurrentBasalReader(
     /// <see cref="TempBasal.MaxDuration"/> passed since its record started, with no end of its own and no later record.
     /// </summary>
     /// <remarks>
-    /// Read again at the cap when that has passed, since the records at <paramref name="now"/> do not hold what ran, or
-    /// what resumed a suspension, before their window.
+    /// Read again around the newest record unless the records at <paramref name="now"/> hold all that could still run
+    /// when it started, so that the answer stays the same until a new record comes.
     /// </remarks>
     private async Task<bool> EndedOnlyByTheCapAsync(
         List<TempBasal> tempBasals, PumpSuspensions suspensions, long now, CancellationToken cancellationToken)
@@ -170,15 +195,22 @@ public sealed class CurrentBasalReader(
         var newestTemp = tempBasals.Count > 0
             ? tempBasals.Max(t => t.StartMills)
             : (await insulinDelivery.ReadNewestTempBasalAsync(now.ToUtcDateTime(), cancellationToken))?.StartMills;
-        if (suspensions.Until(now).Select(s => (long?)s.StartMills).Append(newestTemp).Max() is not { } newestStart)
+        var newestSuspension = suspensions.Until(now).Select(s => (long?)s.StartMills).Max();
+        if (newestSuspension is null && !categoryReadContext.IsShare)
+        {
+            newestSuspension = (await insulinDelivery.ReadNewestPumpSuspensionAsync(now.ToUtcDateTime(), cancellationToken))
+                ?.StartMills;
+        }
+
+        if (new[] { newestTemp, newestSuspension }.Max() is not { } newestStart)
         {
             return false;
         }
 
         var at = Math.Min(now, newestStart + CapMills);
-        if (at < now)
+        if (newestStart < ActingWindowStart(now))
         {
-            (tempBasals, suspensions) = await ReadRecordsAsync(at, cancellationToken);
+            (tempBasals, suspensions) = await ReadRecordsAsync(newestStart, at, cancellationToken);
         }
 
         var last = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, at).MaxBy(p => p.EndMills);

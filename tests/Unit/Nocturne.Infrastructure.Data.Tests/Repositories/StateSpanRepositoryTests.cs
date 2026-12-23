@@ -622,6 +622,24 @@ public class StateSpanRepositoryTests : IDisposable
         };
 
     [Fact]
+    public async Task GetNewestPumpSuspensionAsync_reads_the_last_real_suspension_by_the_instant()
+    {
+        var at = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+        var older = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddDays(-50), at.AddDays(-49));
+        var newest = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "suspended", at.AddDays(-40), at.AddDays(-39));
+        var none = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddDays(-30), at.AddDays(-30));
+        var loopMode = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Automatic", at.AddDays(-20), null);
+        var later = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddHours(1), null);
+        _context.StateSpans.AddRange(older, newest, none, loopMode, later);
+        await _context.SaveChangesAsync();
+
+        var result = await _repository.GetNewestPumpSuspensionAsync(at);
+
+        result!.StartTimestamp.Should().Be(newest.StartTimestamp);
+        (await _repository.GetNewestPumpSuspensionAsync(at.AddDays(-60))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetActiveAtAsync_returns_null_when_no_rows()
     {
         var result = await _repository.GetActiveAtAsync(

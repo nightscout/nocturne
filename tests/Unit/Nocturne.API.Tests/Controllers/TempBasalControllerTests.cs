@@ -167,6 +167,36 @@ public class TempBasalControllerTests
         _repo.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// Two sources as the minutes from the cancel that each starts and ends. The one that starts first ranks first.
+    /// </summary>
+    [Theory]
+    [InlineData(-20, 40, -10, null)]
+    [InlineData(-10, null, -20, 40)]
+    [InlineData(-20, 60, -10, 40)]
+    public async Task CreateBulk_Cancel_LeavesNoTempBasalOfAnySourceRunning(
+        int firstStart, int? firstEnd, int secondStart, int? secondEnd)
+    {
+        TempBasal Stored(string device, int start, int? end) => new()
+        {
+            Id = Guid.NewGuid(),
+            Device = device,
+            StartTimestamp = T0.UtcDateTime.AddMinutes(start),
+            EndTimestamp = end is { } minutes ? T0.UtcDateTime.AddMinutes(minutes) : null,
+            Rate = 1.0,
+        };
+        TempBasal[] stored = [Stored("one", firstStart, firstEnd), Stored("two", secondStart, secondEnd)];
+        PumpDeliveryStores.HoldTempBasals(_repo, stored);
+
+        var result = await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
+
+        ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Which
+            .Select(t => t.Id).Should().BeEquivalentTo(stored.Select(t => t.Id));
+        stored.Should().OnlyContain(t => t.EndTimestamp == T0.UtcDateTime);
+        (await CurrentBasal().ReadRunningAsync(T0.UtcDateTime.AddMinutes(1), CancellationToken.None))
+            .Should().Be(new RunningTempBasal(null, false));
+    }
+
     [Fact]
     public async Task CreateBulk_ProcessesItemsInTimestampOrder()
     {

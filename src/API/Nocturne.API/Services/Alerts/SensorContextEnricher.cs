@@ -441,7 +441,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsTempBasal)
         {
-            var running = await _deps.CurrentBasal.ReadRunningAsync(now, ct);
+            var running = await ReadRunningTempBasalAsync(now, ct);
             enriched = enriched with
             {
                 ActiveTempBasal = running.Piece is { } piece && piece.DeliveredRate() is { } rate
@@ -528,6 +528,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                         : null),
             }
             : context;
+    }
+
+    private async Task<RunningTempBasal> ReadRunningTempBasalAsync(DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            return await _deps.CurrentBasal.ReadRunningAsync(now, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Failed to read the running temp basal for alert evaluation; it will read as unknown");
+            return new RunningTempBasal(null, IsUnknown: true);
+        }
     }
 
     private static TempBasalSnapshot ProjectTempBasal(TempBasal t, double rate) =>
