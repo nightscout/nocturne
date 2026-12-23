@@ -97,7 +97,8 @@ internal sealed class RustBackedAlertEngine(
         var (response, result) = errors.Track("evaluate", () =>
         {
             var response = RustAlertEngine.Evaluate(
-                RustEnvelopeMapper.BuildRule(ruleRow, opening: trackerState?.ActiveExcursionId is null),
+                RustEnvelopeMapper.BuildRule(
+                    ruleRow, opening: trackerState?.ActiveExcursionId is null, deletedRules: context.DeletedAlertRules),
                 RustEnvelopeMapper.BuildContext(context),
                 now,
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
@@ -175,7 +176,7 @@ internal sealed class RustBackedAlertEngine(
         {
             var result = errors.Track("evaluate", () => RustAlertEngine.GetRuleResult(
                 RustAlertEngine.Evaluate(
-                    RustEnvelopeMapper.BuildRule(ruleRow, opening: false),
+                    RustEnvelopeMapper.BuildRule(ruleRow, deletedRules: context.DeletedAlertRules),
                     RustEnvelopeMapper.BuildContext(context),
                     timeProvider.GetUtcNow().UtcDateTime,
                     RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
@@ -272,6 +273,9 @@ internal sealed class RustBackedAlertEngine(
         SensorContext context,
         CancellationToken ct)
     {
+        if (RuleReferenceResolver.ReadsDeletedRule(RuleTrees.SnoozeLeaves(conditions), context.DeletedAlertRules))
+            return false;
+
         using var lease = await gate.AcquireAsync(ruleId, ct);
 
         var response = await ExcursionTransitionWriter.EvaluateUnderLockAsync(
@@ -301,7 +305,9 @@ internal sealed class RustBackedAlertEngine(
         CancellationToken ct)
     {
         var state = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
-        if (!RustAuxiliaryEvaluation.AttemptsAutoResolve(rule, state))
+        if (!RustAuxiliaryEvaluation.AttemptsAutoResolve(rule, state)
+            || RuleReferenceResolver.ReadsDeletedRule(
+                RuleTrees.AutoResolveLeaves(rule.AutoResolveParams), context.DeletedAlertRules))
             return new ExcursionTransition(ExcursionTransitionType.None);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;

@@ -62,6 +62,9 @@ public interface IAlertRepository
     /// <remarks>Callers are bound as for <see cref="GetRulesAsync"/>.</remarks>
     Task<AlertRuleRecord?> GetRuleAsync(Guid ruleId, CancellationToken ct);
 
+    /// <summary>Those of <paramref name="ruleIds"/> that name no rule of the tenant, enabled or not.</summary>
+    Task<IReadOnlySet<Guid>> GetDeletedRuleIdsAsync(IReadOnlyCollection<Guid> ruleIds, CancellationToken ct);
+
     /// <summary>
     /// Counts the tenant's rules, enabled or not.
     /// </summary>
@@ -185,6 +188,13 @@ public interface IAlertRepository
     /// nothing recorded.
     /// </summary>
     Task<bool> SilenceExcursionAsync(Guid excursionId, ExcursionSilence silence, CancellationToken ct);
+
+    /// <summary>
+    /// Records on the timeline of the open excursion <paramref name="excursionId"/>, which is not silent,
+    /// that <paramref name="higherRuleId"/> is open and would silence it but reaches nobody. Recorded once
+    /// until the alarm is silenced or another rule is named, so a check that finds it again writes nothing.
+    /// </summary>
+    Task RecordUnheardSupersederAsync(Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct);
 
     /// <summary>
     /// Ends the silence of <paramref name="excursionId"/> while it still holds the value

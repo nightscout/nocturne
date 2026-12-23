@@ -35,6 +35,18 @@ public sealed class BotHealthService(TimeProvider time)
     }
 
     /// <summary>
+    /// Whether the bot has said which platforms it reaches and the one <paramref name="channelType"/> goes
+    /// through is not among them. False before its first heartbeat, when it is not known.
+    /// </summary>
+    public bool LacksAdapter(ChannelType channelType)
+    {
+        if (ChannelDestinations.PlatformOf(channelType) is not { } platform)
+            return false;
+        lock (_lock)
+            return _lastHeartbeat != DateTime.MinValue && !_lastPlatforms.Contains(platform);
+    }
+
+    /// <summary>
     /// Returns the current availability status for every known <see cref="ChannelType"/>.
     /// </summary>
     /// <param name="relay">

@@ -61,6 +61,7 @@ public class AlertSupersessionCheckTests
 
     private AlertSupersessionCheck Check() => new(
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         Lifecycles.Engine(_time),
         new AlertRenotifier(
             SettableTenantAccessor.Resolved(Tenant),

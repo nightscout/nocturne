@@ -81,6 +81,7 @@ internal sealed class AlertReplayService(
         IReadOnlyList<AlertRuleSnapshot> rules = RuleDataNeeds.Walk([candidate]).NeedsActiveAlerts
             ? Layer(await alertRepository.GetEnabledRulesAsync(ct), candidate)
             : [candidate];
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         var readsSeries = RuleDataNeeds.Walk(rules).NeedsGlucoseSeries;
 
         var started = timeProvider.GetTimestamp();
@@ -120,6 +121,27 @@ internal sealed class AlertReplayService(
     }
 
     /// <summary>
+    /// <paramref name="rules"/> with auto-resolve off for each whose auto-resolve tree reads a rule that is
+    /// deleted now, as live evaluation leaves such a tree out (<see cref="RuleReferenceResolver"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<AlertRuleSnapshot>> WithoutUnusedAutoResolveAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        IReadOnlyList<ConditionLeaf> LeavesOf(AlertRuleSnapshot rule) =>
+            RuleTrees.AutoResolveLeaves(rule.AutoResolveEnabled ? rule.AutoResolveParams : null);
+
+        var named = rules.SelectMany(rule => RuleTrees.AlertStateTargets(LeavesOf(rule)))
+            .Except(rules.Select(rule => rule.Id))
+            .ToList();
+        if (named.Count == 0)
+            return rules;
+
+        var deleted = await alertRepository.GetDeletedRuleIdsAsync(named, ct);
+        return [.. rules.Select(rule =>
+            RuleReferenceResolver.ReadsDeletedRule(LeavesOf(rule), deleted) ? rule with { AutoResolveEnabled = false } : rule)];
+    }
+
+    /// <summary>
     /// Shared replay body. The optional <paramref name="ruleOverride"/> is applied to the
     /// rule list before evaluation: when its <c>Id</c> matches an existing rule, the override
     /// replaces it; otherwise the override is appended to the list (with a server-assigned
@@ -153,6 +175,7 @@ internal sealed class AlertReplayService(
         var rules = ruleOverride is null
             ? stored
             : Layer(stored, await OverrideSnapshotAsync(ruleOverride, tenantId, ct));
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         if (rules.Count == 0)
         {
             return new AlertReplayResult(windowStart, windowEnd, []);

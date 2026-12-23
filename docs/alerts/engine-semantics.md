@@ -176,6 +176,18 @@ alone is sent again, since it names other parts. Fixing one of two broken trees 
 broken tree, or a tree that newly cannot be evaluated, sends it again. It is resolved as the
 body's notice is. A rule whose body cannot be evaluated either is sent only the body's notice.
 
+An auto-resolve or snooze tree can also name, in an `alert_state` leaf, a rule that is deleted. The leaf
+would read as not firing (§3), so `not(alert_state X firing)` would resolve each alert as it opens. The
+engine reads one tree at a time and cannot see that the rule is gone, so the host treats such a tree as
+one that cannot be evaluated, whatever else is in it: it sends the rule with auto-resolve off, does not
+evaluate the snooze conditions, which clears the snooze, and reports the leaf as an issue of its tree
+with the reason `not_found` on `alert_id`. The rule's recipients get the `partly_unevaluable` notice, and
+a save that leaves the rule on is refused with a 400. A delete is refused while a tree a rule uses, the
+body or one of these, names the rule. When the backend cannot read which rules exist, it takes each rule
+such a tree names as deleted for that pass. Replay leaves out the same auto-resolve trees, by the rules
+that exist now. A rule that is turned off still exists: a tree that names one is evaluated, with that
+rule not firing.
+
 The crate's `validate` entry point reports every problem in a rule's evaluated trees, in
 pre-order; `AlertRulesController` returns them as a 400, and a rule's stored problems are
 shown in the rule editor. Each issue carries its scope (`condition`, `auto_resolve`,
@@ -2000,17 +2012,22 @@ open rule supersedes it, directly or transitively: the rule is reached from an o
   one; the severity of a rule in between is not read.
 - **A muted rule.** An open rule whose alert Do Not Disturb kept from being sent told nobody, so it
   silences nothing. A rule it would have silenced then meets Do Not Disturb itself: it is sent when it
-  gets through, and muted when it does not.
+  gets through, and muted when it does not. An open rule with no channel that reaches anybody now is
+  muted too, whatever was sent before, until one works again.
 
 An open rule that is not muted still silences when it was acknowledged or snoozed, since a person
-answered it, and when it was sent before Do Not Disturb began, since a person was told. The engine
-knows no channels, so an open rule whose channels do not work silences a rule no more severe than
-itself, and so does a rule in hysteresis that was itself silent, until it resumes or closes.
+answered it, and when it was sent before Do Not Disturb began, since a person was told. So does a
+rule in hysteresis that was itself silent, until it resumes or closes. The engine knows no channels:
+the host judges them and sends the rule as muted.
 
 The host never decides silence. It sends the data, `supersession`: every rule's stored `supersedes`,
 keyed by the rule that declares it; `severities`, the severity of each rule; `open`, the rules with an
 excursion open (active or in hysteresis); and `muted`, the rules of `open` whose alert Do Not Disturb
-kept from being sent, until a re-notification sends it. A rule without an entry in `severities` is
+kept from being sent, until it is sent, and those with no channel that reaches anybody. The backend
+reads the second from the channels as they are at each decision and stores nothing: a channel counts,
+at whatever level it starts, while it is active in the state the alert pages show
+(`AlertChannelStates`) and the bot has not said that it lacks its platform. In-app counts as any other
+channel does, so only for a rule that has such a channel. A rule without an entry in `severities` is
 compared with none. The engine reads a rule that no open rule reaches as not silent. It names the open
 rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
 id (`superseded_by` in the response of `evaluate`, `tracker_process` and `tracker_act`).
@@ -2066,7 +2083,8 @@ lists, marked silent. A host runs the `supersession` action for each open excurs
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a
 held release may be due: after an opening of a rule that declares `supersedes`, after an evaluation
 pass that closed an excursion or resumed one from hysteresis, after a rule is retired, and in every
-sweep after every pass that can close or resume an excursion, so a check a run did not finish and a relation an edit changed are acted on. `silenced`
+sweep after every pass that can close or resume an excursion, so a check a run did not finish, a
+relation an edit changed and a channel that stopped or works again are acted on. `silenced`
 and `silence_ended` are written only while the excursion still holds the silence the decision read,
 so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
 clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
@@ -2077,7 +2095,10 @@ leaves the snooze lapsed for the next resume to decide.
 The alarm's timeline records a silence and its end, each in the write that stores the change:
 `superseded` at `silenced_since`, with the name that the rule the engine named had then, and
 `supersession_ended` when a release or a lapse that re-notifies clears the silence. A close ends the
-alarm and records no end of its silence.
+alarm and records no end of its silence. `superseder_unheard`, with the name of the open rule, says why
+an alarm that is not silent was not silenced: the engine names a rule for it only when the rules
+whose channels reach nobody are not sent as muted. It is recorded once, until the alarm is silenced or
+released or another rule is named.
 
 A check reads the open set and then writes, so a silence it stores can land after the higher rule
 closed, when that close's own check has already run. The next sweep releases it: such an alert stays
@@ -2123,7 +2144,7 @@ The clock runs from the last notification the person was sent for the excursion.
 not silent starts it at the opening (`evaluate` and `tracker_process` take the rule's `renotify` for
 this). A silent opening (§6.5.6) is not a notification, so a silent excursion has no clock until its
 release. An opening that Do Not Disturb holds still starts it: the engine does not know about
-delivery. Every re-notification moves it to `now`. Hysteresis pauses it: no interval repeat is due in
+delivery. The host moves it when that alert is sent after all (§7). Every re-notification moves it to `now`. Hysteresis pauses it: no interval repeat is due in
 hysteresis, and a resume moves the clock to the resume when that is later than the last
 notification. A rule without `renotify` has no clock. A rule that gains `renotify` while its
 excursion is open, active, unacknowledged, unsnoozed and not silent has no clock either: the first
@@ -2212,7 +2233,7 @@ is settled as removed. An unmute does not revive a settled row: a later re-notif
 fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
 report of the send that lands first keeps its outcome. A lapse and a release record their level and
 cause in their own writes the same way. Each of the three writes also clears the mark of an opening
-that Do Not Disturb silenced (`suppression_reason`), so the alert sounds in the app and on a clock
+that Do Not Disturb silenced (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
 face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
@@ -2480,6 +2501,22 @@ DND suppression of **delivery** (non-critical, non-`AllowThroughDnd` rules while
 `do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row may have reached a
 channel, so a late run of its opening never records it as silenced by a scope begun since.
 
+An alert that Do Not Disturb kept from being sent is sent once it no longer covers the rule. Each
+sweep looks for one after it has sent the repeats that are due, since a repeat sends the alert itself.
+The alert is sent when all of this holds, and otherwise the next sweep asks again:
+
+- its excursion is open and active, not acknowledged, not snoozed and not silent (§6.5.6);
+- the rule is enabled and evaluated (§7, first paragraph), and an evaluation now finds its root true
+  and does not close it. The glucose in that evaluation is the newest reading while it is at most
+  12 minutes old, and is otherwise absent, so a glucose rule waits for a reading that shows the
+  condition;
+- the time zone of a scheduled Do Not Disturb could be read, since without it the end is a guess.
+
+It is the opening's own dispatch, at level 0, and not a re-notification: one write clears the mark
+(`suppression_reason`), holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
+has one, to `now`, only while the alert is still as it was read, and the opening is then acted on as above. A rule is asked about
+after the rules that supersede it, so a higher alert sent here silences the lower one first.
+
 ---
 
 ## 8. Replay semantics (the replay driver)
@@ -2617,7 +2654,8 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   parent's change is visible to rules later in the order at the same instant. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
   `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
-  until it closes, since replay reports no re-notification that would send it.
+  until it closes, since replay reports neither a re-notification nor the end of Do Not Disturb (§7)
+  that would send it.
 - **Each evaluation** is §7 steps 1 to 6, so a clear margin (§3) is read open or closed from the
   replayed tracker, as live reads it from the stored one. A rule whose body cannot be evaluated (§1.4), or whose
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its
@@ -2665,7 +2703,8 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   unanswered replayed excursion would repeat on every interval, which tells nothing a fire does not,
   and a repeat is delivery, not a change in what the rule found.
 - **Delivery.** Channels, retries, escalation and info auto-ack: replay reports that an excursion
-  opened, not who was told or how.
+  opened, not who was told or how. It knows no channel's state then, so a rule whose channels did not
+  work silences others in a replay (§6.5.6).
 - **Manual and rule-disabled closes** (§6.2). The only force-close replay makes is auto-resolve.
 - **Scheduled Do Not Disturb.** A schedule keeps no history, so only Do Not Disturb windows
   suppress, as received by the tick.

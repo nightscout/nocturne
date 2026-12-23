@@ -334,7 +334,7 @@ public class AlertOrchestratorConditionIssueTests
 
             _orchestrator = new AlertOrchestrator(
                 Engine.Object,
-                Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
+                StoredSupersession.Of(AlertSupersession.None),
                 new AlertRuleEvaluationGate(),
                 new AlertRuleDecisions(TimeProvider.System),
                 tenant,

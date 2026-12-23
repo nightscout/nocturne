@@ -60,7 +60,7 @@ public sealed class AlertOrchestratorSupersessionTests
 
         return new AlertOrchestrator(
             engine.Object,
-            Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(stored)),
+            StoredSupersession.Of(stored),
             new AlertRuleEvaluationGate(),
             new AlertRuleDecisions(TimeProvider.System),
             SettableTenantAccessor.Resolved(Tenant),

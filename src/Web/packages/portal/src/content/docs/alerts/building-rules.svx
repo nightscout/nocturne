@@ -180,7 +180,7 @@ which tells why:
 
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
-- `release`: an alert that replaced it stopped.
+- `release`: an alert that replaced it stopped, or no channel of that alert works.
 - `gap`: someone acknowledged the alert, then there was no data for more than 30
   minutes, and the condition is still true.
 
@@ -194,7 +194,8 @@ repeating until the snooze ends. An acknowledgement stops the repeats of that
 alert for all persons, and a new alert starts again at level 0.
 
 Do not disturb holds a repeat until it ends, and the level does not increase
-while nothing is sent. A mute is for one person. It stops the alert only on the
+while nothing is sent. If Do not disturb held back the first alert, the time to the
+next repeat starts when that alert is sent. A mute is for one person. It stops the alert only on the
 channels of that person. The other channels get each repeat, and the level
 increases.
 

@@ -11,6 +11,7 @@ using Nocturne.Alerts.Corpus;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
@@ -81,6 +82,9 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public IReadOnlySet<DndScope> Dnd = new HashSet<DndScope>();
         public IReadOnlyList<SensorGlucose> Recent = [];
         public bool ZoneUnread;
+
+        /// <summary>The channels of each rule, as a send reads them.</summary>
+        public readonly Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> ChannelsOf = [];
 
         /// <summary>The base contexts the enricher was given, in order.</summary>
         public readonly ConcurrentQueue<SensorContext> Enriched = new();
@@ -170,11 +174,16 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                     Tracker(), new AlertRuleEvaluationGate(), Time, NullLogger<ExcursionTracker>.Instance,
                     new RustExcursionDecider(new AlertEngineErrors(new TestMeterFactory(), Time))))
                 .AddScoped<AlertRenotifier>()
+                .AddSingleton(new BotHealthService(Time))
+                .AddScoped<IAlertSupersessionReader, AlertSupersessionReader>()
                 .AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>()
                 .AddScoped<IAlertSnoozeService, AlertSnoozeService>()
                 .AddScoped<IAlertRepeatCheck, AlertRepeatCheck>()
                 .AddScoped<IMutedAlertCheck, MutedAlertCheck>()
                 .AddSingleton(DoNotDisturbOf())
+                .AddSingleton(Mock.Of<IEvaluatedReadingStore>(s =>
+                    s.GetAsync(It.IsAny<CancellationToken>()) == Task.FromResult(
+                        Newest())))
                 .AddSingleton<IAlertEvaluationEngine>(EngineOf(canonical.Object))
                 .AddSingleton(canonical.Object)
                 .AddSingleton(EnricherOf())
@@ -196,6 +205,10 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 });
             return enricher.Object;
         }
+
+        /// <summary>The newest reading, as the pass that evaluated it recorded it.</summary>
+        private EvaluatedReading? Newest() =>
+            Recent.MaxBy(r => r.Timestamp) is { } newest ? EvaluatedReading.Of(newest) : null;
 
         private IDoNotDisturbNow DoNotDisturbOf()
         {
@@ -315,12 +328,12 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         }
 
         /// <summary>
-        /// A second rule that supersedes <see cref="Rule"/>, with an excursion open while
+        /// A rule that supersedes <see cref="Rule"/> or <paramref name="supersedes"/>, sending where <see cref="Rule"/> does, with an excursion open while
         /// <paramref name="open"/>; returns that excursion. Do Not Disturb kept its alert from being sent
         /// when <paramref name="muted"/>.
         /// </summary>
         public async Task<Guid> HigherRuleAsync(
-            bool open = true, AlertRuleSeverity severity = AlertRuleSeverity.Critical, bool muted = false)
+            bool open = true, AlertRuleSeverity severity = AlertRuleSeverity.Critical, bool muted = false, Guid? supersedes = null)
         {
             await using var db = Context();
             var higher = Guid.CreateVersion7();
@@ -334,10 +347,17 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 Severity = severity,
                 ScopeClass = RuleScopeClass.Low,
                 IsEnabled = true,
-                Supersedes = [Rule.Id],
+                Supersedes = [supersedes ?? Rule.Id],
                 CreatedAt = Opened,
                 UpdatedAt = Opened,
             });
+            var own = Channels.Select(c => c with { Id = Guid.CreateVersion7(), AlertRuleId = higher }).ToList();
+            db.AlertRuleChannels.AddRange(own.Select(c => new AlertRuleChannelEntity
+            {
+                Id = c.Id, TenantId = Id, AlertRuleId = higher, ChannelType = c.ChannelType, Destination = c.Destination,
+                SortOrder = c.SortOrder,
+            }));
+            ChannelsOf[higher] = own;
             var excursion = new AlertExcursionEntity
             {
                 Id = Guid.CreateVersion7(),
@@ -370,6 +390,29 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             await db.SaveChangesAsync();
             return new ExcursionTransition(
                 ExcursionTransitionType.ExcursionClosed, excursion, ExcursionCloseReason.Hysteresis, row.EndedAt);
+        }
+
+        public async Task<Guid> RuleOfAsync(Guid excursion)
+        {
+            await using var db = Context();
+            return (await db.AlertExcursions.SingleAsync(e => e.Id == excursion)).AlertRuleId;
+        }
+
+        /// <summary>Stops every channel of the rule of <paramref name="excursion"/>, or starts it again.</summary>
+        public async Task StopChannelsAsync(Guid excursion, bool stopped = true)
+        {
+            var rule = await RuleOfAsync(excursion);
+            ChannelsOf[rule] = stopped
+                ? [new AlertRuleChannelSnapshot(Guid.CreateVersion7(), rule, ChannelType.Webhook, "https://hook.example", null, 0, StopsAt: Opened)]
+                : Channels;
+        }
+
+        public async Task<List<(AlertTimelineEntryKind Kind, string? By)>> SilenceTimelineAsync(Guid excursion)
+        {
+            await using var db = Context();
+            var timeline = await AlertTimeline.ReadAsync(
+                db, [excursion], Array.Empty<Guid>().ToLookup(id => id, _ => (AlertReceipt)null!), CancellationToken.None);
+            return timeline[excursion].Select(e => (e.Kind, e.SupersededBy)).ToList();
         }
 
         public Task CheckSupersessionAsync(IServiceProvider process) =>
@@ -419,9 +462,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             foreach (var channel in levelled)
                 (await db.AlertRuleChannels.SingleAsync(c => c.Id == channel.Id)).FromLevel = channel.FromLevel;
             await db.SaveChangesAsync();
-            Rules
-                .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [Rule.Id] = levelled });
+            ChannelsOf[Rule.Id] = levelled;
         }
 
         public async Task<List<AlertInstanceEntity>> InstancesAsync(Guid excursion)
@@ -621,7 +662,8 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         };
         seeded.Rules
             .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [rule] = channelSnapshots });
+            .ReturnsAsync(() => seeded.ChannelsOf);
+        seeded.ChannelsOf[rule] = channelSnapshots;
         return seeded;
     }
 
@@ -2074,6 +2116,78 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(1);
         (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_alert_whose_channels_stopped_silences_nothing_until_one_works_again_and_the_timeline_says_so()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        await tenant.StopChannelsAsync(higher);
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(1);
+
+        await tenant.CheckSupersessionAsync(process);
+        await tenant.CheckSupersessionAsync(process);
+
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+        (await tenant.SilenceTimelineAsync(excursion)).Should().Equal((AlertTimelineEntryKind.SupersederUnheard, "Urgent Low Now"));
+
+        await tenant.StopChannelsAsync(higher, stopped: false);
+        tenant.Time.Advance(TimeSpan.FromMinutes(1));
+        await tenant.CheckSupersessionAsync(process);
+
+        (await tenant.SilencedAtAsync(excursion)).Should().NotBeNull();
+        tenant.Sends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_alert_is_sent_once_when_the_last_channel_of_the_one_that_silences_it_stops()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: true);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        await tenant.CheckSupersessionAsync(process);
+        tenant.Sends.Should().Be(0);
+
+        await tenant.StopChannelsAsync(higher);
+        tenant.Time.Advance(TimeSpan.FromMinutes(1));
+        await tenant.CheckSupersessionAsync(process);
+        await tenant.CheckSupersessionAsync(process);
+
+        tenant.Sends.Should().Be(1);
+        (await tenant.SilenceTimelineAsync(excursion)).Should().BeEquivalentTo(
+            new (AlertTimelineEntryKind, string?)[]
+            {
+                (AlertTimelineEntryKind.SupersessionEnded, null), (AlertTimelineEntryKind.SupersederUnheard, "Urgent Low Now"),
+            });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_a_chain_of_three_an_alert_with_no_working_channel_in_the_middle_leaves_the_silence_to_the_highest(
+        bool highestStopped)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var middle = await tenant.HigherRuleAsync();
+        var highest = await tenant.HigherRuleAsync(supersedes: await tenant.RuleOfAsync(middle));
+        await tenant.StopChannelsAsync(middle);
+        if (highestStopped)
+            await tenant.StopChannelsAsync(highest);
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+
+        await tenant.CheckSupersessionAsync(process);
+
+        (await tenant.SilencedAtAsync(excursion)).HasValue.Should().Be(!highestStopped);
+        (await tenant.SilenceTimelineAsync(excursion)).Select(e => e.Kind).Should().Equal(
+            highestStopped ? AlertTimelineEntryKind.SupersederUnheard : AlertTimelineEntryKind.Superseded);
     }
 
     [Fact]

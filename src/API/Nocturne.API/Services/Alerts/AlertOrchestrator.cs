@@ -37,7 +37,7 @@ namespace Nocturne.API.Services.Alerts;
 /// <seealso cref="IAlertEvaluationEngine"/>
 internal sealed class AlertOrchestrator(
     IAlertEvaluationEngine evaluationEngine,
-    IAlertRepository repository,
+    IAlertSupersessionReader supersession,
     AlertRuleEvaluationGate gate,
     AlertRuleDecisions decisions,
     ITenantAccessor tenantAccessor,
@@ -74,7 +74,7 @@ internal sealed class AlertOrchestrator(
         // in the surviving set will consult (IOB/COB/predictions/active-alerts/etc.).
         var enriched = await contextEnricher.EnrichAsync(context, evaluable, ct);
         var stamp = AlertRuleDecisions.StampOf(enriched, readAt);
-        var open = new OpenSet(await repository.GetSupersessionAsync(ct));
+        var open = new OpenSet(await supersession.ReadAsync(evaluable.Select(r => r.Id), ct));
 
         var anomalies = new Dictionary<string, ClockAnomaly>(StringComparer.Ordinal);
         var outcome = enriched.HasUnreadFacts ? AlertPassOutcome.Failed : AlertPassOutcome.Decided;

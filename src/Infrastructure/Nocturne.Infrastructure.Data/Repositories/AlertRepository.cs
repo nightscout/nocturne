@@ -140,6 +140,20 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<Guid>> GetDeletedRuleIdsAsync(
+        IReadOnlyCollection<Guid> ruleIds, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var named = ruleIds.ToList();
+
+        var stored = await context.AlertRules.AsNoTracking()
+            .Where(r => named.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+        return named.Except(stored).ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(
         string managedBy, CancellationToken ct)
     {
@@ -687,6 +701,30 @@ public class AlertRepository : IAlertRepository
                 return true;
             },
             standsWithoutCheck: silenced => !silenced,
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RecordUnheardSupersederAsync(
+        Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so two checks write one event and
+                // no silence lands between the read of the last event and the write.
+                if (await context.AlertExcursions.OfCondition()
+                        .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || !await AlertExcursionEventLog.AddSupersederUnheardAsync(
+                        context, excursionId, NocturneDbContext.AtStoredPrecision(at), higherRuleId, token))
+                    return false;
+                await context.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: recorded => !recorded,
             ct: ct);
     }
 

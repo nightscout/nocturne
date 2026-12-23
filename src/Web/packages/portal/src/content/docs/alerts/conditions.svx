@@ -466,4 +466,7 @@ optionally for how long.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as
   unacknowledged. If a long gap in the data ends an acknowledgement, the time
   starts again. If the other rule is switched off or deleted, this rule is not
-  checked at all until it is back.
+  checked at all until it is back. You cannot delete a rule that another rule uses, in
+  its own condition, its auto-resolve or its smart snooze. If the rule is gone all the
+  same, an auto-resolve that uses it never closes the alert, and a smart snooze that
+  uses it does not extend.

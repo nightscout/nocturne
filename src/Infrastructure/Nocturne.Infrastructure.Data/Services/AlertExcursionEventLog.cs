@@ -23,7 +23,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// </param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
 /// <param name="EndedAt">When a long gap ended the acknowledgement or mute; null while it stands, and for any other event.</param>
-/// <param name="SupersededBy">The name the rule that silenced the alarm had then; null for any other event.</param>
+/// <param name="SupersededBy">The name the rule that silenced the alarm, or reached nobody, had then; null for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,
@@ -119,12 +119,32 @@ public static class AlertExcursionEventLog
     public static async Task AddSupersededAsync(
         NocturneDbContext db, Guid excursionId, DateTime at, Guid? higherRuleId, CancellationToken ct)
     {
-        var added = AddBySystem(db, excursionId, AlertExcursionEventKind.Superseded, at);
-        added.SupersededBy = await db.AlertRules.AsNoTracking()
-            .Where(r => r.Id == higherRuleId)
-            .Select(r => r.Name)
-            .FirstOrDefaultAsync(ct);
+        var name = await NameOfAsync(db, higherRuleId, ct);
+        AddBySystem(db, excursionId, AlertExcursionEventKind.Superseded, at).SupersededBy = name;
     }
+
+    /// <summary>
+    /// Adds the event that the open rule <paramref name="higherRuleId"/> reaches nobody and so did not silence
+    /// the alarm, unless it is the last thing the timeline says of what silences the alarm. Whether it was added.
+    /// </summary>
+    public static async Task<bool> AddSupersederUnheardAsync(
+        NocturneDbContext db, Guid excursionId, DateTime at, Guid higherRuleId, CancellationToken ct)
+    {
+        var name = await NameOfAsync(db, higherRuleId, ct);
+        var events = db.AlertExcursionEvents.AsNoTracking().Where(e => e.AlertExcursionId == excursionId);
+        if (await events.AnyAsync(
+                e => e.Kind == AlertExcursionEventKind.SupersederUnheard && e.SupersededBy == name
+                     && !events.Any(later => later.OccurredAt > e.OccurredAt
+                                             && (later.Kind == AlertExcursionEventKind.Superseded
+                                                 || later.Kind == AlertExcursionEventKind.SupersessionEnded
+                                                 || later.Kind == AlertExcursionEventKind.SupersederUnheard)), ct))
+            return false;
+        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersederUnheard, at).SupersededBy = name;
+        return true;
+    }
+
+    private static Task<string?> NameOfAsync(NocturneDbContext db, Guid? ruleId, CancellationToken ct) =>
+        db.AlertRules.AsNoTracking().Where(r => r.Id == ruleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
 
     /// <summary>Adds the event of a silence that ended at <paramref name="at"/> with the alarm still open, to be saved with it.</summary>
     public static void AddSupersessionEnded(NocturneDbContext db, Guid excursionId, DateTime at) =>

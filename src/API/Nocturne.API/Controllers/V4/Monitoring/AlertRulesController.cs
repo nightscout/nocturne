@@ -331,6 +331,10 @@ public class AlertRulesController : ControllerBase
             if (await _referenceService.CheckSupersedesAsync(
                     null, request.Severity ?? AlertRuleSeverity.Warning, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
+            if (request.IsEnabled
+                && await RejectMissingAuxiliaryTargetsAsync(
+                    request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
+                return missing;
 
             var channels = await ToWritesAsync(request.Channels ?? [], db, token);
             ruleId = await rules.CreateAsync(
@@ -455,6 +459,10 @@ public class AlertRulesController : ControllerBase
                 return this.BadRequestProblem("Cyclical alert_state reference detected.");
             if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
+            if (request.IsEnabled
+                && await RejectMissingAuxiliaryTargetsAsync(
+                    request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
+                return missing;
 
             if (!await rules.UpdateAsync(id, write, token))
                 return NotFound();
@@ -717,17 +725,23 @@ public class AlertRulesController : ControllerBase
             ct);
 
     /// <summary>
-    /// What a save of the stored rule would reject. A rule the engine cannot take at all is logged
+    /// What a save of the stored rule would reject, given every rule of the tenant. A rule the engine cannot take at all is logged
     /// and listed without issues, so one such rule does not fail the whole list. The result is null
     /// then, which tells a rule that could not be checked from one with no issues.
     /// </summary>
-    private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule)
+    private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule, IReadOnlySet<Guid> tenantRuleIds)
     {
         try
         {
-            return _conditionValidator.Validate(
-                rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
-                rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify);
+            return
+            [
+                .. _conditionValidator.Validate(
+                    rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
+                    rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify),
+                .. RuleReferenceResolver.MissingAuxiliaryTargets(
+                    rule.AutoResolveEnabled ? rule.AutoResolveParams : null, rule.ClientConfiguration,
+                    id => !tenantRuleIds.Contains(id)),
+            ];
         }
         catch (RustAlertEngineException ex)
         {
@@ -751,15 +765,15 @@ public class AlertRulesController : ControllerBase
         var tenantId = _tenantAccessor.TenantId;
         var now = _time.GetUtcNow().UtcDateTime;
         var allRules = tenantRules ?? rules;
-        var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule));
+        var ruleIds = allRules.Select(r => r.Rule.Id).ToHashSet();
+        var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule, ruleIds));
         var states = await AlertChannelStates.LoadAsync(
             allRules.Concat(rules).SelectMany(r => r.Channels), tenantId, now, _members, _contextFactory, _relay, ct);
         var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states);
         var holds = (await _alerts.GetHeldRuleStatesAsync(ct)).ToDictionary(h => h.AlertRuleId, AlertHold.Of);
-        var ruleIds = allRules.Select(r => r.Rule.Id).ToHashSet();
         var relation = allRules.ToDictionary(r => r.Rule.Id, r => r.Rule.Supersedes ?? []);
         var responses = rules
-            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule), covering, ruleIds, relation))
+            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation))
             .ToList();
         foreach (var response in responses.Where(r => r.IsEnabled))
             response.Hold = holds.GetValueOrDefault(response.Id);
@@ -933,6 +947,16 @@ public class AlertRulesController : ControllerBase
         AlertConditionType type, RequestTrees trees, bool autoResolveEnabled, AlertRenotify? renotify) =>
         ConditionProblem(_conditionValidator.Validate(
             type, trees.ConditionParams, autoResolveEnabled, trees.AutoResolveParams, trees.ClientConfiguration, renotify));
+
+    /// <summary>
+    /// <see cref="RejectInvalidConditions"/> for an auto-resolve tree or smart-snooze conditions that name,
+    /// through <c>alert_state</c>, a rule the tenant does not have, so they would do nothing. Called under
+    /// <see cref="AlertRuleRepository.LockRelationsAsync"/>. A rule left off is not refused, so a client that
+    /// sends the whole rule back can still turn it off.
+    /// </summary>
+    private async Task<ActionResult?> RejectMissingAuxiliaryTargetsAsync(
+        string? autoResolveParams, string? clientConfiguration, CancellationToken ct) =>
+        ConditionProblem(await _referenceService.FindMissingAuxiliaryTargetsAsync(autoResolveParams, clientConfiguration, ct));
 
     /// <summary>
     /// Returns a <c>400</c> when a channel waits for a level the rule's repeats never reach: each

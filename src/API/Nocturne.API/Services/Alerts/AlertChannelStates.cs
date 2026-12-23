@@ -29,6 +29,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   </item>
 ///   <item>A channel whose destination was typed in delivers until its stop (<see cref="AlertRuleChannelSnapshot.StopsAt"/>).</item>
 ///   <item>A device channel, and one an integration made, always delivers.</item>
+///   <item>A channel of a type with no delivery path (<see cref="ChannelDestinations.SupersededBy"/>) never delivers.</item>
 /// </list>
 /// A channel that sends through Nocturne Relay (<see cref="RelayHealth.IsRelayed"/>) and
 /// would deliver by the rules above delivers only while the relay does on its platform
@@ -215,6 +216,10 @@ public sealed class AlertChannelStates
 
             case ChannelDestinationMode.UserSupplied:
                 return TypedIn(channel);
+
+            case null when ChannelDestinations.SupersededBy(channel.ChannelType) is not null:
+                return new(AlertChannelState.NoRecipient, null,
+                    $"Channel type '{EnumWireNames<ChannelType>.Of(channel.ChannelType)}' has no delivery path");
 
             default:
                 return new(AlertChannelState.Active, null, null);
