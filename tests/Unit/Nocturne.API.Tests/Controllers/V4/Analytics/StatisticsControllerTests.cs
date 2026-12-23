@@ -1489,13 +1489,13 @@ public partial class StatisticsControllerTests
             .Append(new CarbIntake { Timestamp = LateRecordAt, Carbs = 40 })
             .ToList();
         var tempBasals = Dense(i => new TempBasal
-            {
-                StartTimestamp = DenseDay.AddSeconds(i),
-                EndTimestamp = DenseDay.AddSeconds(i + 1),
-                Rate = 1,
-                ScheduledRate = 1,
-                Origin = TempBasalOrigin.Algorithm,
-            })
+        {
+            StartTimestamp = DenseDay.AddSeconds(i),
+            EndTimestamp = DenseDay.AddSeconds(i + 1),
+            Rate = 1,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Algorithm,
+        })
             .Append(new TempBasal
             {
                 StartTimestamp = LateRecordAt,

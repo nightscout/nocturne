@@ -104,10 +104,7 @@ describe("@nocturne/charts GlucoseChart", () => {
     sgv: 100 + i * 5,
   }));
 
-  async function drawn(
-    overrides: Partial<Parameters<typeof transformChartData>[0]>,
-    now?: number
-  ) {
+  async function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>, now?: number) {
     const data = transformChartData({
       maxBasalRate: 0,
       maxIob: 0,

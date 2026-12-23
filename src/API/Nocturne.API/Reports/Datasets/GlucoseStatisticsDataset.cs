@@ -160,7 +160,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         "basalScheduleMissingHours", "Time without a basal schedule", ReportFieldKind.Number, "h",
         "Hours whose basal could only come from the basal schedule, where no schedule is set. The insulin figures leave "
         + "them out. 0 for a token that does not read therapy settings.",
-        Scope.TreatmentsRead)
+        Scope.TreatmentsRead,
+        Setting: ReportSetting.Profile)
     {
         OnRequest = true,
     };

@@ -155,8 +155,8 @@
   }
 
   /**
-   * Step-after path over scheduledRate, held until the next point (last held to basalUntil). A point
-   * with no scheduled rate has no schedule covering it, so it breaks the path.
+   * Step-after path over scheduledRate, held until the next point (last held to basalUntil). A
+   * point with no scheduled rate has no schedule covering it, so it breaks the path.
    */
   function buildScheduledPath(xScale: (d: Date) => number, max: number): string {
     let d = "";

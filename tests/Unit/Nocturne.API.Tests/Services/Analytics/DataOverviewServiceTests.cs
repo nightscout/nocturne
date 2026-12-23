@@ -177,15 +177,23 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.TempBasals.AddRange(
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Device = "pump-a",
-                Origin = "Pump", DataSource = "pump-a",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Device = "pump-a",
+                Origin = "Pump",
+                DataSource = "pump-a",
             },
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Device = "pump-b",
-                Origin = "Pump", DataSource = "pump-b",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Device = "pump-b",
+                Origin = "Pump",
+                DataSource = "pump-b",
             });
         await _dbContext.SaveChangesAsync();
 
@@ -241,8 +249,11 @@ public class DataOverviewServiceTests : IDisposable
         SeedManualBolus(new DateTime(2024, 6, 16, 10, 0, 0, DateTimeKind.Utc));
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 2, Origin = "Pump",
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+            Rate = 2,
+            Origin = "Pump",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -258,8 +269,11 @@ public class DataOverviewServiceTests : IDisposable
         SeedGriReadings(2024, 6);
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 2, Origin = "Pump",
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+            Rate = 2,
+            Origin = "Pump",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -280,7 +294,11 @@ public class DataOverviewServiceTests : IDisposable
         seed.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
         seed.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 1, Origin = "Pump",
+            Id = Guid.NewGuid(),
+            Timestamp = noon,
+            EndTimestamp = noon.AddHours(1),
+            Rate = 1,
+            Origin = "Pump",
         });
         await seed.SaveChangesAsync();
 
@@ -365,7 +383,10 @@ public class DataOverviewServiceTests : IDisposable
         for (var i = 0; i < 72; i++)
             _dbContext.SensorGlucose.Add(new SensorGlucoseEntity
             {
-                Id = Guid.NewGuid(), Timestamp = start.AddMinutes(i * 5), Mgdl = mgdl, DataSource = source,
+                Id = Guid.NewGuid(),
+                Timestamp = start.AddMinutes(i * 5),
+                Mgdl = mgdl,
+                DataSource = source,
                 IsSecondaryStream = secondary,
             });
     }
@@ -380,10 +401,15 @@ public class DataOverviewServiceTests : IDisposable
             }.ToAsyncEnumerable());
         var temps = new Mock<ITempBasalRepository>();
         var tempBasalRecords = _dbContext.TempBasals.Select(e => new Nocturne.Core.Models.V4.TempBasal
-            {
-                Id = e.Id, StartTimestamp = e.Timestamp, EndTimestamp = e.EndTimestamp,
-                Rate = e.Rate, Device = e.Device, DataSource = e.DataSource, Origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
-            }).ToArray();
+        {
+            Id = e.Id,
+            StartTimestamp = e.Timestamp,
+            EndTimestamp = e.EndTimestamp,
+            Rate = e.Rate,
+            Device = e.Device,
+            DataSource = e.DataSource,
+            Origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
+        }).ToArray();
         PumpDeliveryStores.HoldTempBasals(temps, tempBasalRecords);
         var spans = new Mock<IStateSpanRepository>();
         if (spanOnlySuspension)

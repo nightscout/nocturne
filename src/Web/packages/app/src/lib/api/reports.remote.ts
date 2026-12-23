@@ -161,8 +161,8 @@ export const getSleepTrends = query(
 );
 
 /**
- * Sensor data-quality / integrity report for a date range: the glucose trace the analysis read plus the
- * server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
+ * Sensor data-quality / integrity report for a date range: the glucose trace the analysis read plus
+ * the server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
  * frontend renders this verbatim — all detection and scoring happens backend-side.
  */
 export const getDataQualityReport = query(DateRangeSchema.optional(), async (input) => {

@@ -129,8 +129,14 @@ public class PeriodComparisonTests
 
         rows["inRange"].Should().Contain(new Dictionary<string, object?>
         {
-            ["group"] = "Time in each range", ["a"] = 60.0, ["b"] = 70.0, ["delta"] = 10.0, ["changePercent"] = 16.7, ["unit"] = "%",
-            ["verdict"] = "better", ["color"] = ChartColor.GlucoseInRange,
+            ["group"] = "Time in each range",
+            ["a"] = 60.0,
+            ["b"] = 70.0,
+            ["delta"] = 10.0,
+            ["changePercent"] = 16.7,
+            ["unit"] = "%",
+            ["verdict"] = "better",
+            ["color"] = ChartColor.GlucoseInRange,
         });
         rows["high"]["verdict"].Should().Be("better", "less time high is better");
         rows["cv"]["verdict"].Should().Be("better");
@@ -210,7 +216,12 @@ public class PeriodComparisonTests
 
         rows["veryLow"].Should().Contain(new Dictionary<string, object?>
         {
-            ["a"] = 0.0, ["b"] = 2.0, ["delta"] = 2.0, ["changePercent"] = null, ["direction"] = "up", ["verdict"] = "worse",
+            ["a"] = 0.0,
+            ["b"] = 2.0,
+            ["delta"] = 2.0,
+            ["changePercent"] = null,
+            ["direction"] = "up",
+            ["verdict"] = "worse",
         });
     }
 
@@ -221,8 +232,14 @@ public class PeriodComparisonTests
 
         rows["inOwnRange"].Should().Contain(new Dictionary<string, object?>
         {
-            ["group"] = "Time in each range", ["label"] = "In own range", ["a"] = 55.4, ["b"] = 61.2, ["delta"] = 5.8, ["unit"] = "%",
-            ["verdict"] = "better", ["color"] = null,
+            ["group"] = "Time in each range",
+            ["label"] = "In own range",
+            ["a"] = 55.4,
+            ["b"] = 61.2,
+            ["delta"] = 5.8,
+            ["unit"] = "%",
+            ["verdict"] = "better",
+            ["color"] = null,
         });
     }
 

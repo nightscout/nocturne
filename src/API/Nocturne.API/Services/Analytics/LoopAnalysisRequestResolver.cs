@@ -176,8 +176,13 @@ internal sealed class LoopAnalysisRequestResolver(TenantClockResolver tenantCloc
         var windowFilter = visibleFrom is { } edge
             ? new LoopAnalysisFilter
             {
-                From = edge, To = now, Now = now, Masks = masks, ReadProfileNames = readProfileNames,
-                ReadLoopSuspensions = readLoopSuspensions, HistoryVisibleFrom = edge,
+                From = edge,
+                To = now,
+                Now = now,
+                Masks = masks,
+                ReadProfileNames = readProfileNames,
+                ReadLoopSuspensions = readLoopSuspensions,
+                HistoryVisibleFrom = edge,
             }
             : null;
         return new LoopAnalysisRequest(filter, zone, null, primary, comparison, masks, ignored, unavailable, clamped, outside, narrower)

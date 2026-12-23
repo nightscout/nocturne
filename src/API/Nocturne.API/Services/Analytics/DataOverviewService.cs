@@ -1361,7 +1361,8 @@ public class DataOverviewService : IDataOverviewService
 
             var grouped = counts.Select(group => new
             {
-                Date = group.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), group.Count,
+                Date = group.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                group.Count,
             });
 
             foreach (var group in grouped)

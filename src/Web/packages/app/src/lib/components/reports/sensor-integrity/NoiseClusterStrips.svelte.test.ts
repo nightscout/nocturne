@@ -71,19 +71,22 @@ describe("NoiseClusterStrips", () => {
   it.each([
     ["strip", false, 1],
     ["day chart", true, 5],
-  ])("breaks the line of the %s at a gap, with a dot for a reading alone", async (_, detailed, dots) => {
-    const { container } = await render(NoiseDayChart, {
-      bucket: day(1, [100, 150, 120, 130, 140], [2, 3]),
-      detailed,
-    });
+  ])(
+    "breaks the line of the %s at a gap, with a dot for a reading alone",
+    async (_, detailed, dots) => {
+      const { container } = await render(NoiseDayChart, {
+        bucket: day(1, [100, 150, 120, 130, 140], [2, 3]),
+        detailed,
+      });
 
-    await expect.poll(() => container.querySelectorAll("svg path.fill-none").length).toBe(1);
-    const path = container.querySelector("svg path.fill-none")?.getAttribute("d") ?? "";
-    // Two runs of two readings, and the lone reading, which a line cannot show.
-    const drawnRuns = path.split("M").filter((run) => /[LC]/.test(run));
-    expect(drawnRuns).toHaveLength(2);
-    expect(container.querySelectorAll("svg circle")).toHaveLength(dots);
-  });
+      await expect.poll(() => container.querySelectorAll("svg path.fill-none").length).toBe(1);
+      const path = container.querySelector("svg path.fill-none")?.getAttribute("d") ?? "";
+      // Two runs of two readings, and the lone reading, which a line cannot show.
+      const drawnRuns = path.split("M").filter((run) => /[LC]/.test(run));
+      expect(drawnRuns).toHaveLength(2);
+      expect(container.querySelectorAll("svg circle")).toHaveLength(dots);
+    }
+  );
 
   it("draws nothing for days with no readings", async () => {
     const { container } = await render(NoiseClusterStrips, { buckets: [day(1, [])] });

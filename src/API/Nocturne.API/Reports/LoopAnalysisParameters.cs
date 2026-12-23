@@ -169,9 +169,9 @@ internal enum ReportDayKind
 {
     [EnumMember(Value = "exercise"), JsonStringEnumMemberName("exercise")] Exercise,
     [EnumMember(Value = "illness"), JsonStringEnumMemberName("illness")] Illness,
-    [EnumMember(Value = "low"), JsonStringEnumMemberName("low")] [Description("A low")] Low,
-    [EnumMember(Value = "lowOvernight"), JsonStringEnumMemberName("lowOvernight")] [Description("A low between 00:00 and 06:00")] LowOvernight,
-    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")] [Description("Carbs in a range")] Carbs,
+    [EnumMember(Value = "low"), JsonStringEnumMemberName("low")][Description("A low")] Low,
+    [EnumMember(Value = "lowOvernight"), JsonStringEnumMemberName("lowOvernight")][Description("A low between 00:00 and 06:00")] LowOvernight,
+    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")][Description("Carbs in a range")] Carbs,
 }
 
 [Description(

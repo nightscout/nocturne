@@ -275,7 +275,10 @@ export interface ChartDataView {
   readonly hasScheduledBasal: boolean;
   /** Where the basal track has no rate to draw. */
   readonly basalGaps: BasalGap[];
-  /** Where the last rate of the basal series ends, in Unix milliseconds: the end of the window, or now when that is earlier. */
+  /**
+   * Where the last rate of the basal series ends, in Unix milliseconds: the end of the window, or
+   * now when that is earlier.
+   */
   readonly basalUntil: number;
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
