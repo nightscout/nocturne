@@ -1,11 +1,22 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { RouteId } from "$app/types";
 import { isRefusal } from "#lib/forms/submit-error.js";
-import { DiabetesPopulation } from "#lib/api/index.js";
+import { DiabetesPopulation, SleepSource } from "#lib/api/index.js";
+import { getActogramRange } from "#lib/api/actogram.remote.js";
+import { getBatteryReportData } from "#lib/api/battery.remote.js";
 import {
   getAvailableYears,
   getYearSummary,
 } from "#lib/api/generated/dataOverviews.generated.remote.js";
+import {
+  getDailyProfile,
+  getEnvelope,
+  getEventResponse,
+  getLoopHealth,
+  getPredictionAccuracy,
+  getRecurringEvents,
+  getSettingsEvidence,
+} from "#lib/api/generated/loopAnalysis.generated.remote.js";
 import {
   getHourlyPatterns,
   getRangeAnalytics,
@@ -15,13 +26,27 @@ import { getPatientTimeZone } from "#lib/api/report-range.js";
 import {
   getBasalAnalysisReport,
   getDailyBasalBolusReport,
+  getDataQualityReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReadingCount,
   getReportDays,
   getReportRange,
   getSiteChangeImpactReport,
+  getSleepTrends,
 } from "#lib/api/reports.remote.js";
+import { getTreatmentsData } from "#routes/(authenticated)/reports/treatments/data.remote.js";
+import {
+  eventResponseQuery,
+  readEventResponse,
+} from "#lib/components/reports/loop-analysis/event-response-filter.js";
+import {
+  dailyProfileQuery,
+  readLoopAnalysisFilter,
+} from "#lib/components/reports/loop-analysis/loop-analysis-filter.js";
+import { reportsOverviewScopes } from "#lib/navigation/report-navigation.svelte.js";
+import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+import { enumValue } from "#lib/components/ui/enum-value.js";
 import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
 import { withinLimit } from "#lib/server/document-limit.js";
@@ -34,10 +59,50 @@ type Send = <A extends object, T>(name: string, query: (arg: A) => PromiseLike<T
 interface ReportReads {
   /** The window the report shows when its address names none. */
   defaultDays: number;
+  /**
+   * What the viewer must hold, where the page withholds its reads from one who does not. A share
+   * link's scopes are not on `locals`, so there the page asks for itself.
+   */
+  scopes?: readonly string[];
   /** The reads over the picked range, which the page passes as it is or as its two days. */
-  range?: (send: Send, input: DateRangeInput, days: DayRangeStrings) => void;
+  range?: (
+    send: Send,
+    input: DateRangeInput,
+    days: DayRangeStrings,
+    search: URLSearchParams
+  ) => void;
   /** The reads over the instants the range spans. */
   window?: (send: Send, window: ReportWindow) => void;
+}
+
+const RANGE_SUMMARY: ReportReads = {
+  defaultDays: 14,
+  range: (send, input) => send("getReadingCount", getReadingCount, input),
+  window: (send, window) => send("getRangeAnalytics", getRangeAnalytics, window),
+};
+
+const ACTOGRAM: ReportReads = {
+  defaultDays: 14,
+  range: (send, _, days) => send("getActogramRange", getActogramRange, days),
+};
+
+type LoopAnalysisQuery = ReturnType<typeof dailyProfileQuery>;
+
+/** A Loop Analysis page: the envelope its layout reads, and what the page adds to it. */
+function loopAnalysis(
+  page: (send: Send, query: LoopAnalysisQuery, search: URLSearchParams) => void
+): ReportReads {
+  return {
+    defaultDays: 14,
+    range: (send, _, { from, to }, search) => {
+      const query = dailyProfileQuery(readLoopAnalysisFilter(search), {
+        startDate: from,
+        endDate: to,
+      });
+      send("getEnvelope", getEnvelope, query);
+      page(send, query, search);
+    },
+  };
 }
 
 /**
@@ -45,11 +110,8 @@ interface ReportReads {
  * nobody uses, and the page then asks itself.
  */
 const REPORTS: Partial<Record<RouteId, ReportReads>> = {
-  "/(authenticated)/reports/executive-summary": {
-    defaultDays: 14,
-    range: (send, input) => send("getReadingCount", getReadingCount, input),
-    window: (send, window) => send("getRangeAnalytics", getRangeAnalytics, window),
-  },
+  "/(authenticated)/reports": { ...RANGE_SUMMARY, scopes: reportsOverviewScopes },
+  "/(authenticated)/reports/executive-summary": RANGE_SUMMARY,
   "/(authenticated)/reports/glucose-distribution": {
     defaultDays: 14,
     window: (send, window) => send("getRangeAnalytics", getRangeAnalytics, window),
@@ -90,6 +152,47 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
     defaultDays: 30,
     range: (send, input) => send("getSiteChangeImpactReport", getSiteChangeImpactReport, input),
   },
+  "/(authenticated)/reports/heart-rate": ACTOGRAM,
+  "/(authenticated)/reports/steps": ACTOGRAM,
+  "/(authenticated)/reports/sleep": {
+    defaultDays: 14,
+    // Not the actogram: arriving together, it is drawn first and holds the figures back.
+    range: (send, input, _, search) => {
+      const source = enumValue(SleepSource, search.get("source") ?? "");
+      send("getSleepTrends", getSleepTrends, { ...input, source });
+    },
+  },
+  "/(authenticated)/reports/treatments": {
+    defaultDays: 7,
+    range: (send, input) => send("getTreatmentsData", getTreatmentsData, input),
+  },
+  "/(authenticated)/reports/battery": {
+    defaultDays: 7,
+    range: (send, _, days) =>
+      send("getBatteryReportData", getBatteryReportData, { ...days, cycleLimit: 50 }),
+  },
+  "/(authenticated)/reports/data-quality/sensor-integrity": {
+    defaultDays: 14,
+    range: (send, input) => send("getDataQualityReport", getDataQualityReport, input),
+  },
+  "/(authenticated)/reports/loop-analysis/daily-profile": loopAnalysis((send, query) =>
+    send("getDailyProfile", getDailyProfile, query)
+  ),
+  "/(authenticated)/reports/loop-analysis/loop-health": loopAnalysis((send, query) =>
+    send("getLoopHealth", getLoopHealth, query)
+  ),
+  "/(authenticated)/reports/loop-analysis/meals-and-events": loopAnalysis((send, query, search) =>
+    send("getEventResponse", getEventResponse, eventResponseQuery(query, readEventResponse(search)))
+  ),
+  "/(authenticated)/reports/loop-analysis/prediction-accuracy": loopAnalysis((send, query) =>
+    send("getPredictionAccuracy", getPredictionAccuracy, query)
+  ),
+  "/(authenticated)/reports/loop-analysis/recurring-events": loopAnalysis((send, query) =>
+    send("getRecurringEvents", getRecurringEvents, query)
+  ),
+  "/(authenticated)/reports/loop-analysis/settings-evidence": loopAnalysis((send, query) =>
+    send("getSettingsEvidence", getSettingsEvidence, query)
+  ),
 };
 
 type Opened = { key: string; answer: Promise<unknown> }[];
@@ -104,7 +207,7 @@ type Opened = { key: string; answer: Promise<unknown> }[];
  * client navigation to the page for a round trip.
  */
 export async function startPageOpening(
-  locals: Pick<App.Locals, "isAuthenticated" | "isShareHost">,
+  locals: Pick<App.Locals, "isAuthenticated" | "isShareHost" | "effectivePermissions">,
   routeId: RouteId | null,
   search: URLSearchParams,
   isDataRequest: boolean
@@ -121,7 +224,9 @@ export async function startPageOpening(
     send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
   } else {
     const report = REPORTS[routeId];
-    if (!report) return null;
+    if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
+      return null;
+    }
     // Without its range in time, the page asks for all of it.
     if (!(await withinLimit(openReport(report, search, send)))) return null;
   }
@@ -135,7 +240,8 @@ export async function startPageOpening(
 async function openReport(report: ReportReads, search: URLSearchParams, send: Send) {
   const timeZone = await orNull(getPatientTimeZone());
   const input = pickedRange(search, report.defaultDays, timeZone ?? "UTC");
-  report.range?.(send, input, resolveDayRange(input, report.defaultDays, timeZone ?? "UTC"));
+  const days = resolveDayRange(input, report.defaultDays, timeZone ?? "UTC");
+  report.range?.(send, input, days, search);
   if (!report.window) return true;
 
   send("getReportRange", getReportRange, input);

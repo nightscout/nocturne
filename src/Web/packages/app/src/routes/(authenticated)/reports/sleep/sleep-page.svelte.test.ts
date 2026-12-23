@@ -21,6 +21,7 @@ vi.mock("#lib/hooks/actogram-report.svelte.js", () => ({
     resource: contextQuery(() => ({ sleepSpans: hoisted.sleepSpans, glucoseData: [] })),
     days: servedDays("2026-01-10", 3, CHATHAM_MINUTES).reverse(),
     rangeDayCount: 3,
+    sent: { over: (_name: string, query: unknown) => query },
   }),
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({ getSleepTrends: vi.fn() }));
