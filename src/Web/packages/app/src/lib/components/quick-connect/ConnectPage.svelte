@@ -12,7 +12,11 @@
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import Copy from "@lucide/svelte/icons/copy";
   import Check from "@lucide/svelte/icons/check";
-  import { appDeepLink, quickConnectText, type QuickConnectApp } from "./quick-connect-apps.svelte.js";
+  import {
+    appDeepLink,
+    quickConnectText,
+    type QuickConnectApp,
+  } from "./quick-connect-apps.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   let { app }: { app: QuickConnectApp } = $props();
@@ -85,12 +89,7 @@
 
         <div class="pt-2">
           <p class="text-muted-foreground text-sm">{app.name} not installed?</p>
-          <Button
-            href={app.downloadUrl}
-            target="_blank"
-            variant="link"
-            size="inline"
-          >
+          <Button href={app.downloadUrl} target="_blank" variant="link" size="inline">
             <ExternalLink class="mr-1 h-3 w-3" />
             Download {app.name}
           </Button>

@@ -49,13 +49,7 @@
 
 {#snippet qrCode(src: string)}
   <div class="flex justify-center">
-    <img
-      {src}
-      alt="QR code to connect {app.name}"
-      width="200"
-      height="200"
-      class="rounded"
-    />
+    <img {src} alt="QR code to connect {app.name}" width="200" height="200" class="rounded" />
   </div>
 {/snippet}
 

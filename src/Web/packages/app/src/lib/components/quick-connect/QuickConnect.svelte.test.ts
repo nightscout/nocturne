@@ -66,7 +66,9 @@ describe("QuickConnect", () => {
     await expect
       .element(page.getByRole("img", { name: "QR code to connect xDrip+" }))
       .toBeInTheDocument();
-    await expect.element(page.getByText("Scan this QR code with your phone's camera")).toBeVisible();
+    await expect
+      .element(page.getByText("Scan this QR code with your phone's camera"))
+      .toBeVisible();
     await expect.element(page.getByText("https://demo.example/connect/xdrip")).toBeInTheDocument();
   });
 

@@ -88,9 +88,7 @@
     }
   }
 
-  const quickConnectApp = $derived(
-    [XDRIP, PRELUDE].find((app) => app.id === selectedUploader?.id)
-  );
+  const quickConnectApp = $derived([XDRIP, PRELUDE].find((app) => app.id === selectedUploader?.id));
 </script>
 
 <Dialog.Root bind:open>
