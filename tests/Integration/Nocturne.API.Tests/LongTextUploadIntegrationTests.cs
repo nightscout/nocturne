@@ -92,7 +92,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         await PostAsync("/api/v1/treatments", new[] { TempBasal(90, Long('u'), Long('s')), TempBasal(30, "phone", "SN-1") });
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        var basals = await db.Set<TempBasalEntity>().OrderBy(b => b.StartTimestamp).ToListAsync();
+        var basals = await db.Set<TempBasalEntity>().OrderBy(b => b.Timestamp).ToListAsync();
         basals.Select(b => b.Device).Should().Equal(Long('u', 256), "phone");
         basals[0].DeviceId.Should().BeNull();
         basals[1].DeviceId.Should().NotBeNull();

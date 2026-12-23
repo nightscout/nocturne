@@ -70,7 +70,8 @@ public class ProfileActivationWriterTests
         ProfileActivation Of(int hour, string uploader)
         {
             var activation = Activation(hour, dataSource: null);
-            (activation.App, activation.EnteredBy) = byApp ? (uploader, null) : (null, uploader);
+            activation.App = byApp ? uploader : null;
+            activation.EnteredBy = byApp ? null : uploader;
             return activation;
         }
 
