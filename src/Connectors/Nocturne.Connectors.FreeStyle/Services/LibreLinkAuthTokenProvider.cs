@@ -75,11 +75,9 @@ public class LibreLinkAuthTokenProvider(
 
                 if (IsLockedOutResponse(responseContent))
                 {
-                    _logger.LogWarning(
-                        "LibreLinkUp locked (429), backing off for 5 minutes"
-                    );
-                    await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
-                    return (null, true);
+                    _logger.LogError("LibreLinkUp locked the account after repeated refused sign-ins");
+                    RecordLoginAnswer(ConnectorSyncReason.SignInAccountLocked);
+                    return (null, false);
                 }
 
                 var loginResponse = JsonSerializer.Deserialize<LibreLoginResponse>(

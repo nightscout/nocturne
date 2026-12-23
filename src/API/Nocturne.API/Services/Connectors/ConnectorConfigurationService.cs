@@ -188,6 +188,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -241,6 +242,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default)
     {
         var entity = await StoreSecretsAsync(connectorName, secrets, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
@@ -469,6 +471,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
         var entity = await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
         _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", connectorName, isActive);
 
@@ -479,6 +482,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ChangeType = isActive ? "enabled" : "disabled",
             ModifiedBy = modifiedBy
         });
+    }
+
+    /// <summary>
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers. A connector's own write
+    /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
+    /// </summary>
+    private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
+    {
+        if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
+            await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
     }
 
     /// <summary>

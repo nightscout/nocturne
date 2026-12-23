@@ -92,7 +92,8 @@ public class NocturneRemoteConnectorBackgroundService
                     continue;
                 }
 
-                if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
+                if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url)
+                    || await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken))
                     continue;
 
                 if (ResolveListenerBaseUrl(config.Url, tenant.Slug) is not { } baseUrl)

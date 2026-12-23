@@ -205,7 +205,8 @@ public class NightscoutConnectorBackgroundService
             return ListenerStart.Settled;
         }
 
-        if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
+        if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url)
+            || await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken))
             return ListenerStart.Settled;
 
         // A deployment may expose bounded REST reads through an adapter while the original

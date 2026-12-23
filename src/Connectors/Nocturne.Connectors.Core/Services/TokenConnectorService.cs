@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -99,7 +100,21 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         if (token is null)
             return null;
 
-        var session = new TokenSession(token, () => SignInAgainAsync(config, cancellationToken));
+        ConnectorSyncReason? refusal = null;
+        var session = new TokenSession(token, async () =>
+        {
+            // A run asks for several things, and each one whose session is refused comes back here.
+            if (refusal is { } refused)
+            {
+                TrackFailedAuthentication(refused);
+                return null;
+            }
+
+            var renewed = await SignInAgainAsync(config, cancellationToken);
+            if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
+                refusal = TokenProvider.SignInFailureReason;
+            return renewed;
+        });
         if (!await CompleteSignInAsync(config, session, cancellationToken))
             return null;
 
