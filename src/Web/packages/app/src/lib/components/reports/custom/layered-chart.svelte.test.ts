@@ -101,6 +101,39 @@ describe("a layered chart on the page", () => {
     expect(svg.textContent).toContain("11 Oct");
   });
 
+  it("writes the host's words with a reached step's date", async () => {
+    await render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      reachedText: (date: string) => `Reached ${date}`,
+    });
+
+    await expect
+      .poll(() => page.getByTestId("report-layer-reached-date").elements()[0]?.textContent)
+      .toBe("Reached 11 Oct");
+  });
+
+  it("leaves the dates alone where two reached steps are too near for the words", async () => {
+    const near = structuredClone(goalStepsPanel);
+    const rows = near.tracks[0].layers[0].rows;
+    rows[1] = { ...rows[1], timeInRangePercent: rows[0].timeInRangePercent };
+    rows[1].reached = Number(rows[0].reached) + 2 * day;
+    await render(LayeredChart, {
+      panel: panelOf(near),
+      format,
+      reachedText: (date: string) => `Reached ${date}`,
+    });
+
+    await expect
+      .poll(() =>
+        page
+          .getByTestId("report-layer-reached-date")
+          .elements()
+          .map((each) => each.textContent)
+      )
+      .toEqual(["11 Oct", "13 Oct"]);
+  });
+
   it("with a horizon, runs the axis on past the range, marks now, shades the time after it and runs the open step on", async () => {
     const now = goalFrom + 30 * day;
     await render(LayeredChart, {

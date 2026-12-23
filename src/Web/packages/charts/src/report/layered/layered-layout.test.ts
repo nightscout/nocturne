@@ -14,6 +14,7 @@ import {
   hasValues,
   labelledGlyphs,
   laneNames,
+  lineEnds,
   legend,
   legendDescription,
   linePath,
@@ -23,19 +24,24 @@ import {
   paintOrder,
   placeGlyphs,
   rawAcross,
+  reachedWords,
+  type ReachedMark,
   rowMatch,
   rowsAt,
   sharedValueExtents,
   sideScales,
   slots,
   spanRects,
+  STEP_ROOM,
   stepMarks,
+  stepValueAt,
   spanLabel,
   tipEntries,
   toDomain,
   trackBands,
   withHorizon,
   withLayerColors,
+  wordsWithin,
   xExtent,
 } from "./layered-layout.js";
 import { COHORT_HUES, cohortBands } from "../percentile-bands.js";
@@ -1043,8 +1049,22 @@ describe("a steps layer", () => {
       [30, 50, 30],
     ]);
     expect(risers.map((r) => [r.x, r.y1, r.y2])).toEqual([[30, 40, 30]]);
-    expect(marks.map((m) => [m.cx, m.cy, m.at])).toEqual([[25, 40, 250]]);
+    expect(marks.map((m) => [m.cx, m.cy, m.at, m.until])).toEqual([[25, 40, 250, 30]]);
     expect(segments[0].color).toBe("var(--glucose-in-range)");
+  });
+
+  it("keeps a reached mark's words before a riser only where the step after it is higher", () => {
+    const lower = {
+      ...steps,
+      rows: [...steps.rows, { start: 500, end: 600, timeInRangePercent: 65 }],
+    };
+    lower.rows[0] = { ...lower.rows[0], reached: 450 };
+    const { reached: marks } = stepMarks(
+      lower,
+      (raw) => raw / 10,
+      (v) => 100 - v
+    );
+    expect(marks.map((m) => m.until)).toEqual([30, undefined]);
   });
 
   it("lies along its start, puts its values on its axis and is the step under the pointer", () => {
@@ -1061,6 +1081,88 @@ describe("a steps layer", () => {
     ).toEqual(["steps", "points"]);
     expect(tipEntries(steps, [steps.rows[0]], (v) => String(v)).map((e) => e.value)).toEqual([
       "70",
+    ]);
+  });
+});
+
+describe("the room over a step", () => {
+  const band = { top: 10, bottom: 210, height: 200 };
+  const steps = (value: number) =>
+    layer({
+      mark: "steps",
+      bindings: { start: "start", end: "end", y: ["iob"] },
+      fields: [iob],
+      rows: [{ start: 0, end: 1, iob: value }],
+    });
+  const line = (value: number) =>
+    layer({
+      id: "l",
+      bindings: { x: "time", y: ["iob"] },
+      fields: [time, iob],
+      rows: [{ time: 0, iob: value }],
+    });
+  const top = (layers: ReportLayer[], value: number, height = 200) =>
+    sideScales(track(layers), { top: 10, bottom: 10 + height, height }, null).left!.toPixel(value) -
+    10;
+
+  it("keeps the highest step clear of the top, whether or not it is the highest value", () => {
+    expect(top([steps(70), line(40)], 70)).toBeCloseTo(STEP_ROOM, 5);
+    expect(top([steps(70), line(71)], 70)).toBeCloseTo(STEP_ROOM, 5);
+  });
+
+  it("leaves the scale of a step far under the top, and of a track with no step, as it is", () => {
+    const plain = sideScales(track([line(90)]), band, null).left!.domain;
+    expect(plain[1]).toBeCloseTo(97.2, 5);
+    expect(sideScales(track([line(90), steps(40)]), band, null).left!.domain).toEqual(plain);
+  });
+
+  it("keeps a step in the lower half of a track too low for the room", () => {
+    expect(top([steps(70)], 70, 30)).toBeCloseTo(15, 5);
+  });
+
+  it("keeps the one scale of panels that share it", () => {
+    const shared = { left: [0, 100] as [number, number] };
+    expect(sideScales(track([steps(100)]), band, null, shared).left!.domain).toEqual(
+      sideScales(track([line(20)]), band, null, shared).left!.domain
+    );
+  });
+});
+
+describe("the words of a reached mark", () => {
+  const mark = (cx: number, over: Partial<ReachedMark> = {}): ReachedMark => ({
+    key: String(cx),
+    cx,
+    cy: 50,
+    color: "",
+    at: 0,
+    ...over,
+  });
+  const reached = (date: string) => `Reached ${date}`;
+
+  it("are over the mark, and inside the plot where the mark is near an edge", () => {
+    expect(wordsWithin(100, "Reached", 200)).toMatchObject({ x: 100, anchor: "middle" });
+    expect(wordsWithin(190, "Reached", 200)).toMatchObject({ x: 200, anchor: "end" });
+    expect(wordsWithin(5, "Reached", 200)).toMatchObject({ x: 0, anchor: "start" });
+    expect(wordsWithin(15, "Reached", 19)).toMatchObject({ x: 0, anchor: "start" });
+  });
+
+  it("end before the riser after the mark, and are the date alone where the room there is too short", () => {
+    expect(reachedWords([mark(195, { until: 200 })], ["Nov 18"], reached, 400)).toEqual([
+      { words: "Reached Nov 18", x: 196, anchor: "end" },
+    ]);
+    expect(reachedWords([mark(60, { until: 70 })], ["Nov 18"], reached, 400)).toEqual([
+      { words: "Nov 18", x: 66, anchor: "end" },
+    ]);
+  });
+
+  it("are the dates alone where two would meet as they are placed, not only where their marks are near", () => {
+    const words = (marks: ReachedMark[], limit: number) =>
+      reachedWords(marks, ["Nov 1", "Nov 18"], reached, limit).map((each) => each.words);
+    expect(words([mark(100), mark(195)], 196)).toEqual(["Nov 1", "Nov 18"]);
+    expect(words([mark(100), mark(195)], 400)).toEqual(["Reached Nov 1", "Reached Nov 18"]);
+    expect(words([mark(100), mark(110, { cy: 80 })], 400)).toEqual([
+      "Reached Nov 1",
+      "Reached Nov 18",
     ]);
   });
 });
@@ -1106,6 +1208,22 @@ describe("a chart's horizon", () => {
     expect(withHorizon(panel, { ...horizon, until: 1000 })).toBe(panel);
     const byHour = { ...panel, xKind: "time_of_day" } as ReportPanel;
     expect(withHorizon(byHour, horizon)).toBe(byHour);
+  });
+
+  it("holds a step's value from its start to its end, the later step's where two meet, and none outside them", () => {
+    expect(stepValueAt(steps, 200)).toBe(50);
+    expect(stepValueAt(steps, 400)).toBe(60);
+    expect(stepValueAt(steps, 1000)).toBe(60);
+    expect(stepValueAt(steps, 1001)).toBeNull();
+    expect(stepValueAt(steps, -1)).toBeNull();
+  });
+
+  it("ends a line only where its last row is at the time, has a value and is one line", () => {
+    expect(lineEnds(line, 1000).map((end) => end.value)).toEqual([54]);
+    expect(lineEnds(line, 1001)).toEqual([]);
+    expect(lineEnds({ ...line, rows: [{ time: 1000, glucose: null }] }, 1000)).toEqual([]);
+    expect(lineEnds({ ...line, mark: "points" }, 1000)).toEqual([]);
+    expect(lineEnds({ ...line, bindings: { ...line.bindings, series: "day" } }, 1000)).toEqual([]);
   });
 
   it("leaves a steps layer with no end field as it is", () => {
