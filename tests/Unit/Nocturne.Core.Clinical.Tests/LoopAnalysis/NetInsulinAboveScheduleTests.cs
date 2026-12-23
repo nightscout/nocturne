@@ -236,19 +236,55 @@ public class NetInsulinAboveScheduleTests
             .ExtendedBolusStarts.Should().BeEmpty("with no schedule all of it is basal");
     }
 
-    [Fact]
-    public void ExtendedBolusStarts_HoldOneStartForABolusAnotherDeviceCopied()
+    private static IReadOnlyList<long> StartsOf(params TempBasal[] temps)
     {
-        var own = Temp(0, 60, 3.0, TempBasalOrigin.ExtendedBolus);
-        var copy = Temp(1, 60, 3.0, TempBasalOrigin.ExtendedBolus);
-        (own.Id, copy.Id, copy.Device) = (Guid.NewGuid(), Guid.NewGuid(), "mirror");
-        var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals([own, copy], PumpSuspensions.None, T0Mills + 2 * Hour);
-        clipped.Should().HaveCount(2, "the copy outlasts the bolus by a minute");
+        foreach (var temp in temps)
+            temp.Id = Guid.NewGuid();
+        var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, T0Mills + 3 * Hour);
+        return new NetInsulinAboveSchedule(
+            clipped.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, t.Rate!.Value, t.Origin.ToDeliveryOrigin())),
+            [new(T0Mills, T0Mills + 3 * Hour, 1.0)], [], temps: clipped).ExtendedBolusStarts;
+    }
 
-        new NetInsulinAboveSchedule(
-                clipped.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, 3.0, BasalDeliveryOrigin.ExtendedBolus)),
-                [new(T0Mills, T0Mills + 2 * Hour, 1.0)], [], temps: clipped)
-            .ExtendedBolusStarts.Should().Equal(clipped.Min(t => t.StartMills));
+    private static TempBasal Of(string device, TempBasal temp)
+    {
+        temp.Device = device;
+        return temp;
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void ExtendedBolusStarts_HoldOneStartForABolusAnotherDeviceCopied(int pumpMinute, int mirrorMinute)
+    {
+        StartsOf(
+                Temp(pumpMinute, 59, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(mirrorMinute, 59, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(90, 10, 0.5, TempBasalOrigin.Manual))
+            .Should().Equal(T0Mills);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldBothBolusesOfOnePump_AlsoWhenEachIsCopied()
+    {
+        StartsOf(
+                Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(1, 4, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(5, 55, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(6, 55, 3.0, TempBasalOrigin.ExtendedBolus)))
+            .Should().Equal(T0Mills, T0Mills + 5 * Minute);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_KeepASecondBolusWhoseHeadAnotherDeviceCovers()
+    {
+        StartsOf(
+                Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus),
+                Temp(5, 55, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("other", Temp(5, 5, 2.0, TempBasalOrigin.Manual)),
+                Of("other", Temp(100, 5, 2.0, TempBasalOrigin.Manual)),
+                Of("other", Temp(110, 5, 2.0, TempBasalOrigin.Manual)))
+            .Should().Equal(T0Mills, T0Mills + 10 * Minute);
     }
 
     [Fact]
