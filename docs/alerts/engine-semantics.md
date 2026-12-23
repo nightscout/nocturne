@@ -771,7 +771,7 @@ in the unit of a reading.
   closed, by the same fact and reason (§2.4).
 - **No margin under `sustained`.** A leaf with a margin above `0` anywhere under a `sustained`
   node, at any depth, makes the tree unevaluable (`margin_under_sustained`, on the leaf, reported
-  once by its nearest `sustained`), in the body, the auto-resolve tree and the snooze alike. A
+  once, whatever else is wrong with the tree), in the body, the auto-resolve tree and the snooze alike. A
   `sustained` node keeps one run start (§3 above). A run the margin started or kept alive while the
   excursion was open would carry, after the close, into an evaluation read against the plain limit,
   so the rule would open again before its child had held for `minutes` under the plain limit: one
