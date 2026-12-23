@@ -249,6 +249,49 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_start_notes_a_person_gave_a_copys_run_go_to_the_run_that_takes_its_place(bool merged)
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var copysRun = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().Id;
+        await Trackers().CorrectInstanceAsync(copysRun, _definition, null, _definition, "left arm", null);
+
+        if (merged)
+        {
+            await ApartAsync(Entry(20));
+            await MergeAsync();
+        }
+        else
+            await Events().CreateAsync(Entry(20), WriteOrigin.Live);
+
+        var running = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single();
+        running.Id.Should().NotBe(copysRun);
+        running.StartNotes.Should().Be("left arm");
+    }
+
+    [Fact]
+    public async Task A_merge_leaves_an_ended_run_that_a_person_moved_to_another_tracker()
+    {
+        var inferred = await ApartAsync(Inferred(), reacts: true);
+        var entry = await ApartAsync(Entry(20), reacts: true);
+        var other = Guid.CreateVersion7();
+        await using (var db = await _contexts.CreateAsync())
+        {
+            db.TrackerDefinitions.Add(new TrackerDefinitionEntity { Id = other, TenantId = _tenant, CreatedBy = "owner", Name = "Other" });
+            await db.SaveChangesAsync();
+        }
+        var copysRun = (await Trackers().GetStartedByAsync([inferred.Id.ToString()])).Single();
+        (await Trackers().CorrectInstanceAsync(copysRun.Id, _definition, copysRun.CompletedAt, other, "mine", null)).Should().NotBeNull();
+
+        await MergeAsync();
+
+        (await Trackers().GetInstanceByIdAsync(copysRun.Id))!.DefinitionId.Should().Be(other);
+        (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Should().ContainSingle()
+            .Which.StartTreatmentId.Should().Be(entry.Id.ToString());
+    }
+
+    [Theory]
     [InlineData(20, false)]
     [InlineData(-20, true)]
     public async Task A_merge_with_a_manual_start_leaves_the_run_the_person_started(int minutesAfter, bool manualFirst)

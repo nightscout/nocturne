@@ -179,6 +179,7 @@ public static class TrackerSuccession
                     || await tx.RevertStartAsync(run.DefinitionId, startedBy, endedAt, token) is not { } revert)
                     return null;
 
+                // Nothing records whether a person chose the reason, so one that is not the inferred one counts as chosen.
                 var given = run.CompletionReason == ReasonFor(run.Definition, run, endedAt) ? null : run.CompletionReason;
                 List<TrackerInstance> ended = [];
                 foreach (var replaced in revert.Reopened)
