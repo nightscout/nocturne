@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { DiabetesPopulation, type TargetGroupState } from "@nocturne/api-client";
 
 let group: DiabetesPopulation;
@@ -82,6 +83,7 @@ const suggestion = () => page.getByTestId("target-group-suggestion");
 
 describe("TargetGroupCard", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     group = DiabetesPopulation.Type1Adult;
     set_args = [];
     range_writes = [];
@@ -206,5 +208,17 @@ describe("TargetGroupCard", () => {
 
     await expect.element(page.getByText("We could not save the target group.")).toBeVisible();
     expect(suggestion().elements()).toHaveLength(0);
+  });
+
+  it("shows a reader with therapy.read the group in force and offers no choice", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    group = DiabetesPopulation.Elderly;
+    await renderCard();
+
+    await expect
+      .element(page.getByTestId("target-group-in-force"))
+      .toMatchTextContent(/Older or high risk.*more than 50% of the time in range/);
+    expect(page.getByRole("radio").elements()).toHaveLength(0);
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 });

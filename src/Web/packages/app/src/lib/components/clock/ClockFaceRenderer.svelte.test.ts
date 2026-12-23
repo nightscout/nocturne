@@ -181,17 +181,17 @@ describe("ClockFaceRenderer", () => {
 
     expect(text).toContain("55 mg/dL");
     expect(text).toContain(sevenMinutesAgo);
-    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low"));
+    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low-text"));
   });
 
   it("colours the reading by the server's range, not by its value", async () => {
     const at75 = { ...reading, currentBG: 75 };
 
     expect((await face({ ...at75, status: GlucoseStatus.High })).glucoseColor("75 mg/dL")).toBe(
-      cssColor("--glucose-high")
+      cssColor("--glucose-high-text")
     );
     expect((await face({ ...at75, status: GlucoseStatus.InRange })).glucoseColor("75 mg/dL")).toBe(
-      cssColor("--glucose-in-range")
+      cssColor("--glucose-in-range-text")
     );
   });
 
@@ -430,6 +430,16 @@ describe("ClockFaceRenderer", () => {
     expect((await face(reading, muted)).glucoseColor(sevenMinutesAgo)).toBe(
       cssColor("--muted-foreground")
     );
+  });
+
+  it("writes the reading in the ink of the range on a face filled with its colour", async () => {
+    const { background, glucoseColor } = await face(
+      { ...reading, status: GlucoseStatus.Low },
+      { ...config, settings: { ...config.settings, bgColor: true } }
+    );
+
+    expect(background).toBe(cssColor("--glucose-low"));
+    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low-foreground"));
   });
 
   it("does not paint the whole face with a colour nothing reported", async () => {
@@ -729,11 +739,11 @@ describe("ClockFaceRenderer live reading", () => {
   });
 
   it.each([
-    [GlucoseStatus.UrgentLow, "Very low", "--glucose-very-low"],
-    [GlucoseStatus.Low, "Low", "--glucose-low"],
-    [GlucoseStatus.InRange, "In range", "--glucose-in-range"],
-    [GlucoseStatus.High, "High", "--glucose-high"],
-    [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high"],
+    [GlucoseStatus.UrgentLow, "Very low", "--glucose-very-low-text"],
+    [GlucoseStatus.Low, "Low", "--glucose-low-text"],
+    [GlucoseStatus.InRange, "In range", "--glucose-in-range-text"],
+    [GlucoseStatus.High, "High", "--glucose-high-text"],
+    [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high-text"],
   ])(
     "speaks the reading with its %s range, colours the value with it, and shows no range text",
     async (status, label, color) => {

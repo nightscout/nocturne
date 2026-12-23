@@ -112,7 +112,7 @@ public class RoleController : ControllerBase
 
         var result = await _roleService.CreateRoleAsync(
             _tenantAccessor.TenantId, request.Name, request.Description, request.Permissions, grantedScopes, ct);
-        return result.Role is null ? SaveProblem(result) : StatusCode(StatusCodes.Status201Created, result.Role);
+        return result.Ok ? StatusCode(StatusCodes.Status201Created, result.Role) : SaveProblem(result.Refusal);
     }
 
     /// <summary>
@@ -175,8 +175,8 @@ public class RoleController : ControllerBase
         if (result == null)
             return NotFound();
 
-        if (result.Role is null)
-            return SaveProblem(result);
+        if (!result.Ok)
+            return SaveProblem(result.Refusal);
 
         if (holders.HeldByPublic.Contains(id))
             publicAccessCache.Evict(_tenantAccessor.TenantId);
@@ -223,9 +223,8 @@ public class RoleController : ControllerBase
             return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
         }
 
-        if (!result.Success)
-            return this.ProblemWithCode(
-                result.ErrorCode!, result.ErrorDescription, StatusCodes.Status400BadRequest, title: result.ErrorCode);
+        if (!result.Ok)
+            return RefusalProblem(result.Refusal, StatusCodes.Status400BadRequest);
 
         if (holders.HeldByPublic.Contains(id))
             publicAccessCache.Evict(_tenantAccessor.TenantId);
@@ -247,9 +246,10 @@ public class RoleController : ControllerBase
             ? Problem(detail: detail, statusCode: StatusCodes.Status403Forbidden)
             : null;
 
-    private ObjectResult SaveProblem(SaveRoleResult result) =>
-        this.ProblemWithCode(
-            result.ErrorCode!, result.ErrorDescription, StatusCodes.Status409Conflict, title: result.ErrorCode);
+    private ObjectResult SaveProblem(RoleChangeRefusal refusal) => RefusalProblem(refusal, StatusCodes.Status409Conflict);
+
+    private ObjectResult RefusalProblem(RoleChangeRefusal refusal, int status) =>
+        this.ProblemWithCode(refusal.Code, refusal.Description, status, title: refusal.Code);
 
     /// <summary>
     /// An unknown permission is malformed input; exceeding the ceiling is a refusal.

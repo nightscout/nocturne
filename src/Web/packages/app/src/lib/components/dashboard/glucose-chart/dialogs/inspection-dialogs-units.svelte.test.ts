@@ -63,6 +63,34 @@ describe("inspection dialogs in the chart's units", () => {
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
   });
 
+  it("writes the reading and its range in the range's text grade, and tints the badge with its fill", async () => {
+    await render(GlucoseInspectionDialog, {
+      ...shared,
+      glucoseUnits: "mg/dl",
+      glucoseValue: 60,
+      glucoseColor: "var(--glucose-low)",
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+    const style = (text: string) =>
+      getComputedStyle(page.getByRole("dialog").getByText(text, { exact: true }).element());
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const computed = (property: "color" | "backgroundColor", value: string) => {
+      probe.style[property] = value;
+      return getComputedStyle(probe)[property];
+    };
+
+    await expect.element(page.getByRole("dialog").getByText("60", { exact: true })).toBeVisible();
+    const text = computed("color", "var(--glucose-low-text)");
+    expect(style("60").color).toBe(text);
+    expect(style("Low").color).toBe(text);
+    expect(style("Low").backgroundColor).toBe(
+      computed("backgroundColor", "color-mix(in oklab, var(--glucose-low) 20%, transparent)")
+    );
+    probe.remove();
+  });
+
   it.each([
     ["Below", 39, "LOW"],
     ["Above", 401, "HIGH"],
