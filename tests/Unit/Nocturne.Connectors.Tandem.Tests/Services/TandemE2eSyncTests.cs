@@ -1927,7 +1927,7 @@ public partial class TandemE2eSyncTests
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
-    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer);
+    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
@@ -1959,7 +1959,8 @@ public partial class TandemE2eSyncTests
                 pathAndQuery,
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Origin", out var origin) ? origin.First() : null,
-                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null));
+                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null,
+                request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
@@ -2390,7 +2391,10 @@ public partial class TandemE2eSyncTests
             ITimezoneTimelineService? timezoneTimeline = null,
             bool honoursEventCodes = false,
             bool ownerStateFaults = false,
-            string? leavesUnanswered = null)
+            string? leavesUnanswered = null,
+            string region = "US",
+            string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+            bool ignoreZeroUnitBasal = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2402,8 +2406,9 @@ public partial class TandemE2eSyncTests
             {
                 Email = "email@example.com",
                 Password = "password",
-                Region = "US",
-                PumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+                Region = region,
+                PumpSerialNumber = pumpSerialNumber,
+                IgnoreZeroUnitBasal = ignoreZeroUnitBasal,
                 TimezoneOffset = timezoneOffset,
                 TimeZoneId = timeZoneId,
             };

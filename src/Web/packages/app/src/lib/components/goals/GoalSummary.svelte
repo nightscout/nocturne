@@ -9,8 +9,8 @@
   import GoalPin from "./GoalPin.svelte";
   import {
     figureParts,
-    isJudged,
     measureName,
+    pinHead,
     reachedLine,
     statusDetail,
     statusLine,
@@ -29,6 +29,7 @@
 
   const value = $derived(goal.progress?.value);
   const figure = $derived(value == null ? null : figureParts(goal, value));
+  const head = $derived(pinHead(goal));
   const status = $derived(statusLine(goal));
   const detail = $derived([reachedLine(goal), statusDetail(goal)].filter(Boolean).join(" "));
 </script>
@@ -52,10 +53,10 @@
   </span>
   <GoalPin {goal} decorative size={size === "sm" ? "sm" : "md"} />
   <span class="flex items-start gap-1.5 text-xs font-medium" data-testid="goal-terms">
-    {#if isJudged(goal)}
+    {#if head !== "dashed"}
       <span
         class="mt-0.5 size-2.5 shrink-0 rounded-full border-2 border-foreground
-          {goal.progress?.met ? 'bg-foreground' : 'bg-background'}"
+          {head === 'filled' ? 'bg-foreground' : 'bg-background'}"
         aria-hidden="true"
       ></span>
     {:else}

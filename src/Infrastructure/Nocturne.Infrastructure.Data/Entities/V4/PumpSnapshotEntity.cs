@@ -30,6 +30,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("manufacturer")]
     [MaxLength(ColumnLengths.PumpSnapshot.Manufacturer)]
+    [FitToColumn]
     public string? Manufacturer { get; set; }
 
     /// <summary>
@@ -37,6 +38,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("model")]
     [MaxLength(ColumnLengths.PumpSnapshot.Model)]
+    [FitToColumn]
     public string? Model { get; set; }
 
     /// <summary>
@@ -50,6 +52,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("reservoir_display")]
     [MaxLength(ColumnLengths.PumpSnapshot.ReservoirDisplay)]
+    [FitToColumn]
     public string? ReservoirDisplay { get; set; }
 
     /// <summary>
@@ -81,6 +84,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("pump_status")]
     [MaxLength(ColumnLengths.PumpSnapshot.PumpStatus)]
+    [FitToColumn]
     public string? PumpStatus { get; set; }
 
     /// <summary>
@@ -88,6 +92,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("pump_mode")]
     [MaxLength(ColumnLengths.PumpSnapshot.PumpMode)]
+    [FitToColumn]
     public string? PumpMode { get; set; }
 
     /// <summary>
@@ -95,6 +100,7 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("clock")]
     [MaxLength(ColumnLengths.PumpSnapshot.Clock)]
+    [FitToColumn]
     public string? Clock { get; set; }
 
     /// <summary>

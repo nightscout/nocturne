@@ -27,7 +27,7 @@ public class AlertDeliveryServiceTestFireTests
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private static (AlertDeliveryService service, IDbContextFactory<NocturneDbContext> factory) CreateService(
-        IEngineAlarmRelay? alarmRelay = null)
+        IEngineAlarmRelay? alarmRelay = null, ISignalRBroadcastService? broadcast = null)
     {
         var factory = TestDbContextFactory.ForInMemoryDatabase($"test_fire_{Guid.NewGuid()}");
         var tenantAccessor = SettableTenantAccessor.Resolved(Tenant);
@@ -37,6 +37,7 @@ public class AlertDeliveryServiceTestFireTests
             factory.AsNocturneFactory(),
             tenantAccessor,
             providers: serviceProvider,
+            broadcast: broadcast,
             alarmRelay: alarmRelay);
         return (service, factory);
     }
@@ -60,15 +61,20 @@ public class AlertDeliveryServiceTestFireTests
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination) =>
         new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0);
 
-    [Fact]
-    public async Task TestFire_with_device_action_channel_leaves_excursion_open_into_the_future()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestFire_with_device_action_channel_leaves_excursion_open_into_the_future(bool besideAnotherChannel)
     {
         var (service, factory) = CreateService();
         var before = DateTime.UtcNow;
+        List<AlertRuleChannelSnapshot> channels = [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)];
+        if (besideAnotherChannel)
+            channels.Insert(0, Channel(ChannelType.InApp, string.Empty));
 
         await service.TestFireAsync(
             Guid.NewGuid(),
-            [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)],
+            channels,
             Payload(),
             CancellationToken.None);
 
@@ -109,5 +115,23 @@ public class AlertDeliveryServiceTestFireTests
         await service.TestFireDryRunAsync(channels, Payload(), CancellationToken.None);
 
         alarmRelay.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_test_fire_of_a_saved_or_an_unsaved_rule_shows_once_in_the_web_app(bool saved)
+    {
+        var broadcast = new Mock<ISignalRBroadcastService>();
+        var (service, _) = CreateService(broadcast: broadcast.Object);
+        var payload = Payload();
+
+        if (saved)
+            await service.TestFireAsync(Guid.NewGuid(), [], payload, CancellationToken.None);
+        else
+            await service.TestFireDryRunAsync([], payload, CancellationToken.None);
+
+        broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_test_fire", payload), Times.Once);
+        broadcast.VerifyNoOtherCalls();
     }
 }

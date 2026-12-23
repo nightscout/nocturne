@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts;
@@ -22,8 +23,13 @@ public class AlarmAckHandlerTests
     private readonly AlarmTestTenant _tenant = new();
     private readonly Mock<INotificationV1Service> _legacy = new();
 
-    private AlarmAckHandler CreateHandler()
+    private NotificationAckResponse _legacyAnswer = new() { Success = true };
+
+    private AlarmAckHandler CreateHandler(IAlertSnoozeService? snoozes = null)
     {
+        _legacy
+            .Setup(l => l.AckNotificationAsync(It.IsAny<NotificationAckRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _legacyAnswer);
         var relay = _tenant.Relay();
         var snooze = new AlertSnoozeService(
             _tenant.Contexts.AsNocturneFactory(),
@@ -47,7 +53,8 @@ public class AlarmAckHandlerTests
 
         return new AlarmAckHandler(
             _tenant.Contexts.AsNocturneFactory(),
-            snooze,
+            snoozes ?? snooze,
+            relay,
             _legacy.Object,
             _tenant.Time,
             NullLogger<AlarmAckHandler>.Instance);
@@ -131,8 +138,20 @@ public class AlarmAckHandlerTests
         var result = await CreateHandler().AckAsync(2, urgent.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeTrue();
         (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
         _tenant.Clears.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_ack_refused_for_an_alarm_someone_acknowledged_reports_nothing_sounding()
+    {
+        var quiet = await _tenant.SeedAsync(snoozeCount: 3, acknowledged: true);
+
+        var result = await CreateHandler().AckAsync(2, quiet.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeFalse();
     }
 
     [Fact]
@@ -143,27 +162,161 @@ public class AlarmAckHandlerTests
         var result = await CreateHandler().AckAsync(2, foreign.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain(nameof(SnoozeResult.NotFound));
+        result.StillSounds.Should().BeFalse();
+        result.Message.Should().Contain("was not snoozed");
         (await _tenant.InstanceAsync(foreign.InstanceId)).SnoozedUntil.Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_group_that_names_no_excursion_reaches_only_the_legacy_snooze()
+    [Theory]
+    [InlineData("default")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task An_ack_of_the_default_group_or_none_snoozes_every_sounding_alarm(string? group)
     {
         var urgent = await _tenant.SeedAsync();
-        _legacy
-            .Setup(l => l.AckNotificationAsync(It.IsAny<NotificationAckRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new NotificationAckResponse { Success = true });
+        var warning = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
+        var subscriber = new AlertActor(AlertActorKind.App, Guid.NewGuid());
+
+        var result = await CreateHandler().AckAsync(2, group, 30 * 60_000, subscriber, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.StillSounds.Should().BeFalse();
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(30));
+        (await _tenant.InstanceAsync(warning.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(30));
+        _tenant.Clears.Should().ContainSingle("only the last snooze leaves nothing sounding");
+        LegacyAck(group: "default", clear: AlarmClearReach.WebOverlay);
+        await using var db = await _tenant.Contexts.CreateDbContextAsync();
+        db.AlertExcursionEvents.Should().HaveCount(2).And.OnlyContain(e =>
+            e.Kind == AlertExcursionEventKind.Snoozed && e.ActorId == subscriber.Id);
+    }
+
+    [Fact]
+    public async Task A_warning_ack_leaves_a_critical_alarm_sounding_and_clears_nothing()
+    {
+        var urgent = await _tenant.SeedAsync();
+        var warning = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
+
+        await CreateHandler().AckAsync(1, "default", 60_000, actingFor: null, CancellationToken.None);
+
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
+        (await _tenant.InstanceAsync(warning.InstanceId)).SnoozedUntil.Should().NotBeNull();
+        _tenant.Clears.Should().BeEmpty();
+        LegacyAck(group: "default", clear: AlarmClearReach.WebOverlay, level: 1);
+    }
+
+    [Fact]
+    public async Task A_warning_ack_of_a_critical_excursion_is_refused()
+    {
+        var urgent = await _tenant.SeedAsync();
+
+        var result = await CreateHandler().AckAsync(1, urgent.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeTrue();
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_warning_ack_does_not_extend_the_silence_of_a_critical_excursion()
+    {
+        var until = AlarmTestTenant.Now.AddMinutes(5);
+        var snoozed = await _tenant.SeedAsync(snoozedUntil: until, snoozeCount: 1);
+
+        var result = await CreateHandler().AckAsync(1, snoozed.ExcursionId.ToString(), 86_400_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeFalse();
+        (await _tenant.InstanceAsync(snoozed.InstanceId)).SnoozedUntil.Should().Be(until);
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("Time Ago")]
+    public async Task An_ack_with_no_engine_alarm_sounding_clears_every_client(string group)
+    {
+        await CreateHandler().AckAsync(2, group, 60_000, actingFor: null, CancellationToken.None);
+
+        LegacyAck(group, clear: AlarmClearReach.Every);
+    }
+
+    [Fact]
+    public async Task A_snooze_that_keeps_losing_is_reported_and_does_not_keep_the_others_sounding()
+    {
+        var first = await _tenant.SeedAsync();
+        var second = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
+        var snoozes = new Mock<IAlertSnoozeService>();
+        snoozes
+            .Setup(s => s.SnoozeTogetherAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<AlertActor?>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnoozeOutcome(SnoozeResult.Snoozed));
+        snoozes
+            .Setup(s => s.SnoozeTogetherAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(first.InstanceId)), It.IsAny<int>(),
+                It.IsAny<AlertActor?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateConcurrencyException());
+
+        var result = await CreateHandler(snoozes.Object).AckAsync(2, "default", 60_000, actingFor: null, CancellationToken.None);
+
+        result.StillSounds.Should().BeTrue();
+        snoozes.Verify(s => s.SnoozeTogetherAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(second.InstanceId)), 1,
+            null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_alarm_at_its_snooze_limit_is_reported_and_does_not_keep_the_others_sounding()
+    {
+        var limited = await _tenant.SeedAsync(snoozeCount: 3);
+        var other = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
 
         var result = await CreateHandler().AckAsync(2, "default", 60_000, actingFor: null, CancellationToken.None);
 
+        result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeTrue();
+        result.Message.Should().Contain(limited.ExcursionId.ToString()).And.NotContain(other.ExcursionId.ToString());
+        (await _tenant.InstanceAsync(other.InstanceId)).SnoozedUntil.Should().NotBeNull();
+        _tenant.Clears.Should().BeEmpty();
+        LegacyAck(group: "default", clear: AlarmClearReach.WebOverlay);
+    }
+
+    [Fact]
+    public async Task An_alarm_raised_while_the_default_group_is_silenced_is_snoozed_by_the_next_ack()
+    {
+        _legacyAnswer = new NotificationAckResponse { Success = false, Message = "already snoozed" };
+        var urgent = await _tenant.SeedAsync();
+
+        var result = await CreateHandler().AckAsync(2, "default", 60_000, actingFor: null, CancellationToken.None);
+
+        result.StillSounds.Should().BeFalse();
         result.Success.Should().BeTrue();
-        _legacy.Verify(l => l.AckNotificationAsync(
-            It.Is<NotificationAckRequest>(r => r.Level == 2 && r.Group == "default" && r.Time == 60_000 && r.SendClear == true),
-            It.IsAny<CancellationToken>()), Times.Once);
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Another_group_reaches_only_the_legacy_snooze_and_clears_only_the_overlay_while_an_alarm_sounds()
+    {
+        var urgent = await _tenant.SeedAsync();
+
+        var result = await CreateHandler().AckAsync(2, "Time Ago", 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        LegacyAck(group: "Time Ago", clear: AlarmClearReach.WebOverlay);
         (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
         _tenant.Sent.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_silence_time_of_zero_is_nightscouts_thirty_minutes()
+    {
+        var urgent = await _tenant.SeedAsync();
+
+        await CreateHandler().AckAsync(2, urgent.ExcursionId.ToString(), 0, actingFor: null, CancellationToken.None);
+
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(30));
+    }
+
+    private void LegacyAck(string group, AlarmClearReach clear, int level = 2) =>
+        _legacy.Verify(l => l.AckNotificationAsync(
+            It.Is<NotificationAckRequest>(r => r.Level == level && r.Group == group && r.Clear == clear),
+            It.IsAny<CancellationToken>()), Times.Once);
 
     [Theory]
     [InlineData(0, 1)]

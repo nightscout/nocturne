@@ -238,6 +238,30 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     /// <summary>
+    /// The pump mode folds read the clock back from the stored snapshot, and this one no longer parses once it is
+    /// cut to its column.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_APumpClockLongerThanItsColumn_IsStoredAsTheTimeItNames()
+    {
+        var ds = new DeviceStatus
+        {
+            Id = "long-clock",
+            Mills = 1700000000000,
+            Device = "openaps://phone",
+            Pump = new PumpStatus
+            {
+                Manufacturer = "Insulet",
+                Clock = "Tue Nov 14 2023 22:30:00 GMT+1030 (Australian Central Daylight Time)",
+            },
+        };
+
+        await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        _context.PumpSnapshots.Single(p => p.LegacyId == "long-clock").Clock.Should().Be("2023-11-14T12:00:00.000Z");
+    }
+
+    /// <summary>
     /// A pump connector that publishes the same status on every run, under one id, keeps one pump
     /// snapshot: the second run updates the first row.
     /// </summary>

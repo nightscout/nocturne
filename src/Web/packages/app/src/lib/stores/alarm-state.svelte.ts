@@ -381,10 +381,11 @@ export function closeEmergencyContacts() {
 
 /**
  * Clears the alarm on a server all-clear. That is not the person's own dismiss, so it stops only
- * the playback this state started.
+ * the playback this state started. Returns whether there was an alarm to clear.
  */
-export function clear() {
-  if (!browser) return;
+export function clear(): boolean {
+  if (!browser) return false;
+  const held = !!(activeAlarm || banner || heldEvent || isSnoozed);
   triggerSequence++;
   banner = null;
   bannerAlarm.lower();
@@ -396,6 +397,7 @@ export function clear() {
   snoozeUntil = null;
   heldEvent = null;
   cancelSnoozeTimer();
+  return held;
 }
 
 /**

@@ -250,6 +250,7 @@
     align?: string;
     name?: string;
     sub?: string;
+    title?: string;
     /** For a label wider than its column: it takes two lines, as a heading with a `sub` does. */
     wrap?: boolean;
   } = {}
@@ -259,6 +260,7 @@
     role="columnheader"
     class="flex min-w-0 items-center {options.align ?? ''}"
     aria-sort={ariaSort(owns)}
+    title={options.title}
   >
     {#if onSort && columnSort}
       <Button
@@ -403,7 +405,10 @@
             name: "TIR change: the change in time in range from the previous period, in points",
           })}
         {:else if column === PeopleColumn.Goals}
-          <div role="columnheader" title={ownDaysNote()}>Goals</div>
+          {@render heading("Goals", sorts, {
+            name: onSort ? "Goals, sort by goals not met" : undefined,
+            title: ownDaysNote(),
+          })}
         {:else if column === PeopleColumn.HourlyProfile}
           <div role="columnheader" class="hidden flex-col @4xl:flex">
             <span>Glucose by hour</span>

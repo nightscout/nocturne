@@ -180,6 +180,7 @@ public class ApsSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevice
     /// </summary>
     [Column("aid_version")]
     [MaxLength(ColumnLengths.ApsSnapshot.AidVersion)]
+    [FitToColumn]
     public string? AidVersion { get; set; }
 
     /// <summary>
