@@ -2,7 +2,7 @@
  * The parts of Kit's client that need a started app, for a browser test that runs Kit's own query
  * code: how a query takes answers that come late or out of order, which `./remote-resource` does
  * not mirror. The test mocks these modules under `@sveltejs/kit/src/runtime` with the exports of
- * the same purpose here, and makes its queries with Kit's `query(id)`:
+ * the same purpose here, and makes its remote functions with Kit's `query(id)` and `command(id)`:
  *
  * - `client/client.js`: {@link router}
  * - `app/state/client.svelte.js`: {@link state}
@@ -41,22 +41,28 @@ export function refreshEveryQuery(): void {
 }
 
 export interface OpenRequest {
+  /** The query or command it is for. */
+  id: string;
   answer(value: unknown): void;
   fail(): void;
 }
 
-/** Leaves each request of the query `id` open, in the order they were sent. Restore the mocks after. */
-export function openRequests(id: string): OpenRequest[] {
+/** Leaves each remote request open, in the order they were sent. Restore the mocks after. */
+export function openRequests(): OpenRequest[] {
   const requests: OpenRequest[] = [];
   vi.spyOn(window, "fetch").mockImplementation(
-    () =>
+    (input, init) =>
       new Promise((resolve) => {
+        const id = String(input).split("/remote/")[1].split("?")[0];
         const respond = (body: object) => resolve(Response.json(body));
         requests.push({
+          id,
           answer: (value) =>
             respond({
               type: "result",
-              data: transport.stringify({ q: { [`${id}/`]: { v: value } } }),
+              data: transport.stringify(
+                init?.method === "POST" ? { _: value } : { q: { [`${id}/`]: { v: value } } }
+              ),
             }),
           fail: () => respond({ type: "error", error: { status: 500, message: "down" } }),
         });

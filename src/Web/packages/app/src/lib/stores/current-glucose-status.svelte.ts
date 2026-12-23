@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
+import { readSummary } from "#lib/api/summary-read.remote.js";
 import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -68,16 +69,10 @@ let held = $state.raw<V4SummaryResponse | undefined>();
 let serverAheadMs = $state<number | undefined>();
 
 /**
- * One time for each summary read that can still be answered, oldest first, none later than the read
- * was asked. Kit does not say which read an answer is for, and settles the promises of older reads
- * when a later one ends, although their requests are still open and their answers still land. So a
- * read ends here only by its own failure, or by an answer, which ends one of them. That is taken to
- * be the newest: the times left are then never later than those of the reads still open.
+ * When the first load was asked for. No request of the query is older, so this dates the first of
+ * its answers, whichever request that is for. Later ones show no time of their own.
  */
-let asks: number[] = [];
-
-/** The last answer that ended a read. */
-let lastAnswer: V4SummaryResponse | undefined;
+let firstAsk: number | undefined;
 
 /** The summary {@link keepSummaryFresh} keeps, undefined before its first answer. */
 export function keptSummary(): V4SummaryResponse | undefined {
@@ -89,26 +84,13 @@ export function serverTime(now: number): number {
   return now + (serverAheadMs ?? 0);
 }
 
-/** Counts an answer the query shows, and gives the ask it can be dated from, if it has one. */
-function endAnswered(answer: V4SummaryResponse): number | undefined {
-  if (answer === lastAnswer) return undefined;
-  lastAnswer = answer;
-  const [oldest] = asks;
-  asks.pop();
-  // A request that failed after Kit had settled its promise says nothing. Dropped only once another
-  // answer has landed: a device that slept can get the answer to an old read at any age.
-  asks = asks.filter((asked) => Math.abs(Date.now() - asked) < SUMMARY_MAX_AGE_MS);
-  return oldest;
-}
-
 /**
- * Holds an answer the query shows, unless it is the one held or an older one. False when the time
- * it was asked is not known and no earlier answer gave the clocks' difference.
+ * Holds an answer asked for at `asked` or later, unless it is the one held or an older one. False
+ * when that time is not known and no earlier answer gave the clocks' difference.
  */
-function hold(answer: V4SummaryResponse): boolean {
-  const asked = endAnswered(answer);
+function hold(answer: V4SummaryResponse, asked: number | undefined): boolean {
   const servedAt = answer.serverMills;
-  if (!kept || !servedAt || servedAt <= (held?.serverMills ?? 0)) return true;
+  if (!servedAt || servedAt <= (held?.serverMills ?? 0)) return true;
 
   // Each is the most the difference can be, unless a clock was set since it was taken.
   const least = servedAt - Date.now();
@@ -122,11 +104,6 @@ function hold(answer: V4SummaryResponse): boolean {
   return true;
 }
 
-function endFailed(asked: number): void {
-  // An answer can have ended its ask in place of another read's: -1 then drops the newest.
-  asks.splice(asks.indexOf(asked), 1);
-}
-
 /** When the first of the summary's values stops holding, by the server's clock. */
 function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): number | undefined {
   const ends = [iobDetail, cobDetail, basal]
@@ -135,16 +112,13 @@ function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): numbe
   return ends.length > 0 ? Math.min(...ends) : undefined;
 }
 
-async function readSummary(asked: number): Promise<void> {
-  asks.push(asked);
-  const query = summaryQuery();
-  const answer = query.refresh();
-  answer.then(
-    () => {
-      if (query.current) hold(query.current);
-    },
-    () => endFailed(asked)
-  );
+async function readAndShow(): Promise<void> {
+  const asked = Date.now();
+  const answer = readSummary().then((summary) => {
+    if (!kept) return;
+    hold(summary, asked);
+    summaryQuery().set(summary);
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("summary deadline")), SUMMARY_DEADLINE_MS);
@@ -183,12 +157,9 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   // A new `enabled` answer of the same value, as any layout data gives, restarts nothing.
   const on = $derived(enabled());
   let askedAt = Date.now();
-  let firstAsk: number | undefined = askedAt;
+  let firstLoadAsk: number | undefined = askedAt;
   let failed = false;
   let firstLoadFailed = false;
-  // Whether no read was started beside the first load, so a failure Kit shows is its own.
-  let firstAlone = true;
-  let idle = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
   // Whether the read that gives the document's summary a date, this page's first load, is open.
@@ -204,9 +175,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const key = readingKey(source.currentEntry);
     askedAt = Date.now();
     failed = false;
-    firstAlone = false;
     try {
-      await readSummary(askedAt);
+      await readAndShow();
     } catch {
       // The values shown stay until they no longer hold; the next check reads again.
       failed = true;
@@ -224,20 +194,20 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
 
   function readWhenDue() {
     const old = Math.abs(Date.now() - askedAt) >= SUMMARY_MAX_AGE_MS;
-    const firstLate = firstAsk !== undefined && Date.now() - firstAsk >= SUMMARY_DEADLINE_MS;
+    const firstLate =
+      firstLoadAsk !== undefined && Date.now() - firstLoadAsk >= SUMMARY_DEADLINE_MS;
     if (failed || firstLoadFailed || firstLate || old) readNow();
   }
 
   $effect(() => {
     if (!on) {
-      firstAsk = undefined;
+      firstLoadAsk = undefined;
       return;
     }
     heldQuery = getSummary();
+    firstLoadAsk ??= Date.now();
     // A summary already here was asked for at a time nobody noted.
-    const answered = untrack(() => summaryQuery().ready);
-    firstAsk ??= Date.now();
-    if (!answered) asks.push(firstAsk);
+    if (!untrack(() => summaryQuery().ready)) firstAsk ??= firstLoadAsk;
     kept = true;
     return () => {
       kept = false;
@@ -252,24 +222,13 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
-      const dated = !current || hold(current);
-      if (firstAsk !== undefined && (summary.ready || firstLoadFailed)) {
-        if (firstLoadFailed && firstAlone) endFailed(firstAsk);
-        firstAsk = undefined;
-      }
+      const dated = !current || hold(current, serverAheadMs === undefined ? firstAsk : undefined);
+      if (summary.ready || firstLoadFailed) firstLoadAsk = undefined;
       if (!dated) {
         datingFirst = true;
         readNow();
       }
     });
-  });
-
-  // Kit's `refreshAll` reads the summary too, and only `loading` shows it.
-  $effect(() => {
-    if (!on) return;
-    const { loading } = summaryQuery();
-    if (loading && idle && asks.length === 0) asks.push(Date.now());
-    idle = !loading;
   });
 
   $effect(() => {

@@ -62,7 +62,7 @@ async function expectAsked() {
 }
 
 beforeEach(() => {
-  requests = openRequests("reports/read");
+  requests = openRequests();
   return () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
