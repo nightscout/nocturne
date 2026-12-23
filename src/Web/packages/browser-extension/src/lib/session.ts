@@ -23,6 +23,13 @@ const CLIENT_URI = "https://github.com/nightscout/nocturne";
 /** Refresh this long before the access token expires. */
 const REFRESH_SKEW_MS = 60_000;
 
+/**
+ * How long a refresh may take, and how long a caller waits for one under way. A refresh that is
+ * aborted may still have rotated the token on the server: the old one redeems again as long as the
+ * replacement was never used, so the next refresh recovers.
+ */
+export const REFRESH_TIMEOUT_MS = 30_000;
+
 const LINK_KEY = "link";
 
 /** The credential for the linked server, kept in `chrome.storage.local`. */
@@ -306,14 +313,16 @@ export function needsRefresh(link: Link, now = Date.now()): boolean {
 /**
  * A current access token for the linked server, refreshed first when it is about to expire.
  * The refresh token is single-use, so every context of the extension refreshes under one lock and
- * reads the stored link again inside it.
+ * reads the stored link again inside it. Rejects with a TimeoutError when the site does not answer,
+ * and keeps the link.
  */
 export async function accessToken(options: { force?: boolean } = {}): Promise<{ server: string; token: string }> {
   const link = await readLink();
   if (!link || link.needsRelink) throw new NotLinkedError();
   if (!options.force && !needsRefresh(link)) return { server: link.server, token: link.accessToken };
 
-  return navigator.locks.request("nocturne-token-refresh", async () => {
+  const wait = { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) };
+  return navigator.locks.request("nocturne-token-refresh", wait, async () => {
     const current = await readLink();
     if (!current || current.needsRelink) throw new NotLinkedError();
     if (current.accessToken !== link.accessToken && !needsRefresh(current)) {
@@ -328,6 +337,7 @@ export async function accessToken(options: { force?: boolean } = {}): Promise<{ 
     try {
       const token = await new OAuthClient(current.server, plainHttp()).token(
         form({ grant_type: "refresh_token", refresh_token: current.refreshToken, client_id: current.clientId }),
+        AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       );
       const refreshed = linkFrom(current.server, current.clientId, token, current.linkedAt, current.refreshToken);
       await writeLink(refreshed);
