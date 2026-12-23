@@ -489,6 +489,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         return await DuplicateGroupPrimaries.ReadSurvivorsAsync(
             ctx, RecordType.DeviceEvent,

@@ -157,8 +157,25 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
             { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
             { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange]) },
+            { "events since", c => Events(c).CountByEventTypesSinceAsync([DeviceEventType.SiteChange], now.AddDays(-30)) },
             { "latest event as of a time", c => Events(c).GetLatestOfAnyTypeAsync([DeviceEventType.SiteChange], now) },
         };
+    }
+
+    /// <summary>
+    /// Twelve site changes, then nine events of another kind: enough that the latest site change is found through the
+    /// groups of the later events, in a transaction planned for them.
+    /// </summary>
+    private async Task SeedDeviceEventsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        var start = DateTime.UtcNow.AddDays(-10);
+        db.DeviceEvents.AddRange(Enumerable.Range(0, 21).Select(i => new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"event-{i}", Timestamp = start.AddHours(i),
+            EventType = i < 12 ? nameof(DeviceEventType.SiteChange) : nameof(DeviceEventType.SensorStart), DataSource = Source,
+        }));
+        await db.SaveChangesAsync();
     }
 
     [Theory]
@@ -166,6 +183,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     public async Task AReadOfSeveralQueriesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
     {
         var tenant = await SeedTenantAsync();
+        await SeedDeviceEventsAsync(tenant);
         var opens = new OpenCount();
         var queries = new QueryCapture();
 
