@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -25,18 +26,22 @@ public class StateSpanService : IStateSpanService
 {
     private readonly IStateSpanRepository _repository;
     private readonly ILogger<StateSpanService> _logger;
+    private readonly IUpstreamDeletion<Activity>? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="StateSpanService"/>.
     /// </summary>
     /// <param name="repository">The state span repository for data access.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public StateSpanService(
         IStateSpanRepository repository,
-        ILogger<StateSpanService> logger)
+        ILogger<StateSpanService> logger,
+        IUpstreamDeletion<Activity>? upstreamDeletion = null)
     {
         _repository = repository;
         _logger = logger;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -205,7 +210,8 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
-        return await _repository.DeleteStateSpanAsync(id, origin, cancellationToken);
+        return await _upstreamDeletion.AroundAsync(
+            id, () => _repository.DeleteStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -429,7 +435,8 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug("Deleting activity with ID: {Id}", id);
 
-        var deleted = await _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken);
+        var deleted = await _upstreamDeletion.AroundAsync(
+            id, () => _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
         if (deleted.Count == 0)
             return [];
 

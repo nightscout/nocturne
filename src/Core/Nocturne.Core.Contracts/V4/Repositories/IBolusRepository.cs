@@ -68,6 +68,14 @@ public interface IBolusRepository
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
+    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
+    /// to it, a copy another source reported survives and becomes its group's primary.
+    /// </summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="Bolus"/>, optionally scoped to a data source.
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>

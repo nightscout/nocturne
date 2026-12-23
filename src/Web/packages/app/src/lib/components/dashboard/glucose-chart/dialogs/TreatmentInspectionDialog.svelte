@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio, bgText, typedPercent } from "#lib/utils/formatting.js";
@@ -47,7 +48,15 @@
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    /** The side of the sensor's range the reading was past, so the value is a stand-in. */
+    outsideSensorRange?: string;
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
@@ -75,6 +84,7 @@
     cob,
     cobMissingSettings = [],
     glucoseValue,
+    outsideSensorRange,
     glucoseData,
     thresholds,
     hasGlucoseContext,
@@ -204,7 +214,10 @@
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
           <span class="font-medium">
-            {bgText(glucoseValue, glucoseUnits)} {bgLabel(glucoseUnits)}
+            {shownGlucose(glucoseValue, rangeSideOf(outsideSensorRange), glucoseUnits)}
+            {#if !rangeSideOf(outsideSensorRange)}
+              {bgLabel(glucoseUnits)}
+            {/if}
           </span>
         {/if}
 

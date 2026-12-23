@@ -29,7 +29,9 @@
 <div class="flex items-center gap-2">
   <PersonValue {person} {size} />
   {#if latest?.mgdl != null}
-    <span class={unitClass} data-testid="bg-unit">{bgLabel()}</span>
+    {#if !latest.outsideSensorRange}
+      <span class={unitClass} data-testid="bg-unit">{bgLabel()}</span>
+    {/if}
     {#if !notCurrent}
       <PersonTrend {person} size={arrowSize} />
       {#if latest?.delta != null}

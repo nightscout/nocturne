@@ -430,7 +430,37 @@ public class ClockFacesControllerTests
         dtos[0].Mgdl.Should().Be(120);
         dtos[0].Direction.Should().Be("Flat");
         dtos[0].Delta.Should().Be(3);
+        dtos[0].OutsideSensorRange.Should().BeNull();
         dtos[0].DataSource.Should().Be("dexcom");
+    }
+
+    [Fact]
+    public async Task GetGlucose_SaysThatTheReadingWasPastTheSensorsRange()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(
+            [
+                new SensorGlucose
+                {
+                    Id = Guid.NewGuid(), Timestamp = new DateTime(2026, 6, 11, 12, 5, 0, DateTimeKind.Utc), Mgdl = 401,
+                    OutsideSensorRange = SensorRangeSide.Above,
+                },
+            ]);
+
+        var result = await CreateController().GetGlucose(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>()
+            .Which.Single().OutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 
     [Fact]
