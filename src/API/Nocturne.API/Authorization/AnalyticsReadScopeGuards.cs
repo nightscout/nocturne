@@ -410,6 +410,7 @@ internal static class WidgetSummaryReadScopeGuard
             Mills = reading.Mills,
             Noise = reading.Noise,
             Status = reading.Status,
+            OutsideSensorRange = reading.OutsideSensorRange,
         };
 
     /// <summary>The detail of a figure a device reported; null for a calculated one, which a share is not served.</summary>
