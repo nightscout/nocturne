@@ -147,6 +147,20 @@ describe("timelineEntryText", () => {
       timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.SupersessionEnded }))
     ).toBe("The silence ended. The alert was still active.");
   });
+
+  it("says why an alert was not silenced by one that nobody gets", () => {
+    const unheard = {
+      actorKind: AlertActorKind.System,
+      actorName: undefined,
+      kind: AlertTimelineEntryKind.SupersederUnheard,
+    };
+    expect(timelineEntryText(entry({ ...unheard, supersededBy: "Urgent low" }))).toBe(
+      'Not silenced by "Urgent low", because no channel of that alert works'
+    );
+    expect(timelineEntryText(entry(unheard))).toBe(
+      "Not silenced by an alert that replaces this one, because no channel of that alert works"
+    );
+  });
 });
 
 describe("timelineTimeFormat", () => {

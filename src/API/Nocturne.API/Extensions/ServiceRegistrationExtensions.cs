@@ -1143,6 +1143,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITempBasalRateReresolver, TempBasalRateReresolver>();
         services.AddScoped<ILoopClosedLoopStamper, LoopClosedLoopStamper>();
         services.AddScheduledJob<ProfileVersionsMovedJob>();
+        services.AddScoped<RemovedPumpEvents>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         // Stryker disable once Statement : registration is read by the integration ServiceProviderValidationTests, which Stryker.NET does not run
         services.AddSingleton<SkippedTreatmentMemo>();
@@ -1318,8 +1319,10 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();
+        services.AddScoped<IAlertSupersessionReader, AlertSupersessionReader>();
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
+        services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IAcknowledgementEndedHandler, AcknowledgementEndedHandler>();

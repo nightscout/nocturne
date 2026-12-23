@@ -132,6 +132,16 @@ public record SensorContext
     public IReadOnlyDictionary<Guid, ActiveAlertSnapshot> ActiveAlerts { get; init; } =
         new Dictionary<Guid, ActiveAlertSnapshot>();
 
+    /// <summary>
+    /// The rules an alert-state condition of the evaluated rules names that do not exist. It is not sent to
+    /// the engine, which reads each as not firing: the host does not use an auto-resolve or smart-snooze
+    /// tree that names one (docs/alerts/engine-semantics.md §1.4).
+    /// </summary>
+    public IReadOnlySet<Guid> DeletedAlertRules { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Whether <see cref="DeletedAlertRules"/> could not be read, and so holds every rule named.</summary>
+    public bool DeletedAlertRulesUnread { get; init; }
+
     // ----- Looping facts -----
 
     /// <summary>Timestamp of the latest APS cycle (suggested or enacted), or null when none observed.</summary>
@@ -1143,6 +1153,10 @@ public record AlertPayload
     /// one the engine knows.
     /// </summary>
     public required AlertConditionType? AlertType { get; init; }
+
+    /// <summary>The firing rule's glucose direction. Not part of the payload a channel receives.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Alerts.RuleScopeClass ScopeClass { get; init; } = Alerts.RuleScopeClass.Undirected;
 
     /// <summary>Human-readable name of the <see cref="AlertRule"/> that fired.</summary>
     public required string RuleName { get; init; }

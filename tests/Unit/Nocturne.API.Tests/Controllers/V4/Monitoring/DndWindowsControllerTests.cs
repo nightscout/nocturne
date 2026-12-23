@@ -246,6 +246,19 @@ public class DndWindowsControllerTests
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
+    /// <summary>Stored under the empty id, the next one without an id would read as a retry of it and start no mute.</summary>
+    [Fact]
+    public async Task Create_rejectsAMissingId()
+    {
+        var (controller, options) = NewController();
+
+        var result = await controller.Create(Request(Guid.Empty, DndScope.All), CancellationToken.None);
+
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        await using var db = new NocturneDbContext(options) { TenantId = Tenant };
+        (await db.DndWindows.AnyAsync()).Should().BeFalse();
+    }
+
     [Fact]
     public async Task Create_rejectsAMissingScope()
     {

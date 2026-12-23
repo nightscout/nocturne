@@ -4,12 +4,6 @@ import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import type { SlideEntry, StorySlide } from "./story.js";
 
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer };
-});
-vi.mock("./horizon-wash.js", () => ({ horizonScene: () => "{}" }));
-
 import StoryPlayer from "./StoryPlayer.svelte";
 import { plot, registry } from "./dot-field.svelte.js";
 
