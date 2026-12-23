@@ -234,7 +234,8 @@ public class ConfigurationController : ControllerBase
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
-    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A save that would keep
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A required field may be left
+    /// out when <see cref="GetEffectiveConfiguration"/> gives it a value. A save that would keep
     /// an unreadable address without ciphertext, or a required address that does not decrypt, is
     /// refused. An optional address that does not decrypt keeps its ciphertext when omitted, so it
     /// reads again if the earlier key returns; a blank clears it.
@@ -470,12 +471,15 @@ public class ConfigurationController : ControllerBase
 
         var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
-        foreach (var fieldName in required)
+        var leftOut = required
+            .Where(fieldName => !secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
+            .ToList();
+        if (leftOut.Count > 0)
         {
-            if (!secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
-            {
-                errors.Add((fieldName, $"Required field '{fieldName}' is missing"));
-            }
+            var effective = await _configService.GetEffectiveConfigurationAsync(connectorName, ct);
+            errors.AddRange(leftOut
+                .Where(fieldName => !GivesValue(effective, fieldName))
+                .Select(fieldName => (fieldName, $"Required field '{fieldName}' is missing")));
         }
 
         foreach (var configProp in configRoot.EnumerateObject())
@@ -553,6 +557,14 @@ public class ConfigurationController : ControllerBase
 
         return errors.Distinct().ToList();
     }
+
+    /// <summary>
+    /// Whether <paramref name="effective"/>, a connector's effective configuration, holds a value for
+    /// <paramref name="fieldName"/>. A sync binds the stored settings over it, so a save may leave the field out.
+    /// </summary>
+    private static bool GivesValue(Dictionary<string, object?>? effective, string fieldName) =>
+        effective?.GetValueOrDefault(fieldName) is { } value
+        && !(value is string text && string.IsNullOrWhiteSpace(text));
 
     /// <summary>
     /// An <c>http</c>/<c>https</c> URL carrying no <c>user:password@</c> component. A value with no
