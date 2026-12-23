@@ -409,7 +409,7 @@ describe("NotificationItem forecast notice", () => {
     pageState.data = { effectivePermissions: ["*"] };
     await render(NotificationItem, {
       notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
-      profileManager: () => ({ app: "MyLife", profileName: "Default" }),
+      profileManager: () => ({ app: "MyLife", imported: false, profileName: "Default" }),
     });
 
     await expect
@@ -553,5 +553,40 @@ describe("NotificationItem relay outage", () => {
 
     await expect.element(page.getByText("Nocturne Relay sends alerts again")).toBeVisible();
     await expect.element(page.getByText("Alerts go through Nocturne Relay again.")).toBeVisible();
+  });
+});
+
+describe("NotificationItem for an alert", () => {
+  const alert = (metBy: unknown, type = InAppNotificationType.AlertFiring) =>
+    ({
+      id: "n2",
+      type,
+      urgency: NotificationUrgency.Warn,
+      title: "Low soon",
+      subtitle: "95 ↘",
+      createdAt: new Date().toISOString(),
+      shownInBell: true,
+      raisedOnDevice: false,
+      metadata: { metBy },
+    }) as InAppNotificationDto;
+
+  it("says which forecast met it, and leaves out what it cannot read", async () => {
+    await render(NotificationItem, {
+      notification: alert([
+        { leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 25, value: 62 },
+        { leafId: 1, kind: "predicted", curve: "a_newer_curve", offsetMinutes: 5, value: 50 },
+        "not a point",
+      ]),
+    });
+
+    await expect.element(page.getByText("COB forecast: 62 mg/dL in 25 minutes")).toBeVisible();
+    expect(page.getByTestId("alert-met-by").getByRole("listitem").elements()).toHaveLength(1);
+  });
+
+  it("says nothing without met points", async () => {
+    await render(NotificationItem, { notification: alert(undefined) });
+
+    await expect.element(page.getByText("Low soon")).toBeVisible();
+    expect(page.getByTestId("alert-met-by").elements()).toHaveLength(0);
   });
 });

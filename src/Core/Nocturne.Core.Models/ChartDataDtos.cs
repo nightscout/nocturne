@@ -240,6 +240,12 @@ public class BasalPoint
     /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
+
+    /// <summary>
+    /// The part of <see cref="Rate"/> above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp
+    /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
+    /// </summary>
+    public double? ExtendedBolusRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
@@ -504,6 +510,11 @@ public enum BasalDeliveryOrigin
     /// User-initiated temporary rate
     /// </summary>
     Manual,
+
+    /// <summary>
+    /// An extended bolus delivered as a temp basal: the part above the schedule is bolus insulin
+    /// </summary>
+    ExtendedBolus,
 
     /// <summary>
     /// Delivery suspended (rate = 0)

@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.SetupHub;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -40,12 +42,12 @@ public sealed class ProfileInUse
     /// <summary>The profile's name; "Default" when no profile is stored.</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <inheritdoc cref="TherapySettings.IsExternallyManaged"/>
-    public bool IsExternallyManaged { get; set; }
+    /// <summary>
+    /// Where the profile comes from: <see cref="TherapySource.Entered"/> when a person sets its values here,
+    /// and <see cref="TherapySource.None"/> when no profile is stored.
+    /// </summary>
+    public TherapySource Source { get; set; }
 
-    /// <summary>The source that wrote the profile, when it recorded one.</summary>
-    public string? DataSource { get; set; }
-
-    /// <inheritdoc cref="TherapySettings.EnteredBy"/>
-    public string? EnteredBy { get; set; }
+    /// <inheritdoc cref="ProfileOrigin.SourceName"/>
+    public string? SourceName { get; set; }
 }

@@ -14,6 +14,7 @@
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
   import type { ChartThresholds } from "../thresholds.js";
+  import { basalLayers } from "../view/basal-presentation.js";
   import { paddedAxisMax } from "../view/track-layout.js";
   import { lineStopsFor } from "../view/glucose-gradient-stops.js";
   import { LineColorMode } from "../enums.js";
@@ -60,7 +61,16 @@
     if (hasBasal)
       items.push({
         label: labels.basal,
-        color: paint(theme, basal.find((p) => p.rate != null)?.fillColor ?? "var(--insulin-basal)"),
+        color: paint(
+          theme,
+          basal.find((p) => p.rate != null && p.extendedBolusRate == null)?.fillColor ??
+            "var(--insulin-basal)"
+        ),
+      });
+    if (hasBasal && basal.some((p) => p.extendedBolusRate != null))
+      items.push({
+        label: labels.extendedBolus,
+        color: paint(theme, "var(--insulin-extended-bolus)"),
       });
     if (view.basalGaps.length > 0)
       items.push({
@@ -111,14 +121,16 @@
     if (maxRate === null) return steps;
     for (const [i, point] of basal.entries()) {
       const until = basal[i + 1]?.timestamp ?? view.basalUntil;
-      if (!point.rate) continue;
       const x0 = xScale(new Date(point.timestamp ?? 0));
       const x1 = xScale(new Date(until));
-      const depth = (point.rate / maxRate) * (lane - 4);
-      steps.push({
-        path: `M${x0},0 L${x1},0 L${x1},${depth} L${x0},${depth} Z`,
-        fill: paint(theme, point.fillColor),
-      });
+      for (const { from, to, fillColor } of basalLayers(point)) {
+        const top = (from / maxRate) * (lane - 4);
+        const bottom = (to / maxRate) * (lane - 4);
+        steps.push({
+          path: `M${x0},${top} L${x1},${top} L${x1},${bottom} L${x0},${bottom} Z`,
+          fill: paint(theme, fillColor),
+        });
+      }
     }
     return steps;
   }

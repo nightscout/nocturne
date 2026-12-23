@@ -272,6 +272,107 @@ function apiException(status: number) {
   });
 }
 
+describe("hooks: a session that would end while a page is still being sent", () => {
+  const cookies = { ...signedIn, [AUTH_COOKIE_NAMES.refreshToken]: "refresh" };
+  const endingIn = (seconds: number, name = "Sam") => ({
+    isAuthenticated: true,
+    subjectId: "s1",
+    name,
+    expiresAt: new Date(Date.now() + seconds * 1000),
+  });
+  const headers = {
+    "Content-Type": "application/json",
+    "x-forwarded-host": "acme.nocturne.test",
+  };
+  /** The options of each session check: only those clients are built before the page's own. */
+  const sessionChecks = () => clientOptions.slice(0, getSession.mock.calls.length);
+
+  beforeEach(() => getStatus.mockResolvedValue(ready));
+
+  it("is renewed with the refresh token alone, on the response, before the page starts", async () => {
+    const host = freshHost();
+    await run(requestEvent(host));
+    clientOptions.length = 0;
+    const event = requestEvent(host, "/", cookies);
+    const renewedJar = new Map<string, string>();
+    const sent = event.cookies.get;
+    event.cookies.get = (name: string) => renewedJar.get(name) ?? sent(name);
+    event.cookies.set = (name: string, value: string) => void renewedJar.set(name, value);
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(async () => {
+      event.cookies.set(AUTH_COOKIE_NAMES.accessToken, "renewed-access", { path: "/" });
+      event.cookies.set(AUTH_COOKIE_NAMES.refreshToken, "renewed-refresh", { path: "/" });
+      return endingIn(900, "Renewed");
+    });
+    let checksAtPage = 0;
+
+    await run(event, () => {
+      checksAtPage = getSession.mock.calls.length;
+      return new Response("page");
+    });
+
+    expect(checksAtPage).toBe(2);
+    expect(sessionChecks().map((options) => options?.accessToken)).toEqual(["access", undefined]);
+    expect(sessionChecks()[1]).toMatchObject({ refreshToken: "refresh" });
+    expect(sessionChecks()[1]?.responseCookies).toBe(event.cookies);
+    expect(event.locals.user?.name).toBe("Renewed");
+    expect(clientOptions.at(-1)).toMatchObject({
+      accessToken: "renewed-access",
+      refreshToken: "renewed-refresh",
+    });
+  });
+
+  it.each([
+    ["its token lives long enough", endingIn(30), {}],
+    ["it is a platform access grant", { ...endingIn(10), isPlatformAccessGrant: true }, {}],
+    ["nobody is signed in", { ...endingIn(10), isAuthenticated: false }, {}],
+    [
+      "the request is a remote call, whose reads end first",
+      endingIn(10),
+      { isRemoteRequest: true },
+    ],
+    [
+      "the request is for a page's data, which does not stream",
+      endingIn(10),
+      { isDataRequest: true },
+    ],
+    [
+      "the request writes",
+      endingIn(10),
+      { request: new Request("https://acme.nocturne.test/", { method: "PUT", headers }) },
+    ],
+  ])("is left alone when %s", async (_why, session, overrides) => {
+    getSession.mockResolvedValue(session);
+
+    await run(Object.assign(requestEvent(freshHost(), "/", cookies), overrides));
+
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left alone without a refresh token", async () => {
+    getSession.mockResolvedValue(endingIn(10));
+
+    await run(requestEvent(freshHost(), "/", signedIn));
+
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["refused", () => Promise.resolve({ isAuthenticated: false })],
+    ["lost", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("still signs the page in when the renewal is %s", async (_how, renewal) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(renewal);
+    const event = requestEvent(freshHost(), "/", cookies);
+
+    await run(event);
+
+    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(event.locals.isAuthenticated).toBe(true);
+    expect(event.locals.user?.name).toBe("Sam");
+    expect(event.locals.sessionUnreadable).toBeUndefined();
+  });
+});
+
 describe("hooks: a session read the API answers with an error", () => {
   beforeEach(() => {
     getStatus.mockResolvedValue(ready);

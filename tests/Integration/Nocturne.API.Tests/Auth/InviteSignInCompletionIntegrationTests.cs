@@ -89,6 +89,7 @@ public class InviteSignInCompletionIntegrationTests : ApiIntegrationTestBase
             return await services.GetRequiredService<SignInCompletion>().CompleteAsync(new SignInAttempt(
                 invitee,
                 SignInMethod.Passkey,
+                await PasskeyOfAsync(invitee),
                 new SignInAdmission.Member(Fixture.TenantId),
                 new SecondFactorProof.Primary(TrustedDeviceToken: null),
                 new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: Ip, UserAgent: Agent),
@@ -135,6 +136,7 @@ public class InviteSignInCompletionIntegrationTests : ApiIntegrationTestBase
             outcome = await scope.ServiceProvider.GetRequiredService<SignInCompletion>().CompleteAsync(new SignInAttempt(
                 owner,
                 SignInMethod.Passkey,
+                await PasskeyOfAsync(owner),
                 new SignInAdmission.Member(tenantId),
                 new SecondFactorProof.Primary(TrustedDeviceToken: null),
                 new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: Ip, UserAgent: Agent),
@@ -146,6 +148,13 @@ public class InviteSignInCompletionIntegrationTests : ApiIntegrationTestBase
         (await EnrolmentRowsAsync(owner)).Should().ContainSingle().Which.Should().Be(
             (AuthAuditEventType.Login, true, "passkey", "tenant_invite", 2L, (Guid?)null),
             "the link's requests run on the apex, which resolves no tenant for the row");
+    }
+
+    private async Task<SignInFactor> PasskeyOfAsync(Guid subjectId)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return new SignInFactor.Passkey(await conn.ScalarAsync<Guid>(
+            "SELECT id FROM passkey_credentials WHERE subject_id = @subject;", ("subject", subjectId)));
     }
 
     /// <summary>The subject the options step created under <paramref name="username"/>, with the passkey the complete step stores.</summary>

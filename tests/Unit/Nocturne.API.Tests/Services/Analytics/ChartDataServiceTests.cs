@@ -1210,6 +1210,7 @@ public class ChartDataServiceTests
         [InlineData(BasalDeliveryOrigin.Scheduled, ChartColor.InsulinBasal)]
         [InlineData(BasalDeliveryOrigin.Algorithm, ChartColor.InsulinTempBasal)]
         [InlineData(BasalDeliveryOrigin.Manual, ChartColor.InsulinTempBasal)]
+        [InlineData(BasalDeliveryOrigin.ExtendedBolus, ChartColor.InsulinExtendedBolus)]
         [InlineData(BasalDeliveryOrigin.Suspended, ChartColor.PumpModeSuspended)]
         [InlineData(BasalDeliveryOrigin.Inferred, ChartColor.InsulinBasal)]
         public void FillFromBasalOrigin_AllOrigins(BasalDeliveryOrigin origin, ChartColor expected)
@@ -1233,6 +1234,7 @@ public class ChartDataServiceTests
         [Theory]
         [InlineData(BasalDeliveryOrigin.Algorithm, ChartColor.InsulinBolus)]
         [InlineData(BasalDeliveryOrigin.Manual, ChartColor.InsulinBolus)]
+        [InlineData(BasalDeliveryOrigin.ExtendedBolus, ChartColor.InsulinExtendedBolus)]
         [InlineData(BasalDeliveryOrigin.Suspended, ChartColor.PumpModeSuspended)]
         [InlineData(BasalDeliveryOrigin.Inferred, ChartColor.InsulinBasal)]
         public void StrokeFromBasalOrigin_AllOrigins(
@@ -1812,7 +1814,7 @@ public class ChartDataServiceTests
     {
         [Theory]
         [InlineData(TempBasalOrigin.Manual, 1)]
-        [InlineData(TempBasalOrigin.ExtendedBolus, 1)]
+        [InlineData(TempBasalOrigin.ExtendedBolus, 0)]
         [InlineData(TempBasalOrigin.Superbolus, 1)]
         [InlineData(TempBasalOrigin.Algorithm, 0)]
         public void Only_a_temp_the_user_runs_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)

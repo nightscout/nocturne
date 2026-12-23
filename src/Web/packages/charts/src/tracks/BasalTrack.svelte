@@ -66,19 +66,24 @@
   // A gap ends the segment before it and is drawn from the view's `basalGaps`.
   const basalSegmentsByOrigin = $derived.by(() => {
     type BasalDataPoint = (typeof basalData)[number];
-    type Segment = { origin: BasalDeliveryOrigin; points: BasalDataPoint[] };
+    type Segment = { origin: BasalDeliveryOrigin; layered: boolean; points: BasalDataPoint[] };
     const segments: Segment[] = [];
     let currentSegment: Segment | null = null;
 
     for (const point of basalData) {
       const origin = point?.origin ?? BasalDeliveryOrigin.Scheduled;
+      const layered = point?.extendedBolusRate != null;
 
-      if (!currentSegment || currentSegment.origin !== origin) {
+      if (
+        !currentSegment ||
+        currentSegment.origin !== origin ||
+        currentSegment.layered !== layered
+      ) {
         // Start a new segment
         if (currentSegment && currentSegment.points.length > 0) {
           segments.push(currentSegment);
         }
-        currentSegment = { origin, points: [point] };
+        currentSegment = { origin, layered, points: [point] };
       } else {
         // Continue current segment
         currentSegment.points.push(point);
@@ -111,6 +116,7 @@
       case BasalDeliveryOrigin.Algorithm:
         return 0.8;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return 0.9;
       case BasalDeliveryOrigin.Suspended:
         return 0.5;
@@ -299,6 +305,27 @@
               {/each}
             {/snippet}
           </Pattern>
+        {:else if segment.layered}
+          <!-- The layers of basalLayers, as step areas. -->
+          <Area
+            data={segment.points}
+            x={(d) => new Date(d.timestamp ?? 0)}
+            y0={() => basalZero}
+            y1={(d) => basalScale(d.scheduledRate ?? 0)}
+            curve={curveStepAfter}
+            fill="var(--insulin-basal)"
+          />
+          <Area
+            data={segment.points}
+            x={(d) => new Date(d.timestamp ?? 0)}
+            y0={(d) => basalScale(d.scheduledRate ?? 0)}
+            y1={(d) => basalScale(d.rate ?? 0)}
+            curve={curveStepAfter}
+            fill={fillColor}
+            stroke={strokeColor}
+            class="stroke-1 opacity-(--segment-opacity)"
+            style="--segment-opacity: {opacity}"
+          />
         {:else}
           <!-- Use Area for segments without patterns -->
           <Area

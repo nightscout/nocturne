@@ -81,6 +81,36 @@ describe("Hypnogram basal lane", () => {
     expect(gapX + gapWidth).toBeCloseTo(after[0]);
   });
 
+  it("stacks an extended bolus on the scheduled basal under it", async () => {
+    basal = {
+      maxBasalRate: 3,
+      points: [
+        {
+          timestamp: start.getTime(),
+          rate: 3,
+          scheduledRate: 1,
+          extendedBolusRate: 2,
+          origin: "ExtendedBolus",
+          fillColor: "insulin-extended-bolus",
+        },
+      ],
+    };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.poll(() => container.querySelectorAll('rect[opacity="0.9"]').length).toBe(2);
+    const rects = [...container.querySelectorAll('rect[opacity="0.9"]')];
+    expect(rects.map((r) => r.getAttribute("fill"))).toEqual([
+      "var(--insulin-basal)",
+      "var(--insulin-extended-bolus)",
+    ]);
+    const [below, bolus] = rects.map((r) => ({
+      y: Number(r.getAttribute("y")),
+      height: Number(r.getAttribute("height")),
+    }));
+    expect(bolus.y + bolus.height).toBeCloseTo(below.y);
+    expect(bolus.height).toBeCloseTo(2 * below.height);
+  });
+
   it("hatches the whole night for a series with no known rate", async () => {
     basal = { maxBasalRate: 0, points: [{ timestamp: start.getTime(), origin: "Unknown" }] };
     const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
