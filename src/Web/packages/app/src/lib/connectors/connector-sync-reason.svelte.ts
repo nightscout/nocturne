@@ -1,9 +1,6 @@
 import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ownMessage } from "#lib/utils/own-message.js";
 
-/**
- * Read this only inside a function. A copy made while the module loads is made before the
- * translations load, and shows `[i18n-404:n]` for good.
- */
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
@@ -140,10 +137,6 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
-function isSyncReason(reason: string): reason is ConnectorSyncReason {
-  return Object.hasOwn(reasonMessages, reason);
-}
-
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
  * one.
@@ -155,5 +148,5 @@ export function syncReasonText(reason: ConnectorSyncReason | string | null | und
 export function knownSyncReasonText(
   reason: ConnectorSyncReason | string | null | undefined
 ): string | undefined {
-  return reason && isSyncReason(reason) ? reasonMessages[reason] : undefined;
+  return ownMessage(reasonMessages, reason);
 }
