@@ -1239,8 +1239,11 @@ the backend adds the facts the write moved to its tenant's pending set
   cannot let it drive a rule after a newer reading decided it. A write's pass is not skipped for a later
   pass on the same reading, which may have failed to read a fact this one read: it can decide the rule
   from a fact changed since, which the next pass or sweep corrects. The sweep, whose next run evaluates
-  the rule again, is: a sweep that read a fact before a write changed it cannot record its next change
-  (§5.3) over the write's, close what the write opened, or auto-resolve the rule.
+  the rule again or waits for the next change the later pass recorded, is: a sweep that read a fact before a write changed it cannot record its next change
+  (§5.3) over the write's, close what the write opened, or auto-resolve the rule. The
+  sweep's own decisions stop no pass: a write's pass that took its place first and read last can have the
+  newer reading. That pass can then re-decide a rule the sweep just decided with a newer reading, which
+  the next pass or sweep corrects.
 - Any other fact starts one evaluation 1 s after the tenant's last unhandled change, and no
   later than 5 s after its first, once the tenant's previous such evaluation has ended. A write of
   200 treatments is one evaluation. A change during an evaluation is taken by the next.

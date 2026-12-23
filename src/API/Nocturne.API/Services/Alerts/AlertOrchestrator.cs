@@ -139,7 +139,8 @@ internal sealed class AlertOrchestrator(
                     return null;
                 var evaluated = await evaluationEngine.EvaluateRuleAsync(
                     rule, context, AlertEngineOptions.Default with { Supersession = open.Supersession }, ct);
-                decisions.Decided(rule.Id, stamp);
+                if (!runsAgain)
+                    decisions.Decided(rule.Id, stamp);
                 return evaluated;
             },
             ct);

@@ -60,7 +60,9 @@ internal sealed class AlertRuleDecisions(TimeProvider timeProvider)
     /// <remarks>
     /// A write's pass on the same reading is not skipped: the later pass may have failed to read a fact
     /// this one read, and held the rule on it, and nothing evaluates that reading again. The sweep's next
-    /// run does, so it yields rather than record a next change, or a close, from a fact changed since.
+    /// run evaluates the rule again, or waits for the next change the later pass recorded, so it yields
+    /// rather than record a next change, or a close, from a fact changed since. Its own decisions are not
+    /// recorded here: a write's pass that took its place first and read last can have the newer reading.
     /// </remarks>
     public bool DecidedByLater(Guid ruleId, ContextStamp stamp, bool runsAgain) =>
         _decided.TryGetValue(ruleId, out var decided)

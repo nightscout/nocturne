@@ -274,6 +274,23 @@ public sealed class AlertOrchestratorSupersededPassTests
         _evaluated.Should().HaveCount(runsAgain ? 1 : 2);
     }
 
+    /// <summary>A write's pass can take its place before the sweep and still read a newer reading after it.</summary>
+    [Fact]
+    public async Task A_pass_that_runs_again_never_stops_a_writes_pass()
+    {
+        var orchestrator = Orchestrator();
+        _firstDeliveryReleased.SetResult();
+        var write = _decisions.BeginRead().Sequence;
+        await orchestrator.EvaluateRulesAsync(
+            [First], new HashSet<Guid> { First.Id }, CanonicalAlertEvaluator.ContextFor(Reading(0, 80), default),
+            _decisions.BeginRead().Sequence, runsAgain: true, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+
+        (await PassAsync(orchestrator, Reading(5, 52), write, First).WaitAsync(Eventually.DefaultPatience))
+            .Should().Be(AlertPassOutcome.Decided);
+
+        _evaluated.Should().Equal((First.Id, 80m), (First.Id, 52m));
+    }
+
     [Fact]
     public void An_older_reading_read_before_the_newer_was_decided_is_superseded_and_does_not_supersede_it()
     {

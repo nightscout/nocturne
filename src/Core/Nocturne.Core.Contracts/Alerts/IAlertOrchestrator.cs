@@ -30,8 +30,9 @@ public interface IAlertOrchestrator
     /// not evaluated again with this one; every other rule is.
     /// </param>
     /// <param name="runsAgain">
-    /// Whether the caller evaluates the same rules again shortly whatever comes of this pass, as the
-    /// sweep does. Such a pass leaves a rule to a later pass on the same reading too.
+    /// Whether the caller comes back to the same rules shortly whatever comes of this pass, as the
+    /// sweep does. Such a pass leaves a rule to a later pass on the same reading too, and never stops
+    /// another pass itself.
     /// </param>
     Task<AlertPassOutcome> EvaluateRulesAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
