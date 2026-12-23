@@ -19,6 +19,8 @@ public class LegacyFormBodyTests
     [InlineData("a[]=1&a[]=2", """{"a":["1","2"]}""")]
     [InlineData("a=1&a=2", """{"a":["1","2"]}""")]
     [InlineData("a[0]=1&a[x]=2", """{"a":{"0":"1","x":"2"}}""")]
+    [InlineData("foods[][name]=a&foods[][carbs]=1", """{"foods":[{"name":"a","carbs":"1"}]}""")]
+    [InlineData("a[1000]=x", """{"a":{"1000":"x"}}""")]
     [InlineData("a[b=1", """{"a[b":"1"}""")]
     [InlineData("[0][sgv]=1", """{"0":{"sgv":"1"}}""")]
     public void A_form_is_read_as_the_object_it_spells(string form, string json) =>

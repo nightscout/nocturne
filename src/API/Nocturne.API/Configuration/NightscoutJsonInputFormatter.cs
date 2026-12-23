@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.Options;
@@ -26,20 +27,33 @@ public sealed class NightscoutJsonInputFormatter : SystemTextJsonInputFormatter
 /// Binds a v1 action's typed document as <see cref="NightscoutUploadBody"/> reads a <see cref="System.Text.Json.JsonElement"/>
 /// body, so every v1 write of a collection accepts the same document.
 /// </summary>
-public sealed class NightscoutUploadInputFormatter : SystemTextJsonInputFormatter
+public sealed class NightscoutUploadInputFormatter(NightscoutJsonInputFormatter json) : IInputFormatter
 {
-    private readonly JsonOptions _options;
-
-    public NightscoutUploadInputFormatter(JsonOptions options, ILogger<SystemTextJsonInputFormatter> logger)
-        : base(options, logger)
-    {
-        _options = options;
-    }
-
-    public override bool CanRead(InputFormatterContext context) =>
+    public bool CanRead(InputFormatterContext context) =>
         NightscoutApiPath.Version(context.HttpContext.Request.Path) == 1
-        && NightscoutUploadBody.OptionsFor(context.ModelType) == _options
-        && base.CanRead(context);
+        && NightscoutUploadBody.OptionsFor(context.ModelType) is not null
+        && json.CanRead(context);
+
+    public async Task<InputFormatterResult> ReadAsync(InputFormatterContext context)
+    {
+        var document = await json.ReadAsync(new InputFormatterContext(
+            context.HttpContext, context.ModelName, context.ModelState,
+            context.Metadata.GetMetadataForType(typeof(JsonElement)), context.ReaderFactory, context.TreatEmptyInputAsDefaultValue));
+        if (document is not { HasError: false, Model: JsonElement body })
+            return document;
+
+        try
+        {
+            return NightscoutUploadBody.ReadObject(body, context.ModelType) is { } read
+                ? await InputFormatterResult.SuccessAsync(read)
+                : await InputFormatterResult.NoValueAsync();
+        }
+        catch (JsonException ex)
+        {
+            context.ModelState.TryAddModelError(ex.Path ?? context.ModelName, "The document holds a value that cannot be read.");
+            return await InputFormatterResult.FailureAsync();
+        }
+    }
 }
 
 /// <summary>Puts the formatters of the Nightscout-compatible paths ahead of MVC's own JSON input formatter.</summary>
@@ -47,9 +61,8 @@ public sealed class NightscoutJsonInputFormatterSetup(ILoggerFactory loggerFacto
 {
     public void Configure(MvcOptions options)
     {
-        var logger = loggerFactory.CreateLogger<SystemTextJsonInputFormatter>();
-        options.InputFormatters.Insert(0, new NightscoutJsonInputFormatter(logger));
-        options.InputFormatters.Insert(0, new NightscoutUploadInputFormatter(NightscoutUploadBody.Lenient, logger));
-        options.InputFormatters.Insert(0, new NightscoutUploadInputFormatter(NightscoutUploadBody.ProfileTimes, logger));
+        var json = new NightscoutJsonInputFormatter(loggerFactory.CreateLogger<SystemTextJsonInputFormatter>());
+        options.InputFormatters.Insert(0, json);
+        options.InputFormatters.Insert(0, new NightscoutUploadInputFormatter(json));
     }
 }

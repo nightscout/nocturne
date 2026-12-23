@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Uploads;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -15,6 +18,8 @@ namespace Nocturne.API.Tests.Integration;
 public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
+    private const string Id = "65a1b2c3d4e5f60718293a4c";
+
     private static readonly DateTimeOffset Recent =
         DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-30).ToUnixTimeSeconds());
 
@@ -35,6 +40,113 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .GetProperty("insulin").GetDouble().Should().Be(1.5);
         served.Single(t => t.GetProperty("eventType").GetString() == "Meal Bolus")
             .GetProperty("carbs").GetDouble().Should().Be(20);
+    }
+
+    [Theory]
+    [InlineData("insulin", "5,5", false)]
+    [InlineData("insulin", "abc", true)]
+    [InlineData("carbs", "abc", false)]
+    [InlineData("carbs", "abc", true)]
+    public async Task A_dose_that_cannot_be_read_leaves_the_stored_one(string field, string sent, bool put)
+    {
+        var meal = new Dictionary<string, object>
+        {
+            ["_id"] = Id,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = 5.0,
+            ["carbs"] = 40.0,
+            ["created_at"] = RecentText,
+        };
+        await PostAsync("treatments", meal);
+
+        meal[field] = sent;
+        using var response = put
+            ? await AuthenticatedClient.PutAsJsonAsync($"/api/v1/treatments/{Id}", meal)
+            : await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", meal);
+        await ReadAsync(response);
+
+        var served = (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.GetProperty("insulin").GetDouble().Should().Be(5);
+        served.GetProperty("carbs").GetDouble().Should().Be(40);
+    }
+
+    [Theory]
+    [InlineData("absolute")]
+    [InlineData("rate")]
+    public async Task A_rate_that_cannot_be_read_leaves_the_stored_temp_basal(string field)
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, created_at = RecentText });
+
+        await PostAsync("treatments", new Dictionary<string, object>
+        {
+            ["_id"] = Id,
+            ["eventType"] = "Temp Basal",
+            [field] = "abc",
+            ["duration"] = 30,
+            ["created_at"] = RecentText,
+        });
+
+        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("absolute").GetDouble().Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task A_treatment_with_nothing_but_a_dose_that_cannot_be_read_is_answered_as_refused_beside_a_stored_one()
+    {
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new object[]
+        {
+            new { eventType = "Correction Bolus", insulin = "abc", created_at = Recent },
+            new { eventType = "Correction Bolus", insulin = 1.5, created_at = Recent.AddMinutes(5) },
+        });
+
+        var answer = await ReadAsync(response);
+        answer.GetArrayLength().Should().Be(2);
+        answer[0].TryGetProperty("nocturneError", out _).Should().BeTrue();
+        answer[1].TryGetProperty("nocturneError", out _).Should().BeFalse();
+        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("insulin").GetDouble().Should().Be(1.5);
+        (await WithTenantScopeAsync(services => services.GetRequiredService<IRejectedUploadStore>().GetAsync(10, 0, default)))
+            .Pagination.Total.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_treatment_saved_by_id_keeps_a_text_with_half_a_surrogate_pair()
+    {
+        using var content = new StringContent(
+            $$"""{"eventType":"Note","notes":"important \ud83d edit","created_at":"{{RecentText}}"}""", Encoding.UTF8, "application/json");
+        using var response = await AuthenticatedClient.PutAsync($"/api/v1/treatments/{Id}", content);
+        await ReadAsync(response);
+
+        (await GetAsync("treatments"))[0].GetProperty("notes").GetString().Should().Be("important \uFFFD edit");
+    }
+
+    [Fact]
+    public async Task A_profile_stored_under_another_id_stays_editable()
+    {
+        const string stored = "profile-1A2B3C";
+        var document = JsonSerializer.SerializeToNode(new
+        {
+            _id = stored,
+            startDate = RecentText,
+            defaultProfile = "Day",
+            store = new { Day = new { dia = 5, units = "mg/dl", basal = new[] { new { time = "00:00", value = 0.8 } } } },
+        })!.AsObject();
+        await WithTenantScopeAsync(async services =>
+            await services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "profile")
+                .AddAsync(document, CancellationToken.None));
+
+        using var response = await AuthenticatedClient.PutAsJsonAsync("/api/v1/profile", document);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_form_body_saves_a_food()
+    {
+        using var content = new StringContent($"_id={Id}&type=food&name=Apple&carbs=14", Encoding.UTF8, "application/x-www-form-urlencoded");
+        using var response = await AuthenticatedClient.PutAsync("/api/v1/food", content);
+
+        (await ReadAsync(response))[0].GetProperty("carbs").GetDouble().Should().Be(14);
     }
 
     [Theory]

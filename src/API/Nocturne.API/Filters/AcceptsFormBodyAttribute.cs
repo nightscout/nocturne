@@ -13,7 +13,7 @@ namespace Nocturne.API.Filters;
 /// </summary>
 /// <remarks>
 /// A page of another site can post a form with the person's cookies and no CORS preflight, which a JSON body needs,
-/// so such a request is answered 415 as before.
+/// so such a form is left to be answered 415.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class AcceptsFormBodyAttribute : Attribute, IAsyncResourceFilter

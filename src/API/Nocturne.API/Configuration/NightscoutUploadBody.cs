@@ -19,22 +19,26 @@ namespace Nocturne.API.Configuration;
 /// v3 reads a small one as seconds (<see cref="Helpers.V3UploadTime"/>), so it must not read a document with these options.
 /// </para>
 /// <para>
-/// A <see cref="Profile"/> is refused for a value that cannot be read: a therapy setting left out unseen would
-/// change what is dosed from it. Only its times are read as above.
+/// A dose that cannot be read is marked on its treatment (<see cref="UnreadDoses"/>), so it takes nothing from a
+/// stored one. A <see cref="Profile"/> and a <see cref="Food"/> are refused for a number that cannot be read: a therapy
+/// setting or the carbs of a food left out unseen would change what is dosed from them.
 /// </para>
 /// </remarks>
 public static class NightscoutUploadBody
 {
     private static readonly HashSet<Type> LenientDocuments =
-        [typeof(Treatment), typeof(Entry), typeof(DeviceStatus), typeof(Activity), typeof(Food)];
+        [typeof(Treatment), typeof(Entry), typeof(DeviceStatus), typeof(Activity)];
 
-    internal static JsonOptions Lenient { get; } = Create(LeaveOutUnreadable);
+    internal static JsonOptions Lenient { get; } = Create(info => ReadEveryForm(info, leaveOutUnreadable: true));
+
+    internal static JsonOptions Foods { get; } = Create(info => ReadEveryForm(info, leaveOutUnreadable: false));
 
     internal static JsonOptions ProfileTimes { get; } = Create(ReadProfileTimes);
 
     /// <summary>The options a v1 write of a <paramref name="document"/> is read with, or null for a type that is no uploaded document.</summary>
     internal static JsonOptions? OptionsFor(Type document) =>
         LenientDocuments.Contains(document) ? Lenient
+        : document == typeof(Food) ? Foods
         : document == typeof(Profile) ? ProfileTimes
         : null;
 
@@ -59,8 +63,19 @@ public static class NightscoutUploadBody
     private static List<T>? ReadObjects<T>(JsonElement body, Func<JsonElement, T?> read) where T : class =>
         NightscoutJsonBody.ReadObjects(Storable(body), read);
 
-    private static T? Read<T>(JsonElement document) where T : class =>
-        document.Deserialize<T>((OptionsFor(typeof(T)) ?? throw new NotSupportedException(typeof(T).Name)).JsonSerializerOptions);
+    /// <summary><see cref="ReadObject{T}(JsonElement)"/> for a <paramref name="type"/> <see cref="OptionsFor"/> knows.</summary>
+    internal static object? ReadObject(JsonElement body, Type type) => Read(Storable(body), type);
+
+    private static T? Read<T>(JsonElement document) where T : class => (T?)Read(document, typeof(T));
+
+    private static object? Read(JsonElement document, Type type)
+    {
+        var options = OptionsFor(type) ?? throw new NotSupportedException(type.Name);
+        var read = document.Deserialize(type, options.JsonSerializerOptions);
+        if (read is Treatment treatment)
+            treatment.UnreadDoses = UnreadDoseFields.Of(document, treatment);
+        return read;
+    }
 
     /// <summary>
     /// <paramref name="body"/> with each escape of an unpaired surrogate repaired
@@ -96,7 +111,7 @@ public static class NightscoutUploadBody
             property.CustomConverter = new MillisecondsOrTextConverter();
     }
 
-    private static void LeaveOutUnreadable(JsonTypeInfo typeInfo)
+    private static void ReadEveryForm(JsonTypeInfo typeInfo, bool leaveOutUnreadable)
     {
         if (typeInfo.Kind != JsonTypeInfoKind.Object)
             return;
@@ -104,31 +119,35 @@ public static class NightscoutUploadBody
         foreach (var property in typeInfo.Properties.Where(p => p is { Set: not null, IsExtensionData: false }))
         {
             property.CustomConverter = (JsonConverter)Activator.CreateInstance(
-                typeof(UnreadableAsDefaultConverter<>).MakeGenericType(property.PropertyType),
+                typeof(EveryFormConverter<>).MakeGenericType(property.PropertyType),
                 ReaderOf(typeInfo.Type, property),
-                () => property.Get?.Invoke(typeInfo.CreateObject!()))!;
+                () => property.Get?.Invoke(typeInfo.CreateObject!()),
+                leaveOutUnreadable)!;
         }
     }
 
     /// <summary>The converter that reads the most forms of the property, or null for the one its type has.</summary>
     private static JsonConverter? ReaderOf(Type document, JsonPropertyInfo property)
     {
-        if (property.PropertyType == typeof(string) && property.Name is "created_at" or "eventTime")
+        if (property.PropertyType == typeof(string) && property.Name is "created_at" or "eventTime" or "dateString")
             return new MillisecondsOrTextConverter();
-        if (document == typeof(Activity) && property.Name == "timestamp")
-            return new MillisecondsFromTextConverter();
+        // NIGHTSCOUT-COMPAT: Nightscout reads neither field of a treatment and dates it now. A dose sent with its time
+        // in one keeps that time, or it would count in insulin on board again.
+        if (property.Name is "date" or "mills" || (document == typeof(Activity) && property.Name == "timestamp"))
+            return property.PropertyType == typeof(long) ? new RequiredMillisecondsConverter() : new MillisecondsFromTextConverter();
         if (property.CustomConverter is { } own)
             return own;
 
         // NIGHTSCOUT-COMPAT: only the boolean false deletes a document. Its text is no delete.
         if (property.Name == "isValid")
-            return null;
+            return new LiteralBooleanConverter();
 
         return property.PropertyType switch
         {
             var type when type == typeof(string) => new FlexibleStringConverter(),
             var type when type == typeof(double?) => new FlexibleNullableDoubleConverter(),
             var type when type == typeof(int?) => new FlexibleNullableIntConverter(),
+            var type when type == typeof(int) => new WholeNumberConverter(),
             var type when type == typeof(long?) => new FlexibleNullableLongConverter(),
             var type when type == typeof(long) => new FlexibleLongConverter(),
             var type when type == typeof(bool?) => new FlexibleBooleanJsonConverter(),
@@ -139,9 +158,10 @@ public static class NightscoutUploadBody
 
     /// <summary>
     /// Reads a property with <paramref name="inner"/>, or as its type is read when that is null, and as
-    /// <paramref name="unset"/>, the value of a document that does not name it, when it cannot be read.
+    /// <paramref name="unset"/>, the value of a document that does not name it, when it is null or blank. One that cannot
+    /// be read is unset too when <paramref name="leaveOutUnreadable"/>, and else refuses the document.
     /// </summary>
-    private sealed class UnreadableAsDefaultConverter<T>(JsonConverter? inner, Func<object?> unset) : JsonConverter<T>
+    private sealed class EveryFormConverter<T>(JsonConverter? inner, Func<object?> unset, bool leaveOutUnreadable) : JsonConverter<T>
     {
         private readonly JsonConverter<T>? _inner = (JsonConverter<T>?)inner;
 
@@ -152,15 +172,21 @@ public static class NightscoutUploadBody
             // The property is consumed whole first, so a read that fails half way leaves the document readable.
             var value = reader;
             reader.TrySkip();
+            if (typeof(T).IsValueType && IsBlank(ref value))
+                return Unset();
+
             try
             {
                 return ReadValue(ref value, typeToConvert, options) ?? Unset();
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
             {
-                return Unset();
+                return leaveOutUnreadable ? Unset() : throw new JsonException("The value cannot be read.", ex);
             }
         }
+
+        private static bool IsBlank(ref Utf8JsonReader value) =>
+            value.TokenType == JsonTokenType.String && !value.ValueSpan.ContainsAnyExcept(" "u8);
 
         private T? ReadValue(ref Utf8JsonReader value, Type typeToConvert, JsonSerializerOptions options)
         {
@@ -193,6 +219,40 @@ public static class NightscoutUploadBody
 
             return mills == 0 ? null : IsoTimestamp.FromUnixMilliseconds((long)mills);
         }
+    }
+
+    /// <summary>Reads <c>true</c> and <c>false</c>, and any other value as none.</summary>
+    private sealed class LiteralBooleanConverter : JsonConverter<bool?>
+    {
+        public override bool? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType is JsonTokenType.True or JsonTokenType.False ? reader.GetBoolean() : null;
+
+        public override void Write(Utf8JsonWriter writer, bool? value, JsonSerializerOptions options) =>
+            throw new NotSupportedException("These options read uploads only.");
+    }
+
+    /// <summary>Reads a whole number in the forms <see cref="FlexibleNullableIntConverter"/> does, and refuses any other.</summary>
+    private sealed class WholeNumberConverter : JsonConverter<int>
+    {
+        private static readonly FlexibleNullableIntConverter Numbers = new();
+
+        public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            Numbers.Read(ref reader, typeof(int?), options) ?? throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue(value);
+    }
+
+    /// <summary><see cref="MillisecondsFromTextConverter"/> for a field that holds zero when it has no time.</summary>
+    private sealed class RequiredMillisecondsConverter : JsonConverter<long>
+    {
+        private static readonly MillisecondsFromTextConverter Times = new();
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            Times.Read(ref reader, typeof(long?), options) ?? 0;
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue(value);
     }
 
     /// <summary>Reads the text of a time in a field that holds Unix milliseconds.</summary>

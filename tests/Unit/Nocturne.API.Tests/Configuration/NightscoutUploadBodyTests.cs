@@ -67,7 +67,7 @@ public class NightscoutUploadBodyTests
     [Fact]
     public void A_field_that_is_never_null_keeps_the_value_of_a_document_without_it()
     {
-        var food = Read<Food>("""{"name":{},"category":null,"position":"last","carbs":"abc","gi":"x","hidden":"true"}""");
+        var food = Read<Food>("""{"name":{},"category":null,"position":"","carbs":"","gi":null,"hidden":"true"}""");
 
         food.Name.Should().BeEmpty();
         food.Category.Should().BeEmpty();
@@ -76,6 +76,46 @@ public class NightscoutUploadBodyTests
         food.Gi.Should().Be(2);
         food.Hidden.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("carbs", "\"45g\"")]
+    [InlineData("position", "\"last\"")]
+    [InlineData("foods", "[{\"carbs\":\"abc\"}]")]
+    public void A_food_is_refused_for_a_number_that_cannot_be_read(string field, string sent) =>
+        FluentActions.Invoking(() => Read<Food>($$"""{"name":"Bread","{{field}}":{{sent}}}""")).Should().Throw<JsonException>();
+
+    [Fact]
+    public void A_food_takes_whole_numbers_in_any_form()
+    {
+        var food = Read<Food>("""{"gi":3.0,"position":"1.0","isValid":"true"}""");
+
+        food.Gi.Should().Be(3);
+        food.Position.Should().Be(1);
+        food.IsValid.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("insulin", "\"5,5\"", UnreadDoses.Insulin)]
+    [InlineData("Insulin", "\"abc\"", UnreadDoses.Insulin)]
+    [InlineData("carbs", "\"abc\"", UnreadDoses.Carbs)]
+    [InlineData("carbs", "\"\"", UnreadDoses.None)]
+    public void A_dose_that_cannot_be_read_is_marked(string field, string sent, UnreadDoses unread) =>
+        Read<Treatment>($$"""{"eventType":"Note","{{field}}":{{sent}}}""").UnreadDoses.Should().Be(unread);
+
+    [Theory]
+    [InlineData("date")]
+    [InlineData("mills")]
+    public void A_time_as_text_in_a_number_field_dates_the_record(string field)
+    {
+        var body = $$"""{"{{field}}":"{{AtText}}"}""";
+
+        Read<Treatment>(body).Mills.Should().Be(At);
+        Read<Entry>(body).Mills.Should().Be(At);
+    }
+
+    [Fact]
+    public void A_number_as_date_string_dates_the_entry() =>
+        Read<Entry>($$"""{"dateString":{{At}}}""").Mills.Should().Be(At);
 
     [Fact]
     public void A_duration_that_is_not_there_is_not_read_as_a_sent_zero()

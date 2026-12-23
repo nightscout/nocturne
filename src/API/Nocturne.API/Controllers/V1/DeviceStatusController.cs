@@ -171,7 +171,7 @@ public class DeviceStatusController : ControllerBase
                 {
                     deviceStatus.Device = string.Empty;
                 }
-                if (string.IsNullOrWhiteSpace(deviceStatus.Id))
+                if (string.IsNullOrEmpty(deviceStatus.Id))
                 {
                     deviceStatus.Id = MongoObjectId.NewObjectId();
                 }

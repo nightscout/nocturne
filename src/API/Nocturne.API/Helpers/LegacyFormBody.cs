@@ -7,7 +7,7 @@ namespace Nocturne.API.Helpers;
 /// <summary>
 /// Reads a form body as Nightscout 15.0.9's <c>body-parser</c> does (its <c>extended</c> form, the <c>qs</c> package):
 /// one object whose values are text, with <c>a[b]</c> for the field of an object, and <c>a[0]</c>, <c>a[]</c> or a
-/// repeated name for the element of an array.
+/// repeated name for the element of an array. An index past the larger of 100 and the number of fields is a name.
 /// </summary>
 internal static class LegacyFormBody
 {
@@ -39,7 +39,7 @@ internal static class LegacyFormBody
 
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
-            root.WriteObject(writer);
+            root.WriteObject(writer, Math.Max(100, count));
         return stream.ToArray();
     }
 
@@ -52,10 +52,13 @@ internal static class LegacyFormBody
         List<string> path = open == 0 ? [] : [key[..open]];
         while (open >= 0 && key.IndexOf(']', open) is > 0 and var close)
         {
-            path.Add(key[(open + 1)..close]);
+            var segment = key[(open + 1)..close];
+            var next = key.IndexOf('[', close);
+            // qs reads each a[][b] as an array of its own and merges them, which puts them all in the first element.
+            path.Add(segment.Length == 0 && next >= 0 && key.IndexOf(']', next) > 0 ? "0" : segment);
             if (path.Count > MaxDepth)
                 throw new InvalidDataException($"A form field is at most {MaxDepth} levels deep.");
-            open = key.IndexOf('[', close);
+            open = next;
         }
 
         return path;
@@ -86,19 +89,19 @@ internal static class LegacyFormBody
             return _children[segment] = new Node();
         }
 
-        public void WriteObject(Utf8JsonWriter writer)
+        public void WriteObject(Utf8JsonWriter writer, int lastIndex)
         {
             writer.WriteStartObject();
             foreach (var name in _names)
             {
                 writer.WritePropertyName(name);
-                _children[name].Write(writer);
+                _children[name].Write(writer, lastIndex);
             }
 
             writer.WriteEndObject();
         }
 
-        private void Write(Utf8JsonWriter writer)
+        private void Write(Utf8JsonWriter writer, int lastIndex)
         {
             if (_names.Count == 0 && Values.Count == 1)
             {
@@ -106,31 +109,31 @@ internal static class LegacyFormBody
                 return;
             }
 
-            if (_names.Count > 0 && Values.Count == 0 && !_names.All(IsIndex))
+            if (_names.Count > 0 && Values.Count == 0 && !_names.All(name => IsIndex(name, lastIndex)))
             {
-                WriteObject(writer);
+                WriteObject(writer, lastIndex);
                 return;
             }
 
             writer.WriteStartArray();
             foreach (var value in Values)
                 writer.WriteStringValue(value);
-            if (_names.All(IsIndex))
+            if (_names.All(name => IsIndex(name, lastIndex)))
             {
                 foreach (var name in _names.OrderBy(name => int.Parse(name, CultureInfo.InvariantCulture)))
-                    _children[name].Write(writer);
+                    _children[name].Write(writer, lastIndex);
             }
             else
             {
-                WriteObject(writer);
+                WriteObject(writer, lastIndex);
             }
 
             writer.WriteEndArray();
         }
 
-        private static bool IsIndex(string name) =>
+        private static bool IsIndex(string name, int lastIndex) =>
             int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-            && index < MaxFields
+            && index <= lastIndex
             && name == index.ToString(CultureInfo.InvariantCulture);
     }
 }

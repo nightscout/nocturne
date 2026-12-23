@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Controllers;
 
 /// <summary>
 /// A legacy POST reads its body the way the formatter binds a PUT: numbers may arrive as strings,
-/// property names in any case, and one document or an array. v3 and a profile refuse a value that cannot be
+/// property names in any case, and one document or an array. v3, a profile and a food refuse a value that cannot be
 /// read; the other v1 collections leave it out, since an uploader sends a refused batch again for ever.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -59,9 +59,9 @@ public class LegacyPostBodyTests
     ];
 
     /// <summary>The handlers that refuse a document for one value that cannot be read.</summary>
-    public static TheoryData<string> Strict => ["v1 profile", "v3 food", "v3 profile", "v3 settings", "v3 devicestatus"];
+    public static TheoryData<string> Strict => ["v1 food", "v1 profile", "v3 food", "v3 profile", "v3 settings", "v3 devicestatus"];
 
-    public static TheoryData<string> Lenient => ["v1 treatments", "v1 food", "v1 devicestatus", "v1 activity", "v1 entries"];
+    public static TheoryData<string> Lenient => ["v1 treatments", "v1 devicestatus", "v1 activity", "v1 entries"];
 
     [Theory]
     [MemberData(nameof(Handlers))]
@@ -145,6 +145,7 @@ public class LegacyPostBodyTests
     [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4\"")]
     [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4g\"")]
     [InlineData("v1 activity", "\"\\ud800\"")]
+    [InlineData("v1 food", "\" \"")]
     [InlineData("v1 activity", "5")]
     [InlineData("v1 activity", "{\"a\":1}")]
     public async Task An_id_that_is_none_refuses_the_upload(string name, string id)
@@ -157,6 +158,10 @@ public class LegacyPostBodyTests
         JsonSerializer.SerializeToElement(refusal.Value).GetProperty("message").GetString().Should().Be("Invalid _id format");
         handler.Count().Should().Be(0);
     }
+
+    [Fact]
+    public async Task An_id_named_in_another_case_is_checked_too() =>
+        StatusOf(await Build("v1 food").Post("""{"_ID":"bad","name":"Apple"}""")).Should().Be(400);
 
     [Theory]
     [InlineData("v1 food", "\"65A1b2c3d4e5f60718293a4c\"")]
