@@ -42,7 +42,7 @@
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { canWriteEntryKind } from "./can-log-events";
-  import { unreadableNumbers } from "./unreadable-numbers";
+  import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
   import { useToastSubmission } from "#lib/forms/index.js";
   import {
     create as createBolusRemote,
@@ -180,20 +180,17 @@
       .filter(canWriteEntryKind)
   );
 
-  type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId">;
+  type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> & Pick<Bolus, "duration">;
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
 
-  /** The record of a kind that the dialog opened on. */
-  function openedRecord(kind: EntryCategoryId): StoredRecord | undefined {
+  /** The stored record a section edits, or undefined when saving the section creates one. */
+  function storedRecord(kind: EntryCategoryId): StoredRecord | undefined {
+    if (savedRecords[kind]) return savedRecords[kind];
     if (entry?.kind === kind) return entry.data;
     return correlatedRecords.find((r) => r.kind === kind)?.data;
   }
-
-  /** The stored record a section edits, or undefined when saving the section creates one. */
-  const storedRecord = (kind: EntryCategoryId): StoredRecord | undefined =>
-    savedRecords[kind] ?? openedRecord(kind);
 
   // Determine which form to use per section (create vs update)
   const existingBolus = $derived(storedRecord("bolus"));
@@ -252,11 +249,11 @@
   const bolusIsNormal = $derived(
     (sections.bolus?.bolusType ?? BolusType.Normal) === BolusType.Normal
   );
-  // The duration field is hidden for a Normal bolus, so one entered before the type was changed
-  // back does not count. A record the dialog opened on keeps its own: an update cannot change its
-  // type, and one sent without a duration clears it.
+  // The duration field is hidden for a Normal bolus, so what was entered in it does not count. A
+  // stored bolus keeps the duration it has: an update cannot change its type, and one sent without
+  // a duration clears it.
   const bolusDuration = $derived(
-    bolusIsNormal && !openedRecord("bolus") ? undefined : sections.bolus?.duration
+    bolusIsNormal ? existingBolus?.duration : sections.bolus?.duration
   );
   const bolusIncomplete = $derived.by(() => {
     if (!bolusBlank || !sections.bolus) return false;
@@ -268,8 +265,7 @@
   });
   const carbsIncomplete = $derived(carbsBlank && carbsPendingFoods.length > 0);
 
-  /** The labels of the number fields whose text the browser cannot read, by section. */
-  const unreadable = $state<Partial<Record<EntryCategoryId, string[]>>>({});
+  const numberFields = $state<Partial<Record<EntryCategoryId, NumberFields>>>({});
 
   /** Whether a section takes an amount and has none. */
   function lacksAmount(key: EntryCategoryId): boolean {
@@ -289,13 +285,19 @@
 
   /** Why a section holds the save, or undefined when it does not. */
   function heldReason(key: EntryCategoryId): string | string[] | undefined {
-    const labels = unreadable[key] ?? [];
+    const labels = numberFields[key]?.unreadable ?? [];
     if (labels.length > 0) {
       return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
     }
-    // Saved again without one, the amount already stored would become 0.
-    if (savedRecords[key] && lacksAmount(key)) {
-      return "Nocturne already saved this section. You cannot save it again without an amount.";
+    // Every stored record of these kinds has an amount, which a blank would replace with 0.
+    if (storedRecord(key)?.id && lacksAmount(key)) {
+      return "This record is stored with an amount. You cannot save it without one.";
+    }
+    if (key === "bgCheck" && lacksAmount(key)) {
+      return "Enter the glucose for this BG check. You cannot save it without a value.";
+    }
+    if (key === "basalInjection" && lacksAmount(key)) {
+      return "Enter the units for this injection. You cannot save it without an amount.";
     }
     if (key === "bolus" && bolusIncomplete) {
       return "Enter the insulin for this bolus. You cannot save it without an amount.";
@@ -469,7 +471,7 @@
   /** Settles the section being submitted with the record it stored, if it stored one. */
   let finishSection: (stored: StoredRecord | undefined) => void = () => {};
 
-  /** Whether the save in progress stored a record, so that the page has something to refresh. */
+  /** Whether a record was stored since the last refresh of the page. */
   let wroteRecord = false;
 
   async function handleSave() {
@@ -478,8 +480,6 @@
       await saveSections();
       if (saveError) {
         toast.error(saveError);
-        // Before the next save is offered: a refresh that fails can reload the page under it.
-        await refreshPage();
         return;
       }
     } finally {
@@ -487,12 +487,10 @@
     }
     toast.success(isEditing ? "Entry updated" : "Entry created");
     setOpen(false);
-    await refreshPage();
   }
 
   async function saveSections() {
     saveError = null;
-    wroteRecord = false;
     // One after the other, so that each section can send the id the one before it was given. New
     // records go first: the server gives an id when it creates a record, not when it updates one.
     const isCreate = (key: EntryCategoryId) => !storedRecord(key)?.id;
@@ -515,12 +513,23 @@
     }
   }
 
+  // One refresh once the dialog is closed, however it was closed, and no save is still running. A
+  // refresh that cannot reach the server makes SvelteKit reload the page or show its error page,
+  // which in an open dialog would lose the sections not saved yet.
+  $effect(() => {
+    if (open || isSaving || !wroteRecord) return;
+    wroteRecord = false;
+    void refreshPage();
+  });
+
   /**
-   * The refresh that SvelteKit runs after each form by itself. {@link saveSection} turns that off,
-   * so that a section does not wait for it and its failure does not read as a failed save.
+   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
+   *
+   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
+   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
+   * step overtakes.
    */
   async function refreshPage() {
-    if (!wroteRecord) return;
     try {
       await refreshAll();
     } catch (err) {
@@ -564,7 +573,11 @@
           realtimeStore?.noteTreatmentWrite();
           const id = isRecord(saved) ? nonEmptyString(saved.id) : undefined;
           if (!isRecord(saved) || !id) return;
-          stored = { id, correlationId: nonEmptyString(saved.correlationId) };
+          stored = {
+            id,
+            correlationId: nonEmptyString(saved.correlationId),
+            duration: typeof saved.duration === "number" ? saved.duration : undefined,
+          };
           await onSaved?.(id);
         }
       );
@@ -894,7 +907,10 @@
           <Separator />
         {/if}
 
-        <div class="space-y-4" {@attach unreadableNumbers((labels) => (unreadable[key] = labels))}>
+        <div
+          class="space-y-4"
+          {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
+        >
           {#if key === "bolus" && sections.bolus != null}
             <BolusSection
               bind:bolus={sections.bolus}
@@ -932,7 +948,8 @@
                 : undefined}
             />
           {/if}
-          <FormError issues={heldReason(key)} />
+          <!-- An alert is announced each time it appears, so it waits until the field is left. -->
+          <FormError issues={numberFields[key]?.typing ? undefined : heldReason(key)} />
         </div>
       {/each}
 
@@ -990,7 +1007,7 @@
       <Button
         type="button"
         variant="outline"
-        onclick={onClose}
+        onclick={() => setOpen(false)}
         disabled={isSaving || deletion.busy}
       >
         Cancel
