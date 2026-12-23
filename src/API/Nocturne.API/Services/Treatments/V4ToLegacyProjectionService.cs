@@ -950,7 +950,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         {
             var given = rows.Select(RecordId).ToHashSet();
             calculations = new PageCalculations(
-                [.. calculations.Stored.Where(c => given.Contains(c.Id))], calculations.Held, calculations.DeletedOnPage);
+                [.. calculations.Stored.Where(c => given.Contains(c.Id))],
+                rows.Where(r => r.Record is Bolus or CarbIntake).Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().ToHashSet(),
+                calculations.DeletedOnPage);
         }
 
         if (calculations.Stored.Count > 0)

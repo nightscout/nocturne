@@ -72,6 +72,48 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
             new { cob = 4.5, foods = new[] { new { name = "bread", carbs = 10 } }, othercorrection = 0 })).Should().BeTrue();
     }
 
+    /// <summary>A client may have read the calculation before its meal was stored, and hold it under its own id.</summary>
+    [Theory]
+    [InlineData("patch the meal", 1, 1)]
+    [InlineData("put the meal", 1, 1)]
+    [InlineData("put the calculation", 1, 1)]
+    [InlineData("post the calculation", 1, 1)]
+    [InlineData("delete the calculation", 1, 0)]
+    [InlineData("delete the meal", 0, 0)]
+    public async Task A_write_of_a_v4_meal_or_of_its_calculation_leaves_the_other(string write, int doses, int calculations)
+    {
+        async Task<JsonNode> SendAsync(HttpMethod method, string path, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+            var response = await AuthenticatedClient.SendAsync(request);
+            var answer = await response.Content.ReadAsStringAsync();
+            response.IsSuccessStatusCode.Should().BeTrue(answer);
+            return answer.Length == 0 ? new JsonObject() : JsonNode.Parse(answer)!;
+        }
+
+        var row = (await SendAsync(HttpMethod.Post, "/api/v4/insulin/calculations", new { timestamp = At, carbInput = 30, bloodGlucoseInput = 180 }))["id"]!.GetValue<Guid>();
+        await SendAsync(HttpMethod.Post, "/api/v4/nutrition/meals", new { timestamp = At, insulin = 2, carbs = 30, bolusCalculationId = row });
+        var meal = (await ReadAsync("/api/v1/treatments.json?count=10")).Should().ContainSingle().Subject["_id"]!.GetValue<string>();
+        var calculation = MongoObjectId.FromGuid(row);
+        var wizard = new { _id = calculation, eventType = "Bolus Wizard", bloodGlucoseInput = 170, created_at = Iso(At) };
+
+        await (write switch
+        {
+            "patch the meal" => SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{meal}", new { notes = "synthetic text" }),
+            "put the meal" => SendAsync(HttpMethod.Put, "/api/v1/treatments", new { _id = meal, eventType = "Meal Bolus", insulin = 2, carbs = 35, created_at = Iso(At) }),
+            "put the calculation" => SendAsync(HttpMethod.Put, "/api/v1/treatments", wizard),
+            "post the calculation" => SendAsync(HttpMethod.Post, "/api/v1/treatments", new[] { wizard }),
+            "delete the calculation" => SendAsync(HttpMethod.Delete, $"/api/v1/treatments/{calculation}"),
+            _ => SendAsync(HttpMethod.Delete, $"/api/v1/treatments/{meal}"),
+        });
+
+        async Task<int> CountAsync(string route) => (await SendAsync(HttpMethod.Get, $"/api/v4/{route}"))["data"]!.AsArray().Count;
+        (await CountAsync("insulin/boluses")).Should().Be(doses);
+        (await CountAsync("nutrition/carbs")).Should().Be(doses);
+        (await CountAsync("insulin/calculations")).Should().Be(calculations);
+        (await ReadAsync("/api/v1/treatments.json?count=10")).Should().HaveCount(doses);
+    }
+
     /// <summary>A calculation is stored through V4 before its dose, and names no group. The dose names it.</summary>
     [Theory]
     [InlineData("meal")]

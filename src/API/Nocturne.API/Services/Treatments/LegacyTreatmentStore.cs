@@ -514,12 +514,13 @@ internal sealed class LegacyTreatmentStore(
     /// (<see cref="ServedTogetherAsync"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
     /// id of its carbs is one the client knows them by alone, and a write by it never reaches the bolus. Carbs the id
     /// names that are under the bolus's legacy id were sent with it as one document, which any id of theirs names. It is
-    /// the record the id names that tells, not the copy of another source reads show in its place.
+    /// the record the id names that tells, not the copy of another source reads show in its place. The same holds for a
+    /// calculation, which a client may have read before its dose was stored.
     /// </summary>
     private static IReadOnlyList<StoredRecord> NamedOf(StoredRecord stored, IReadOnlyList<StoredRecord> together) =>
-        stored.Record is CarbIntake
-        && together.Select(r => r.Record).OfType<Bolus>().FirstOrDefault() is { } bolus
-        && (string.IsNullOrEmpty(stored.Named.LegacyId) || stored.Named.LegacyId != bolus.LegacyId)
+        ((stored.Record is CarbIntake && together[0].Record is Bolus)
+            || (stored.Record is BolusCalculation && together[0].Record is not BolusCalculation))
+        && (string.IsNullOrEmpty(stored.Named.LegacyId) || stored.Named.LegacyId != together[0].Record.LegacyId)
             ? [stored]
             : together;
 
@@ -641,7 +642,7 @@ internal sealed class LegacyTreatmentStore(
     private async Task<Treatment?> ProjectDeletedAsync(StoredRecord stored, CancellationToken ct)
     {
         var named = await ProjectNamedAsync(stored, ct);
-        if (named is not null && stored.Record is CarbIntake)
+        if (named is not null && stored.Record is CarbIntake or BolusCalculation)
             named.Id = (await ServedAsAsync(stored.Record, ct)).Id is var id && id != stored.Record.Id ? id.ToString() : named.Id;
         return named;
     }
@@ -708,7 +709,9 @@ internal sealed class LegacyTreatmentStore(
     private async Task UpsertKeyAsync(
         KeyedRecords keyed, IReadOnlySet<Guid> ofAnotherWriter, CancellationToken ct)
     {
-        foreach (var record in keyed.Records.Where(r => string.IsNullOrEmpty(r.Record.LegacyId) && !ofAnotherWriter.Contains(r.Record.Id)))
+        // A write of the dose may not hold the calculation beside it, and would drop one under its key.
+        foreach (var record in keyed.Records.Where((r, at) => string.IsNullOrEmpty(r.Record.LegacyId)
+                     && !ofAnotherWriter.Contains(r.Record.Id) && (at == 0 || r.Record is not BolusCalculation)))
         {
             record.Record.LegacyId = keyed.Key;
             await record.Table.Records.UpdateAsync(_repositories, record.Record, ct);
