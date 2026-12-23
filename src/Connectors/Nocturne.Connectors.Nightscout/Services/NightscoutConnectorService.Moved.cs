@@ -311,7 +311,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         {
             var around = await gone.StoredAsync(at - ReconcileReadMargin, at + ReconcileReadMargin, cancellationToken);
             if (around.TryGetValue(ownId, out var copyAt)
-                && (await gone.StoredAsync(copyAt, copyAt, cancellationToken)).ContainsKey(key))
+                && (copyAt - at).Duration() <= ReconcileReadMargin
+                && (await gone.StoredAsync(copyAt, copyAt, cancellationToken)).TryGetValue(key, out var keyAt)
+                && keyAt == copyAt)
                 copies.Add(ownId);
         }
 

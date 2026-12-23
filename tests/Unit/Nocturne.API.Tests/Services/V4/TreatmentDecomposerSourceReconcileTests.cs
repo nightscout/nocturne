@@ -116,6 +116,40 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         stored.Should().BeEquivalentTo(new Dictionary<string, DateTime> { ["in-window"] = At, ["temp-basal"] = At });
     }
 
+    /// <summary>
+    /// The time a person gave a record says nothing about the source's, so one moved out of the window is still
+    /// asked about, unless it was stored before the window started.
+    /// </summary>
+    [Fact]
+    public async Task Stored_ids_include_a_record_a_person_moved_out_of_the_window()
+    {
+        var from = At.AddHours(-1);
+        AddEditedBolus("moved-back", Connector, At.AddDays(-30), nameof(BolusEntity.Timestamp));
+        AddEditedBolus("moved-ahead", Connector, At.AddDays(1), $"{nameof(BolusEntity.Insulin)},{nameof(BolusEntity.Timestamp)}");
+        AddEditedBolus("dose-only", Connector, At.AddDays(-30), nameof(BolusEntity.Insulin));
+        AddEditedBolus("stored-before", Connector, At.AddDays(-30), nameof(BolusEntity.Timestamp));
+        AddEditedBolus("other-source", Other, At.AddDays(-30), nameof(BolusEntity.Timestamp));
+        AddEditedBolus("in-window", Connector, At, nameof(BolusEntity.Timestamp));
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        foreach (var (id, storedAt) in new[] { ("moved-ahead", from), ("stored-before", from.AddMinutes(-1)) })
+            await _context.Boluses.Where(b => b.LegacyId == id).ExecuteUpdateAsync(b => b.SetProperty(e => e.SysCreatedAt, storedAt));
+
+        var stored = await _decomposer.GetLegacyIdsFromSourceAsync(Connector, from, At.AddHours(1));
+
+        stored.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["moved-back"] = At.AddDays(-30), ["moved-ahead"] = At.AddDays(1), ["in-window"] = At,
+        });
+    }
+
+    private void AddEditedBolus(string legacyId, string source, DateTime at, string edited) =>
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, DataSource = source, Insulin = 1,
+            Timestamp = at, EditedFields = edited.Split(','),
+        });
+
     [Fact]
     public async Task Stored_ids_include_the_spans_this_source_stored_treatments_as_in_the_window()
     {

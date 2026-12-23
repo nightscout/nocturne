@@ -135,6 +135,10 @@ public static class PersonEdits
             row.EditedFields = edited.Length == 0 ? null : edited;
     }
 
+    /// <summary>Whether a person set the time <paramref name="row"/> has, so it is not the source's.</summary>
+    public static bool HoldsTime(this IPersonEditedEntity row) =>
+        row.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true;
+
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
             nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,

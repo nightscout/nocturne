@@ -141,6 +141,11 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The ids of the rows a window delete of this table takes.</summary>
     public abstract Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct);
 
+    /// <summary>
+    /// This source's live rows in the window, and those whose time a person changed that were stored since it
+    /// starts, whatever time they have now. A source has a record before a sync stores it, so one stored earlier
+    /// was never in the window at the source.
+    /// </summary>
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
 
@@ -223,6 +228,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
+    private static readonly bool KeepsEdits = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T));
 
     public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
@@ -286,9 +292,23 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct)
         => inWindow(rowsOf(db), from, to).AsNoTracking().Select(e => e.Id).ToListAsync(ct);
 
-    public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
+    public override async Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
-        => inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+    {
+        var stored = await inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+        if (!KeepsEdits)
+            return stored;
+
+        var edited = await rowsOf(db).AsNoTracking()
+            .Where(e => e.DataSource == source && e.LegacyId != null
+                && EF.Property<DateTime>(e, nameof(V4TimeSeriesEntityBase.SysCreatedAt)) >= from
+                && EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
+            .ToListAsync(ct);
+        stored.AddRange(edited
+            .Where(e => ((IPersonEditedEntity)e).HoldsTime())
+            .Select(e => new StoredLegacyId(e.LegacyId!, e.Timestamp)));
+        return stored;
+    }
 
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)

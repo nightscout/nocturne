@@ -197,10 +197,14 @@ public class NightscoutMovedTreatmentTests
     }
 
     /// <summary>A publish can succeed and write nothing, as for a row stored without a fingerprint.</summary>
-    [Fact]
-    public async Task The_copy_of_a_row_named_by_a_hash_stays_when_the_publish_did_not_move_the_row()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_copy_of_a_row_named_by_a_hash_stays_when_the_publish_did_not_move_the_row(bool movedByPerson)
     {
         var harness = new Harness { LeavesAsStored = HashedKey };
+        if (movedByPerson)
+            harness.MovedByPerson.Add(HashedKey);
         harness.AddHashed(StoredAt.AddHours(40));
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
@@ -339,6 +343,27 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().Equal(Subject);
     }
 
+    /// <summary>A treatment the source deleted goes whatever time a person gave it, and one it holds stays at that time.</summary>
+    [Theory]
+    [InlineData(-120, true)]
+    [InlineData(120, true)]
+    [InlineData(-120, false)]
+    [InlineData(120, false)]
+    public async Task A_treatment_a_person_moved_out_of_the_window_goes_with_its_document(int hours, bool deletedAtSource)
+    {
+        var harness = new Harness { LeavesAsStored = Subject };
+        harness.AddBoth(Subject);
+        harness.Store[Subject] = StoredAt.UtcDateTime.AddHours(hours);
+        harness.MovedByPerson.Add(Subject);
+        if (deletedAtSource)
+            harness.Upstream.Remove(Subject);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().Equal(deletedAtSource ? [Subject] : []);
+        harness.Store.ContainsKey(Subject).Should().Be(!deletedAtSource);
+    }
+
     /// <summary>The source answers the search with treatments that were not asked for, which proves nothing.</summary>
     [Fact]
     public async Task A_treatment_stays_when_the_source_ignores_the_id_in_a_search_of_every_date()
@@ -430,6 +455,9 @@ public class NightscoutMovedTreatmentTests
         /// <summary>The time of each stored treatment, by the id it is stored under.</summary>
         public Dictionary<string, DateTime> Store { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The ids of the rows whose time a person set, which the store names for every window.</summary>
+        public HashSet<string> MovedByPerson { get; } = [];
+
         public List<string> Deleted { get; } = [];
 
         /// <summary>The ids whose stored time a recent publish changed.</summary>
@@ -506,7 +534,7 @@ public class NightscoutMovedTreatmentTests
                 .Setup(p => p.GetStoredTreatmentIdsAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string _, DateTime from, DateTime to, CancellationToken _) =>
-                    Store.Where(s => s.Value >= from && s.Value <= to).ToDictionary(s => s.Key, s => s.Value));
+                    Store.Where(s => MovedByPerson.Contains(s.Key) || (s.Value >= from && s.Value <= to)).ToDictionary(s => s.Key, s => s.Value));
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(
                     It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
