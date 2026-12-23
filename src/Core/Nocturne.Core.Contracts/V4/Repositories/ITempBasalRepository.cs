@@ -97,10 +97,11 @@ public interface ITempBasalRepository
         IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// The live temp basal of <paramref name="source"/> that starts last, or null when it has none. A copy that
-    /// reads hide counts: the question is what the source reported, not what is served.
+    /// The live temp basal of <paramref name="source"/> that starts last, or null when none starts at
+    /// <paramref name="from"/> or later. A copy that reads hide counts: the question is what the source reported, not
+    /// what is served.
     /// </summary>
-    Task<TempBasal?> GetNewestFromSourceAsync(string source, CancellationToken ct = default);
+    Task<TempBasal?> GetNewestFromSourceAsync(string source, DateTime from, CancellationToken ct = default);
 
     /// <summary>
     /// Sets <see cref="TempBasal.ScheduledRate"/>, from <paramref name="scheduledRateAt"/> at the span

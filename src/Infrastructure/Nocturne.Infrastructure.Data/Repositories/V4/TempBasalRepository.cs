@@ -279,11 +279,12 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
-    public async Task<TempBasal?> GetNewestFromSourceAsync(string source, CancellationToken ct = default)
+    public async Task<TempBasal?> GetNewestFromSourceAsync(
+        string source, DateTime from, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entity = await ctx.TempBasals.AsNoTracking()
-            .Where(t => t.DataSource == source)
+            .Where(t => t.DataSource == source && t.Timestamp >= from)
             .InObservationOrder(descending: true)
             .FirstOrDefaultAsync(ct);
         return entity is null ? null : ToDomain(entity);

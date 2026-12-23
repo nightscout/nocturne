@@ -86,11 +86,12 @@ public interface ITreatmentPublisher
     /// </para>
     /// <para>
     /// An end is written as the source sent it, and not at all when it is before the start.
-    /// <paramref name="resumedAt"/> names no suspension, so it ends one only when nothing else can be meant: the
-    /// newest temp basal the source has stored is an open suspension that started before it and that
-    /// <paramref name="records"/> do not carry. One that started more than <see cref="TempBasal.MaxDuration"/>
-    /// before it stays open: readers stop an open suspension after that time, and a later end taken from
-    /// another suspension's Resume would withhold basal for longer.
+    /// <paramref name="resumedAt"/> names no suspension, so it ends one only when the newest temp basal the source has
+    /// stored is an open suspension that started before it and that <paramref name="records"/> do not carry, and no
+    /// delivery in <paramref name="records"/> lies between the two. One that started more than
+    /// <see cref="TempBasal.MaxDuration"/> before it stays open. A closed suspension withholds basal up to its end,
+    /// where readers can stop an open one sooner, so an end taken from another suspension's Resume would withhold
+    /// too much.
     /// </para>
     /// </remarks>
     /// <param name="records">The spans, as the source now reads them.</param>
